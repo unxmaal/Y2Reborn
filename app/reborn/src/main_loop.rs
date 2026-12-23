@@ -377,6 +377,8 @@ pub(crate) fn run() -> Result<(), String> {
         dark_since: None,
         sleep_attempt: None,
         sleep_refusals: 0,
+        sleep_try_prepared: false,
+        sleep_block_told: false,
         sleep_refused_for_charger: false,
         sleep_requested_at: None,
         headset_paused: None,

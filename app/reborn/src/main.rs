@@ -413,6 +413,10 @@ struct Runtime {
     sleep_attempt: Option<Instant>,
     /// Sleeps refused in a row after preparation; spaces automatic tries.
     sleep_refusals: u32,
+    /// The last try got as far as Reborn's preparation.
+    sleep_try_prepared: bool,
+    /// The listener was told that the player cannot sleep (once a run).
+    sleep_block_told: bool,
     /// The platform refused the last sleep because a charger or computer is
     /// connected: automatic sleep waits until the battery shows no cable.
     sleep_refused_for_charger: bool,
