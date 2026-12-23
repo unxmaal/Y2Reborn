@@ -1590,7 +1590,7 @@ impl MainLoop {
                                 rt.model.navigation.filter.clear();
                             }
                         }
-                        rt.model.library.tracks = t;
+                        reborn_ui::replace_library(&mut rt.model.library.tracks, t);
                         // A restored queue names its songs: their details now.
                         rt.model.rehydrate_queue();
                         // Playlists are read again with the library (files

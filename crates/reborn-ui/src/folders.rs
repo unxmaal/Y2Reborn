@@ -21,7 +21,7 @@ struct Folder {
 
 #[derive(Default)]
 pub(crate) struct FolderIndex {
-    stamp: Option<(usize, usize)>,
+    stamp: Option<crate::LibraryStamp>,
     folders: HashMap<PathBuf, Folder>,
 }
 

@@ -4971,6 +4971,44 @@ fn a_counted_song_refreshes_only_the_lists_made_from_plays() {
     assert_eq!(songs(&m), ["track:1", "track:0"]);
 }
 
+/// A rescan's list may get the address and length of an earlier one, whose rows are still kept.
+#[test]
+fn a_new_library_at_an_old_address_shows_its_own_names() {
+    let ui = radios();
+    let mut m = app(Screen::Tracks);
+    let mut tracks = m.library.tracks.clone();
+    let lists = [
+        (Screen::Tracks, "", "Renamed song"),
+        (Screen::Artists, "", "Renamed artist"),
+        (Screen::Albums, "", "Renamed album"),
+        (Screen::Search, "Renamed", "Renamed song"),
+    ];
+    let shown = |m: &mut AppModel, tracks: &[Track]| -> Vec<String> {
+        lists
+            .iter()
+            .map(|(screen, filter, _)| {
+                m.screen = *screen;
+                m.navigation.filter = (*filter).into();
+                format!("{:?}", ui.rows(m, tracks))
+            })
+            .collect()
+    };
+    let before = shown(&mut m, &tracks);
+    for ((_, _, new), rows) in lists.iter().zip(&before) {
+        assert!(!rows.contains(new), "{rows}");
+    }
+    let old = (tracks.as_ptr(), tracks.len());
+    let mut read = std::mem::take(&mut tracks);
+    read[0].title = "Renamed song".into();
+    read[0].artist = "Renamed artist".into();
+    read[0].album = "Renamed album".into();
+    replace_library(&mut tracks, read);
+    assert_eq!((tracks.as_ptr(), tracks.len()), old);
+    for ((screen, _, new), rows) in lists.iter().zip(shown(&mut m, &tracks)) {
+        assert!(rows.contains(new), "{screen:?} still shows the old library: {rows}");
+    }
+}
+
 /// Songs opened again shows the rows kept for the library, not a copy of them (120 000 rows on a
 /// full card, copied on every open).
 #[test]

@@ -58,7 +58,7 @@ pub(crate) struct Facts {
 }
 
 /// A playlist's file stamp, entry count and the library it was matched in.
-pub(crate) type FactsKey = ((u64, i64), usize, (usize, usize));
+pub(crate) type FactsKey = ((u64, i64), usize, crate::LibraryStamp);
 
 /// What the rows of a Playlist screen depend on. A song being moved counts by its place in the
 /// file only: where it is now is carried through the rows built (`carry_moving`).
@@ -66,8 +66,7 @@ pub(crate) type RowsKey = (
     Screen,
     String,
     u64,
-    usize,
-    usize,
+    crate::LibraryStamp,
     Option<usize>,
     PlaylistSort,
     // The Playlists list's order and a playlist being moved in it (#33).
@@ -376,8 +375,7 @@ impl Ui {
             m.screen,
             m.navigation.filter.clone(),
             self.playlists.generation,
-            tracks.as_ptr() as usize,
-            tracks.len(),
+            crate::library_stamp(tracks),
             moving.map(|(_, from, _)| from),
             m.settings.playlist_sort(Path::new(&m.navigation.filter)),
             m.settings.playlist_order.clone(),

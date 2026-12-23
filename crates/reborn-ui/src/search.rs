@@ -27,7 +27,7 @@ struct Artist {
 /// Delete finds the earlier search again.
 #[derive(Default)]
 pub struct Index {
-    stamp: Option<(usize, usize)>,
+    stamp: Option<crate::LibraryStamp>,
     artists: Vec<Artist>,
     /// (the album's tracks, the first standing for it; album and album
     /// artist folded; the album name's length in that text).

@@ -16,13 +16,13 @@ use std::borrow::Cow;
 
 /// The books of a library, with the library they were made from (its
 /// address and length).
-pub(crate) type BookCache = ((usize, usize), Vec<Book>);
+pub(crate) type BookCache = (crate::LibraryStamp, Vec<Book>);
 
 /// What the Audiobooks rows were made from: the library, every book's
 /// progress, how many files' chapters are known and the playing book.
 #[derive(PartialEq)]
 pub(crate) struct RowsStamp {
-    library: (usize, usize),
+    library: crate::LibraryStamp,
     /// The page: all books, or one series (`series_filter`), and whether series group.
     filter: String,
     series: bool,

@@ -97,28 +97,28 @@ pub fn focus_target_count(quads: &[Quad]) -> usize {
 }
 
 /// Library size stamp and the artist, album and song counts for it.
-type CountsCache = Option<((usize, usize), reborn_core::ArtistsList, [usize; 4])>;
+type CountsCache = Option<(LibraryStamp, reborn_core::ArtistsList, [usize; 4])>;
 /// Library identity and its files by kind per source (Storage).
 type KindsCache = Option<(
-    (usize, usize),
+    LibraryStamp,
     std::collections::HashMap<String, storage_use::Kinds>,
 )>;
 /// Library identity, album filter key and its detail line.
-type DetailCache = Option<((usize, usize), String, String)>;
+type DetailCache = Option<(LibraryStamp, String, String)>;
 /// A group menu's song count: (library, group key, songs).
-type GroupCount = Option<((usize, usize), String, usize)>;
+type GroupCount = Option<(LibraryStamp, String, usize)>;
 /// Songs and milliseconds per (album artist, album), for a library.
-type AlbumTotals = Option<((usize, usize), HashMap<(String, String), AlbumTotal>)>;
+type AlbumTotals = Option<(LibraryStamp, HashMap<(String, String), AlbumTotal>)>;
 /// The same of one genre's songs only, for a library and genre.
 type GenreTotals = Option<(
-    (usize, usize),
+    LibraryStamp,
     String,
     HashMap<(String, String), AlbumTotal>,
 )>;
 /// Library stamp and whether it holds a book and a film on the player.
-type ShelvesCache = Option<((usize, usize), (bool, bool))>;
+type ShelvesCache = Option<(LibraryStamp, (bool, bool))>;
 /// Library stamp, the playing song's id and source, and its library index.
-type PlayingIndex = Option<((usize, usize), i64, String, Option<usize>)>;
+type PlayingIndex = Option<(LibraryStamp, i64, String, Option<usize>)>;
 
 /// One album's songs, length and year (the earliest of its songs'; 0 unknown), counted once.
 #[derive(Clone, Copy, Debug, Default)]
@@ -680,7 +680,7 @@ pub struct Ui {
     /// The song count a group's menu shows, for (library, group).
     group_count: RefCell<GroupCount>,
     /// How far `prewarm` got, for which library.
-    prewarmed: std::cell::Cell<(Option<(usize, usize)>, usize)>,
+    prewarmed: std::cell::Cell<(Option<LibraryStamp>, usize)>,
     /// The skin in use; `None` is Reborn's own look.
     pub skin: Option<std::rc::Rc<skin::Skin>>,
     /// Installed skins, as last scanned for the picker.
@@ -1053,8 +1053,19 @@ pub(crate) fn folder_name(m: &AppModel, folder: &str) -> String {
             .unwrap_or_else(|| "Folders".into()),
     }
 }
-pub(crate) fn library_stamp(tracks: &[Track]) -> (usize, usize) {
-    (tracks.as_ptr() as usize, tracks.len())
+pub(crate) fn library_stamp(tracks: &[Track]) -> LibraryStamp {
+    let replaced = LIBRARY_REPLACED.get();
+    (tracks.as_ptr() as usize, tracks.len(), replaced)
+}
+/// The library's address, length, and how often it was replaced: a new list may get an old address.
+pub(crate) type LibraryStamp = (usize, usize, u64);
+std::thread_local! {
+    static LIBRARY_REPLACED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+/// Puts a newly read library in place, on the thread that draws. Rows kept for the old one go.
+pub fn replace_library(kept: &mut Vec<Track>, tracks: Vec<Track>) {
+    *kept = tracks;
+    LIBRARY_REPLACED.set(LIBRARY_REPLACED.get() + 1);
 }
 /// A music track (never an audiobook part) shown under `filter`.
 fn track_matches(track: &Track, filter: &str) -> bool {
