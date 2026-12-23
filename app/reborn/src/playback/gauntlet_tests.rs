@@ -249,3 +249,33 @@ fn a_held_wired_pause_lets_both_threads_sleep() {
     p.stop(2);
     p.shutdown(3).unwrap();
 }
+
+#[test]
+fn a_held_wired_pause_resumes_and_stops_at_once() {
+    let folder = Folder::new("resume");
+    let ring = Arc::new(Mutex::new(Ring::default()));
+    let mut p = folder.play(&ring, folder.song("1.wav", 8), vec![]);
+    let queued = || ring.lock().unwrap().queued;
+    listen(&p, Duration::from_millis(500));
+    for _ in 0..3 {
+        p.hold(true);
+        // Long enough for both threads to rest.
+        thread::sleep(Duration::from_millis(1_200));
+        assert_eq!(queued(), 0., "paused");
+        let since = Instant::now();
+        p.hold(false);
+        while queued() == 0. {
+            assert!(since.elapsed() < Duration::from_millis(100), "no music yet");
+            thread::sleep(Duration::from_millis(1));
+        }
+        listen(&p, Duration::from_millis(1_000));
+    }
+    assert_eq!(ring.lock().unwrap().underruns, 0);
+    p.hold(true);
+    thread::sleep(Duration::from_millis(1_200));
+    let since = Instant::now();
+    p.stop_and_wait_with_timeout(2, Duration::from_secs(1))
+        .unwrap();
+    assert!(since.elapsed() < Duration::from_millis(100));
+    p.shutdown(3).unwrap();
+}

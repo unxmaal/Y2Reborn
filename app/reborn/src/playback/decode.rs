@@ -7,7 +7,7 @@ pub(super) struct DecodeWorker {
     pub(super) dr: Receiver<DecodeCommand>,
     pub(super) pt: SyncSender<Stream>,
     pub(super) det: SyncSender<PlaybackEvent>,
-    pub(super) de: Arc<AtomicU64>,
+    pub(super) de: Wanted,
     pub(super) db: Arc<AtomicU64>,
     pub(super) decode_tempo: Arc<AtomicU64>,
     pub(super) decode_upcoming: Arc<Mutex<Option<Upcoming>>>,

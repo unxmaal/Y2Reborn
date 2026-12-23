@@ -57,6 +57,8 @@ const QUEUE_POLL_MIN: Duration = Duration::from_millis(5);
 /// One whole 4096-frame block at 44.1 kHz is 93 ms. A stop, track change or seek does not wait for
 /// it: `Playback` unparks the decoder thread with every epoch change and command.
 const QUEUE_POLL_MAX: Duration = Duration::from_millis(100);
+/// While a pause is held nothing leaves the queue; its end unparks the decoder.
+const HELD_POLL: Duration = Duration::from_secs(1);
 
 /// How long to wait before looking at a full queue again: about one block of audio. The queue holds
 /// eight blocks and the decoder runs far faster than real time, so a freed slot is refilled long
@@ -76,7 +78,7 @@ pub(crate) fn queue_poll_interval(item: &Stream, frames: u64) -> Duration {
 pub(crate) fn send_stream_item(
     tx: &SyncSender<Stream>,
     buffered: &AtomicU64,
-    epoch: &AtomicU64,
+    epoch: &Wanted,
     generation: u64,
     mut item: Stream,
     frames: u64,
@@ -105,7 +107,11 @@ pub(crate) fn send_stream_item(
                     log.heartbeat("playback", 30);
                     beat = Instant::now();
                 }
-                thread::park_timeout(poll);
+                thread::park_timeout(if epoch.hold.load(Ordering::Acquire) {
+                    HELD_POLL
+                } else {
+                    poll
+                });
             }
             Err(_) => return Err("audio queue closed".into()),
         }
@@ -117,7 +123,7 @@ pub(crate) const MAX_SINK_WRITE_BYTES: usize = 524_288;
 pub(crate) fn send_stream(
     tx: &SyncSender<Stream>,
     buffered: &AtomicU64,
-    epoch: &AtomicU64,
+    epoch: &Wanted,
     generation: u64,
     item: Stream,
     frames: u64,
