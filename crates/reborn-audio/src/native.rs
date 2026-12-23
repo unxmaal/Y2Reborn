@@ -875,7 +875,7 @@ mod format_tests {
             assert_eq!(sink.write(&pcm).unwrap(), 73);
         }
         drop(log);
-        std::fs::remove_dir_all(directory).unwrap();
+        let _ = std::fs::remove_dir_all(directory); // the logger may still be writing
     }
 
     #[test]
@@ -930,7 +930,7 @@ mod format_tests {
             .is_err());
         }
         drop(log);
-        std::fs::remove_dir_all(directory).unwrap();
+        let _ = std::fs::remove_dir_all(directory); // the logger may still be writing
     }
 
     #[test]
@@ -994,7 +994,7 @@ mod format_tests {
         assert_eq!(sink.write(&frames).unwrap(), 2);
         drop(sink);
         drop(log);
-        std::fs::remove_dir_all(directory).unwrap();
+        let _ = std::fs::remove_dir_all(directory); // the logger may still be writing
     }
 
     #[test]
