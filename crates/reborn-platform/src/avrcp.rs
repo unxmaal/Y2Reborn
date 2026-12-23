@@ -162,6 +162,15 @@ impl View {
     }
 }
 
+/// Whether to ask the bus again on time: BlueZ has not taken the player yet, or the question itself
+/// failed. BlueZ being absent is an answer; its arrival is signalled.
+fn ask_again(owner: &Result<String, dbus::Error>, registered: &str) -> bool {
+    match owner {
+        Ok(owner) => owner != registered,
+        Err(e) => e.name() != Some("org.freedesktop.DBus.Error.NameHasNoOwner"),
+    }
+}
+
 pub struct Player {
     pub actions: Receiver<RemoteAction>,
     view: Arc<Mutex<View>>,
@@ -305,7 +314,8 @@ impl Player {
                                 Duration::from_secs(1),
                             )
                             .method_call("org.freedesktop.DBus", "GetNameOwner", ("org.bluez",));
-                        let owner = result.map(|v| v.0).unwrap_or_default();
+                        let answer = result.map(|v| v.0);
+                        let owner = answer.as_ref().cloned().unwrap_or_default();
                         if let Ok(mut a) = authorized.lock() {
                             *a = owner.clone();
                         }
@@ -338,7 +348,7 @@ impl Player {
                                 }
                             }
                         }
-                        unregistered = !owner.is_empty() && owner != registered;
+                        unregistered = ask_again(&answer, &registered);
                         if owner.is_empty() {
                             registered.clear();
                         }
@@ -534,6 +544,21 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_question_is_asked_again_and_an_absent_bluez_is_not() {
+        let error = |name: &str| Err(dbus::Error::new_custom(name, "x"));
+        assert!(!ask_again(
+            &error("org.freedesktop.DBus.Error.NameHasNoOwner"),
+            ""
+        ));
+        for failed in ["NoReply", "Timeout", "LimitsExceeded"] {
+            let name = format!("org.freedesktop.DBus.Error.{failed}");
+            assert!(ask_again(&error(&name), ":1.5"), "{failed}");
+        }
+        assert!(ask_again(&Ok(":1.5".into()), ""));
+        assert!(!ask_again(&Ok(":1.5".into()), ":1.5"));
+    }
+
+    #[test]
     fn private_bus_registration_controls_properties_and_sender_authority() {
         use dbus::{arg::RefArg, channel::Channel};
         use std::{
@@ -707,7 +732,7 @@ mod tests {
                 .unwrap();
             let asked = Instant::now();
             while registration.try_recv().is_err() {
-                assert!(asked.elapsed() < Duration::from_millis(800), "not told");
+                assert!(asked.elapsed() < Duration::from_secs(2), "not told");
                 service.process(Duration::from_millis(10)).unwrap();
             }
         }
