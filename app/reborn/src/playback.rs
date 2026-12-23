@@ -211,6 +211,8 @@ enum SinkCommand {
     Switch(SyncSender<Option<SinkSpec>>),
     /// A wheel click is waiting (it wakes a thread with no sink).
     Click,
+    /// A held pause ended.
+    Resume,
 }
 enum Stream {
     Pcm {
@@ -237,6 +239,18 @@ enum Stream {
 /// loop takes it. In the event queue these filled the 64 places within a stalled second, and the
 /// audio thread then waited to report a song change while the output ran dry.
 type Heard = Arc<Mutex<Option<(u64, u64)>>>;
+/// What the decoder looks at while its queue is full: the generation wanted, and a held pause.
+#[derive(Clone)]
+pub(crate) struct Wanted {
+    epoch: Arc<AtomicU64>,
+    hold: Arc<AtomicBool>,
+}
+impl std::ops::Deref for Wanted {
+    type Target = AtomicU64;
+    fn deref(&self) -> &AtomicU64 {
+        &self.epoch
+    }
+}
 
 pub struct Playback {
     decode: SyncSender<DecodeCommand>,
@@ -343,7 +357,10 @@ impl Playback {
             "gapless":{"enabled":true,"preopened":false},
             "crossfade":{"enabled":false,"duration_ms":0}
         })));
-        let de = epoch.clone();
+        let de = Wanted {
+            epoch: epoch.clone(),
+            hold: hold.clone(),
+        };
         let se = epoch.clone();
         // The playing job's speed × 1000 (an audiobook's tempo): output time
         // is source time divided by it, so positions scale back by it.
@@ -569,7 +586,11 @@ impl Playback {
     }
     /// Pause in place (true) or continue (false) the playback that runs.
     pub fn hold(&self, on: bool) {
-        self.hold.store(on, Ordering::Release);
+        if self.hold.swap(on, Ordering::AcqRel) && !on {
+            self.wake_decoder();
+            // A full command queue wakes the sink thread as well.
+            let _ = self.sink.try_send(SinkCommand::Resume);
+        }
     }
     /// A pause is held in place; any stop or new start ends it.
     pub fn is_held(&self) -> bool {

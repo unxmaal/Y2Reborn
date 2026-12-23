@@ -3,6 +3,9 @@ use super::click::{Click, CLICK_KEEP, LINGER};
 use super::*;
 use std::ops::ControlFlow;
 
+/// A held pause waits for a command this long: under the 10 s heartbeat of the thread.
+const HELD_WAIT: Duration = Duration::from_secs(5);
+
 /// What the thread owns and shares with `Playback`.
 pub(super) struct SinkWorker {
     pub(super) al: Observer,
@@ -60,8 +63,13 @@ impl SinkWorker {
         // command channel so Open/Stop/Shutdown still wake immediately;
         // the timeout only maintains the worker heartbeat (and
         // closes a kept sink on time).
-        let idle_command = if st.sink.is_none() {
-            match self.sr.recv_timeout(st.idle_wait()) {
+        let wait = match st.sink {
+            None => Some(st.idle_wait()),
+            Some(_) if self.resting(st) => Some(HELD_WAIT),
+            Some(_) => None,
+        };
+        let idle_command = if let Some(wait) = wait {
+            match self.sr.recv_timeout(wait) {
                 Ok(command) => Some(command),
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => return ControlFlow::Break(Pass::Exit),
@@ -213,7 +221,7 @@ impl SinkWorker {
                         let _ = reply.try_send(());
                     }
                 }
-                SinkCommand::Click => {}
+                SinkCommand::Click | SinkCommand::Resume => {}
                 SinkCommand::Switch(reply) => {
                     if let Some(k) = keep_sink(
                         st.sink.take(),
@@ -263,6 +271,12 @@ impl SinkWorker {
         }
     }
 
+    /// Held on a wired output with no click to play: nothing to do until a command. The end of the
+    /// hold, a stop, a new stream and the first click of a run all send one.
+    fn resting(&self, st: &Playing) -> bool {
+        st.held && st.wired() && st.clicking.is_none() && !self.sink_click.load(Ordering::Acquire)
+    }
+
     /// Paused in place: the device stays open and paused and nothing is written.
     fn hold(&mut self, st: &mut Playing) -> ControlFlow<Pass> {
         // Paused in place: keep the device open and paused, write
@@ -300,8 +314,10 @@ impl SinkWorker {
             // Held before a track change: a Bluetooth stream stays fed (no device pause there).
             self.bridge(st);
             self.click_while_held(st);
-            let pace = if st.clicking.is_some() { 10 } else { 20 };
-            thread::sleep(Duration::from_millis(pace));
+            if !self.resting(st) {
+                let pace = if st.clicking.is_some() { 10 } else { 20 };
+                thread::sleep(Duration::from_millis(pace));
+            }
             return ControlFlow::Break(Pass::Again);
         }
         if st.sink.is_none() {
