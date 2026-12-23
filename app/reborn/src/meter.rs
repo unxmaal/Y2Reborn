@@ -11,13 +11,22 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Levels measured, each with when it is heard.
-pub(crate) type Shared = Arc<Mutex<VecDeque<(Instant, Levels)>>>;
+/// Levels measured, each with when it is heard, and who wants them.
+#[derive(Default)]
+pub(crate) struct Kept {
+    levels: VecDeque<(Instant, Levels)>,
+    /// When a frame last asked for the levels, and since when frames have kept asking.
+    asked: Option<Instant>,
+    asking_since: Option<Instant>,
+}
+pub(crate) type Shared = Arc<Mutex<Kept>>;
 
 /// Measurements kept ahead of the ear (Bluetooth: ≈ 40 blocks).
 const KEPT: usize = 96;
 /// Newer than this or the music stopped: no levels (the wave lies calm).
 const STALE: Duration = Duration::from_millis(300);
+/// No frame asked for this long (the screen is off, or nothing on it moves): nothing is measured.
+const UNSEEN: Duration = Duration::from_secs(2);
 /// Where bass and highs part from the mids (Hz).
 const BASS_HZ: f32 = 200.;
 const HIGH_HZ: f32 = 3000.;
@@ -46,6 +55,12 @@ impl Meter {
     /// Measure frames just written; they are heard `delay` frames from now.
     pub(crate) fn measure(&mut self, data: &[u8], format: PcmFormat, rate: u32, delay: u64) {
         if rate == 0 || data.is_empty() {
+            return;
+        }
+        let seen = |kept: &Kept| kept.asked.is_some_and(|at| at.elapsed() < UNSEEN);
+        if !self.shared.lock().is_ok_and(|kept| seen(&kept)) {
+            // The next levels start from quiet, not from the music of long ago.
+            (self.low, self.split) = (0., 0.);
             return;
         }
         if rate != self.rate {
@@ -90,18 +105,32 @@ impl Meter {
         };
         let heard = Instant::now() + Duration::from_secs_f64(delay as f64 / f64::from(rate));
         if let Ok(mut kept) = self.shared.lock() {
-            if kept.len() >= KEPT {
-                kept.pop_front();
+            if kept.levels.len() >= KEPT {
+                kept.levels.pop_front();
             }
-            kept.push_back((heard, levels));
+            kept.levels.push_back((heard, levels));
         }
     }
 }
 
-/// The levels heard now; none while nothing plays.
+/// The levels heard now; none while nothing plays. Asking keeps the measuring on. The first asked
+/// for after a while are quiet until a measurement is heard: none would tell a skin's bars that no
+/// music plays, and they would stop asking.
 pub(crate) fn heard_now(shared: &Shared) -> Option<Levels> {
     let now = Instant::now();
     let mut kept = shared.lock().ok()?;
+    if kept.asked.is_none_or(|at| now - at >= UNSEEN) {
+        kept.levels.clear();
+        kept.asking_since = Some(now);
+    }
+    kept.asked = Some(now);
+    let starting = (kept.asking_since)
+        .is_some_and(|since| now - since < STALE)
+        .then(Levels::default);
+    newest_heard(&mut kept.levels, now).or(starting)
+}
+
+fn newest_heard(kept: &mut VecDeque<(Instant, Levels)>, now: Instant) -> Option<Levels> {
     // Keep the newest measurement already heard and those still to come.
     while kept.len() > 1 && kept[1].0 <= now {
         kept.pop_front();
@@ -125,9 +154,45 @@ mod tests {
             .collect()
     }
 
+    /// Frames have asked for the levels for a while.
+    fn watched() -> Shared {
+        let now = Instant::now();
+        Arc::new(Mutex::new(Kept {
+            asked: Some(now),
+            asking_since: Some(now - STALE),
+            ..Default::default()
+        }))
+    }
+
+    #[test]
+    fn nothing_is_measured_until_a_frame_asks_and_again_once_none_does() {
+        let shared: Shared = Default::default();
+        let mut meter = Meter::new(shared.clone());
+        let block = tone(800., 0.5, 44_100, 1024);
+        let measured = |meter: &mut Meter| {
+            meter.measure(&block, PcmFormat::S16LE, 44_100, 0);
+            !shared.lock().unwrap().levels.is_empty()
+        };
+        assert!(!measured(&mut meter), "the screen was never on");
+        assert_eq!(
+            heard_now(&shared),
+            Some(Levels::default()),
+            "quiet at first"
+        );
+        assert!(measured(&mut meter));
+        assert!(heard_now(&shared).unwrap().mid > 0.1);
+        // The screen went dark.
+        shared.lock().unwrap().asked = Some(Instant::now() - UNSEEN);
+        shared.lock().unwrap().levels.clear();
+        assert!(!measured(&mut meter));
+        assert_eq!((meter.low, meter.split), (0., 0.));
+        assert_eq!(heard_now(&shared), Some(Levels::default()));
+        assert!(measured(&mut meter));
+    }
+
     #[test]
     fn bands_follow_the_music_and_loudness() {
-        let shared: Shared = Default::default();
+        let shared = watched();
         let mut meter = Meter::new(shared.clone());
         let level = |meter: &mut Meter, hz: f32, amp: f32| {
             // Settle the filters, then measure.
@@ -150,7 +215,7 @@ mod tests {
 
     #[test]
     fn levels_wait_for_the_output_delay_and_go_stale() {
-        let shared: Shared = Default::default();
+        let shared = watched();
         let mut meter = Meter::new(shared.clone());
         // Heard half a second from now (a Bluetooth-like delay).
         meter.measure(
@@ -161,7 +226,7 @@ mod tests {
         );
         assert!(heard_now(&shared).is_none(), "not heard yet");
         let past = Instant::now() - Duration::from_secs(1);
-        shared.lock().unwrap().push_front((past, Levels::default()));
+        (shared.lock().unwrap().levels).push_front((past, Levels::default()));
         assert!(heard_now(&shared).is_none(), "an old one is stale");
     }
 }
