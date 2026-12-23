@@ -61,14 +61,20 @@ impl SinkWorker {
         self.al.heartbeat("audio", 10);
         // Without a PCM sink there is no audio deadline. Wait on the
         // command channel so Open/Stop/Shutdown still wake immediately;
-        // the timeout only maintains the worker heartbeat (and
-        // closes a kept sink on time).
+        // the timeout closes a kept sink on time and clears what a
+        // stopped stream left in the queue. With neither, only a command matters.
         let wait = match st.sink {
             None => Some(st.idle_wait()),
             Some(_) if self.resting(st) => Some(HELD_WAIT),
             Some(_) => None,
         };
-        let idle_command = if let Some(wait) = wait {
+        let idle_command = if st.idle() {
+            let _idle = self.al.idle("audio", 10);
+            match self.sr.recv() {
+                Ok(command) => Some(command),
+                Err(_) => return ControlFlow::Break(Pass::Exit),
+            }
+        } else if let Some(wait) = wait {
             match self.sr.recv_timeout(wait) {
                 Ok(command) => Some(command),
                 Err(RecvTimeoutError::Timeout) => None,
@@ -339,7 +345,9 @@ impl SinkWorker {
             } else {
                 Duration::from_millis(10)
             };
-            match self.pr.recv_timeout(wait) {
+            let received = self.pr.recv_timeout(wait);
+            st.queue_empty = matches!(received, Err(RecvTimeoutError::Timeout));
+            match received {
                 Ok(Stream::Pcm {
                     generation: g,
                     mut block,
@@ -818,6 +826,8 @@ pub(super) struct Playing {
     kept: Option<KeptSink>,
     /// The stop (sink generation) whose clicks were forgotten.
     stop_seen: Option<u64>,
+    /// The last look at the queue found nothing.
+    queue_empty: bool,
     open_spec: Option<(SinkSpec, u64)>,
     held: bool,
     last_progress: Instant,
@@ -859,6 +869,7 @@ impl Playing {
             open_spec: None,
             kept: None,
             stop_seen: None,
+            queue_empty: false,
         }
     }
     /// Take the next block to write. The no-progress clock starts here, not at the last write:
@@ -891,6 +902,14 @@ impl Playing {
         } else {
             wait
         }
+    }
+    /// Nothing is open, kept, clicking or left over: only a command brings work.
+    fn idle(&self) -> bool {
+        self.sink.is_none()
+            && self.kept.is_none()
+            && self.clicking.is_none()
+            && self.pending.is_none()
+            && self.queue_empty
     }
     fn wired(&self) -> bool {
         (self.open_spec.as_ref()).is_some_and(|(spec, _)| matches!(spec.output, AudioOutput::Wired))

@@ -104,6 +104,8 @@ impl Runtime {
         self.last_activity = Instant::now();
         self.dark_since = None;
         self.wifi_idle_restore();
+        // The platform may have switched the radio during a sleep.
+        let _ = self.send_wifi(wifi::Command::Refresh);
         self.bluetooth_idle_restore();
         self.log.emit(
             Level::Info,

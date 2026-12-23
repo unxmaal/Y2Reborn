@@ -26,13 +26,13 @@ impl DecodeWorker {
             ..
         } = &self;
         loop {
-            dl.heartbeat("playback", 20);
-            let job = match dr.recv_timeout(Duration::from_millis(500)) {
+            let idle = dl.idle("playback", 20);
+            let job = match dr.recv() {
                 Ok(DecodeCommand::Load(j)) => j,
                 Ok(DecodeCommand::Stop) => continue,
-                Err(RecvTimeoutError::Timeout) => continue,
                 Err(_) => break,
             };
+            drop(idle);
             if de.load(Ordering::Acquire) != job.generation {
                 continue;
             }

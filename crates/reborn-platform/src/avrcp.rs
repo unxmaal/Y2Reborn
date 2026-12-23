@@ -24,6 +24,7 @@ use std::{
 
 const PLAYER: &str = "/org/reborn/player";
 const IFACE: &str = "org.mpris.MediaPlayer2.Player";
+const BLUEZ_OWNER: &str = "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.bluez'";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RemoteAction {
@@ -274,11 +275,28 @@ impl Player {
                         true
                     }),
                 );
+                // BlueZ came, went or restarted: look at once instead of asking every 3 s.
+                let moved = Arc::new(AtomicBool::new(true));
+                let seen = moved.clone();
+                if c.add_match_no_cb(BLUEZ_OWNER).is_err() {
+                    thread::sleep(Duration::from_secs(1));
+                    continue;
+                }
+                c.start_receive(
+                    MatchRule::new_signal("org.freedesktop.DBus", "NameOwnerChanged"),
+                    Box::new(move |_, _| {
+                        seen.store(true, Ordering::Relaxed);
+                        true
+                    }),
+                );
                 let mut registered = String::new();
+                let mut unregistered = false;
                 let mut last = View::default();
-                let mut refresh = Instant::now() - Duration::from_secs(5);
+                let mut refresh = Instant::now();
                 while !ending.load(Ordering::Relaxed) {
-                    if refresh.elapsed() >= Duration::from_secs(3) {
+                    if moved.swap(false, Ordering::Relaxed)
+                        || (unregistered && refresh.elapsed() >= Duration::from_secs(3))
+                    {
                         refresh = Instant::now();
                         let result: Result<(String,), _> = c
                             .with_proxy(
@@ -320,6 +338,7 @@ impl Player {
                                 }
                             }
                         }
+                        unregistered = !owner.is_empty() && owner != registered;
                         if owner.is_empty() {
                             registered.clear();
                         }
@@ -338,18 +357,30 @@ impl Player {
                             },
                         );
                     }
+                    // A call above may have read messages the bus will not wake us for again.
+                    let Ok(queued) = c.process(Duration::ZERO) else {
+                        break;
+                    };
                     let watch = c.channel().watch();
                     // Bus commands, projection changes and shutdown wake immediately.
-                    // The existing bounded registration retry/health deadline remains.
-                    if crate::native::bluetooth_wait(
+                    // Only a player BlueZ has not taken yet is tried again on time.
+                    let wait = if queued || moved.load(Ordering::Relaxed) {
+                        Duration::ZERO
+                    } else if unregistered {
+                        Duration::from_secs(1)
+                    } else {
+                        Duration::from_secs(3600)
+                    };
+                    let idle = log.idle("avrcp", 10);
+                    let waited = crate::native::bluetooth_wait(
                         watch.fd,
                         watch.read,
                         watch.write,
                         wake_reader.as_raw_fd(),
-                        Duration::from_secs(1),
-                    )
-                    .is_err()
-                    {
+                        wait,
+                    );
+                    drop(idle);
+                    if waited.is_err() {
                         break;
                     }
                     let mut bytes = [0; 64];
@@ -645,8 +676,41 @@ mod tests {
             .method_call(IFACE, "Next", ());
         assert!(denied.is_err());
         assert!(player.actions.try_recv().is_err());
-        drop(player);
+        // BlueZ restarts: its new instance gets the player at once, without a poll.
         end.store(true, Ordering::Relaxed);
         worker.join().unwrap();
+        for _ in 0..3 {
+            thread::sleep(Duration::from_millis(100));
+            let service = connect(&address).unwrap();
+            let (registered, registration) = sync_channel::<()>(1);
+            service.start_receive(
+                MatchRule::new_method_call(),
+                Box::new(move |msg, c| {
+                    let member = msg.member().map(|s| s.to_string()).unwrap_or_default();
+                    let mut reply = msg.method_return();
+                    if member == "GetManagedObjects" {
+                        let objects: HashMap<Path<'static>, HashMap<String, PropMap>> =
+                            HashMap::from([(
+                                Path::from("/org/bluez/hci0"),
+                                HashMap::from([("org.bluez.Media1".into(), PropMap::new())]),
+                            )]);
+                        reply = reply.append1(objects);
+                    } else if member == "RegisterPlayer" {
+                        let _ = registered.try_send(());
+                    }
+                    c.send(reply).unwrap();
+                    true
+                }),
+            );
+            service
+                .request_name("org.bluez", false, true, false)
+                .unwrap();
+            let asked = Instant::now();
+            while registration.try_recv().is_err() {
+                assert!(asked.elapsed() < Duration::from_millis(800), "not told");
+                service.process(Duration::from_millis(10)).unwrap();
+            }
+        }
+        drop(player);
     }
 }

@@ -1044,6 +1044,16 @@ fn association_transition(previous: &mut Option<bool>, state: &str) -> (bool, bo
     (connects, disconnects)
 }
 
+/// The radio is off and nobody asked for anything for a while: only a switch outside this worker
+/// could change that, and those send `Refresh`.
+fn poll_interval(state: &str, since_command: Duration) -> Duration {
+    if state == "OFF" && since_command >= Duration::from_secs(60) {
+        Duration::from_secs(30)
+    } else {
+        Duration::from_secs(3)
+    }
+}
+
 fn run(log: Observer, rx: Receiver<Command>, et: SyncSender<Status>, paths: Paths) {
     let mut current = Status::default();
     let mut scan: Option<Scan> = None;
@@ -1055,15 +1065,19 @@ fn run(log: Observer, rx: Receiver<Command>, et: SyncSender<Status>, paths: Path
     let mut publish = true;
     let mut join: Option<PendingJoin> = None;
     let mut attempts = 0u64;
+    let mut commanded = Instant::now();
     loop {
         let wait = if scan.is_some() || join.is_some() || publish {
             Duration::from_millis(200)
         } else {
-            Duration::from_secs(3)
+            poll_interval(&current.state, commanded.elapsed())
         };
         let command = match rx.recv_timeout(wait) {
             Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => break,
-            Ok(c) => c,
+            Ok(c) => {
+                commanded = Instant::now();
+                c
+            }
             Err(RecvTimeoutError::Timeout) => Command::Refresh,
         };
         let id = log.correlation();
@@ -1972,6 +1986,15 @@ mod tests {
             .unwrap()
             .iter()
             .any(|s| s == "LIST_NETWORKS"));
+    }
+    #[test]
+    fn a_radio_left_off_is_polled_slowly_until_someone_asks() {
+        let s = Duration::from_secs;
+        assert_eq!(poll_interval("OFF", s(59)), s(3));
+        assert_eq!(poll_interval("OFF", s(60)), s(30));
+        for on in ["COMPLETED", "DISCONNECTED", "SCANNING", "ERROR", ""] {
+            assert_eq!(poll_interval(on, s(3600)), s(3), "{on}");
+        }
     }
     #[test]
     fn disabled_radio_is_off_and_healthy_without_an_interface() {
