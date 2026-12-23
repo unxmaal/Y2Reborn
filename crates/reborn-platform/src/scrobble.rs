@@ -51,6 +51,13 @@ impl Queue {
     fn lock() -> std::sync::MutexGuard<'static, ()> {
         LOCK.lock().unwrap_or_else(|e| e.into_inner())
     }
+    /// The file's bytes; only a missing file is an empty queue.
+    fn stored(&self) -> io::Result<Vec<u8>> {
+        match fs::read(&self.path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+            other => other,
+        }
+    }
     /// Every complete entry, oldest first.
     pub fn load(&self) -> Vec<Scrobble> {
         let _guard = Self::lock();
@@ -93,7 +100,7 @@ impl Queue {
     /// Remove the first `n` entries (they were sent or refused for good).
     pub fn drop_first(&self, n: usize) -> io::Result<()> {
         let _guard = Self::lock();
-        let all = parse(&fs::read(&self.path).unwrap_or_default());
+        let all = parse(&self.stored()?);
         self.rewrite(&all[n.min(all.len())..])
     }
     /// Remove `sent` from the front, but only while the front still is
@@ -102,7 +109,7 @@ impl Queue {
     /// Returns whether they were removed.
     pub fn drop_sent(&self, sent: &[Scrobble]) -> io::Result<bool> {
         let _guard = Self::lock();
-        let all = parse(&fs::read(&self.path).unwrap_or_default());
+        let all = parse(&self.stored()?);
         if !all.starts_with(sent) {
             return Ok(false);
         }
@@ -198,6 +205,21 @@ mod tests {
             },
             timestamp: 1_700_000_000 + n,
         }
+    }
+
+    #[test]
+    fn a_failed_read_never_empties_the_queue() {
+        let root = dir("unreadable");
+        let path = root.join("scrobbles.jsonl");
+        // Reading fails (a directory), while a rename over the link would succeed.
+        std::os::unix::fs::symlink(&root, &path).unwrap();
+        let q = Queue::new(&path);
+        assert!(q.drop_sent(&[]).is_err());
+        assert!(q.drop_first(1).is_err());
+        assert!(fs::symlink_metadata(&path).unwrap().is_symlink());
+        assert!(!Queue::new(root.join("none.jsonl"))
+            .drop_sent(&[s(1)])
+            .unwrap());
     }
 
     #[test]
