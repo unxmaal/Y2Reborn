@@ -1407,7 +1407,7 @@ impl MainLoop {
     /// What the playback worker reports.
     fn playback_events(&mut self, rt: &mut Runtime) {
         rt.expire_held_art(Instant::now());
-        while let Ok(e) = rt.playback.events.try_recv() {
+        for e in rt.playback.take_events() {
             match e {
                 playback::PlaybackEvent::Artwork {
                     generation,

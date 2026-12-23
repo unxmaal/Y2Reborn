@@ -964,6 +964,7 @@ fn stop_send_deadline_covers_a_full_command_queue() {
         decoder: thread::current(),
         sink,
         events,
+        position: Default::default(),
         #[cfg(test)]
         event_sender,
         epoch: Arc::new(AtomicU64::new(0)),
@@ -1003,6 +1004,7 @@ fn stop_with_unavailable_worker_fails_without_blocking() {
         decoder: thread::current(),
         sink,
         events,
+        position: Default::default(),
         #[cfg(test)]
         event_sender,
         epoch: Arc::new(AtomicU64::new(0)),

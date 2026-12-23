@@ -9,6 +9,7 @@ pub(super) struct SinkWorker {
     pub(super) sr: Receiver<SinkCommand>,
     pub(super) pr: Receiver<Stream>,
     pub(super) et: SyncSender<PlaybackEvent>,
+    pub(super) position: Heard,
     pub(super) se: Arc<AtomicU64>,
     pub(super) ab: Arc<AtomicU64>,
     pub(super) sink_tempo: Arc<AtomicU64>,
@@ -387,6 +388,10 @@ impl SinkWorker {
                             object.insert("state".into(), json!("buffering"));
                         }
                     }
+                    // The old song's position must not follow the change.
+                    if let Ok(mut position) = self.position.lock() {
+                        *position = None;
+                    }
                     emit(
                         &self.et,
                         Event::TrackBoundary {
@@ -466,10 +471,9 @@ impl SinkWorker {
                             self.sink_tempo.load(Ordering::Acquire),
                             block.rate,
                         );
-                        let _ = self.et.try_send(PlaybackEvent::Core(Event::Position {
-                            generation: st.generation,
-                            ms,
-                        }));
+                        if let Ok(mut position) = self.position.lock() {
+                            *position = Some((st.generation, ms));
+                        }
                     }
                     if *offset >= block.data.len() {
                         st.pending = None;

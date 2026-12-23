@@ -200,6 +200,57 @@ fn a_stalled_main_loop_never_starves_the_headphones_at_a_song_change() {
     assert_eq!(stalled_across_a_song_change("stall", stall), 0);
 }
 
+/// The position `take_events` ends with, if any.
+fn position_of(events: &[PlaybackEvent]) -> Option<(u64, u64)> {
+    match events.last() {
+        Some(PlaybackEvent::Core(Event::Position { generation, ms })) => Some((*generation, *ms)),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_position_never_lands_on_the_song_after_its_own() {
+    let folder = Folder::new("position");
+    let p = Playback::with_sink(
+        Observer::new(&folder.0).unwrap(),
+        folder.0.clone(),
+        Box::new(|_, _, _| Err("no output".into())),
+    )
+    .unwrap();
+    let heard = |ms| *p.position.lock().unwrap() = Some((1, ms));
+    heard(100);
+    heard(200);
+    assert_eq!(position_of(&p.take_events()), Some((1, 200)));
+    assert!(p.take_events().is_empty(), "reported once");
+    heard(239_000);
+    p.event_sender
+        .try_send(PlaybackEvent::Core(Event::TrackBoundary {
+            generation: 1,
+            next_entry_id: None,
+            next_track_id: None,
+            output_position_ms: 0,
+        }))
+        .unwrap();
+    let events = p.take_events();
+    assert_eq!((events.len(), position_of(&events)), (1, None));
+    heard(12);
+    assert_eq!(position_of(&p.take_events()), Some((1, 12)));
+}
+
+#[test]
+fn a_stalled_main_loop_leaves_the_event_queue_nearly_empty() {
+    let folder = Folder::new("queue");
+    let ring = Arc::new(Mutex::new(Ring::default()));
+    let mut p = folder.play(&ring, folder.song("1.wav", 5), vec![]);
+    listen(&p, Duration::from_millis(500));
+    thread::sleep(Duration::from_millis(1_500));
+    let events = p.take_events();
+    assert!(position_of(&events).is_some_and(|(_, ms)| ms > 1_000));
+    assert!(events.len() <= 4, "{} events waited", events.len());
+    p.stop(2);
+    p.shutdown(3).unwrap();
+}
+
 /// How often each named thread of `names` has slept so far, in this process.
 #[cfg(target_os = "linux")]
 fn sleeps(ids: &[(String, PathBuf)]) -> Vec<u64> {
