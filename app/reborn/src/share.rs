@@ -2,7 +2,7 @@
 //! while Settings → Library → Wi-Fi Share is on screen.
 //!
 //! The runtime's tick starts the server when that page opens and Wi-Fi is up, keeps the player
-//! awake while it is open (Wi-Fi is off in sleep), and stops it when the listener leaves; if
+//! awake while it is used (Wi-Fi is off in sleep; see `UNUSED`), and stops it when the listener leaves; if
 //! anything changed on a storage, Reborn then looks for music as it does after a USB copy.
 use crate::*;
 use reborn_platform::share::{self, Share};
@@ -10,6 +10,14 @@ use std::cell::RefCell;
 
 /// The port a browser uses without being told.
 const PORT: u16 = 80;
+
+/// Unused this long, the page no longer keeps the player lit and awake.
+const UNUSED: Duration = Duration::from_secs(15 * 60);
+
+/// Whether the share, unused for `quiet` (`None`: not running), is a reason to stay awake and lit.
+fn keeps_awake(quiet: Option<Duration>) -> bool {
+    quiet.is_some_and(|quiet| quiet < UNUSED)
+}
 
 thread_local! {
     static SHARE: RefCell<Option<Share>> = const { RefCell::new(None) };
@@ -27,8 +35,10 @@ impl Runtime {
             }
             return;
         }
-        // The page is the reason to stay awake and lit: it shows the address and the code.
-        self.last_activity = Instant::now();
+        // The page is a reason to stay awake and lit: it shows the address and the code.
+        if keeps_awake(SHARE.with_borrow(|s| s.as_ref().map(Share::quiet))) {
+            self.last_activity = Instant::now();
+        }
         let online = matches!(
             self.ui.wifi.status,
             reborn_ui::WifiStatus::Connected(_) | reborn_ui::WifiStatus::NoInternet(_)
@@ -115,5 +125,18 @@ impl Runtime {
             let _ = self.on_scan_library();
         }
         self.dirty.mark_render();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_forgotten_page_lets_the_player_sleep() {
+        assert!(keeps_awake(Some(Duration::ZERO)));
+        assert!(keeps_awake(Some(UNUSED - Duration::from_secs(1))));
+        assert!(!keeps_awake(Some(UNUSED)));
+        assert!(!keeps_awake(None), "no Wi-Fi: nothing is shared");
     }
 }
