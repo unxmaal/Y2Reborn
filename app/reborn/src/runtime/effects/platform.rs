@@ -50,6 +50,7 @@ impl Runtime {
         }
         if task == reborn_core::PlatformTask::SleepRequest {
             self.sleep_attempt = Some(Instant::now());
+            self.sleep_try_prepared = false;
             use reborn_core::platform::{SleepPhase, SleepProblem, SleepState};
             if matches!(
                 self.model.playback,

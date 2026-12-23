@@ -44,6 +44,8 @@ pub enum SleepProblem {
     Busy,
     DifferentBoot,
     RestorationFailed,
+    /// A sleep failed once in the kernel: the platform allows none until the next update.
+    RecoveryRequired,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -120,6 +122,20 @@ pub fn automatic_sleep_due(
 /// the radios for seconds, so the wait doubles up to half an hour.
 pub fn sleep_retry_seconds(refusals: u32) -> u64 {
     (60u64 << refusals.min(5)).min(30 * 60)
+}
+
+/// The refusals in a row after one more answer. One after the preparation was counted when Reborn
+/// was restored. A charger, music or a running task ends by itself: the next try stays a minute away.
+pub fn refusals_after(refusals: u32, prepared: bool, problem: Option<SleepProblem>) -> u32 {
+    let passing = matches!(
+        problem,
+        Some(SleepProblem::ChargerActive | SleepProblem::PlaybackActive | SleepProblem::Busy)
+    );
+    if prepared || passing {
+        refusals
+    } else {
+        refusals.saturating_add(1)
+    }
 }
 
 /// After the platform refused a sleep because a charger or computer is
@@ -729,6 +745,22 @@ mod tests {
             ..SleepState::default()
         };
         assert!(!sleeping.refused_but_screen_can_blank());
+    }
+
+    #[test]
+    fn a_refusal_before_the_preparation_waits_longer_each_time() {
+        use SleepProblem::*;
+        let mut refusals = 0;
+        let mut waits = vec![];
+        for _ in 0..7 {
+            refusals = refusals_after(refusals, false, Some(RecoveryRequired));
+            waits.push(sleep_retry_seconds(refusals));
+        }
+        assert_eq!(waits, [120, 240, 480, 960, 1800, 1800, 1800]);
+        for passing in [ChargerActive, PlaybackActive, Busy] {
+            assert_eq!(refusals_after(0, false, Some(passing)), 0, "{passing:?}");
+        }
+        assert_eq!(refusals_after(3, true, Some(Other)), 3, "already counted");
     }
 
     #[test]

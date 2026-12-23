@@ -85,6 +85,13 @@ impl Runtime {
             dac_hold = hold_dac(&self.log, true);
         }
         self.model.apply(Event::ScreenWake);
+        self.sleep_refusals = 0;
+        if self.model.platform.snapshot.sleep.problem
+            == Some(reborn_core::platform::SleepProblem::RecoveryRequired)
+            && !std::mem::replace(&mut self.sleep_block_told, true)
+        {
+            self.ui.flash("Sleep is off until the next update");
+        }
         self.woke_at = Some(Instant::now());
         // Sleep turned Bluetooth off; the headphones return after the wake.
         if let Some(lost) = self.lost_peer.as_mut() {
