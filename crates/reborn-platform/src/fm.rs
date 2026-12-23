@@ -110,12 +110,7 @@ pub fn load(path: &Path) -> Saved {
         .unwrap_or_default()
 }
 pub fn save(path: &Path, saved: &Saved) -> io::Result<()> {
-    let tmp = path.with_extension("json.tmp");
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    fs::write(&tmp, serde_json::to_vec(saved).map_err(io::Error::other)?)?;
-    fs::rename(tmp, path)
+    reborn_core::atomic_write(path, &serde_json::to_vec(saved).map_err(io::Error::other)?)
 }
 
 /// Strongest of neighbours: a strong transmitter can also pass the quality

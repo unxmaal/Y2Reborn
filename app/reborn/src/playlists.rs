@@ -139,10 +139,7 @@ impl Known {
             return;
         };
         if let Ok(bytes) = serde_json::to_vec(&self.roots) {
-            let temp = file.with_extension("tmp");
-            if std::fs::write(&temp, bytes).is_ok() {
-                let _ = std::fs::rename(&temp, file);
-            }
+            let _ = reborn_core::atomic_write(file, &bytes);
         }
     }
     fn learn(&mut self, found: Vec<(PathBuf, Vec<PathBuf>)>) {
