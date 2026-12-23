@@ -3,12 +3,23 @@ use crate::*;
 mod render;
 mod track_art;
 use std::ops::ControlFlow;
+use std::sync::mpsc::TryRecvError;
 
 fn chapter_reader(headless: bool) -> Option<books::ChapterReader> {
     if headless {
         None
     } else {
         books::ChapterReader::spawn().ok()
+    }
+}
+
+/// The library's answer, if there is one. A reader that ended without answering is an error: waited
+/// for, it would hold sleep off for good.
+fn catalog_answer<T>(rx: &Receiver<Result<T, String>>) -> Option<Result<T, String>> {
+    match rx.try_recv() {
+        Ok(answer) => Some(answer),
+        Err(TryRecvError::Empty) => None,
+        Err(TryRecvError::Disconnected) => Some(Err("the library did not answer".into())),
     }
 }
 
@@ -1557,7 +1568,7 @@ impl MainLoop {
     /// Library query results.
     fn query_results(&mut self, rt: &mut Runtime) {
         if let Some(rx) = &rt.query {
-            if let Ok(value) = rx.try_recv() {
+            if let Some(value) = catalog_answer(rx) {
                 match value {
                     Ok(t) => {
                         if matches!(
@@ -2358,5 +2369,20 @@ impl MainLoop {
                 event["pending_frame"] = json!(false);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_library_reader_that_ended_without_answering_is_not_waited_for() {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Result<u8, String>>(1);
+        assert_eq!(catalog_answer(&rx), None, "still reading");
+        tx.send(Ok(7)).unwrap();
+        assert_eq!(catalog_answer(&rx), Some(Ok(7)));
+        drop(tx);
+        assert!(matches!(catalog_answer(&rx), Some(Err(_))));
     }
 }
