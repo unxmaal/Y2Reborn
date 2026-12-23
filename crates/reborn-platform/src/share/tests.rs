@@ -206,3 +206,26 @@ fn nothing_outside_the_storage_is_reached() {
     assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_err());
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn only_someone_with_the_code_counts_as_use() {
+    let (share, mut client, root) = started("quiet", false);
+    let hour = Duration::from_secs(3600);
+    let forget = || *share.shared.used.lock().unwrap() = Instant::now().checked_sub(hour).unwrap();
+    forget();
+    assert_eq!(client.status("GET", "/"), 200);
+    assert_eq!(client.status("GET", "/api/list"), 401);
+    assert!(share.quiet() >= hour, "a stranger's request is no use");
+    entered(&share, &mut client);
+    forget();
+    let running = Used::new(&share.shared);
+    assert_eq!(share.quiet(), Duration::ZERO, "a long download");
+    drop(running);
+    assert!(share.quiet() < hour);
+    forget();
+    assert_eq!(client.status("GET", "/api/list"), 200);
+    // The answer can arrive just before the request is counted as over.
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(share.quiet() < hour);
+    fs::remove_dir_all(root).unwrap();
+}
