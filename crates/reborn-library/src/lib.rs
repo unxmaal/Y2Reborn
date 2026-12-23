@@ -18,7 +18,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
-        mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender},
+        mpsc::{sync_channel, Receiver, SyncSender},
         Arc, Mutex,
     },
     thread,
@@ -981,12 +981,9 @@ impl Database {
                 let mut active_scan: Option<(String, i64)> = None;
                 log.health_set("database", HealthState::Ok, true, "schema ready");
                 loop {
-                    log.heartbeat("database", 15);
-                    let msg = match rx.recv_timeout(Duration::from_secs(1)) {
-                        Ok(m) => m,
-                        Err(RecvTimeoutError::Timeout) => continue,
-                        Err(_) => break,
-                    };
+                    let idle = log.idle("database", 15);
+                    let Ok(msg) = rx.recv() else { break };
+                    drop(idle);
                     let now = Instant::now();
                     let result: Result<(), String> = match msg {
                         DbCommand::Stop => break,
@@ -1362,12 +1359,11 @@ impl Scanner {
             .spawn(move || {
                 let mut unreadable = Unreadable::default();
                 while !stop.load(Ordering::Relaxed) {
-                    log.heartbeat("scanner", 30);
-                    let (sources, mode) = match rx.recv_timeout(Duration::from_secs(1)) {
-                        Ok(request) => request,
-                        Err(RecvTimeoutError::Timeout) => continue,
-                        Err(_) => break,
+                    let idle = log.idle("scanner", 30);
+                    let Ok((sources, mode)) = rx.recv() else {
+                        break;
                     };
+                    drop(idle);
                     let result = scan_sources(
                         &db,
                         &sources,

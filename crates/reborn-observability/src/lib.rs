@@ -158,6 +158,18 @@ struct Heartbeat {
     last: Instant,
     deadline: Duration,
 }
+/// A worker waits for work and owes no heartbeat; its deadline starts anew when this is dropped.
+#[must_use]
+pub struct Idle<'a> {
+    log: &'a Observer,
+    worker: &'a str,
+    deadline_seconds: u64,
+}
+impl Drop for Idle<'_> {
+    fn drop(&mut self) {
+        self.log.heartbeat(self.worker, self.deadline_seconds);
+    }
+}
 struct State {
     context: Value,
     ring: VecDeque<LogEvent>,
@@ -508,6 +520,17 @@ impl Observer {
                     deadline: Duration::from_secs(deadline_seconds),
                 },
             );
+        }
+    }
+    /// The worker blocks until work arrives. Only its own thread may call this.
+    pub fn idle<'a>(&'a self, worker: &'a str, deadline_seconds: u64) -> Idle<'a> {
+        if let Ok(mut s) = self.0.state.lock() {
+            s.heartbeats.remove(worker);
+        }
+        Idle {
+            log: self,
+            worker,
+            deadline_seconds,
         }
     }
     pub fn health(&self) -> Value {
@@ -870,6 +893,21 @@ mod tests {
         o.heartbeat("database", 0);
         assert_eq!(o.health()["overall"], "failed");
         assert!(o.failed());
+    }
+    #[test]
+    fn an_idle_worker_is_healthy_and_a_working_one_still_owes_its_deadline() {
+        let o = Observer::new(&temp("idle")).unwrap();
+        o.heartbeat("database", 0);
+        assert!(o.failed());
+        let idle = o.idle("database", 0);
+        assert!(!o.failed());
+        assert_eq!(o.health()["overall"], "ok");
+        drop(idle);
+        assert!(o.failed(), "work began and nothing was heard since");
+        assert_eq!(
+            o.health()["subsystems"]["worker_database"]["state"],
+            "failed"
+        );
     }
     /// The watchdog's cheap verdict is the health record's `overall` one.
     #[test]
