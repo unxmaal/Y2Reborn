@@ -720,6 +720,8 @@ impl Playback {
 #[cfg(test)]
 mod dac_volume_tests;
 #[cfg(test)]
+mod gauntlet_tests;
+#[cfg(test)]
 mod stream_continuity_tests;
 #[cfg(test)]
 mod tests;

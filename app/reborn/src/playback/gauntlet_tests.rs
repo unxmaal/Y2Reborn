@@ -1,0 +1,251 @@
+//! The headphone output under stress: a sink that plays at real time as ALSA's wired ring does,
+//! counting every underrun, while the main loop stalls or the music is paused.
+use super::*;
+use reborn_audio::Parameters;
+use reborn_core::{AudioOutput, PcmFormat};
+
+const RATE: u32 = 44_100;
+const RING: f64 = 4096.;
+const PERIOD: f64 = 1024.;
+/// S16LE stereo, the format the Y2 enables.
+const FRAME: usize = 4;
+
+#[derive(Default)]
+struct Ring {
+    queued: f64,
+    since: Option<Instant>,
+    running: bool,
+    /// The last write was short: the next waits for a whole free period (`avail_min`).
+    short: bool,
+    underruns: u64,
+}
+impl Ring {
+    fn advance(&mut self) {
+        let now = Instant::now();
+        if let (true, Some(since)) = (self.running, self.since) {
+            self.queued -= now.duration_since(since).as_secs_f64() * f64::from(RATE);
+            if self.queued < 0. {
+                self.queued = 0.;
+                self.running = false;
+                self.underruns += 1;
+            }
+        }
+        self.since = Some(now);
+    }
+    fn stop(&mut self) {
+        self.queued = 0.;
+        self.running = false;
+    }
+}
+struct WiredSink(Arc<Mutex<Ring>>);
+impl AudioSink for WiredSink {
+    fn parameters(&self) -> Parameters {
+        Parameters {
+            rate: RATE,
+            period: PERIOD as u32,
+            buffer: RING as u32,
+            format: PcmFormat::S16LE,
+            channels: 2,
+            device: "hw:test".into(),
+            ..Default::default()
+        }
+    }
+    fn write(&mut self, pcm: &[u8]) -> Result<usize, String> {
+        let wanted = pcm.len() / FRAME;
+        loop {
+            let mut ring = self.0.lock().unwrap();
+            ring.advance();
+            let room = RING - ring.queued;
+            if room >= if ring.short { PERIOD } else { 1. } {
+                let n = wanted.min(room as usize);
+                ring.short = n < wanted;
+                ring.queued += n as f64;
+                ring.running |= ring.queued >= RING / 2.;
+                return Ok(n);
+            }
+            drop(ring);
+            thread::sleep(Duration::from_secs_f64(
+                (PERIOD - room).max(1.) / f64::from(RATE),
+            ));
+        }
+    }
+    fn discard(&mut self) -> Result<(), String> {
+        self.0.lock().unwrap().stop();
+        Ok(())
+    }
+    fn delay(&self) -> u64 {
+        let mut ring = self.0.lock().unwrap();
+        ring.advance();
+        ring.queued as u64
+    }
+    fn pause(&mut self, on: bool) -> Result<(), String> {
+        if on {
+            self.0.lock().unwrap().stop();
+        }
+        Ok(())
+    }
+}
+
+/// A folder of this test's own, removed at its end.
+struct Folder(PathBuf);
+impl Folder {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("reborn-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+    /// A quiet WAV of `seconds`, 16-bit stereo at the wired rate.
+    fn song(&self, name: &str, seconds: u32) -> Track {
+        let data = seconds * RATE * 4;
+        let mut wav = Vec::with_capacity(44 + data as usize);
+        wav.extend(b"RIFF");
+        wav.extend((36 + data).to_le_bytes());
+        wav.extend(b"WAVEfmt ");
+        wav.extend(16u32.to_le_bytes());
+        wav.extend(1u16.to_le_bytes());
+        wav.extend(2u16.to_le_bytes());
+        wav.extend(RATE.to_le_bytes());
+        wav.extend((RATE * 4).to_le_bytes());
+        wav.extend(4u16.to_le_bytes());
+        wav.extend(16u16.to_le_bytes());
+        wav.extend(b"data");
+        wav.extend(data.to_le_bytes());
+        wav.extend((0..data / 2).flat_map(|i| ((i % 199) as i16).to_le_bytes()));
+        let path = self.0.join(name);
+        std::fs::write(&path, wav).unwrap();
+        Track {
+            source_id: "internal".into(),
+            path,
+            ..Default::default()
+        }
+    }
+    fn play(&self, ring: &Arc<Mutex<Ring>>, song: Track, next: Vec<Track>) -> Playback {
+        let ring = ring.clone();
+        let mut p = Playback::with_sink(
+            Observer::new(&self.0).unwrap(),
+            self.0.clone(),
+            Box::new(move |_, _, _| Ok(Box::new(WiredSink(ring.clone())) as Box<dyn AudioSink>)),
+        )
+        .unwrap();
+        let spec = SinkSpec {
+            output: AudioOutput::Wired,
+            rate: RATE,
+            format: PcmFormat::S16LE,
+            physical_bits: 16,
+            valid_bits: 16,
+            channels: 2,
+            layout: "stereo".into(),
+            device: "hw:test".into(),
+            codec: None,
+            transport_object: None,
+            transport_device: None,
+            transport: None,
+            mode: None,
+            transport_generation: 0,
+            fallback: false,
+            fallback_reason: String::new(),
+            speaker: false,
+        };
+        p.load(song, next, 0, spec, 1, DspConfig::with_volume(80), 1)
+            .unwrap();
+        p
+    }
+}
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Reads events as the main loop does in the dark, for `time`; the song changes seen.
+fn listen(p: &Playback, time: Duration) -> usize {
+    let until = Instant::now() + time;
+    let mut changes = 0;
+    while Instant::now() < until {
+        while let Ok(event) = p.events.try_recv() {
+            changes += usize::from(matches!(
+                event,
+                PlaybackEvent::Core(Event::TrackBoundary { .. })
+            ));
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    changes
+}
+
+fn stalled_across_a_song_change(name: &str, stall: Duration) -> u64 {
+    let folder = Folder::new(name);
+    let ring = Arc::new(Mutex::new(Ring::default()));
+    let (first, next) = (folder.song("1.wav", 4), folder.song("2.wav", 4));
+    let mut p = folder.play(&ring, first, vec![next]);
+    let mut changes = listen(&p, Duration::from_millis(1_500));
+    let before = ring.lock().unwrap().underruns;
+    thread::sleep(stall);
+    changes += listen(&p, Duration::from_millis(4_000).saturating_sub(stall));
+    assert_eq!(changes, 1, "the next song started");
+    let underruns = ring.lock().unwrap().underruns - before;
+    p.stop(2);
+    p.shutdown(3).unwrap();
+    underruns
+}
+
+#[test]
+fn a_prompt_main_loop_hears_a_song_change_without_a_gap() {
+    assert_eq!(stalled_across_a_song_change("prompt", Duration::ZERO), 0);
+}
+
+#[test]
+fn a_stalled_main_loop_never_starves_the_headphones_at_a_song_change() {
+    let stall = Duration::from_millis(3_200);
+    assert_eq!(stalled_across_a_song_change("stall", stall), 0);
+}
+
+/// How often each named thread of `names` has slept so far, in this process.
+#[cfg(target_os = "linux")]
+fn sleeps(ids: &[(String, PathBuf)]) -> Vec<u64> {
+    ids.iter()
+        .map(|(_, path)| {
+            std::fs::read_to_string(path.join("status"))
+                .unwrap()
+                .lines()
+                .find_map(|l| l.strip_prefix("voluntary_ctxt_switches:"))
+                .and_then(|n| n.trim().parse().ok())
+                .unwrap()
+        })
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+fn threads() -> Vec<(String, PathBuf)> {
+    std::fs::read_dir("/proc/self/task")
+        .unwrap()
+        .flatten()
+        .filter_map(|t| {
+            let name = std::fs::read_to_string(t.path().join("comm")).ok()?;
+            Some((name.trim().to_owned(), t.path()))
+        })
+        .filter(|(name, _)| name == "audio" || name == "playback")
+        .collect()
+}
+
+/// Run alone: other tests' players have threads of the same names.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "counts this process's threads: cargo test held_wired_pause -- --ignored"]
+fn a_held_wired_pause_lets_both_threads_sleep() {
+    let folder = Folder::new("held");
+    let ring = Arc::new(Mutex::new(Ring::default()));
+    let mut p = folder.play(&ring, folder.song("1.wav", 8), vec![]);
+    listen(&p, Duration::from_millis(1_000));
+    p.hold(true);
+    listen(&p, Duration::from_millis(500));
+    let ids = threads();
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    let before = sleeps(&ids);
+    thread::sleep(Duration::from_secs(4));
+    for ((name, _), (now, then)) in ids.iter().zip(sleeps(&ids).into_iter().zip(before)) {
+        assert!(now - then <= 8, "{name} woke {} times in 4 s", now - then);
+    }
+    p.stop(2);
+    p.shutdown(3).unwrap();
+}
