@@ -328,6 +328,7 @@ pub(crate) fn run() -> Result<(), String> {
         dirty: DirtyState {
             render: true,
             persistence: false,
+            position: false,
         },
         root: root.clone(),
         radio_favorites: reborn_platform::radio::load_favorites(&root.join("state/radio.json")),
@@ -1432,7 +1433,7 @@ impl MainLoop {
                             continue;
                         }
                         if generation == rt.model.generation && ms != rt.model.position_ms {
-                            rt.dirty.mark_persistence();
+                            rt.dirty.mark_position();
                             if ms / 1000 != rt.model.position_ms / 1000
                                 && rt.model.screen == Screen::NowPlaying
                                 && !rt.model.screen_off
@@ -2234,6 +2235,9 @@ impl MainLoop {
             rt.checkpoint();
             self.checkpoint = Instant::now();
         } else if self.checkpoint.elapsed() > CHECKPOINT_EVERY {
+            if rt.dirty.position_due() {
+                rt.checkpoint_position();
+            }
             self.checkpoint = Instant::now();
         }
     }
