@@ -125,16 +125,14 @@ pub fn sleep_retry_seconds(refusals: u32) -> u64 {
 }
 
 /// The refusals in a row after one more answer. One after the preparation was counted when Reborn
-/// was restored. A charger, music or a running task ends by itself: the next try stays a minute away.
+/// was restored. A charger or music ends by itself: the next try stays a minute away. A task does too,
+/// unless its owner is gone ("busy" for good): those tries wait up to four minutes.
 pub fn refusals_after(refusals: u32, prepared: bool, problem: Option<SleepProblem>) -> u32 {
-    let passing = matches!(
-        problem,
-        Some(SleepProblem::ChargerActive | SleepProblem::PlaybackActive | SleepProblem::Busy)
-    );
-    if prepared || passing {
-        refusals
-    } else {
-        refusals.saturating_add(1)
+    match problem {
+        _ if prepared => refusals,
+        Some(SleepProblem::ChargerActive | SleepProblem::PlaybackActive) => refusals,
+        Some(SleepProblem::Busy) => refusals.max(refusals.saturating_add(1).min(2)),
+        _ => refusals.saturating_add(1),
     }
 }
 
@@ -757,7 +755,11 @@ mod tests {
             waits.push(sleep_retry_seconds(refusals));
         }
         assert_eq!(waits, [120, 240, 480, 960, 1800, 1800, 1800]);
-        for passing in [ChargerActive, PlaybackActive, Busy] {
+        assert_eq!(
+            [0, 1, 2, 5].map(|n| refusals_after(n, false, Some(Busy))),
+            [1, 2, 2, 5]
+        );
+        for passing in [ChargerActive, PlaybackActive] {
             assert_eq!(refusals_after(0, false, Some(passing)), 0, "{passing:?}");
         }
         assert_eq!(refusals_after(3, true, Some(Other)), 3, "already counted");
