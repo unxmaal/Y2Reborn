@@ -509,6 +509,8 @@ fn transport_epoch_state(
 struct DirtyState {
     render: bool,
     persistence: bool,
+    /// Only the song's position moved: saved without the rest of the session.
+    position: bool,
 }
 
 impl DirtyState {
@@ -518,6 +520,10 @@ impl DirtyState {
 
     fn mark_persistence(&mut self) {
         self.persistence = true;
+    }
+
+    fn mark_position(&mut self) {
+        self.position = true;
     }
 
     fn mark_both(&mut self) {
@@ -531,6 +537,7 @@ impl DirtyState {
 
     fn checkpoint_succeeded(&mut self) {
         self.persistence = false;
+        self.position = false;
     }
 
     fn checkpoint_failed(&mut self) {
@@ -539,6 +546,10 @@ impl DirtyState {
 
     fn checkpoint_due(&self) -> bool {
         self.persistence
+    }
+
+    fn position_due(&self) -> bool {
+        self.position && !self.persistence
     }
 }
 

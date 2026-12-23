@@ -24,6 +24,20 @@ impl Runtime {
             self.dirty.checkpoint_succeeded();
         }
     }
+    /// Playback moved on and nothing else changed: save the position alone. Without a session to
+    /// put it beside, the session.
+    pub(crate) fn checkpoint_position(&mut self) {
+        self.save_book();
+        self.write_shelf();
+        if self.playback.has_pending_start() || self.pending_reconfiguration.is_some() {
+            return;
+        }
+        let session = self.root.join("state/session.json");
+        match self.model.checkpoint_position(&session) {
+            Ok(()) => self.dirty.position = false,
+            Err(_) => self.checkpoint(),
+        }
+    }
     pub(crate) fn load(&mut self) -> Result<(), String> {
         if self.wait_for_lost_peer() {
             return Ok(());
