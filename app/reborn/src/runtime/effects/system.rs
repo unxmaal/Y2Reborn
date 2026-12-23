@@ -164,7 +164,11 @@ impl Runtime {
     /// `Effect::ClearCache`.
     pub(crate) fn on_clear_cache(&mut self) -> Result<(), String> {
         let removed = clear_cache(&self.root.join("cache"));
+        if let Some(logos) = &mut self.radio_logos {
+            logos.forget_failures();
+        }
         self.art = false;
+        self.radio_art_pending = None;
         self.dirty.mark_render();
         self.ui.flash(if removed.is_ok() {
             "Cache cleared"
