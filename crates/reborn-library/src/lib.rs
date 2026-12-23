@@ -90,6 +90,8 @@ pub struct Filter {
     pub limit: usize,
 }
 enum DbCommand {
+    /// The scan with this token is over, finished or not.
+    EndScan(i64),
     Sources(Vec<Source>),
     List(Filter, SyncSender<Result<Vec<Track>, String>>),
     Catalog(SyncSender<Result<Vec<Track>, String>>),
@@ -1043,8 +1045,15 @@ impl Database {
                             if r.is_ok() {
                                 active_scan = Some((source, generation));
                             }
-                            let _ = reply.try_send(r.clone().map(|()| generation));
+                            // Nobody waits any more: no scan will follow.
+                            if reply.try_send(r.clone().map(|()| generation)).is_err() {
+                                active_scan = None;
+                            }
                             r
+                        }
+                        DbCommand::EndScan(token) => {
+                            active_scan.take_if(|(_, active)| *active == token);
+                            Ok(())
                         }
                         DbCommand::Probe(source, token, files, reuse, reply) => {
                             let r = if active_scan.as_ref() == Some(&(source.clone(), token)) {
@@ -1903,6 +1912,16 @@ enum Entry {
     Known(String),
     Read(fs::DirEntry),
 }
+/// A scan left early must not stay open in the database worker: an open scan refuses sleep.
+struct OpenScan<'a> {
+    db: &'a Database,
+    token: i64,
+}
+impl Drop for OpenScan<'_> {
+    fn drop(&mut self) {
+        let _ = self.db.tx.send(DbCommand::EndScan(self.token));
+    }
+}
 #[allow(clippy::too_many_arguments)]
 fn scan_sources(
     db: &Database,
@@ -1973,6 +1992,7 @@ fn scan_sources(
         };
         stats.quick |= !walk.known.is_empty();
         let seen = db.begin_scan(source.id.clone())?;
+        let _open = OpenScan { db, token: seen };
         let mut unreadable_in = HashMap::new();
         let mut batch_items = Vec::with_capacity(64);
         let mut complete = true;
@@ -3319,6 +3339,41 @@ mod scan_safety_tests {
         let (db, log) = database(root);
         seed(&db, &source, &path);
         (db, log, source, path)
+    }
+
+    #[test]
+    fn a_scan_that_ends_early_lets_the_player_sleep() {
+        let run = |name: &str, prepare: &dyn Fn(&Database, &Path), stop: bool| {
+            let root = root(name);
+            let (db, log, source, _) = seed_changed_audio(&root);
+            prepare(&db, &root);
+            let result =
+                scan_sources_with_identity(&db, &[source], &log, &AtomicBool::new(stop), |_| true);
+            let sleep = db.prepare_sleep(Duration::from_secs(2));
+            db.stop();
+            (result.map(|stats| stats.complete), sleep)
+        };
+        let failing = |db: &Database, _: &Path| {
+            db.execute_test_sql("CREATE TRIGGER full BEFORE INSERT ON tracks WHEN NEW.path LIKE '%changed.flac' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END;".into())
+                .unwrap()
+        };
+        let (scan, sleep) = run("sleep-after-full", &failing, false);
+        assert!(scan.unwrap_err().contains("full"));
+        assert_eq!(sleep, Ok(()));
+        let (scan, sleep) = run("sleep-after-cancel", &|_, _| (), true);
+        assert_eq!(scan, Err("scan cancelled".into()));
+        assert_eq!(sleep, Ok(()));
+    }
+
+    #[test]
+    fn an_abandoned_scan_start_lets_the_player_sleep() {
+        let root = root("sleep-after-abandoned-start");
+        let (db, _log) = database(&root);
+        let (tx, rx) = sync_channel(1);
+        drop(rx);
+        db.tx.send(DbCommand::Begin("internal".into(), tx)).unwrap();
+        assert_eq!(db.prepare_sleep(Duration::from_secs(2)), Ok(()));
+        db.stop();
     }
 
     #[test]
