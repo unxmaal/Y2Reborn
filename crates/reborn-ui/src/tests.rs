@@ -3697,6 +3697,7 @@ fn sleep_and_screen_off_are_distinct_product_actions_with_recoverable_refusal() 
     for (problem, wording) in [
         (SleepProblem::QualificationPending, "turned off the screen"),
         (SleepProblem::ChargerActive, "charger disconnected"),
+        (SleepProblem::RecoveryRequired, "until the next update"),
         (SleepProblem::PlaybackActive, "Pause music"),
     ] {
         m.platform.snapshot.sleep.problem = Some(problem);

@@ -105,6 +105,16 @@ impl Shared {
     }
 }
 
+/// How long to hold a picture that is `early_ms` early. Paused, only a move (which wakes the
+/// reader) makes it due.
+fn hold(early_ms: i64, playing: bool) -> Duration {
+    if playing {
+        Duration::from_millis(early_ms.clamp(0, 50) as u64)
+    } else {
+        Duration::from_secs(1)
+    }
+}
+
 struct Link {
     shared: Mutex<Shared>,
     changed: Condvar,
@@ -248,11 +258,10 @@ impl Reader {
         self.hardware |= picture.hardware;
         let pts = picture.pts_ms;
         let shown_late = loop {
-            let (stop, clock, playing, moves) = {
-                let s = self.link.lock();
-                (s.stop, s.clock(), s.playing, s.moves)
-            };
-            if stop {
+            // Held until the wait below, so that a move in between is not missed.
+            let s = self.link.lock();
+            let (clock, playing, moves) = (s.clock(), s.playing, s.moves);
+            if s.stop {
                 return Ok(false);
             }
             let late = lateness(clock, pts);
@@ -260,6 +269,7 @@ impl Reader {
             // (Y2Reborn #129: back again while catching up) is followed, or the picture held still
             // until the sound came back to it.
             if follow_move(late, self.catching_up, moves != self.seeked_for) {
+                drop(s);
                 // The sound was moved: go on from the key picture before it.
                 self.video.seek(clock.max(0) as u64)?;
                 self.catching_up = true;
@@ -275,9 +285,7 @@ impl Reader {
                 break late;
             }
             // Early: hold it until the sound is there (or the position changes).
-            let wait = Duration::from_millis((-late).min(50) as u64);
-            let s = self.link.lock();
-            drop(self.link.changed.wait_timeout(s, wait));
+            drop(self.link.changed.wait_timeout(s, hold(-late, playing)));
         };
         self.catching_up = false;
         self.video.hurry(false);
@@ -586,6 +594,17 @@ impl Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_paused_picture_waits_for_a_move_that_play_and_pause_are() {
+        assert_eq!(hold(20, true), Duration::from_millis(20));
+        assert_eq!(hold(400, true), Duration::from_millis(50));
+        assert_eq!(hold(20, false), Duration::from_secs(1));
+        let (mut s, now) = (Shared::default(), Instant::now());
+        assert!(s.report(0, true, now), "play wakes the reader");
+        assert!(s.report(0, false, now), "and so does pause");
+        assert!(!s.report(0, false, now));
+    }
 
     #[test]
     fn the_clock_runs_with_the_sound_and_stands_with_it() {

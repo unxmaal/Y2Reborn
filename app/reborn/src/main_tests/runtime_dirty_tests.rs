@@ -49,13 +49,28 @@ fn bluetooth_loss_notice_can_be_saved_and_still_rendered() {
 #[test]
 fn rendered_position_change_remains_due_for_bounded_checkpoint() {
     let mut dirty = DirtyState::default();
-    dirty.mark_persistence(); // Position events are saved on the 15-second cadence.
+    dirty.mark_position(); // Position events are saved on the 15-second cadence.
     dirty.mark_render();
     dirty.rendered();
 
+    assert!(dirty.position_due());
+    assert!(!dirty.checkpoint_due(), "the session itself did not change");
+    dirty.checkpoint_succeeded();
+    assert!(!dirty.position_due());
+}
+
+#[test]
+fn a_changed_session_is_saved_whole_with_its_position() {
+    let mut dirty = DirtyState::default();
+    dirty.mark_position();
+    dirty.mark_persistence(); // The next song.
+
+    assert!(dirty.checkpoint_due());
+    assert!(!dirty.position_due());
+    dirty.checkpoint_failed();
     assert!(dirty.checkpoint_due());
     dirty.checkpoint_succeeded();
-    assert!(!dirty.checkpoint_due());
+    assert!(!dirty.checkpoint_due() && !dirty.position_due());
 }
 
 #[test]

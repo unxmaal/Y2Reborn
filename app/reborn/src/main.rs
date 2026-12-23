@@ -413,6 +413,10 @@ struct Runtime {
     sleep_attempt: Option<Instant>,
     /// Sleeps refused in a row after preparation; spaces automatic tries.
     sleep_refusals: u32,
+    /// The last try got as far as Reborn's preparation.
+    sleep_try_prepared: bool,
+    /// The listener was told that the player cannot sleep (once a run).
+    sleep_block_told: bool,
     /// The platform refused the last sleep because a charger or computer is
     /// connected: automatic sleep waits until the battery shows no cable.
     sleep_refused_for_charger: bool,
@@ -509,6 +513,8 @@ fn transport_epoch_state(
 struct DirtyState {
     render: bool,
     persistence: bool,
+    /// Only the song's position moved: saved without the rest of the session.
+    position: bool,
 }
 
 impl DirtyState {
@@ -518,6 +524,10 @@ impl DirtyState {
 
     fn mark_persistence(&mut self) {
         self.persistence = true;
+    }
+
+    fn mark_position(&mut self) {
+        self.position = true;
     }
 
     fn mark_both(&mut self) {
@@ -531,6 +541,7 @@ impl DirtyState {
 
     fn checkpoint_succeeded(&mut self) {
         self.persistence = false;
+        self.position = false;
     }
 
     fn checkpoint_failed(&mut self) {
@@ -539,6 +550,10 @@ impl DirtyState {
 
     fn checkpoint_due(&self) -> bool {
         self.persistence
+    }
+
+    fn position_due(&self) -> bool {
+        self.position && !self.persistence
     }
 }
 

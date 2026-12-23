@@ -211,6 +211,8 @@ enum SinkCommand {
     Switch(SyncSender<Option<SinkSpec>>),
     /// A wheel click is waiting (it wakes a thread with no sink).
     Click,
+    /// A held pause ended.
+    Resume,
 }
 enum Stream {
     Pcm {
@@ -233,6 +235,23 @@ enum Stream {
         generation: u64,
     },
 }
+/// The newest position heard, as (generation, ms). Every write to the output replaces it; the main
+/// loop takes it. In the event queue these filled the 64 places within a stalled second, and the
+/// audio thread then waited to report a song change while the output ran dry.
+type Heard = Arc<Mutex<Option<(u64, u64)>>>;
+/// What the decoder looks at while its queue is full: the generation wanted, and a held pause.
+#[derive(Clone)]
+pub(crate) struct Wanted {
+    epoch: Arc<AtomicU64>,
+    hold: Arc<AtomicBool>,
+}
+impl std::ops::Deref for Wanted {
+    type Target = AtomicU64;
+    fn deref(&self) -> &AtomicU64 {
+        &self.epoch
+    }
+}
+
 pub struct Playback {
     decode: SyncSender<DecodeCommand>,
     /// The decoder thread: woken after every epoch change and command, so its wait on a full
@@ -240,6 +259,7 @@ pub struct Playback {
     decoder: thread::Thread,
     sink: SyncSender<SinkCommand>,
     pub events: Receiver<PlaybackEvent>,
+    position: Heard,
     #[cfg(test)]
     event_sender: SyncSender<PlaybackEvent>,
     epoch: Arc<AtomicU64>,
@@ -310,6 +330,8 @@ impl Playback {
         let (st, sr) = sync_channel::<SinkCommand>(8);
         let (pt, pr) = sync_channel::<Stream>(8);
         let (et, er) = sync_channel(64);
+        let position = Heard::default();
+        let sink_position = position.clone();
         #[cfg(test)]
         let event_sender = et.clone();
         let epoch = Arc::new(AtomicU64::new(0));
@@ -335,7 +357,10 @@ impl Playback {
             "gapless":{"enabled":true,"preopened":false},
             "crossfade":{"enabled":false,"duration_ms":0}
         })));
-        let de = epoch.clone();
+        let de = Wanted {
+            epoch: epoch.clone(),
+            hold: hold.clone(),
+        };
         let se = epoch.clone();
         // The playing job's speed × 1000 (an audiobook's tempo): output time
         // is source time divided by it, so positions scale back by it.
@@ -374,6 +399,7 @@ impl Playback {
             sr,
             pr,
             et,
+            position: sink_position,
             se,
             ab,
             sink_tempo,
@@ -395,6 +421,7 @@ impl Playback {
             decoder,
             sink: st,
             events: er,
+            position,
             #[cfg(test)]
             event_sender,
             epoch,
@@ -411,6 +438,19 @@ impl Playback {
             observer: state_observer,
             levels,
         })
+    }
+    /// What happened since the last call, then the position now. The position is taken before the
+    /// queue is read, so one taken in the same call as a song change may be the old song's: it is
+    /// dropped, and the next call has the new song's.
+    pub fn take_events(&self) -> Vec<PlaybackEvent> {
+        let heard = self.position.lock().ok().and_then(|mut p| p.take());
+        let mut events: Vec<_> = self.events.try_iter().collect();
+        let changed =
+            |e: &PlaybackEvent| matches!(e, PlaybackEvent::Core(Event::TrackBoundary { .. }));
+        if let Some((generation, ms)) = heard.filter(|_| !events.iter().any(changed)) {
+            events.push(PlaybackEvent::Core(Event::Position { generation, ms }));
+        }
+        events
     }
     /// The music's loudness as heard now (none while nothing plays).
     pub fn heard(&self) -> Option<reborn_ui::Levels> {
@@ -546,7 +586,11 @@ impl Playback {
     }
     /// Pause in place (true) or continue (false) the playback that runs.
     pub fn hold(&self, on: bool) {
-        self.hold.store(on, Ordering::Release);
+        if self.hold.swap(on, Ordering::AcqRel) && !on {
+            self.wake_decoder();
+            // A full command queue wakes the sink thread as well.
+            let _ = self.sink.try_send(SinkCommand::Resume);
+        }
     }
     /// A pause is held in place; any stop or new start ends it.
     pub fn is_held(&self) -> bool {
@@ -719,6 +763,8 @@ impl Playback {
 
 #[cfg(test)]
 mod dac_volume_tests;
+#[cfg(test)]
+mod gauntlet_tests;
 #[cfg(test)]
 mod stream_continuity_tests;
 #[cfg(test)]

@@ -754,7 +754,10 @@ fn partial_window_recovery_is_chunked_under_sink_write_limit() {
     let log = Observer::new(&root).unwrap();
     let (tx, rx) = sync_channel(4);
     let buffered = AtomicU64::new(0);
-    let epoch = AtomicU64::new(9);
+    let epoch = Wanted {
+        epoch: Arc::new(AtomicU64::new(9)),
+        hold: Default::default(),
+    };
     let frames = MAX_SINK_WRITE_BYTES / 8 + 11;
     let input = indexed_pcm(0, frames, 1000);
     let input_samples = indexed_samples(&input);
@@ -830,13 +833,17 @@ fn a_full_queue_wait_of_a_whole_block_ends_when_the_decoder_is_woken() {
     let (tx, _rx) = sync_channel::<Stream>(1);
     let buffered = AtomicU64::new(0);
     let epoch = Arc::new(AtomicU64::new(3));
+    let wanted = Wanted {
+        epoch: epoch.clone(),
+        hold: Default::default(),
+    };
     let root = std::env::temp_dir().join(format!("reborn-poll-wake-{}", std::process::id()));
     let log = Observer::new(&root).unwrap();
     let pcm = || Stream::Pcm {
         generation: 3,
         block: indexed_pcm(0, 4096, 44_100),
     };
-    send_stream_item(&tx, &buffered, &epoch, 3, pcm(), 4096, &log).unwrap();
+    send_stream_item(&tx, &buffered, &wanted, 3, pcm(), 4096, &log).unwrap();
     let me = thread::current();
     let canceller = {
         let epoch = epoch.clone();
@@ -847,7 +854,7 @@ fn a_full_queue_wait_of_a_whole_block_ends_when_the_decoder_is_woken() {
         })
     };
     let started = Instant::now();
-    send_stream_item(&tx, &buffered, &epoch, 3, pcm(), 4096, &log).unwrap();
+    send_stream_item(&tx, &buffered, &wanted, 3, pcm(), 4096, &log).unwrap();
     let waited = started.elapsed();
     canceller.join().unwrap();
     // The 92 ms wait ends with the wake, not at its end.
@@ -862,6 +869,10 @@ fn full_queue_send_still_cancels_with_the_epoch() {
     let (tx, _rx) = sync_channel::<Stream>(1);
     let buffered = AtomicU64::new(0);
     let epoch = Arc::new(AtomicU64::new(3));
+    let wanted = Wanted {
+        epoch: epoch.clone(),
+        hold: Default::default(),
+    };
     let root = std::env::temp_dir().join(format!("reborn-poll-cancel-{}", std::process::id()));
     let log = Observer::new(&root).unwrap();
     let pcm = |frames: usize| Stream::Pcm {
@@ -869,7 +880,7 @@ fn full_queue_send_still_cancels_with_the_epoch() {
         block: indexed_pcm(0, frames, 44_100),
     };
     // Fill the one slot so the next send has to wait for room.
-    send_stream_item(&tx, &buffered, &epoch, 3, pcm(1152), 1152, &log).unwrap();
+    send_stream_item(&tx, &buffered, &wanted, 3, pcm(1152), 1152, &log).unwrap();
     let canceller = {
         let epoch = epoch.clone();
         thread::spawn(move || {
@@ -878,7 +889,7 @@ fn full_queue_send_still_cancels_with_the_epoch() {
         })
     };
     let started = Instant::now();
-    send_stream_item(&tx, &buffered, &epoch, 3, pcm(1152), 1152, &log).unwrap();
+    send_stream_item(&tx, &buffered, &wanted, 3, pcm(1152), 1152, &log).unwrap();
     let waited = started.elapsed();
     canceller.join().unwrap();
     assert!(
@@ -964,6 +975,7 @@ fn stop_send_deadline_covers_a_full_command_queue() {
         decoder: thread::current(),
         sink,
         events,
+        position: Default::default(),
         #[cfg(test)]
         event_sender,
         epoch: Arc::new(AtomicU64::new(0)),
@@ -1003,6 +1015,7 @@ fn stop_with_unavailable_worker_fails_without_blocking() {
         decoder: thread::current(),
         sink,
         events,
+        position: Default::default(),
         #[cfg(test)]
         event_sender,
         epoch: Arc::new(AtomicU64::new(0)),

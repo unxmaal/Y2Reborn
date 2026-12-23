@@ -3,12 +3,23 @@ use crate::*;
 mod render;
 mod track_art;
 use std::ops::ControlFlow;
+use std::sync::mpsc::TryRecvError;
 
 fn chapter_reader(headless: bool) -> Option<books::ChapterReader> {
     if headless {
         None
     } else {
         books::ChapterReader::spawn().ok()
+    }
+}
+
+/// The library's answer, if there is one. A reader that ended without answering is an error: waited
+/// for, it would hold sleep off for good.
+fn catalog_answer<T>(rx: &Receiver<Result<T, String>>) -> Option<Result<T, String>> {
+    match rx.try_recv() {
+        Ok(answer) => Some(answer),
+        Err(TryRecvError::Empty) => None,
+        Err(TryRecvError::Disconnected) => Some(Err("the library did not answer".into())),
     }
 }
 
@@ -328,6 +339,7 @@ pub(crate) fn run() -> Result<(), String> {
         dirty: DirtyState {
             render: true,
             persistence: false,
+            position: false,
         },
         root: root.clone(),
         radio_favorites: reborn_platform::radio::load_favorites(&root.join("state/radio.json")),
@@ -376,6 +388,8 @@ pub(crate) fn run() -> Result<(), String> {
         dark_since: None,
         sleep_attempt: None,
         sleep_refusals: 0,
+        sleep_try_prepared: false,
+        sleep_block_told: false,
         sleep_refused_for_charger: false,
         sleep_requested_at: None,
         headset_paused: None,
@@ -1407,7 +1421,7 @@ impl MainLoop {
     /// What the playback worker reports.
     fn playback_events(&mut self, rt: &mut Runtime) {
         rt.expire_held_art(Instant::now());
-        while let Ok(e) = rt.playback.events.try_recv() {
+        for e in rt.playback.take_events() {
             match e {
                 playback::PlaybackEvent::Artwork {
                     generation,
@@ -1432,7 +1446,7 @@ impl MainLoop {
                             continue;
                         }
                         if generation == rt.model.generation && ms != rt.model.position_ms {
-                            rt.dirty.mark_persistence();
+                            rt.dirty.mark_position();
                             if ms / 1000 != rt.model.position_ms / 1000
                                 && rt.model.screen == Screen::NowPlaying
                                 && !rt.model.screen_off
@@ -1557,7 +1571,7 @@ impl MainLoop {
     /// Library query results.
     fn query_results(&mut self, rt: &mut Runtime) {
         if let Some(rx) = &rt.query {
-            if let Ok(value) = rx.try_recv() {
+            if let Some(value) = catalog_answer(rx) {
                 match value {
                     Ok(t) => {
                         if matches!(
@@ -2234,6 +2248,9 @@ impl MainLoop {
             rt.checkpoint();
             self.checkpoint = Instant::now();
         } else if self.checkpoint.elapsed() > CHECKPOINT_EVERY {
+            if rt.dirty.position_due() {
+                rt.checkpoint_position();
+            }
             self.checkpoint = Instant::now();
         }
     }
@@ -2358,5 +2375,20 @@ impl MainLoop {
                 event["pending_frame"] = json!(false);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_library_reader_that_ended_without_answering_is_not_waited_for() {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Result<u8, String>>(1);
+        assert_eq!(catalog_answer(&rx), None, "still reading");
+        tx.send(Ok(7)).unwrap();
+        assert_eq!(catalog_answer(&rx), Some(Ok(7)));
+        drop(tx);
+        assert!(matches!(catalog_answer(&rx), Some(Err(_))));
     }
 }

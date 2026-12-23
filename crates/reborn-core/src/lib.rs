@@ -2107,7 +2107,43 @@ impl AppModel {
         m.settings.balance = m.settings.balance.clamp(-MAX_BALANCE, MAX_BALANCE);
         m.settings.sanitize_eq();
         m.settings.brightness = m.settings.brightness.clamp(BRIGHTNESS_MIN, 100);
+        if let Some(ms) = m.saved_position(path) {
+            m.position_ms = ms;
+        }
         Ok(m)
+    }
+    /// The position saved after the session at `path`, for the song it is on.
+    fn saved_position(&self, path: &Path) -> Option<u64> {
+        let bytes = fs::read(position_path(path)).ok()?;
+        let saved: SavedPosition = serde_json::from_slice(&bytes).ok()?;
+        (saved.session == session_stamp(path).ok()?
+            && saved.queue_position == self.queue_position
+            && Some(saved.track_id) == self.current().map(|t| t.id))
+        .then_some(saved.ms)
+    }
+    /// Save only where the song is, beside the session at `path`, which stays as it is: the whole
+    /// session with a long queue is half a megabyte. A cut write is no valid file, and a session
+    /// written later has another stamp; both leave the session's own position.
+    pub fn checkpoint_position(&self, path: &Path) -> io::Result<()> {
+        use std::{io::Write, os::unix::fs::OpenOptionsExt};
+        let track = self
+            .current()
+            .ok_or_else(|| io::Error::other("no current song"))?;
+        let text = serde_json::to_string(&SavedPosition {
+            session: session_stamp(path)?,
+            queue_position: self.queue_position,
+            track_id: track.id,
+            ms: self.position_ms,
+        })?;
+        // One size, written in place: no new file, no rename, one flush.
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .open(position_path(path))?;
+        file.write_all(format!("{text:<width$}\n", width = POSITION_BYTES - 1).as_bytes())?;
+        file.sync_data()
     }
     pub fn checkpoint(&self, path: &Path) -> io::Result<()> {
         #[derive(Serialize)]
@@ -2124,6 +2160,27 @@ impl AppModel {
         }
         atomic_write(path, &bytes)
     }
+}
+/// The song's position, saved more often than the session it belongs to.
+#[derive(Serialize, Deserialize)]
+struct SavedPosition {
+    session: SessionStamp,
+    queue_position: usize,
+    track_id: i64,
+    ms: u64,
+}
+/// Longer than any `SavedPosition` as text, and well inside one disk block.
+const POSITION_BYTES: usize = 256;
+
+/// Which writing of the session file this is: inode, size, and time in seconds and nanoseconds.
+type SessionStamp = (u64, u64, i64, i64);
+fn session_stamp(path: &Path) -> io::Result<SessionStamp> {
+    use std::os::unix::fs::MetadataExt;
+    let m = fs::metadata(path)?;
+    Ok((m.ino(), m.size(), m.mtime(), m.mtime_nsec()))
+}
+fn position_path(session: &Path) -> std::path::PathBuf {
+    session.with_file_name("position.json")
 }
 /// Replace a file so a power cut leaves the old or the new one: a hidden
 /// temporary next to it (`.name.reborn-new`, one per file, never shown over
@@ -2694,5 +2751,107 @@ mod queue_window_tests {
         assert_eq!(restored.queue.len(), MAX_QUEUE);
         assert_eq!(restored.current().unwrap().id, 6_000);
         assert_eq!(restored.queue_entry_ids.len(), MAX_QUEUE);
+    }
+}
+
+#[cfg(test)]
+mod saved_position_tests {
+    use super::*;
+
+    struct Folder(std::path::PathBuf);
+    impl Folder {
+        fn new(name: &str) -> Self {
+            let root = std::env::temp_dir().join(format!("reborn-{name}-{}", std::process::id()));
+            fs::create_dir_all(&root).unwrap();
+            Self(root)
+        }
+        fn session(&self) -> std::path::PathBuf {
+            self.0.join("session.json")
+        }
+        fn position(&self) -> std::path::PathBuf {
+            self.0.join("position.json")
+        }
+    }
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    fn playing(songs: i64) -> AppModel {
+        let queue: Vec<_> = (1..=songs)
+            .map(|id| Track {
+                id,
+                title: format!("Song {id}"),
+                path: format!("/data/music/{id}.flac").into(),
+                ..Default::default()
+            })
+            .collect();
+        AppModel {
+            queue_entry_ids: (1..=songs as u64).map(QueueEntryId).collect(),
+            queue,
+            position_ms: 1_000,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_position_is_saved_without_touching_a_long_session() {
+        let folder = Folder::new("position-small");
+        let mut m = playing(5_000);
+        m.checkpoint(&folder.session()).unwrap();
+        let before = session_stamp(&folder.session()).unwrap();
+        for ms in [16_000, 31_000, 46_000] {
+            m.position_ms = ms;
+            m.checkpoint_position(&folder.session()).unwrap();
+            assert_eq!(fs::metadata(folder.position()).unwrap().len(), 256);
+            let restored = AppModel::restore(&folder.session()).unwrap();
+            assert_eq!(restored.position_ms, ms);
+        }
+        assert_eq!(session_stamp(&folder.session()).unwrap(), before);
+    }
+
+    #[test]
+    fn a_later_session_wins_over_an_older_position() {
+        let folder = Folder::new("position-old");
+        let mut m = playing(3);
+        m.checkpoint(&folder.session()).unwrap();
+        m.position_ms = 200_000;
+        m.checkpoint_position(&folder.session()).unwrap();
+        m.position_ms = 5_000;
+        m.checkpoint(&folder.session()).unwrap();
+        let restored = AppModel::restore(&folder.session()).unwrap();
+        assert_eq!(restored.position_ms, 5_000);
+    }
+
+    #[test]
+    fn a_position_of_another_song_is_not_used() {
+        let folder = Folder::new("position-song");
+        let mut m = playing(3);
+        m.checkpoint(&folder.session()).unwrap();
+        (m.queue_position, m.position_ms) = (1, 90_000);
+        m.checkpoint_position(&folder.session()).unwrap();
+        let restored = AppModel::restore(&folder.session()).unwrap();
+        assert_eq!((restored.queue_position, restored.position_ms), (0, 1_000));
+    }
+
+    #[test]
+    fn a_position_cut_anywhere_leaves_the_session_as_saved() {
+        let folder = Folder::new("position-cut");
+        let mut m = playing(3);
+        m.checkpoint(&folder.session()).unwrap();
+        m.position_ms = 77_000;
+        m.checkpoint_position(&folder.session()).unwrap();
+        let whole = fs::read(folder.position()).unwrap();
+        for cut in 0..whole.len() {
+            // What a disk may hold after a cut: the start, then nothing or zeros.
+            let mut zeros = whole[..cut].to_vec();
+            fs::write(folder.position(), &zeros).unwrap();
+            let short = AppModel::restore(&folder.session()).unwrap().position_ms;
+            zeros.resize(whole.len(), 0);
+            fs::write(folder.position(), &zeros).unwrap();
+            let zeroed = AppModel::restore(&folder.session()).unwrap().position_ms;
+            assert!([1_000, 77_000].contains(&short), "{cut}: {short}");
+            assert!([1_000, 77_000].contains(&zeroed), "{cut}: {zeroed}");
+        }
     }
 }

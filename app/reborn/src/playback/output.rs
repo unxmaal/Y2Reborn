@@ -3,12 +3,16 @@ use super::click::{Click, CLICK_KEEP, LINGER};
 use super::*;
 use std::ops::ControlFlow;
 
+/// A held pause waits for a command this long: under the 10 s heartbeat of the thread.
+const HELD_WAIT: Duration = Duration::from_secs(5);
+
 /// What the thread owns and shares with `Playback`.
 pub(super) struct SinkWorker {
     pub(super) al: Observer,
     pub(super) sr: Receiver<SinkCommand>,
     pub(super) pr: Receiver<Stream>,
     pub(super) et: SyncSender<PlaybackEvent>,
+    pub(super) position: Heard,
     pub(super) se: Arc<AtomicU64>,
     pub(super) ab: Arc<AtomicU64>,
     pub(super) sink_tempo: Arc<AtomicU64>,
@@ -57,10 +61,21 @@ impl SinkWorker {
         self.al.heartbeat("audio", 10);
         // Without a PCM sink there is no audio deadline. Wait on the
         // command channel so Open/Stop/Shutdown still wake immediately;
-        // the timeout only maintains the worker heartbeat (and
-        // closes a kept sink on time).
-        let idle_command = if st.sink.is_none() {
-            match self.sr.recv_timeout(st.idle_wait()) {
+        // the timeout closes a kept sink on time and clears what a
+        // stopped stream left in the queue. With neither, only a command matters.
+        let wait = match st.sink {
+            None => Some(st.idle_wait()),
+            Some(_) if self.resting(st) => Some(HELD_WAIT),
+            Some(_) => None,
+        };
+        let idle_command = if st.idle() {
+            let _idle = self.al.idle("audio", 10);
+            match self.sr.recv() {
+                Ok(command) => Some(command),
+                Err(_) => return ControlFlow::Break(Pass::Exit),
+            }
+        } else if let Some(wait) = wait {
+            match self.sr.recv_timeout(wait) {
                 Ok(command) => Some(command),
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => return ControlFlow::Break(Pass::Exit),
@@ -212,7 +227,7 @@ impl SinkWorker {
                         let _ = reply.try_send(());
                     }
                 }
-                SinkCommand::Click => {}
+                SinkCommand::Click | SinkCommand::Resume => {}
                 SinkCommand::Switch(reply) => {
                     if let Some(k) = keep_sink(
                         st.sink.take(),
@@ -262,6 +277,12 @@ impl SinkWorker {
         }
     }
 
+    /// Held on a wired output with no click to play: nothing to do until a command. The end of the
+    /// hold, a stop, a new stream and the first click of a run all send one.
+    fn resting(&self, st: &Playing) -> bool {
+        st.held && st.wired() && st.clicking.is_none() && !self.sink_click.load(Ordering::Acquire)
+    }
+
     /// Paused in place: the device stays open and paused and nothing is written.
     fn hold(&mut self, st: &mut Playing) -> ControlFlow<Pass> {
         // Paused in place: keep the device open and paused, write
@@ -299,8 +320,10 @@ impl SinkWorker {
             // Held before a track change: a Bluetooth stream stays fed (no device pause there).
             self.bridge(st);
             self.click_while_held(st);
-            let pace = if st.clicking.is_some() { 10 } else { 20 };
-            thread::sleep(Duration::from_millis(pace));
+            if !self.resting(st) {
+                let pace = if st.clicking.is_some() { 10 } else { 20 };
+                thread::sleep(Duration::from_millis(pace));
+            }
             return ControlFlow::Break(Pass::Again);
         }
         if st.sink.is_none() {
@@ -322,7 +345,9 @@ impl SinkWorker {
             } else {
                 Duration::from_millis(10)
             };
-            match self.pr.recv_timeout(wait) {
+            let received = self.pr.recv_timeout(wait);
+            st.queue_empty = matches!(received, Err(RecvTimeoutError::Timeout));
+            match received {
                 Ok(Stream::Pcm {
                     generation: g,
                     mut block,
@@ -386,6 +411,10 @@ impl SinkWorker {
                             object.insert("gapless_transition_ms".into(), json!(transition_ms));
                             object.insert("state".into(), json!("buffering"));
                         }
+                    }
+                    // The old song's position must not follow the change.
+                    if let Ok(mut position) = self.position.lock() {
+                        *position = None;
                     }
                     emit(
                         &self.et,
@@ -466,10 +495,9 @@ impl SinkWorker {
                             self.sink_tempo.load(Ordering::Acquire),
                             block.rate,
                         );
-                        let _ = self.et.try_send(PlaybackEvent::Core(Event::Position {
-                            generation: st.generation,
-                            ms,
-                        }));
+                        if let Ok(mut position) = self.position.lock() {
+                            *position = Some((st.generation, ms));
+                        }
                     }
                     if *offset >= block.data.len() {
                         st.pending = None;
@@ -798,6 +826,8 @@ pub(super) struct Playing {
     kept: Option<KeptSink>,
     /// The stop (sink generation) whose clicks were forgotten.
     stop_seen: Option<u64>,
+    /// The last look at the queue found nothing.
+    queue_empty: bool,
     open_spec: Option<(SinkSpec, u64)>,
     held: bool,
     last_progress: Instant,
@@ -839,6 +869,7 @@ impl Playing {
             open_spec: None,
             kept: None,
             stop_seen: None,
+            queue_empty: false,
         }
     }
     /// Take the next block to write. The no-progress clock starts here, not at the last write:
@@ -871,6 +902,14 @@ impl Playing {
         } else {
             wait
         }
+    }
+    /// Nothing is open, kept, clicking or left over: only a command brings work.
+    fn idle(&self) -> bool {
+        self.sink.is_none()
+            && self.kept.is_none()
+            && self.clicking.is_none()
+            && self.pending.is_none()
+            && self.queue_empty
     }
     fn wired(&self) -> bool {
         (self.open_spec.as_ref()).is_some_and(|(spec, _)| matches!(spec.output, AudioOutput::Wired))

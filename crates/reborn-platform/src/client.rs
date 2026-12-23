@@ -1122,7 +1122,9 @@ fn sleep_state(product: &Product) -> SleepState {
         Some(SleepProblem::DifferentBoot)
     } else {
         reason.map(|s| {
-            if s.contains("qualification") {
+            if s.contains("recovery_required") {
+                SleepProblem::RecoveryRequired
+            } else if s.contains("qualification") {
                 SleepProblem::QualificationPending
             } else if s.contains("charger") {
                 SleepProblem::ChargerActive
@@ -2334,6 +2336,14 @@ mod feature_completion_tests {
         let kernel = json!({"schema":"org.y2linux.sleep/v1", "state":"refused",
             "reason":"kernel_suspend_refused"});
         assert_eq!(sleep(&kernel).problem, Some(SleepProblem::Other));
+        for reason in ["sleep_recovery_required", "refused_sleep_recovery_required"] {
+            let blocked = json!({"schema":"org.y2linux.sleep/v1", "state":"refused",
+                "reason":reason});
+            assert_eq!(
+                sleep(&blocked).problem,
+                Some(SleepProblem::RecoveryRequired)
+            );
+        }
     }
 
     #[test]

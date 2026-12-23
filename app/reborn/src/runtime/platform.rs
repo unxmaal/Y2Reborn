@@ -123,13 +123,19 @@ impl Runtime {
                             && state.problem
                                 == Some(reborn_core::platform::SleepProblem::ChargerActive);
                         if state.phase == reborn_core::platform::SleepPhase::SleepRefused {
+                            self.sleep_refusals = reborn_core::platform::refusals_after(
+                                self.sleep_refusals,
+                                self.sleep_try_prepared,
+                                state.problem,
+                            );
                             self.log.emit(
                                 Level::Info,
                                 "power",
                                 "sleep_refused",
                                 "Platform refused sleep",
                                 None,
-                                json!({"problem":format!("{:?}", state.problem)}),
+                                json!({"problem":format!("{:?}", state.problem),
+                                    "refusals":self.sleep_refusals}),
                             );
                         }
                         p.snapshot.sleep = state;

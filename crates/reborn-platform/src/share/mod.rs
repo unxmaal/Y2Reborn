@@ -70,6 +70,9 @@ struct Shared {
     wrong: Mutex<(u32, Option<Instant>)>,
     stop: AtomicBool,
     busy: AtomicUsize,
+    /// Requests of someone who entered the code: how many run now, and when the last one ended.
+    active: AtomicUsize,
+    used: Mutex<Instant>,
     changes: AtomicU64,
     received: AtomicU64,
     window: fn(bool) -> Result<(), String>,
@@ -120,6 +123,8 @@ impl Share {
             wrong: Mutex::new((0, None)),
             stop: AtomicBool::new(false),
             busy: AtomicUsize::new(0),
+            active: AtomicUsize::new(0),
+            used: Mutex::new(Instant::now()),
             changes: AtomicU64::new(0),
             received: AtomicU64::new(0),
             window,
@@ -149,6 +154,14 @@ impl Share {
     /// A transfer is running now.
     pub fn busy(&self) -> bool {
         self.shared.busy.load(Ordering::Relaxed) > 0
+    }
+    /// How long nobody has used it: zero during a request, counted from the start before the first.
+    pub fn quiet(&self) -> Duration {
+        if self.shared.active.load(Ordering::Relaxed) > 0 {
+            return Duration::ZERO;
+        }
+        let used = self.shared.used.lock().unwrap_or_else(|e| e.into_inner());
+        used.elapsed()
     }
 }
 
@@ -229,6 +242,7 @@ fn serve(stream: TcpStream, shared: &Shared) {
             "Enter the code shown on the player",
         );
     }
+    let _used = Used::new(shared);
     if let Err(error) = route(&mut input, &mut out, &request, shared) {
         http::drain(&mut input, request.length);
         let (status, message) = match error.kind() {
@@ -394,6 +408,20 @@ fn done(out: &mut TcpStream) -> io::Result<()> {
 }
 
 /// Counts a running transfer for the player's page.
+struct Used<'a>(&'a Shared);
+impl<'a> Used<'a> {
+    fn new(shared: &'a Shared) -> Self {
+        shared.active.fetch_add(1, Ordering::Relaxed);
+        Self(shared)
+    }
+}
+impl Drop for Used<'_> {
+    fn drop(&mut self) {
+        *self.0.used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+        self.0.active.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 struct Busy<'a>(&'a Shared);
 impl<'a> Busy<'a> {
     fn new(shared: &'a Shared) -> Self {
