@@ -21,7 +21,12 @@ const PLATFORM_LITERALS: [&str; 9] = [
 ];
 
 /// Justified exceptions outside the platform crate: (file, literal, reason).
-const ALLOWED: [(&str, &str, &str); 10] = [
+const ALLOWED: [(&str, &str, &str); 11] = [
+    (
+        "app/reborn/src/playback/gauntlet_tests.rs",
+        "\"/proc/",
+        "test-only count of how often the playback threads wake",
+    ),
     (
         "app/reborn/src/artwork.rs",
         "\"/proc/",
