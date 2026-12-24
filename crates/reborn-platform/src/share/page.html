@@ -101,6 +101,7 @@ input[type=file] { display:none; }
   // the one opened next and show its files there, Rename and Delete included (Y2Linux #152).
   let asked = 0;
   const waiting = [];
+  let refused = [];
 
   function size(bytes) {
     const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -253,9 +254,11 @@ input[type=file] { display:none; }
   // Uploads: one file after the other, each as the body of one request.
   function queue(files) {
     files.forEach(function (item) {
+      // Hidden files (.DS_Store) stay behind: the player refuses them.
+      if (item.name.split('/').some(function (part) { return part.charAt(0) === '.'; })) return;
       waiting.push({ file: item.file, root: root, target: place(item.name) });
     });
-    if (!uploading) next(0, waiting.length);
+    if (!uploading && waiting.length) { refused = []; next(0, waiting.length); }
   }
   function send(job, replace, progress) {
     return new Promise(function (resolve, reject) {
@@ -274,12 +277,22 @@ input[type=file] { display:none; }
       request.send(job.file);
     });
   }
+  // A big file is sent only once the player would take it: a refusal comes after the last byte.
+  function check(job) {
+    if (!(job.file.size > 16 * 1024 * 1024)) return Promise.resolve();
+    const query = new URLSearchParams({ root: job.root, path: job.target, size: job.file.size });
+    return fetch('/api/check?' + query, { method: 'POST', credentials: 'same-origin' }).then(function (answer) {
+      if (!answer.ok) return answer.text().then(function (text) { throw { status: answer.status, text: text }; });
+    }, function () { throw { status: 0, text: 'The connection was lost.' }; });
+  }
   function next(done, all) {
     const job = waiting.shift();
     if (!job) {
       uploading = false;
       $('queue').style.display = 'none';
-      note(done + (done === 1 ? ' file' : ' files') + ' uploaded.');
+      const more = refused.length > 3 ? ' and ' + (refused.length - 3) + ' more' : '';
+      note(done + (done === 1 ? ' file' : ' files') + ' uploaded.' +
+        (refused.length ? ' Not uploaded: ' + refused.slice(0, 3).join(', ') + more + '.' : ''), refused.length > 0);
       if (root) open(root, path);
       return;
     }
@@ -290,13 +303,19 @@ input[type=file] { display:none; }
     $('queue-count').textContent = (done + 1) + ' of ' + all;
     const bar = function (part) { $('queue-bar').style.width = Math.round(part * 100) + '%'; };
     bar(0);
-    send(job, false, bar).catch(function (problem) {
+    check(job).then(function () { return send(job, false, bar); }).catch(function (problem) {
       if (problem.status === 409 && confirm('"' + job.file.name + '" is already there. Replace it?')) return send(job, true, bar);
       if (problem.status === 409) return 'skipped';
       throw problem;
     }).then(function (result) {
       next(result === 'skipped' ? done : done + 1, all);
     }, function (problem) {
+      // Refused for what it is: the files after it can still go. No connection, code or space: none can.
+      if (problem.status === 403 || problem.status === 409 || problem.status === 500) {
+        refused.push('"' + job.file.name + '" (' + problem.text + ')');
+        next(done, all);
+        return;
+      }
       waiting.length = 0;
       uploading = false;
       $('queue').style.display = 'none';
@@ -356,7 +375,7 @@ input[type=file] { display:none; }
     const out = [];
     if (entries.length) {
       Promise.all(entries.map(function (entry) { return walk(entry, '', out); })).then(function () {
-        queue(out.filter(function (item) { return !item.name.split('/').some(function (part) { return part.charAt(0) === '.'; }); }));
+        queue(out);
       });
     } else {
       queue(Array.prototype.map.call(event.dataTransfer.files, function (file) { return { file: file, name: file.name }; }));

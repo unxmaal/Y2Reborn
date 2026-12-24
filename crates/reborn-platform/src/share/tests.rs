@@ -229,3 +229,5 @@ fn only_someone_with_the_code_counts_as_use() {
     assert!(share.quiet() < hour);
     fs::remove_dir_all(root).unwrap();
 }
+
+mod qa;
