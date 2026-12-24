@@ -4,6 +4,7 @@ pub use buttons::{NowPlayingWheel, ScreenOffButtons};
 pub mod books;
 pub mod buttons;
 pub mod clock;
+pub mod copies;
 mod countries;
 pub mod eq;
 pub mod fast_scroll;
@@ -2073,6 +2074,14 @@ impl AppModel {
         fs::File::open(path)?
             .take(SESSION_MAX_BYTES as u64 + 1)
             .read_to_end(&mut bytes)?;
+        let mut m = Self::read(&bytes)?;
+        if let Some(ms) = m.saved_position(path) {
+            m.position_ms = ms;
+        }
+        Ok(m)
+    }
+    /// The session in a file's `bytes`, ready to start with.
+    pub fn read(bytes: &[u8]) -> io::Result<Self> {
         if bytes.len() > SESSION_MAX_BYTES {
             return Err(io::Error::other("state too large"));
         }
@@ -2081,14 +2090,14 @@ impl AppModel {
             schema: u32,
             model: AppModel,
         }
-        let mut m = match serde_json::from_slice::<PersistedSession>(&bytes) {
+        let mut m = match serde_json::from_slice::<PersistedSession>(bytes) {
             Ok(session) => {
                 if session.schema > SESSION_SCHEMA_VERSION {
                     return Err(io::Error::other("state schema is newer than Reborn"));
                 }
                 session.model
             }
-            Err(_) => serde_json::from_slice::<Self>(&bytes)?,
+            Err(_) => serde_json::from_slice::<Self>(bytes)?,
         };
         let (wheel, dark) = (m.settings.now_playing_wheel, m.settings.screen_off_buttons);
         m.settings.buttons.migrate(wheel, dark);
@@ -2141,9 +2150,6 @@ impl AppModel {
         m.settings.balance = m.settings.balance.clamp(-MAX_BALANCE, MAX_BALANCE);
         m.settings.sanitize_eq();
         m.settings.brightness = m.settings.brightness.clamp(BRIGHTNESS_MIN, 100);
-        if let Some(ms) = m.saved_position(path) {
-            m.position_ms = ms;
-        }
         Ok(m)
     }
     /// The position saved after the session at `path`, for the song it is on.
@@ -2192,7 +2198,9 @@ impl AppModel {
         if bytes.len() > SESSION_MAX_BYTES {
             return Err(io::Error::other("state exceeds bounded write size"));
         }
-        atomic_write(path, &bytes)
+        copies::save(path, &bytes, |b| {
+            Self::read(b).ok().map(|m| !m.queue.is_empty())
+        })
     }
 }
 /// The song's position, saved more often than the session it belongs to.
@@ -2247,14 +2255,18 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// Set aside a saved file that cannot be read, so the next save does not replace it. Returns its
 /// new place; one kept before stays.
 pub fn keep_rejected(path: &Path) -> Option<PathBuf> {
+    let kept = rejected_name(path)?;
+    fs::rename(path, &kept).ok().map(|()| kept)
+}
+/// A free name for the unreadable file at `path`; none if there is no such file.
+fn rejected_name(path: &Path) -> Option<PathBuf> {
     let name = path.file_name().filter(|_| path.is_file())?;
     let seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    let kept = (seconds..)
+    (seconds..)
         .map(|n| path.with_file_name(format!("{}.rejected-{n}", name.to_string_lossy())))
-        .find(|kept| !kept.exists())?;
-    fs::rename(path, &kept).ok().map(|()| kept)
+        .find(|kept| !kept.exists())
 }
 /// How long before a song's crossfade starts the heavy class comes (the next
 /// decoder opens and fills ahead of it) and how long after a change it stays.

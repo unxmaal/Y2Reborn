@@ -6,7 +6,7 @@
 //! song's tags say. Each song keeps its play count and when it was last played, as a sequence
 //! number rather than a time (the clock may not be set). The record is keyed by the song's
 //! path, so a rescan or a rebuilt library keeps it. Pure logic: the player loads and saves it.
-use crate::{scrobble::MIN_TRACK_MS, Track};
+use crate::{copies, scrobble::MIN_TRACK_MS, Track};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -48,19 +48,16 @@ pub fn counts(track: &Track) -> bool {
 }
 
 impl PlayStats {
-    /// The record at `path`; none (or an unreadable one) starts empty.
+    /// The record at `path` or, if that is damaged, in its newest copy; else empty.
     pub fn load(path: &Path) -> Self {
-        std::fs::read(path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_else(|| {
-                crate::keep_rejected(path);
-                Self::default()
-            })
+        copies::load(path, Self::read).unwrap_or_default()
+    }
+    fn read(bytes: &[u8]) -> Option<Self> {
+        serde_json::from_slice(bytes).ok()
     }
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         let bytes = serde_json::to_vec(self).map_err(std::io::Error::other)?;
-        crate::atomic_write(path, &bytes)
+        copies::save(path, &bytes, |b| Self::read(b).map(|s| !s.songs.is_empty()))
     }
     pub fn generation(&self) -> u64 {
         self.generation

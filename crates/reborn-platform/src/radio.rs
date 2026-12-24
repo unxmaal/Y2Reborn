@@ -8,6 +8,7 @@
 //! with a back-off; the decoder only sees the stream end when the station is
 //! gone for good.
 
+use reborn_core::copies;
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd, FromRawFd, OwnedFd};
@@ -45,22 +46,12 @@ struct SavedStations {
 }
 
 pub fn load_favorites(path: &Path) -> Vec<Station> {
-    std::fs::read(path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<SavedStations>(&bytes).ok())
-        .filter(|saved| saved.schema == 1)
-        .map(|saved| {
-            saved
-                .favorites
-                .into_iter()
-                .filter(|s| http_url(&s.url))
-                .take(200)
-                .collect()
-        })
-        .unwrap_or_else(|| {
-            reborn_core::keep_rejected(path);
-            vec![]
-        })
+    copies::load(path, read_favorites).unwrap_or_default()
+}
+fn read_favorites(bytes: &[u8]) -> Option<Vec<Station>> {
+    let saved: SavedStations = serde_json::from_slice(bytes).ok()?;
+    let stations = saved.favorites.into_iter().filter(|s| http_url(&s.url));
+    (saved.schema == 1).then(|| stations.take(200).collect())
 }
 
 pub fn save_favorites(path: &Path, favorites: &[Station]) -> io::Result<()> {
@@ -69,7 +60,9 @@ pub fn save_favorites(path: &Path, favorites: &[Station]) -> io::Result<()> {
         favorites: favorites.to_vec(),
     })
     .map_err(io::Error::other)?;
-    reborn_core::atomic_write(path, &bytes)
+    copies::save(path, &bytes, |b| {
+        read_favorites(b).map(|stations| !stations.is_empty())
+    })
 }
 
 // ---------------------------------------------------------------- playlists
@@ -1291,13 +1284,24 @@ mod tests {
             ..Default::default()
         };
         save_favorites(&path, std::slice::from_ref(&station)).unwrap();
-        assert_eq!(load_favorites(&path), vec![station]);
+        assert_eq!(load_favorites(&path), vec![station.clone()]);
         std::fs::write(
             &path,
             r#"{"schema":1,"favorites":[{"name":"x","url":"file:///etc/passwd"}]}"#,
         )
         .unwrap();
         assert!(load_favorites(&path).is_empty());
+        for bad in [
+            "",
+            "not json",
+            r#"{"schema":1,"favorites":[{"na"#,
+            "\0\0\0",
+            "[]",
+        ] {
+            std::fs::write(&path, bad).unwrap();
+            assert_eq!(load_favorites(&path), vec![station.clone()], "{bad:?}");
+        }
+        copies::forget(&path);
         std::fs::write(&path, "not json").unwrap();
         assert!(load_favorites(&path).is_empty());
         assert!(

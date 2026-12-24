@@ -649,8 +649,13 @@ pub struct Progress {
 /// Every book's progress, by book key (`state/books.json`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Shelf {
-    #[serde(default)]
     pub books: std::collections::BTreeMap<String, Progress>,
+}
+impl Shelf {
+    /// The shelf in a file's `bytes`; JSON of another shape is none, not an empty one.
+    pub fn read(bytes: &[u8]) -> Option<Self> {
+        serde_json::from_slice(bytes).ok()
+    }
 }
 
 /// Rewind on resume: a little after a short pause, more after a long one.
