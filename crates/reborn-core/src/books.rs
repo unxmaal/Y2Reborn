@@ -85,7 +85,7 @@ pub fn disc_number(track: &Track) -> u32 {
 }
 
 /// `Disc 2`, `CD1`, `Part 3`, `Vol. 1`, `Side A` and the like.
-pub(crate) fn subdivision(name: &str) -> bool {
+pub fn subdivision(name: &str) -> bool {
     let folded = fold(name);
     let mut words = folded.split(' ');
     let (Some(word), rest) = (words.next(), words.collect::<Vec<_>>()) else {
@@ -666,12 +666,18 @@ impl Shelf {
         if let Some((key, p)) = self.books.get_key_value(&book.key) {
             return Some((key.as_str(), p));
         }
-        self.books.iter().find_map(|(key, p)| {
+        let own = |p: &Progress| book.parts.iter().any(|&i| tracks[i].path == p.part_path);
+        // Rips cut to equal lengths share names and sizes: only a file that is gone was renamed.
+        let renamed = |p: &Progress| {
             book.parts
                 .iter()
                 .any(|&i| tracks[i].filename == p.part_name && tracks[i].size == p.part_size)
-                .then_some((key.as_str(), p))
-        })
+                && !tracks.iter().any(|t| t.path == p.part_path)
+        };
+        let found = self.books.iter().find(|(_, p)| own(p));
+        found
+            .or_else(|| self.books.iter().find(|(_, p)| renamed(p)))
+            .map(|(key, p)| (key.as_str(), p))
     }
     /// Remember `book` at `part` (an index into its parts), `position_ms`.
     /// The first seconds of a book are not worth a place; a renamed book's
@@ -763,10 +769,10 @@ impl Shelf {
         let Some((_, p)) = self.find(book, tracks).filter(|(_, p)| !p.finished) else {
             return (0, 0);
         };
-        let Some(part) = book.parts.iter().position(|&i| {
-            tracks[i].path == p.part_path
-                || (tracks[i].filename == p.part_name && tracks[i].size == p.part_size)
-        }) else {
+        let at = |same: &dyn Fn(&Track) -> bool| book.parts.iter().position(|&i| same(&tracks[i]));
+        let part = at(&|t| t.path == p.part_path)
+            .or_else(|| at(&|t| t.filename == p.part_name && t.size == p.part_size));
+        let Some(part) = part else {
             return (0, 0);
         };
         let length = tracks[book.parts[part]].duration_ms;
@@ -1123,6 +1129,44 @@ mod tests {
         );
         shelf.forget(&renamed, &moved);
         assert!(shelf.books.is_empty());
+    }
+
+    /// Two books of a fixed-length rip: "01.mp3" has the same size in both.
+    fn same_sized(paths: [&str; 2]) -> Vec<Track> {
+        let mut tracks = paths.map(file).to_vec();
+        for t in &mut tracks {
+            t.size = 2_400_000;
+        }
+        tracks
+    }
+
+    #[test]
+    fn a_new_book_does_not_start_at_another_book_s_place() {
+        let tracks = same_sized(["/m/Audiobooks/A/01.mp3", "/m/Audiobooks/B/01.mp3"]);
+        let books = books(&tracks);
+        let mut shelf = Shelf::default();
+        shelf.record(&books[0], &tracks, 0, 40_000, 1.0, 1_000);
+        assert_eq!(shelf.resume(&books[1], &tracks, 1_001), (0, 0));
+    }
+
+    #[test]
+    fn listening_to_one_book_does_not_erase_another_book_s_place() {
+        let tracks = same_sized(["/m/Audiobooks/A/01.mp3", "/m/Audiobooks/B/01.mp3"]);
+        let books = books(&tracks);
+        let mut shelf = Shelf::default();
+        shelf.record(&books[0], &tracks, 0, 40_000, 1.0, 1_000);
+        shelf.record(&books[1], &tracks, 0, 15_000, 1.0, 2_000);
+        let place = shelf.books.get(&books[0].key).map(|p| p.position_ms);
+        assert_eq!(place, Some(40_000), "the first book's place");
+    }
+
+    #[test]
+    fn a_book_resumes_on_its_own_cd_when_cds_share_file_names_and_sizes() {
+        let tracks = same_sized(["/m/Audiobooks/A/CD 1/01.mp3", "/m/Audiobooks/A/CD 2/01.mp3"]);
+        let book = books(&tracks).remove(0);
+        let mut shelf = Shelf::default();
+        shelf.record(&book, &tracks, 1, 40_000, 1.0, 1_000);
+        assert_eq!(shelf.resume(&book, &tracks, 1_001), (1, 35_000));
     }
 
     #[test]
