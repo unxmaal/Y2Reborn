@@ -1246,4 +1246,6 @@ pub(crate) fn timeout_label(seconds: u32) -> String {
 }
 
 #[cfg(test)]
+mod monkey_tests;
+#[cfg(test)]
 mod tests;
