@@ -31,6 +31,7 @@ pub fn draw(ui: &Ui, m: &AppModel, tracks: &[Track], has_art: bool) -> Vec<Quad>
         return skinned(ui, skin, m, tracks, has_art);
     }
     ui.skin_animated.set(false);
+    ui.skin_next_picture.set(None);
     let mut c = Canvas::new();
     c.rect(0., 0., WIDTH, HEIGHT, color::BG);
     if matches!(
@@ -285,6 +286,7 @@ pub(crate) fn film_playing(m: &AppModel) -> bool {
 
 fn skinned(ui: &Ui, skin: &Skin, m: &AppModel, tracks: &[Track], has_art: bool) -> Vec<Quad> {
     ui.skin_animated.set(false);
+    ui.skin_next_picture.set(None);
     let mut c = Canvas::new();
     c.rect(0., 0., WIDTH, HEIGHT, skin.bg());
     if matches!(
@@ -349,6 +351,7 @@ fn skinned(ui: &Ui, skin: &Skin, m: &AppModel, tracks: &[Track], has_art: bool) 
     });
     crate::motion::apply(ui, m, &mut c);
     ui.skin_animated.set(c.animated);
+    ui.skin_next_picture.set(c.next_picture);
     c.finish()
 }
 

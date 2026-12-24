@@ -1461,13 +1461,18 @@ fn a_sprite_sheet_steps_its_frames_while_it_shows() {
     };
     let first = frame(&ui, &m).expect("drawn");
     assert_eq!(first[2], 16, "one frame of the 64 px sheet");
-    assert!(ui.animating());
-    let mut seen = std::collections::BTreeSet::new();
-    for _ in 0..40 {
-        seen.insert(frame(&ui, &m).unwrap()[0]);
-        std::thread::sleep(std::time::Duration::from_millis(17));
+    // The main loop's rule: draw when `animating` says so. Each drawing shows another picture.
+    let (mut last, mut drawn) = (first[0], 0);
+    let end = std::time::Instant::now() + std::time::Duration::from_millis(1000);
+    while std::time::Instant::now() < end {
+        if ui.animating() {
+            let now = frame(&ui, &m).unwrap()[0];
+            assert_ne!(now, last, "redrawn with nothing new to show");
+            (last, drawn) = (now, drawn + 1);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
-    assert!(seen.len() >= 2, "it steps: {seen:?}");
+    assert!((3..=16).contains(&drawn), "it steps: {drawn}");
     m.playback = PlaybackState::Paused;
     assert!(frame(&ui, &m).is_none());
     assert!(!ui.animating(), "no sheet on screen, no redraws");

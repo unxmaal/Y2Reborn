@@ -531,8 +531,10 @@ pub struct Ui {
     pub volume_wheel: bool,
     /// Now Playing's seek screen while it shows (`scrub`).
     scrub: Option<scrub::Scrub>,
-    /// The skin's last frame showed a sprite sheet, so the next one differs (Y2Reborn #141).
+    /// The skin's last frame showed something that moves all the time, so the next one differs.
     pub(crate) skin_animated: std::cell::Cell<bool>,
+    /// When a sprite sheet of the skin's last frame shows its next picture (Y2Reborn #141).
+    pub(crate) skin_next_picture: std::cell::Cell<Option<Instant>>,
     /// The playing position last read and when: a skin's spinning cover turns smoothly between
     /// the position updates (`spin`, Y2Linux #170).
     pub(crate) spin_clock: std::cell::Cell<Option<(u64, Instant)>>,

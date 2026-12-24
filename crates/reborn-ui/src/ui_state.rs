@@ -100,6 +100,7 @@ impl Ui {
             || self.power_hold.is_some()
             || (self.spinning && self.spinner_drawn.get())
             || self.skin_animated.get()
+            || (self.skin_next_picture.get()).is_some_and(|at| Instant::now() >= at)
             || self.in_motion()
             || (self.ui_motion && self.motion.live())
             || glyph_cache::pending()
