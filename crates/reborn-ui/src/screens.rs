@@ -271,10 +271,60 @@ pub(crate) fn skin_layout<'s>(
     let page = skin_page(ui, m, tracks);
     let empty =
         matches!(m.screen, Screen::Albums | Screen::Audiobooks) && ui.row_count(m, tracks) == 0;
-    layout_keys(m, page.as_ref(), empty)
-        .iter()
-        .find_map(|k| skin.layout(k).map(|l| (*k, l)))
+    let keys = layout_keys(m, page.as_ref(), empty);
+    keys.iter()
+        .filter_map(|k| skin.layout(k).map(|l| (*k, l)))
+        .find(|(k, l)| shows_its_rows(skin, ui, m, tracks, page.as_ref(), keys, (*k, *l)))
         .map(|(k, l)| (k, l, page))
+}
+
+/// Whether a menu on the way to the skin picker can be used in the skin's `layout`; looked at once
+/// for each state it is drawn in. Other screens are the skin's own affair.
+fn shows_its_rows(
+    skin: &Skin,
+    ui: &Ui,
+    m: &AppModel,
+    tracks: &[Track],
+    page: Option<&Page>,
+    keys: &[&'static str],
+    (key, layout): (&'static str, &[skin::Node]),
+) -> bool {
+    if !skin::reachable::leads_to_the_picker(m.screen) {
+        return true;
+    }
+    let playing = m.playback == reborn_core::PlaybackState::Playing;
+    let state = (key, m.screen, m.current().is_some(), playing);
+    let known = |(s, _): &(skin::Reach, bool)| *s == state;
+    if let Some((_, shows)) = skin.reachable.borrow().iter().find(|e| known(e)) {
+        return *shows;
+    }
+    // Reborn's own screen inside the layout asks this again: yes, until it is known.
+    skin.reachable.borrow_mut().push((state, true));
+    let native = |c: &mut Canvas| native_screen(c, ui, m, tracks, false, true);
+    let shows = skin::reachable::shows_rows(skin, ui.row_count(m, tracks), |c, focus| {
+        let scene = Scene {
+            ui,
+            m,
+            tracks,
+            skin,
+            has_art: false,
+            interactive: true,
+            page,
+            sheet: None,
+            message: None,
+            opacity: 1.,
+            native: Some(&native),
+            keys,
+            label_end: Default::default(),
+            rows: Default::default(),
+            trial_focus: Some(focus),
+        };
+        skin::draw_layout(c, &scene, layout);
+    });
+    if let Some(e) = skin.reachable.borrow_mut().iter_mut().find(|e| known(e)) {
+        e.1 = shows;
+    }
+    shows
 }
 
 /// A film on Now Playing: the picture on black, the same in every skin and in Reborn Light
@@ -332,6 +382,7 @@ fn skinned(ui: &Ui, skin: &Skin, m: &AppModel, tracks: &[Track], has_art: bool) 
                 keys,
                 label_end: Default::default(),
                 rows: Default::default(),
+                trial_focus: None,
             };
             skin::draw_layout(&mut c, &scene, layout);
         }
@@ -380,6 +431,7 @@ fn skinned_overlays(
         keys,
         label_end: Default::default(),
         rows: Default::default(),
+        trial_focus: None,
     };
     // A sheet or dialog: (title, body, rows, focus, danger, is a dialog).
     let mut sheet: Option<(String, String, Vec<Item>, usize, bool, bool)> = None;
@@ -508,10 +560,7 @@ fn skinned_overlays(
             }
             None => {
                 let at = c.draw.len();
-                let rows: Vec<SheetRow> = rows
-                    .iter()
-                    .map(SheetRow::from_item)
-                    .collect();
+                let rows: Vec<SheetRow> = rows.iter().map(SheetRow::from_item).collect();
                 if *dialog {
                     components::dialog(c, title, body, &rows, *focus, *danger);
                 } else {
@@ -657,10 +706,7 @@ fn modal(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track]) {
     let (title, body) = ui.modal_copy(m);
     let rows = ui.modal_rows_public(m, tracks);
     let focus = m.navigation.modal_focus.min(rows.len().saturating_sub(1));
-    let sheet: Vec<SheetRow> = rows
-        .iter()
-        .map(SheetRow::from_item)
-        .collect();
+    let sheet: Vec<SheetRow> = rows.iter().map(SheetRow::from_item).collect();
     match &m.navigation.modal {
         Some(Modal::Confirm(action)) => {
             let danger = crate::confirm_is_danger(*action);

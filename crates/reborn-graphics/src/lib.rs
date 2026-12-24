@@ -34,7 +34,7 @@ pub enum Tex {
     Video,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Quad {
     pub x: f32,
     pub y: f32,

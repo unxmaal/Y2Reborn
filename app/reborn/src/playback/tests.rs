@@ -312,6 +312,39 @@ fn pinned_sidecars_keep_case_fallback_and_parent_identity_without_following_link
     std::fs::remove_dir_all(root).unwrap();
     std::fs::remove_dir_all(moved).unwrap();
 }
+#[test]
+fn now_playing_shows_a_damaged_cover_only_when_there_is_no_whole_one() {
+    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/fixtures");
+    let root = std::env::temp_dir().join(format!("reborn-now-cover-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let cover = std::fs::read(fixtures.join("covers/baseline.jpg")).unwrap();
+    std::fs::write(root.join("cover.jpg"), &cover[..cover.len() / 2]).unwrap();
+    let part = damaged_external_artwork(&root.join("cover.jpg"), ART_SIZE as u32).unwrap();
+    let shown = |song: &str| {
+        std::fs::copy(fixtures.join(song), root.join(song)).unwrap();
+        let track = Track {
+            source_id: "internal".into(),
+            path: root.join(song),
+            ..Default::default()
+        };
+        let output = OutputSpec {
+            rate: 48_000,
+            format: PcmFormat::S16LE,
+        };
+        let cancel = Cancel::new().unwrap();
+        let mut decoder =
+            BoundDecoder::open(&track, &root, output, DspConfig::default(), cancel).unwrap();
+        publish_artwork(&root.join(song.replace('.', "-")), &track, &mut decoder)
+    };
+    assert!(shown("tone.flac").as_ref() == Some(&part), "the only cover");
+    let own = shown("artwork-jpeg.flac");
+    assert!(
+        own.is_some() && own.as_ref() != Some(&part),
+        "the song's own"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
 fn spec(output: AudioOutput, rate: u32) -> SinkSpec {
     SinkSpec {
         output,

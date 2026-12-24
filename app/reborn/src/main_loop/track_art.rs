@@ -4,7 +4,7 @@ use super::*;
 use crate::runtime::{art_owner_of, ArtOwner};
 
 /// The worker's job for `track`'s picture, filed under the renderer's `thumb` key.
-pub(super) fn job(model: &AppModel, track: &Track, thumb: u64, cache: PathBuf) -> artwork::Job {
+pub(crate) fn job(model: &AppModel, track: &Track, thumb: u64, cache: PathBuf) -> artwork::Job {
     let mount = model
         .sources
         .iter()

@@ -17,6 +17,9 @@ retrieved on 2026-09-18 from the Wavecor test-disc files
 decoder test inputs; the generated-fixture CC0 statement does not apply to
 these two files.
 
+`covers/` (2026-12-24, Pillow 13.0.0, CC0) holds generated pictures as ordinary encoders write them: baseline,
+progressive, restart-marker and CMYK JPEG, 16-bit PNG, lossy, lossless and animated WebP, and 3000×3000 PNG and WebP.
+
 The 2026-10-04 [metadata fixtures](metadata/manifest.json) add Unicode/ID3/APE/
 WAV/AIFF tags, malformed values and bounded-artwork cases. Regenerate their
 metadata with `python3 tools/build/metadata_fixtures.py`; these fixture writers

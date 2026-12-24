@@ -1647,9 +1647,32 @@ static struct SwsContext *art_scaler(const AVFrame *frame, int w, int h) {
       SWS_FULL_CHR_H_INT | SWS_FULL_CHR_H_INP, NULL, NULL, NULL);
 }
 
+/* PNG and WebP are always decoded whole: 10 MP is about 40 MB as RGBA. */
+static int64_t art_max_pixels(enum AVCodecID id) {
+  return id == AV_CODEC_ID_MJPEG ? 16 * 1024 * 1024 : 10 * 1024 * 1024;
+}
+
+/* Whether a JPEG reaches its end marker; FFmpeg fills in what a cut file lacks. */
+static int jpeg_complete(const uint8_t *b, size_t n) {
+  size_t i = 2;
+  while (i + 1 < n) {
+    if (b[i] != 0xff || b[i + 1] == 0xff || b[i + 1] == 0 ||
+        (b[i + 1] >= 0xd0 && b[i + 1] <= 0xd7)) {
+      i += b[i] == 0xff && b[i + 1] != 0xff ? 2 : 1;
+      continue;
+    }
+    if (b[i + 1] == 0xd9) return 1;
+    if (i + 3 >= n) return 0;
+    i += 2 + ((size_t)b[i + 2] << 8 | b[i + 3]);
+  }
+  return 0;
+}
+
 static int decode_art(enum AVCodecID id, AVCodecParameters *params,
-                       AVPacket *packet, uint8_t *out, int side) {
+                       AVPacket *packet, uint8_t *out, int side, int damaged) {
   if (!image_codec(id) || !packet || packet->size <= 0 || packet->size > 16 * 1024 * 1024)
+    return AVERROR_INVALIDDATA;
+  if (!damaged && id == AV_CODEC_ID_MJPEG && !jpeg_complete(packet->data, (size_t)packet->size))
     return AVERROR_INVALIDDATA;
   const AVCodec *codec = avcodec_find_decoder(id);
   if (!codec) return AVERROR_DECODER_NOT_FOUND;
@@ -1659,9 +1682,8 @@ static int decode_art(enum AVCodecID id, AVCodecParameters *params,
     avcodec_free_context(&ctx); av_frame_free(&frame); return AVERROR(ENOMEM);
   }
   int r = params ? avcodec_parameters_to_context(ctx, params) : 0;
-  /* PNG/WebP have no reduced-resolution decoder. Bound their full decode to
-   * 4 MP (~16 MiB RGBA); JPEG additionally decodes at 1/8 native resolution. */
-  ctx->max_pixels = id == AV_CODEC_ID_MJPEG ? 16 * 1024 * 1024 : 4 * 1024 * 1024;
+  ctx->max_pixels = art_max_pixels(id);
+  if (!damaged) ctx->err_recognition |= AV_EF_EXPLODE | AV_EF_CRCCHECK;
   ctx->thread_count = 1;
   if (id == AV_CODEC_ID_MJPEG) ctx->lowres = artwork_lowres(codec, packet, side);
   if (r >= 0) r = avcodec_open2(ctx, codec, NULL);
@@ -1721,13 +1743,13 @@ int rb_media_chapters(RbMedia *m, RbChapter *out, int max) {
   return n;
 }
 
-int rb_media_art(RbMedia *m, uint8_t *out, int side) {
+static int embedded_art(RbMedia *m, uint8_t *out, int side, int damaged) {
   if (!m || !out || side < 1 || side > 256) return AVERROR(EINVAL);
   int error = AVERROR(ENOENT);
   for (unsigned i = 0; i < m->f->nb_streams; i++) {
     AVStream *s = m->f->streams[i];
     if (!(s->disposition & AV_DISPOSITION_ATTACHED_PIC)) continue;
-    int r = decode_art(s->codecpar->codec_id, s->codecpar, &s->attached_pic, out, side);
+    int r = decode_art(s->codecpar->codec_id, s->codecpar, &s->attached_pic, out, side, damaged);
     if (r >= 0) return r;
     error = r; /* A corrupt first cover must not hide a later valid cover. */
 
@@ -1735,6 +1757,14 @@ int rb_media_art(RbMedia *m, uint8_t *out, int side) {
   /* A film without a cover of its own: one of its pictures. */
   if (m->video_path) return rb_video_thumbnail(m->video_path, out, side);
   return error;
+}
+
+/* The `_damaged` calls also take a cover that is cut short or corrupt, as far as it goes. */
+int rb_media_art(RbMedia *m, uint8_t *out, int side) {
+  return embedded_art(m, out, side, 0);
+}
+int rb_media_art_damaged(RbMedia *m, uint8_t *out, int side) {
+  return embedded_art(m, out, side, 1);
 }
 
 static enum AVCodecID image_codec_for_path(const char *path) {
@@ -1859,15 +1889,21 @@ int rb_media_lyrics_file(const char *path, uint8_t *out, int cap) {
   return r;
 }
 
-int rb_media_art_file(const char *path, uint8_t *out, int side) {
+static int file_art(const char *path, uint8_t *out, int side, int damaged) {
   if (!path || !out || side < 1 || side > 256)
     return AVERROR(EINVAL);
   AVPacket *packet = NULL;
   enum AVCodecID id;
   int r = read_image_file(path, &packet, &id);
-  if (r >= 0) r = decode_art(id, NULL, packet, out, side);
+  if (r >= 0) r = decode_art(id, NULL, packet, out, side, damaged);
   av_packet_free(&packet);
   return r;
+}
+int rb_media_art_file(const char *path, uint8_t *out, int side) {
+  return file_art(path, out, side, 0);
+}
+int rb_media_art_file_damaged(const char *path, uint8_t *out, int side) {
+  return file_art(path, out, side, 1);
 }
 
 /* Station logos: the whole picture, aspect kept, centred in side x side
@@ -1887,7 +1923,7 @@ int rb_media_logo_file(const char *path, uint8_t *out, int side) {
   AVFrame *frame = av_frame_alloc();
   if (!ctx || !frame) r = AVERROR(ENOMEM);
   if (r >= 0) {
-    ctx->max_pixels = id == AV_CODEC_ID_MJPEG ? 16 * 1024 * 1024 : 4 * 1024 * 1024;
+    ctx->max_pixels = art_max_pixels(id);
     ctx->thread_count = 1;
     if (id == AV_CODEC_ID_MJPEG) ctx->lowres = artwork_lowres(codec, packet, side);
     r = avcodec_open2(ctx, codec, NULL);

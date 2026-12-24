@@ -3,8 +3,8 @@ use reborn_audio::{AlsaSink, AudioSink, SinkSpec};
 use reborn_core::{AudioOutput, Event, PcmFormat, QueueEntryId, Track};
 use reborn_graphics::ART_SIZE;
 use reborn_media::{
-    convert_pcm, crossfade_pcm, external_artwork, folder_artwork_candidates, Cancel, Decoder,
-    DspConfig, OutputSpec, Pcm,
+    convert_pcm, crossfade_pcm, damaged_external_artwork, external_artwork,
+    folder_artwork_candidates, Cancel, Decoder, DspConfig, OutputSpec, Pcm,
 };
 use reborn_observability::{HealthState, Level, Observer};
 use serde_json::json;
