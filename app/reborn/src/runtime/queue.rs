@@ -64,10 +64,12 @@ impl Runtime {
                 self.ui.playlists.remove(&old);
                 self.ui.playlists.replace(playlist);
                 self.ui.playlist_moved(&mut self.model, &old, Some(&new));
+                self.checkpoint();
             }
             playlists::Reply::Deleted(path) => {
                 self.ui.playlists.remove(&path);
                 self.ui.playlist_moved(&mut self.model, &path, None);
+                self.checkpoint();
                 self.ui.flash("Playlist deleted");
             }
             playlists::Reply::Failed(error) => {

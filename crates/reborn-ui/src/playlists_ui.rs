@@ -783,6 +783,7 @@ impl Ui {
     }
     /// A playlist on screen was renamed or deleted elsewhere.
     pub fn playlist_moved(&mut self, m: &mut AppModel, old: &Path, new: Option<&Path>) {
+        m.settings.move_playlist(old, new);
         if m.screen != Screen::Playlist || Path::new(&m.navigation.filter) != old {
             return;
         }

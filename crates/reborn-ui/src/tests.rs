@@ -5961,6 +5961,23 @@ fn playlists_section_lists_favorites_first_then_a_to_z_and_opens_a_playlist() {
 }
 
 #[test]
+fn a_renamed_playlist_keeps_its_sort_and_its_place() {
+    let (mut ui, mut m) = playlists_app();
+    let old = std::path::PathBuf::from("/data/music/Playlists/Road Trip.m3u8");
+    let new = std::path::PathBuf::from("/data/music/Playlists/Summer.m3u8");
+    m.settings
+        .set_playlist_sort(&old, reborn_core::PlaylistSort::Title);
+    m.settings.playlist_order = vec![old.to_string_lossy().into_owned()];
+    // As the player does when the rename is done.
+    ui.playlist_moved(&mut m, &old, Some(&new));
+    let place = vec![new.to_string_lossy().into_owned()];
+    assert_eq!(
+        (m.settings.playlist_sort(&new), &m.settings.playlist_order),
+        (reborn_core::PlaylistSort::Title, &place)
+    );
+}
+
+#[test]
 fn songs_are_removed_and_moved_in_their_playlist_by_place() {
     use reborn_core::{playlist::PlaylistEdit, PlaylistRequest};
     let (mut ui, mut m) = playlists_app();

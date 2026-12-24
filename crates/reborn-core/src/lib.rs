@@ -1474,6 +1474,27 @@ impl Settings {
             .copied()
             .unwrap_or_default()
     }
+    /// A playlist was renamed or deleted: its Sort and its place go with it.
+    pub fn move_playlist(&mut self, old: &std::path::Path, new: Option<&std::path::Path>) {
+        let sort = self.playlist_sort.remove(&*old.to_string_lossy());
+        let place = self
+            .playlist_order
+            .iter()
+            .position(|p| std::path::Path::new(p) == old);
+        match new {
+            Some(new) => {
+                if let Some(sort) = sort {
+                    self.set_playlist_sort(new, sort);
+                }
+                if let Some(place) = place {
+                    self.playlist_order[place] = new.to_string_lossy().into_owned();
+                }
+            }
+            None => {
+                place.map(|place| self.playlist_order.remove(place));
+            }
+        }
+    }
     pub fn set_playlist_sort(&mut self, path: &std::path::Path, sort: PlaylistSort) {
         let key = path.to_string_lossy().into_owned();
         if sort == PlaylistSort::Playlist {
