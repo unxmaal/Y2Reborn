@@ -297,6 +297,16 @@ pub(crate) fn contrast(a: u32, b: u32) -> f32 {
     (x.max(y) + 0.05) / (x.min(y) + 0.05)
 }
 
+/// `c` as it looks on the opaque `bg`.
+fn over(c: u32, bg: u32) -> u32 {
+    let a = c & 0xFF;
+    let mix = |shift: u32| {
+        let (c, bg) = ((c >> shift) & 0xFF, (bg >> shift) & 0xFF);
+        ((c * a + bg * (255 - a) + 127) / 255) << shift
+    };
+    mix(24) | mix(16) | mix(8) | 0xFF
+}
+
 fn builtin_face(name: &str) -> Option<Face> {
     Some(match name {
         "R11" => Face::R11,
@@ -1037,7 +1047,7 @@ pub fn compile(id: &str, text: &str, files: &dyn Files) -> Result<Skin, String> 
             return Err(format!("colors.{name}: palette names cannot be reused"));
         }
     }
-    let text_contrast = contrast(palette.text, palette.bg);
+    let text_contrast = contrast(over(palette.text, palette.bg), palette.bg);
     if text_contrast < CONTRAST_MIN {
         return Err(format!(
             "palette: text on bg has a contrast of {text_contrast:.1}:1; at least {CONTRAST_MIN}:1 is needed"
@@ -1049,7 +1059,7 @@ pub fn compile(id: &str, text: &str, files: &dyn Files) -> Result<Skin, String> 
         ));
     }
     for (name, c) in [("muted", palette.muted), ("dim", palette.dim)] {
-        let k = contrast(c, palette.bg);
+        let k = contrast(over(c, palette.bg), palette.bg);
         if k < CONTRAST_MIN {
             warnings.push(format!("{name} on bg has a contrast of {k:.1}:1"));
         }
@@ -1190,6 +1200,7 @@ pub fn compile(id: &str, text: &str, files: &dyn Files) -> Result<Skin, String> 
         atlas: atlas.rgba,
         atlas_width: atlas.width,
         atlas_height: atlas.height,
+        reachable: Default::default(),
         warnings,
     })
 }

@@ -404,6 +404,10 @@ impl Renderer {
     pub fn forget_thumbs(&mut self) {
         self.thumbs.clear();
     }
+    /// Forget one thumbnail: its cover is gone.
+    pub fn forget_thumb(&mut self, key: u64) {
+        self.thumbs.remove(&key);
+    }
     pub fn thumb_resident(&self, key: u64) -> bool {
         self.thumbs.contains_key(&key)
     }

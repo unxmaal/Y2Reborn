@@ -218,6 +218,7 @@ fn the_seek_screen_picks_a_time_and_seeks_only_on_select() {
         keys: &[SCRUB_LAYOUT],
         label_end: std::cell::Cell::new(None),
         rows: std::cell::OnceCell::new(),
+        trial_focus: None,
     };
     assert_eq!(s.screen_text(Var::Elapsed), "0:31");
     assert_eq!(s.screen_text(Var::Remaining), "-0:41");
@@ -792,7 +793,7 @@ fn display_fonts_can_carry_only_ascii_and_text_can_be_lowercased() {
     let skin = compile("t", &text, &files).unwrap();
     let huge = &skin.fonts[0];
     assert!(huge.glyphs.contains_key(&'a') && !huge.glyphs.contains_key(&'é'));
-    let quads = skinned(skin).draw(&model(Screen::Settings), &library(1), false);
+    let quads = skinned(skin).draw(&model(Screen::Tracks), &library(1), false);
     assert!(quads.iter().any(|q| q.tex == reborn_graphics::Tex::Skin));
     let bad = text.replace("\"ascii\"", "\"klingon\"");
     assert!(compile("t", &bad, &files)
@@ -2270,4 +2271,131 @@ fn cover_flow_and_lists_take_the_skins_missing_cover_and_shuffle_pictures() {
         0,
         "after a library change every cover is looked for again"
     );
+}
+
+/// Layouts that load and leave a menu without rows to read or without a focus to see.
+fn unusable_layouts() -> Vec<String> {
+    let row = r#""row": [{"type": "text", "x": 10, "y": 0, "w": 300, "h": 40, "text": "{label}"}]"#;
+    let list = |x: i32, rest: &str| {
+        let list = r#"{"type": "list", "y": 30, "w": 480, "rows": 4, "row_height": 40"#;
+        format!(r#"{{"list": [{list}, "x": {x}, {rest}}}]}}"#)
+    };
+    let covered = list(0, row).replace(
+        "}]}]}",
+        r#"}]}, {"type": "rect", "x": 0, "y": 0, "w": 480, "h": 360, "color": "white"}]}"#,
+    );
+    vec![
+        r#"{"list": []}"#.into(),
+        r#"{"list": [{"type": "text", "x": 0, "y": 0, "w": 480, "h": 30, "text": "{screen}"}]}"#
+            .into(),
+        list(0, &row.replace("{label}\"", "{label}\", \"color\": \"bg\"")),
+        list(0, &row.replace("{label}", "Song")),
+        // Off the screen, under a rectangle, and with every row alike.
+        list(900, row),
+        covered,
+        list(0, row),
+    ]
+}
+
+#[test]
+fn a_skin_that_hides_the_menus_can_be_left_from_home() {
+    let tracks = library(1);
+    for screens in unusable_layouts() {
+        let mut ui = skinned(compile_test(&screens).unwrap());
+        let mut m = model(Screen::Home);
+        let bg = ui.skin.as_ref().unwrap().bg();
+        // Every step as after a restart: only what is on screen tells where the owner is.
+        for (step, next) in [
+            ("settings", Screen::Settings),
+            ("display", Screen::SettingsDisplay),
+            ("theme", Screen::Theme),
+        ] {
+            shows_where_it_is(&ui, &mut m, &tracks, bg, &screens);
+            let rows = ui.rows(&m, &tracks);
+            let row = rows.iter().position(|r| r.key.contains(step));
+            m.navigation.focus = row.unwrap_or_else(|| panic!("no {step} in {rows:?}"));
+            ui.action(&mut m, &tracks, reborn_core::Action::Select);
+            assert_eq!(m.screen, next, "{screens}");
+        }
+        shows_where_it_is(&ui, &mut m, &tracks, bg, &screens);
+        m.navigation.focus = 0;
+        let chosen = ui.action(&mut m, &tracks, reborn_core::Action::Select);
+        assert!(matches!(chosen, Effect::SetTheme(id) if id.is_empty()));
+    }
+}
+
+/// Text in another colour than the background, and a focus that moves with the wheel.
+fn shows_where_it_is(ui: &Ui, m: &mut AppModel, tracks: &[Track], bg: u32, screens: &str) {
+    assert_eq!(ui.skin_layout_name(m, tracks), None, "{screens}");
+    let mut drawn = vec![];
+    for focus in 0..2 {
+        m.navigation.focus = focus;
+        let quads = ui.draw(m, tracks, false);
+        assert_eq!(crate::focus_target_count(&quads), 1, "{screens}");
+        let letters = quads
+            .iter()
+            .filter(|q| matches!(q.tex, reborn_graphics::Tex::Font(_)) && q.color != bg);
+        assert!(letters.count() > 10, "{:?} in {screens}", m.screen);
+        drawn.push(quads);
+    }
+    assert_ne!(drawn[0], drawn[1], "{:?} in {screens}", m.screen);
+}
+
+#[test]
+fn a_skin_that_shows_its_menus_draws_them_itself() {
+    let tracks = library(1);
+    let by_colour_alone = LIST.replace(
+        r#"{"type": "rect", "x": 0, "y": 0, "w": 480, "h": 40, "color": "accent"},"#,
+        "",
+    );
+    let by_colour_alone = by_colour_alone.replace(r#""color": "white""#, r#""color": "accent""#);
+    let one_row = LIST.replace(r#""rows": 4"#, r#""rows": 1"#);
+    for screens in [LIST, &by_colour_alone, &one_row] {
+        let ui = skinned(compile_test(screens).unwrap());
+        for screen in [
+            Screen::Home,
+            Screen::Settings,
+            Screen::SettingsDisplay,
+            Screen::Theme,
+        ] {
+            let name = ui.skin_layout_name(&model(screen), &tracks);
+            assert_eq!(name, Some("list"), "{screen:?} in {screens}");
+        }
+    }
+    // Reborn's own screen inside a layout is one to use as well.
+    let own = r#"{"theme": [{"type": "native", "part": "screen"}]}"#;
+    let ui = skinned(compile_test(own).unwrap());
+    let name = ui.skin_layout_name(&model(Screen::Theme), &tracks);
+    assert_eq!(name, Some("theme"));
+}
+
+#[test]
+fn a_missing_cover_keeps_its_stand_in_while_it_is_looked_for_again() {
+    let mut ui = Ui::default();
+    ui.mark_cover_missing(7);
+    ui.doubt_missing_covers();
+    assert!(ui.covers_missing.contains(&7) && ui.cover_doubted(7));
+    ui.mark_cover_missing(7);
+    assert!(!ui.cover_doubted(7), "asked for once");
+    ui.doubt_missing_covers();
+    ui.cover_found(7);
+    assert!(!ui.covers_missing.contains(&7) && !ui.cover_doubted(7));
+}
+
+#[test]
+fn see_through_text_counts_as_the_colour_it_shows() {
+    let with = |text: &str| {
+        let text =
+            manifest("{}").replace("\"text\": \"#000000\"", &format!("\"text\": \"{text}\""));
+        compile("test", &text, &files())
+    };
+    for invisible in ["#00000000", "#00000030"] {
+        let refused = with(invisible).expect_err(invisible);
+        assert!(refused.contains("contrast"), "{refused}");
+    }
+    assert!(with("#000000C0")
+        .unwrap()
+        .warnings
+        .iter()
+        .all(|w| !w.contains("text on bg")));
 }

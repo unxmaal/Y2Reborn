@@ -1,6 +1,8 @@
 //! Whose cover Now Playing shows, so that opening the same song again (a seek, a resume after the
 //! pause released its sink) does not blank the picture until the decoder publishes it anew.
+use crate::main_loop::track_art::job as cover_job;
 use crate::*;
+use std::collections::{HashMap, HashSet};
 
 /// A song in the queue as the decoder tags its picture (`PlaybackEvent::Artwork`): the queue entry
 /// and the library id. The entry tells two occurrences of one song apart.
@@ -49,6 +51,47 @@ impl Runtime {
             self.art = false;
             self.dirty.mark_render();
         }
+    }
+
+    /// A scan ended: a folder's cover may be new or replaced though no song changed. Those that
+    /// were not found are asked for again, those on screen are replaced only if they changed.
+    pub(crate) fn look_for_covers_again(&mut self) {
+        self.ui.doubt_missing_covers();
+        let Some(worker) = &mut self.thumbs else {
+            return;
+        };
+        worker.forget_failures();
+        let centre = self.ui.collection_art.get();
+        let held: HashMap<(u64, bool), artwork::Made> = worker
+            .made()
+            .into_iter()
+            .filter(|((thumb, full), _)| match &self.graphics {
+                _ if *full => centre == Some(*thumb),
+                Some(renderer) => renderer.thumb_resident(*thumb),
+                None => true,
+            })
+            .collect();
+        let songs: HashSet<(i64, &str)> = held
+            .values()
+            .map(|made| (made.id, made.source.as_str()))
+            .collect();
+        let songs: HashMap<(i64, &str), &Track> = self
+            .model
+            .library
+            .tracks
+            .iter()
+            .map(|t| ((t.id, t.source_id.as_str()), t))
+            .filter(|(song, _)| songs.contains(song))
+            .collect();
+        let cache = self.root.join("cache");
+        let jobs = held
+            .iter()
+            .filter_map(|((thumb, full), made)| {
+                let track = songs.get(&(made.id, made.source.as_str()))?;
+                Some((cover_job(&self.model, track, *thumb, cache.clone()), *full))
+            })
+            .collect();
+        worker.recheck(jobs);
     }
 
     /// A held cover whose time is up goes.

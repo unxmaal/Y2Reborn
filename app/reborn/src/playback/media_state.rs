@@ -115,15 +115,34 @@ pub(crate) fn publish_artwork(
             let _ = reborn_core::atomic_write(&path, bytes);
         }
     }
-    embedded
+    // A damaged cover is better than none, but never hides a whole one.
+    if embedded.is_some() {
+        return embedded;
+    }
+    if let Source::File(pinned) = &decoder._source {
+        if let Ok(folder) = folder_cover(pinned, damaged_external_artwork) {
+            return Some(folder);
+        }
+    }
+    if !decoder.metadata.artwork {
+        return None;
+    }
+    decoder.damaged_artwork(ART_SIZE as u32).ok()
 }
 
 pub(crate) fn pinned_folder_artwork(
     source: &reborn_platform::storage::PinnedTrack,
 ) -> Result<Vec<u8>, String> {
+    folder_cover(source, external_artwork)
+}
+
+fn folder_cover(
+    source: &reborn_platform::storage::PinnedTrack,
+    decode: fn(&std::path::Path, u32) -> Result<Vec<u8>, String>,
+) -> Result<Vec<u8>, String> {
     for name in folder_artwork_candidates(&source.sidecar_directory())? {
         if let Ok(file) = source.open_sidecar(&name) {
-            if let Ok(pixels) = external_artwork(file.path(), ART_SIZE as u32) {
+            if let Ok(pixels) = decode(file.path(), ART_SIZE as u32) {
                 return Ok(pixels);
             }
         }

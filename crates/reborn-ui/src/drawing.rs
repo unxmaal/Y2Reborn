@@ -87,6 +87,12 @@ impl Ui {
         out
     }
 
+    /// The skin's layout this screen is drawn with; `None` when Reborn draws it.
+    pub fn skin_layout_name(&self, m: &AppModel, tracks: &[Track]) -> Option<&'static str> {
+        let skin = self.skin.as_deref()?;
+        screens::skin_layout(skin, self, m, tracks).map(|(key, _, _)| key)
+    }
+
     /// List rows one screen shows: the skin's list, else Reborn's own.
     pub(crate) fn visible_count(&self, m: &AppModel, tracks: &[Track]) -> usize {
         self.skin

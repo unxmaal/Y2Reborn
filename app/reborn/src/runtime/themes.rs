@@ -31,19 +31,8 @@ impl Runtime {
     }
 
     pub(crate) fn scan_themes(&mut self) {
-        let mut themes = skins::scan(&self.skin_roots());
-        // Keep the reason a skin was refused this session.
-        for t in &mut themes {
-            if let Some(old) = self
-                .ui
-                .themes
-                .iter()
-                .find(|o| o.id == t.id && o.problem.is_some())
-            {
-                t.problem = t.problem.take().or_else(|| old.problem.clone());
-            }
-        }
-        self.ui.themes = themes;
+        // A refused skin may have been repaired since: it can be picked again.
+        self.ui.themes = skins::scan(&self.skin_roots());
         self.dirty.mark_render();
     }
 
@@ -69,8 +58,7 @@ impl Runtime {
 
     /// The chosen skin once the storage it lives on is mounted (Y2Linux #143: a skin on the SD
     /// card was looked for ~2.5 s before the card was mounted, and Reborn's own look stayed until
-    /// the next start). Called when a media source comes online; a skin that was refused or is
-    /// still missing is left alone.
+    /// the next start). Called when a media source comes online; one still missing is left alone.
     pub(crate) fn retry_saved_skin(&mut self) {
         let id = self.model.settings.theme.clone();
         let showing = self.ui.skin.as_ref().is_some_and(|s| s.id == id);
@@ -103,8 +91,8 @@ impl Runtime {
     pub(crate) fn apply_theme(&mut self, id: &str, announce: bool) -> Result<(), String> {
         // Reborn Light is Reborn's own look, recoloured (Y2Linux #112): no skin folder.
         let light = id == reborn_ui::theme::REBORN_LIGHT;
-        self.ui.light = light;
         if id.is_empty() || light {
+            self.ui.light = light;
             self.ui.skin = None;
             if let Some(renderer) = self.graphics.as_mut() {
                 let _ = renderer.skin_atlas(None);
@@ -166,6 +154,7 @@ impl Runtime {
                 self.ui.flash(format!("{}: {w}", info.name));
             }
         }
+        self.ui.light = false;
         self.ui.skin = Some(skin);
         self.reshape_art();
         self.dirty.mark_render();

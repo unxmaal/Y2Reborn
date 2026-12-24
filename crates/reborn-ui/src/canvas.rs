@@ -234,6 +234,18 @@ pub struct Canvas {
     /// own captions: how far right of the centre and how much they show
     /// (Y2Reborn #112). `None` at rest or off Cover Flow.
     pub(crate) flow_caption: Option<(f32, f32)>,
+    /// The list rows a skin drew, and the last row's name (`skin::reachable`).
+    pub(crate) rows: Vec<RowMark>,
+    pub(crate) label: std::ops::Range<usize>,
+}
+
+/// The quads of one list row of a skin, and those of its name.
+#[derive(Clone, Debug)]
+pub(crate) struct RowMark {
+    pub index: usize,
+    pub focused: bool,
+    pub all: std::ops::Range<usize>,
+    pub label: std::ops::Range<usize>,
 }
 
 /// A run of quads `[start, end)` that one kind of motion moves.
@@ -332,6 +344,8 @@ impl Canvas {
             animated: false,
             next_picture: None,
             flow_caption: None,
+            rows: Vec::new(),
+            label: 0..0,
         }
     }
     pub fn from_quads(draw: Vec<Quad>) -> Self {
@@ -342,6 +356,8 @@ impl Canvas {
             animated: false,
             next_picture: None,
             flow_caption: None,
+            rows: Vec::new(),
+            label: 0..0,
         }
     }
     /// A skin's `native` element: whether the skin writes Cover Flow's captions itself, with

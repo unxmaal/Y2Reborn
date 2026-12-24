@@ -16,6 +16,7 @@
 pub(crate) mod atlas;
 mod compile;
 mod draw;
+pub(crate) mod reachable;
 
 use crate::{canvas::Icon, text::Face, theme};
 use serde::Deserialize;
@@ -751,6 +752,9 @@ pub const LAYOUTS: &[&str] = &[
     SCRUB_LAYOUT,
 ];
 
+/// A layout, the screen it is drawn for, and whether a song is there and plays.
+pub(crate) type Reach = (&'static str, reborn_core::Screen, bool, bool);
+
 /// A loaded, validated skin with its atlas ready to upload.
 pub struct Skin {
     pub id: String,
@@ -772,6 +776,8 @@ pub struct Skin {
     pub atlas: Vec<u8>,
     pub atlas_width: usize,
     pub atlas_height: usize,
+    /// Whether the skin's own layouts show their rows (`reachable`), by screen and state.
+    pub(crate) reachable: std::cell::RefCell<Vec<(Reach, bool)>>,
     /// Advice that did not stop the skin (low contrast, unused files).
     pub warnings: Vec<String>,
 }

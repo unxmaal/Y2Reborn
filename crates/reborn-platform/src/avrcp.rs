@@ -24,7 +24,9 @@ use std::{
 
 const PLAYER: &str = "/org/reborn/player";
 const IFACE: &str = "org.mpris.MediaPlayer2.Player";
-const BLUEZ_OWNER: &str = "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.bluez'";
+const BLUEZ_OWNER: &str =
+    "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',\
+    member='NameOwnerChanged',arg0='org.bluez'";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RemoteAction {

@@ -157,8 +157,10 @@ struct MediaApi {
     read: MediaRead,
     seek: MediaSeek,
     artwork: MediaArtwork,
+    damaged_artwork: MediaArtwork,
     chapters: MediaChapters,
     artwork_file: MediaArtworkFile,
+    damaged_artwork_file: MediaArtworkFile,
     logo_file: MediaArtworkFile,
     lyrics_file: MediaArtworkFile,
     image_file: MediaImageFile,
@@ -218,8 +220,10 @@ impl MediaApi {
                     read: symbol(handle, b"rb_media_read\0")?,
                     seek: symbol(handle, b"rb_media_seek\0")?,
                     artwork: symbol(handle, b"rb_media_art\0")?,
+                    damaged_artwork: symbol(handle, b"rb_media_art_damaged\0")?,
                     chapters: symbol(handle, b"rb_media_chapters\0")?,
                     artwork_file: symbol(handle, b"rb_media_art_file\0")?,
+                    damaged_artwork_file: symbol(handle, b"rb_media_art_file_damaged\0")?,
                     logo_file: symbol(handle, b"rb_media_logo_file\0")?,
                     lyrics_file: symbol(handle, b"rb_media_lyrics_file\0")?,
                     image_file: symbol(handle, b"rb_media_image_file\0")?,
@@ -740,18 +744,14 @@ impl MediaFile {
             })
             .collect())
     }
-    /// The embedded cover, centre-cropped to a `side` x `side` RGBA square.
+    /// The embedded cover, centre-cropped to a `side` x `side` RGBA square; one that is cut short or
+    /// corrupt is refused.
     pub fn artwork(&mut self, side: u32) -> Result<Vec<u8>, String> {
-        let side = art_side(side)?;
-        let mut pixels = vec![0; side * side * 4];
-        // SAFETY: uniquely borrowed context, side*side*4 writable buffer.
-        let r =
-            unsafe { (self.api.artwork)(self.raw.as_ptr(), pixels.as_mut_ptr(), side as c_int) };
-        if r < 0 {
-            Err(error(self.api, r))
-        } else {
-            Ok(pixels)
-        }
+        embedded_artwork(self.api, self.raw.as_ptr(), side, false)
+    }
+    /// The same, a cover that is cut short or corrupt as far as it goes.
+    pub fn damaged_artwork(&mut self, side: u32) -> Result<Vec<u8>, String> {
+        embedded_artwork(self.api, self.raw.as_ptr(), side, true)
     }
 }
 impl Drop for MediaFile {
@@ -898,17 +898,14 @@ impl Decoder {
             Ok(())
         }
     }
-    /// The embedded cover, centre-cropped to a `side` x `side` RGBA square.
+    /// The embedded cover, centre-cropped to a `side` x `side` RGBA square; one that is cut short or
+    /// corrupt is refused.
     pub fn artwork(&mut self, side: u32) -> Result<Vec<u8>, String> {
-        let side = art_side(side)?;
-        let mut b = vec![0; side * side * 4];
-        // SAFETY: C receives exactly side*side*4 writable bytes.
-        let r = unsafe { (self.api.artwork)(self.raw.as_ptr(), b.as_mut_ptr(), side as c_int) };
-        if r < 0 {
-            Err(error(self.api, r))
-        } else {
-            Ok(b)
-        }
+        embedded_artwork(self.api, self.raw.as_ptr(), side, false)
+    }
+    /// The same, a cover that is cut short or corrupt as far as it goes.
+    pub fn damaged_artwork(&mut self, side: u32) -> Result<Vec<u8>, String> {
+        embedded_artwork(self.api, self.raw.as_ptr(), side, true)
     }
 }
 /// Covers are decoded at most this large (the native decoder's bound).
@@ -919,12 +916,47 @@ fn art_side(side: u32) -> Result<usize, String> {
     }
     Ok(side as usize)
 }
-/// A cover image file, centre-cropped to a `side` x `side` RGBA square.
+/// `raw` is an open context that its caller has borrowed for itself alone.
+fn embedded_artwork(
+    api: &MediaApi,
+    raw: *mut c_void,
+    side: u32,
+    damaged: bool,
+) -> Result<Vec<u8>, String> {
+    let side = art_side(side)?;
+    let mut pixels = vec![0; side * side * 4];
+    let decode = if damaged {
+        api.damaged_artwork
+    } else {
+        api.artwork
+    };
+    // SAFETY: a live, uniquely borrowed context and exactly side*side*4 writable bytes.
+    let r = unsafe { decode(raw, pixels.as_mut_ptr(), side as c_int) };
+    if r < 0 {
+        Err(error(api, r))
+    } else {
+        Ok(pixels)
+    }
+}
+/// A cover image file, centre-cropped to a `side` x `side` RGBA square; one that is cut short or
+/// corrupt is refused.
 pub fn external_artwork(path: &Path, side: u32) -> Result<Vec<u8>, String> {
+    cover_file(path, side, false)
+}
+/// The same, a cover that is cut short or corrupt as far as it goes.
+pub fn damaged_external_artwork(path: &Path, side: u32) -> Result<Vec<u8>, String> {
+    cover_file(path, side, true)
+}
+fn cover_file(path: &Path, side: u32, damaged: bool) -> Result<Vec<u8>, String> {
     let side = art_side(side)?;
     let mut b = vec![0; side * side * 4];
     let api = api()?;
-    path_call(api.artwork_file, path, &mut b, side as c_int)?;
+    let decode = if damaged {
+        api.damaged_artwork_file
+    } else {
+        api.artwork_file
+    };
+    path_call(decode, path, &mut b, side as c_int)?;
     Ok(b)
 }
 /// One C call on a file: `f(path, out, arg)`, `out` being all of `out`; its result, or its error
@@ -2771,5 +2803,129 @@ mod metadata_tests {
         let cancel = Cancel::new().unwrap();
         cancel.cancel();
         assert!(MediaFile::open(&path("tone.flac"), cancel).is_err());
+    }
+
+    /// `edit`ed bytes of a fixture as a cover file.
+    fn edited_cover(
+        test: &str,
+        name: &str,
+        edit: impl Fn(&mut Vec<u8>),
+    ) -> Result<Vec<u8>, String> {
+        let file = std::env::temp_dir().join(format!("reborn-{test}-{}", std::process::id()));
+        let mut bytes = std::fs::read(path(name)).unwrap();
+        edit(&mut bytes);
+        std::fs::write(&file, bytes).unwrap();
+        let got = external_artwork(&file, 64);
+        std::fs::remove_file(file).unwrap();
+        got
+    }
+    #[test]
+    fn a_large_png_or_webp_cover_is_shown_like_a_jpeg() {
+        for name in ["covers/3000.png", "covers/3000.webp", "metadata/large.jpg"] {
+            let got = external_artwork(&path(name), 256).map(|v| v.len());
+            assert_eq!(got, Ok(256 * 256 * 4), "{name}");
+        }
+    }
+    #[test]
+    fn a_small_file_that_claims_a_huge_or_empty_picture_is_refused() {
+        for side in [0u32, 4000, 60_000, u32::MAX] {
+            let got = edited_cover("claims", "covers/3000.png", |b| {
+                b[16..20].copy_from_slice(&side.to_be_bytes());
+                b[20..24].copy_from_slice(&side.to_be_bytes());
+            });
+            assert!(got.is_err(), "{side} x {side}");
+        }
+    }
+    #[test]
+    fn whole_covers_from_ordinary_encoders_are_shown() {
+        for name in [
+            "covers/baseline.jpg",
+            "covers/progressive.jpg",
+            "covers/restart.jpg",
+            "covers/cmyk.jpg",
+            "covers/gray16.png",
+            "covers/lossy.webp",
+            "covers/lossless.webp",
+        ] {
+            let pixels =
+                external_artwork(&path(name), 64).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(pixels.iter().any(|&v| v > 0 && v < 255), "{name}");
+        }
+        let near = |name: &str, want: [u8; 3]| {
+            let pixels = external_artwork(&path(name), 64).unwrap();
+            let got = &pixels[(32 * 64 + 32) * 4..][..3];
+            assert!(
+                got.iter().zip(want).all(|(a, b)| a.abs_diff(b) < 8),
+                "{name}: {got:?}, not {want:?}"
+            );
+        };
+        near("covers/cmyk.jpg", [235, 51, 51]);
+        near("covers/gray16.png", [156, 156, 156]);
+    }
+    #[test]
+    fn a_cover_with_bytes_after_its_end_is_still_shown() {
+        for name in ["covers/baseline.jpg", "covers/progressive.jpg"] {
+            let got = edited_cover("tail", name, |b| b.extend([0u8; 300]));
+            assert!(got.is_ok(), "{name}: {got:?}");
+        }
+    }
+    #[test]
+    fn a_cover_whose_data_ends_early_is_refused() {
+        for name in [
+            "covers/baseline.jpg",
+            "covers/progressive.jpg",
+            "covers/restart.jpg",
+            "covers/cmyk.jpg",
+            "covers/gray16.png",
+            "covers/lossy.webp",
+            "covers/lossless.webp",
+        ] {
+            for tenths in [1, 3, 5, 7, 9] {
+                let short = edited_cover("cut", name, |b| b.truncate(b.len() * tenths / 10));
+                assert!(short.is_err(), "{name} cut at {tenths}/10");
+                if name.ends_with(".webp") {
+                    continue; // No checksum: what is blank in it decodes like any data.
+                }
+                // A copy that stopped can leave the full size with nothing in the rest.
+                let blank = edited_cover("cut", name, |b| {
+                    let from = b.len() * tenths / 10;
+                    b[from..].fill(0);
+                });
+                assert!(blank.is_err(), "{name} blank from {tenths}/10");
+            }
+        }
+        for name in ["covers/baseline.jpg", "covers/progressive.jpg"] {
+            assert!(edited_cover("cut", name, |b| b.truncate(b.len() - 2)).is_err());
+        }
+        // It can still be asked for as far as it goes.
+        let file = std::env::temp_dir().join(format!("reborn-cut-any-{}", std::process::id()));
+        for name in ["covers/baseline.jpg", "covers/progressive.jpg"] {
+            let bytes = std::fs::read(path(name)).unwrap();
+            std::fs::write(&file, &bytes[..bytes.len() / 2]).unwrap();
+            assert!(external_artwork(&file, 64).is_err(), "{name}");
+            let part = damaged_external_artwork(&file, 64).unwrap();
+            assert!(part.iter().any(|&v| v > 0 && v < 255), "{name}");
+        }
+        std::fs::remove_file(file).unwrap();
+    }
+    #[test]
+    fn a_one_pixel_wide_or_flat_cover_is_shown() {
+        let file = std::env::temp_dir().join(format!("reborn-thin-{}.png", std::process::id()));
+        for (w, h) in [(1, 3000), (3000, 1), (1, 1)] {
+            std::fs::write(&file, png(w, h, |_, _| [200, 30, 30])).unwrap();
+            let pixels = external_artwork(&file, 64).unwrap();
+            assert_eq!(pixels[..4], [200, 30, 30, 255], "{w} x {h}");
+            let logo = logo_image(&file, 64).unwrap();
+            assert!(logo.as_chunks::<4>().0.iter().any(|p| p[3] == 255));
+        }
+        std::fs::remove_file(file).unwrap();
+    }
+    #[test]
+    fn a_picture_of_a_kind_that_is_not_read_is_refused() {
+        assert!(external_artwork(&path("covers/animated.webp"), 64).is_err());
+        let gif =
+            b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
+        let got = edited_cover("gif", "covers/cmyk.jpg", |b| *b = gif.to_vec());
+        assert!(got.is_err());
     }
 }

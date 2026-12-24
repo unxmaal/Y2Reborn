@@ -19,13 +19,14 @@ fn refused(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::PermissionDenied, what.to_owned())
 }
 
-/// A file or folder name a listener may give: one path component, nothing hidden.
+/// A name that may be on the card already: one path component, nothing hidden.
+fn visible(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 255 && !name.starts_with('.') && !name.contains(['/', '\0'])
+}
+
+/// A file or folder name a listener may give.
 pub fn name_ok(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 255
-        && !name.starts_with('.')
-        && !name.contains(['/', '\\', '\0'])
-        && name.trim() == name
+    visible(name) && !name.contains('\\') && name.trim() == name
 }
 
 /// `relative` ("/Albums/One") inside `root`, or a refusal: no `..`, no hidden names, and no link
@@ -33,14 +34,18 @@ pub fn name_ok(name: &str) -> bool {
 pub fn resolve(root: &Path, relative: &str) -> io::Result<PathBuf> {
     let mut path = root.to_path_buf();
     for part in relative.split('/').filter(|part| !part.is_empty()) {
-        if !name_ok(part) {
+        if !visible(part) {
             return Err(refused("name"));
         }
         path.push(part);
         match path.symlink_metadata() {
             Ok(info) if info.file_type().is_symlink() => return Err(refused("link")),
             Ok(_) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                if !name_ok(part) {
+                    return Err(refused("name"));
+                }
+            }
             Err(error) => return Err(error),
         }
     }
@@ -56,7 +61,7 @@ pub fn list(folder: &Path) -> io::Result<Vec<Entry>> {
         let Ok(info) = entry.path().symlink_metadata() else {
             continue;
         };
-        if !name_ok(&name) || !(info.is_dir() || info.is_file()) {
+        if !visible(&name) || !(info.is_dir() || info.is_file()) {
             continue;
         }
         entries.push(Entry {
@@ -93,6 +98,28 @@ pub fn space(path: &Path) -> (u64, u64) {
         [available, _used, total, ..] => (available * 1024, total * 1024),
         _ => (0, 0),
     }
+}
+
+/// Rename, also where only the case changes: a card that ignores case takes that for the same name.
+pub fn rename(path: &Path, target: &Path) -> io::Result<()> {
+    let Ok(there) = target.symlink_metadata() else {
+        return fs::rename(path, target);
+    };
+    let own = path.symlink_metadata()?;
+    if path == target
+        || (own.dev(), own.ino()) != (there.dev(), there.ino())
+        || own.nlink() > 1 && own.is_file()
+    {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    // Not a hidden name: a power cut in between must not make an album disappear.
+    let between = (1..100).map(|n| path.with_file_name(format!("Renaming {n}")));
+    let between = between.into_iter().find(|p| p.symlink_metadata().is_err());
+    let between = between.ok_or(io::ErrorKind::AlreadyExists)?;
+    fs::rename(path, &between)?;
+    fs::rename(&between, target).inspect_err(|_| {
+        let _ = fs::rename(&between, path);
+    })
 }
 
 /// Delete a file, or a folder with everything in it. Links are removed, never followed.
