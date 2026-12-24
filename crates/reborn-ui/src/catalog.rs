@@ -821,7 +821,11 @@ pub(crate) fn album_artist(t: &Track) -> std::borrow::Cow<'_, str> {
 }
 /// Where a song stands on its album's page: by disc, track, then file name.
 pub(crate) fn album_order(t: &Track) -> (u32, u32, &str) {
-    (reborn_core::books::disc_number(t), t.track, t.filename.as_str())
+    (
+        reborn_core::books::disc_number(t),
+        t.track,
+        t.filename.as_str(),
+    )
 }
 /// An album row: its artist, and its year when known (Y2Reborn #66).
 fn album_item(album: &str, artist: &str, index: usize, t: &Track, year: u16) -> Item {

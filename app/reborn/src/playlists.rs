@@ -169,7 +169,9 @@ impl Known {
         }
         // The player's own first: a thousand album playlists must not hide them.
         let others = out.into_iter().filter(|p| !own.contains(p));
-        let others: Vec<_> = others.take(files::MAX_PLAYLISTS.saturating_sub(own.len())).collect();
+        let others: Vec<_> = others
+            .take(files::MAX_PLAYLISTS.saturating_sub(own.len()))
+            .collect();
         own.extend(others);
         own.into_iter().take(files::MAX_PLAYLISTS).collect()
     }
