@@ -342,6 +342,7 @@ fn a_state_that_arrives_in_two_parts_is_read_whole() {
         assert_eq!(status.devices[0].name, "Kopfhörer");
     }
     daemon.write_all(b"half").unwrap();
-    drop(daemon);
+    // Not a drop: a child another test forks may hold a copy of the socket.
+    daemon.shutdown(std::net::Shutdown::Both).unwrap();
     assert!(client.read(&mut lines, &mut line).is_err());
 }
