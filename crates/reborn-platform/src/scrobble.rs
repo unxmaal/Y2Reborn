@@ -7,7 +7,7 @@
 //! is ignored and rewritten away. Sent entries leave by an atomic rewrite.
 use reborn_core::scrobble::{log_header, log_line, Scrobble};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -146,10 +146,22 @@ impl Queue {
 pub fn append_log(root: &Path, client: &str, s: &Scrobble) -> io::Result<()> {
     let path = root.join(LOG_NAME);
     let fresh = fs::metadata(&path).map(|m| m.len() == 0).unwrap_or(true);
-    let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
+    let mut file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .append(true)
+        .open(&path)?;
     let mut text = String::new();
     if fresh {
         text.push_str(&log_header(client));
+    } else {
+        // A torn last line must not take this one with it.
+        let mut last = [0];
+        file.seek(SeekFrom::End(-1))?;
+        file.read_exact(&mut last)?;
+        if last != *b"\n" {
+            text.push('\n');
+        }
     }
     text.push_str(&log_line(s));
     file.write_all(text.as_bytes())?;
@@ -313,5 +325,29 @@ mod tests {
         fs::write(&p, r#"{"clock_sane":true,"tls_ready":true}"#).unwrap();
         assert!(clock_trusted(&p));
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_torn_log_line_does_not_swallow_the_next_play() {
+        let dir = std::env::temp_dir().join(format!("reborn-torn-log-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(LOG_NAME), "#AUDIOSCROBBLER/1.1\nArtist\tAlb").unwrap();
+        let play = Scrobble {
+            play: Play::default(),
+            timestamp: 1_792_000_000,
+        };
+        append_log(&dir, "test", &play).unwrap();
+        append_log(&dir, "test", &play).unwrap();
+        let text = fs::read_to_string(dir.join(LOG_NAME)).unwrap();
+        let whole = log_line(&play);
+        assert_eq!(
+            text.lines()
+                .filter(|l| *l == whole.trim_end_matches('\n'))
+                .count(),
+            2,
+            "{text:?}"
+        );
+        fs::remove_dir_all(dir).unwrap();
     }
 }
