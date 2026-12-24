@@ -1,5 +1,6 @@
 //! Sleep and wake, a lost Bluetooth peer, the wired route and the report question.
 use crate::*;
+use reborn_platform::party::For;
 
 impl Runtime {
     /// The selected Bluetooth peer is gone: back to the jack, paused.
@@ -39,18 +40,8 @@ impl Runtime {
         if requested && !self.model.screen_off {
             return Err("wake_event_in_progress".into());
         }
-        if matches!(
-            self.model.playback,
-            PlaybackState::Playing | PlaybackState::Buffering
-        ) {
-            return Err("playback_active".into());
-        }
-        if self.playback.has_pending_start()
-            || self.pending_reconfiguration.is_some()
-            || self.model.library.scanning
-            || self.query.is_some()
-        {
-            return Err("sleep_preparation_busy".into());
+        if let Some(objection) = self.sleep_objection() {
+            return Err(objection.into());
         }
         if !self.lyrics.quiesce() {
             return Err("sleep_preparation_busy".into());
@@ -74,6 +65,7 @@ impl Runtime {
             );
             return Err("sleep_preparation_busy".into());
         }
+        let deadline = self.parties.begin(For::Sleep);
         let prepared = (|| {
             self.db.prepare_sleep(Duration::from_secs(2))?;
             self.model.platform.snapshot.sleep.phase =
@@ -83,10 +75,12 @@ impl Runtime {
             self.held_since = None;
             self.seek_until = None;
             self.playback.stop_and_wait(self.model.generation)?;
+            self.settle_for_sleep(deadline)?;
             self.effect_inner(Effect::ScreenSleep)?;
             Ok::<(), String>(())
         })();
         if let Err(error) = prepared {
+            self.parties.resume();
             self.scanner.resume();
             self.background.update(
                 &self.model.settings.music_directory,
@@ -101,12 +95,28 @@ impl Runtime {
         Ok(json!({"sleep_ready":true,"screen_off":self.model.screen_off}))
     }
 
+    /// The platform knows one word for a party that is not ready; the log has its own.
+    fn settle_for_sleep(&mut self, deadline: Instant) -> Result<(), String> {
+        self.parties.settle(For::Sleep, deadline).map_err(|why| {
+            self.log.emit(
+                Level::Info,
+                "power",
+                "sleep_party_refused",
+                "A party was not ready to sleep",
+                None,
+                json!({"why":why}),
+            );
+            "sleep_preparation_busy".into()
+        })
+    }
+
     pub(crate) fn restore_sleep(&mut self, dark: bool) -> Result<Value, String> {
         // A failed display restore must also discard the wake gesture before
         // input is accepted again, so its release cannot request another sleep.
         self.input_resume = true;
         self.sleep_prepared = false;
         self.sleep_prepared_since = None;
+        self.parties.resume();
         self.scanner.resume();
         self.background.update(
             &self.model.settings.music_directory,

@@ -1,5 +1,6 @@
 //! Idle work: Wi-Fi idle, automatic sleep, the dark timers, the battery and the status record.
 use crate::*;
+use reborn_platform::party::Need;
 use reborn_platform::power::AwakeReason;
 
 impl Runtime {
@@ -9,13 +10,10 @@ impl Runtime {
         let Some(since) = self.dark_since else {
             return;
         };
-        let playing = matches!(
-            self.model.playback,
-            PlaybackState::Playing | PlaybackState::Buffering
-        );
+        let playing = self.audible();
         // A station started while dark (a headphone button, the queue) needs the radio back.
-        let streaming = playing && self.model.current().is_some_and(|t| t.is_radio());
-        if streaming && self.wifi_idle_off {
+        let wanted = self.wifi_wanted(Instant::now());
+        if wanted && self.wifi_idle_off {
             return self.wifi_idle_restore();
         }
         if self.headless || self.wifi_idle_off || self.wifi_idle_failed {
@@ -30,7 +28,7 @@ impl Runtime {
         if !reborn_core::platform::wifi_idle_power_down(
             since.elapsed().as_secs(),
             self.wifi_state.enabled,
-            streaming || headphones,
+            wanted || headphones,
             on_battery,
             busy,
         ) {
@@ -162,15 +160,6 @@ impl Runtime {
         if self.sleep_prepared {
             return self.publish_awake(AwakeReason::Requested);
         }
-        let playing = matches!(
-            self.model.playback,
-            PlaybackState::Playing | PlaybackState::Buffering
-        );
-        let busy = self.model.platform.busy.is_some()
-            || self.playback.has_pending_start()
-            || self.pending_reconfiguration.is_some()
-            || self.model.library.scanning
-            || self.query.is_some();
         // Headphones connected: a pause stays awake a while, so their own
         // play button can continue (asleep, the radio is off). The hold
         // counts from the pause itself and ends with the pause: kept across
@@ -189,34 +178,18 @@ impl Runtime {
             self.paused_at,
             Instant::now(),
         );
-        let headset_hold = reborn_core::platform::headset_pause_awake(
-            self.headset_paused.map(|since| since.elapsed().as_secs()),
-        );
-        let used = playing
-            || busy
-            || !self.model.screen_off
-            || headset_hold
+        let now = Instant::now();
+        let need = self.awake_need(now);
+        let used = need.is_some()
             || self.model.platform.battery.cable
             || self.last_activity.elapsed().as_secs() < 60;
-        let unused_seconds = self.unused.seconds(used, Instant::now());
-        if playing || busy || !self.model.screen_off {
-            self.sleep_attempt = Some(Instant::now());
-            return self.publish_awake(if !self.model.screen_off {
-                AwakeReason::ScreenOn
-            } else if playing {
-                AwakeReason::Playing
-            } else {
-                AwakeReason::Busy
-            });
-        }
-        if headset_hold {
-            return self.publish_awake(AwakeReason::HeadsetPause);
-        }
-        if reborn_core::platform::charger_holds_sleep(
-            self.sleep_refused_for_charger,
-            self.model.platform.battery.cable,
-        ) {
-            return self.publish_awake(AwakeReason::ChargerHold);
+        let unused_seconds = self.unused.seconds(used, now);
+        if let Some(need) = need {
+            use AwakeReason::{Busy, Playing, ScreenOn};
+            if matches!(need.why, ScreenOn | Playing | Busy) {
+                self.sleep_attempt = Some(now);
+            }
+            return self.publish_awake(need.why);
         }
         self.sleep_refused_for_charger = false;
         self.power_off_without_sleep(unused_seconds);
@@ -225,8 +198,8 @@ impl Runtime {
             self.dark_since.map(|since| since.elapsed().as_secs()),
             self.last_activity.elapsed().as_secs(),
             self.sleep_attempt.map(|since| since.elapsed().as_secs()),
-            playing,
-            busy,
+            false,
+            false,
         );
         let retry_over = self.sleep_attempt.is_none_or(|at| {
             at.elapsed().as_secs()
@@ -242,6 +215,73 @@ impl Runtime {
         } else {
             self.publish_awake(AwakeReason::RecentActivity);
         }
+    }
+
+    /// Every reason to stay awake, the player's own and the parties'.
+    fn needs(&self, now: Instant) -> impl Iterator<Item = Need> + '_ {
+        let hold = Duration::from_secs(reborn_core::platform::HEADSET_PAUSE_AWAKE_SECS);
+        let charger = reborn_core::platform::charger_holds_sleep(
+            self.sleep_refused_for_charger,
+            self.model.platform.battery.cable,
+        );
+        let music = self.music_active();
+        [
+            (!self.model.screen_off).then(|| Need::open(AwakeReason::ScreenOn)),
+            music.then(|| Need {
+                keep_wifi: self.model.current().is_some_and(Track::is_radio),
+                ..Need::open(AwakeReason::Playing)
+            }),
+            (self.model.platform.busy.is_some() || self.working())
+                .then(|| Need::open(AwakeReason::Busy)),
+            self.headset_paused.map(|since| Need {
+                until: Some(since + hold),
+                ..Need::open(AwakeReason::HeadsetPause)
+            }),
+            charger.then(|| Need::open(AwakeReason::ChargerHold)),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(move |need| need.holds(now))
+        .chain(self.parties.needs(now))
+    }
+
+    /// The need that is told: `AwakeReason` lists them in order.
+    pub(crate) fn awake_need(&self, now: Instant) -> Option<Need> {
+        self.needs(now).min_by_key(|need| need.why as u8)
+    }
+
+    pub(crate) fn wifi_wanted(&self, now: Instant) -> bool {
+        self.needs(now).any(|need| need.keep_wifi)
+    }
+
+    /// Reborn's own music plays or is about to.
+    fn music_active(&self) -> bool {
+        matches!(
+            self.model.playback,
+            PlaybackState::Playing | PlaybackState::Buffering
+        )
+    }
+
+    /// Sound is heard: the music's or a party's.
+    pub(crate) fn audible(&self) -> bool {
+        self.music_active() || self.parties.audible(Instant::now())
+    }
+
+    /// A start, an output change, a scan or a search is in flight.
+    fn working(&self) -> bool {
+        self.playback.has_pending_start()
+            || self.pending_reconfiguration.is_some()
+            || self.model.library.scanning
+            || self.query.is_some()
+    }
+
+    /// Why a sleep must not begin now, asked before anything is stopped.
+    pub(crate) fn sleep_objection(&self) -> Option<&'static str> {
+        if self.audible() {
+            return Some("playback_active");
+        }
+        let needed = self.parties.needs(Instant::now()).next().is_some();
+        (needed || self.working()).then_some("sleep_preparation_busy")
     }
 
     /// Sleep is off for good and nobody used the player for hours: save and power off (once a run).
@@ -319,16 +359,10 @@ impl Runtime {
         !self.headless
             && self.model.screen_off
             && !self.sleep_prepared
-            && !matches!(
-                self.model.playback,
-                PlaybackState::Playing | PlaybackState::Buffering
-            )
-            && !self.model.library.scanning
-            && self.query.is_none()
-            && self.pending_reconfiguration.is_none()
+            && !self.audible()
+            && !self.working()
             && self.model.platform.busy.is_none()
             && self.queued_platform.is_none()
-            && !self.playback.has_pending_start()
             && self.lost_peer.is_none()
             && self.jack_pending.is_none()
             && self.seek_until.is_none()
@@ -338,14 +372,16 @@ impl Runtime {
     /// The moments a dark, quiet loop owes a pass: the automatic sleep,
     /// Wi-Fi's idle power-down, the end of a held pause and the sleep timer.
     pub(crate) fn dark_timers(&self) -> impl Iterator<Item = Instant> {
-        let sleep = self.dark_since.map(|dark| {
-            dark::automatic_sleep_at(
+        let now = Instant::now();
+        let sleep = self.dark_since.and_then(|dark| {
+            let at = dark::automatic_sleep_at(
                 dark,
                 self.last_activity,
                 self.sleep_attempt,
                 self.sleep_refusals,
                 self.headset_paused,
-            )
+            );
+            self.parties.put_off(at, now, |_| true)
         });
         let wifi = self
             .dark_since
@@ -356,7 +392,8 @@ impl Runtime {
                     && self.model.platform.battery.charging
                         == reborn_core::platform::ChargingState::OnBattery
             })
-            .map(|dark| dark + Duration::from_secs(reborn_core::platform::WIFI_IDLE_OFF_SECS));
+            .map(|dark| dark + Duration::from_secs(reborn_core::platform::WIFI_IDLE_OFF_SECS))
+            .and_then(|at| self.parties.put_off(at, now, |need| need.keep_wifi));
         let hold = self.held_since.map(|since| since + self.hold_limit());
         let timer = self.model.sleep_timer.and_then(|timer| timer.until);
         [sleep, wifi, hold, timer].into_iter().flatten()

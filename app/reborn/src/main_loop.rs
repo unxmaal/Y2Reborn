@@ -3,6 +3,7 @@ use crate::*;
 use reborn_core::copies;
 mod render;
 pub(crate) mod track_art;
+use reborn_platform::party::For;
 use std::ops::ControlFlow;
 use std::sync::mpsc::TryRecvError;
 
@@ -407,6 +408,7 @@ pub(crate) fn run() -> Result<(), String> {
         wifi_idle_failed: false,
         bt_idle_off: false,
         awake_published: None,
+        parties: Default::default(),
     };
     rt.model.library.shelf = books::load_shelf(&root.join("state/books.json"));
     rt.shelf_written = rt.model.library.shelf.clone();
@@ -721,6 +723,14 @@ type Farewell = (
     reborn_ui::ShutdownPlan,
 );
 
+/// What the end of the process is for: the platform's own power-off, or only Reborn.
+fn ending(intent: Option<&reborn_core::platform::ShutdownIntent>) -> For {
+    match intent {
+        Some(_) => For::PowerOff,
+        None => For::Stop,
+    }
+}
+
 /// Platform shutdown contract: present the transition, save state, close audio and the database, end
 /// on a dark frame with the backlight off, then acknowledge. The platform's own deadline bounds all of
 /// this; it proceeds without us if Reborn hangs or crashes. The display stays with the caller.
@@ -729,6 +739,8 @@ fn shut_down(
     log: &Observer,
     shutdown_intent: Option<&reborn_core::platform::ShutdownIntent>,
 ) -> Option<Farewell> {
+    let what = ending(shutdown_intent);
+    let deadline = rt.parties.begin(what);
     let mut farewell = shutdown_intent.and_then(|intent| {
         rt.model.platform.shutting_down = Some(intent.clone());
         rt.model.navigation.modal = None;
@@ -775,6 +787,8 @@ fn shut_down(
             json!({}),
         );
     }
+    // After the save; refusals do not count here.
+    let _ = rt.parties.settle(what, deadline);
     if let Some((g, last, closing, plan)) = farewell.as_mut() {
         for frame in plan.close_frame..plan.frames {
             let started = Instant::now();
@@ -1400,11 +1414,8 @@ impl MainLoop {
                     }
                     haptic_tick(&mut self.motor, rt.model.settings.haptics, &self.log);
                 }
-                let playing = matches!(
-                    rt.model.playback,
-                    PlaybackState::Playing | PlaybackState::Buffering
-                );
-                if wheel_clicks(lit, event.input, rt.model.settings.wheel_click, playing) {
+                let when = rt.model.settings.wheel_click;
+                if wheel_clicks(lit, event.input, when, rt.audible()) {
                     rt.wheel_click();
                 }
                 if let Some((_, _, _, events)) = &mut self.monitor {
@@ -2054,10 +2065,7 @@ impl MainLoop {
                         sources: rt.model.sources.clone(),
                         graphics,
                         output: rt.model.output.clone(),
-                        audio_busy: matches!(
-                            rt.model.playback,
-                            PlaybackState::Playing | PlaybackState::Buffering
-                        ),
+                        audio_busy: rt.audible(),
                     };
                     if self.diagnostics.sender.try_send(job).is_err() {
                         Err("diagnostic worker busy".into())
@@ -2334,10 +2342,7 @@ impl MainLoop {
                 rt.model.screen_off,
                 rt.dirty.render,
                 rt.ui.gliding(),
-                matches!(
-                    rt.model.playback,
-                    PlaybackState::Playing | PlaybackState::Buffering
-                ),
+                rt.audible(),
                 self.render_time.elapsed(),
             )
         };
@@ -2435,6 +2440,7 @@ impl MainLoop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod party_tests;
 
     #[test]
     fn a_library_reader_that_ended_without_answering_is_not_waited_for() {
@@ -2677,6 +2683,7 @@ mod tests {
                 wifi_idle_failed: false,
                 bt_idle_off: false,
                 awake_published: None,
+                parties: Default::default(),
             };
             let main = MainLoop {
                 log,
