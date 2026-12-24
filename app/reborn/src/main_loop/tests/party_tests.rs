@@ -1,0 +1,353 @@
+//! A stand-in party in the whole player: needs, sleep, power-off and stop.
+use super::*;
+use reborn_platform::party::{Answer, For, Need, Party};
+use reborn_platform::power::AwakeReason;
+
+/// What a stand-in does and what was asked of it; `order` is shared by all of one test.
+struct Seen {
+    sounding: bool,
+    need: Option<Need>,
+    answer: Answer,
+    began: Vec<(For, Duration)>,
+    resumed: usize,
+}
+#[derive(Clone)]
+struct Guest {
+    name: &'static str,
+    seen: Arc<Mutex<Seen>>,
+    order: Arc<Mutex<Vec<String>>>,
+}
+impl Party for Guest {
+    fn need(&self, _: Instant) -> Option<Need> {
+        self.seen.lock().unwrap().need
+    }
+    fn audible(&self, _: Instant) -> bool {
+        self.seen.lock().unwrap().sounding
+    }
+    fn begin(&mut self, what: For, deadline: Instant) {
+        let mut seen = self.seen.lock().unwrap();
+        seen.sounding = false;
+        seen.began
+            .push((what, deadline.saturating_duration_since(Instant::now())));
+        self.order
+            .lock()
+            .unwrap()
+            .push(format!("begin {}", self.name));
+    }
+    fn poll(&mut self) -> Answer {
+        self.order
+            .lock()
+            .unwrap()
+            .push(format!("poll {}", self.name));
+        self.seen.lock().unwrap().answer.clone()
+    }
+    fn resume(&mut self) {
+        self.seen.lock().unwrap().resumed += 1;
+    }
+}
+
+/// A dark, silent player with one guest per answer.
+fn dark_player(name: &str, answers: &[Answer]) -> (Player, Vec<Guest>) {
+    let mut p = quiet_player(name);
+    p.rt.play_control(PlaybackAction::Stop).unwrap();
+    let generation = p.rt.model.generation;
+    p.rt.playback.stop_and_wait(generation).unwrap();
+    p.rt.model.screen_off = true;
+    let order = Arc::new(Mutex::new(vec![]));
+    let guests: Vec<Guest> = ["a", "b", "c"]
+        .into_iter()
+        .zip(answers)
+        .map(|(name, answer)| Guest {
+            name,
+            seen: Arc::new(Mutex::new(Seen {
+                sounding: false,
+                need: None,
+                answer: answer.clone(),
+                began: vec![],
+                resumed: 0,
+            })),
+            order: order.clone(),
+        })
+        .collect();
+    for guest in &guests {
+        p.rt.parties.add(Box::new(guest.clone()));
+    }
+    (p, guests)
+}
+fn need(why: AwakeReason, until: Option<Instant>) -> Option<Need> {
+    Some(Need {
+        until,
+        ..Need::open(why)
+    })
+}
+const MARGIN: Duration = Duration::from_millis(900);
+
+#[test]
+fn a_refused_sleep_leaves_a_sounding_party_playing() {
+    let (mut p, guests) = dark_player("party-sound", &[Answer::Ready, Answer::Ready]);
+    guests[1].seen.lock().unwrap().sounding = true;
+    assert_eq!(p.rt.prepare_sleep(), Err("playback_active".into()));
+    guests[1].seen.lock().unwrap().sounding = false;
+    guests[0].seen.lock().unwrap().need = need(AwakeReason::Busy, None);
+    assert_eq!(p.rt.prepare_sleep(), Err("sleep_preparation_busy".into()));
+    // The player's own work objects before any guest is told.
+    guests[0].seen.lock().unwrap().need = None;
+    p.rt.model.library.scanning = true;
+    assert_eq!(p.rt.prepare_sleep(), Err("sleep_preparation_busy".into()));
+    guests[1].seen.lock().unwrap().sounding = true;
+    assert_eq!(p.rt.prepare_sleep(), Err("playback_active".into()));
+    for guest in &guests {
+        assert!(guest.seen.lock().unwrap().began.is_empty(), "never told");
+    }
+    assert!(guests[1].seen.lock().unwrap().sounding);
+    assert!(!p.rt.sleep_prepared);
+}
+
+#[test]
+fn a_sleep_reaches_all_before_the_first_poll_and_a_wake_starts_no_sound() {
+    let (mut p, guests) = dark_player("party-sleep", &[Answer::Ready, Answer::Ready]);
+    p.rt.prepare_sleep().unwrap();
+    let order = guests[0].order.lock().unwrap().clone();
+    assert_eq!(order, ["begin a", "begin b", "poll a", "poll b"]);
+    let written = p.written();
+    p.rt.restore_sleep(true).unwrap();
+    p.run(Duration::from_millis(200));
+    for guest in &guests {
+        let seen = guest.seen.lock().unwrap();
+        assert_eq!((seen.resumed, seen.sounding), (1, false));
+        assert_eq!(seen.began[0].0, For::Sleep);
+    }
+    assert_eq!(p.written(), written, "no music either");
+    assert_eq!(p.rt.model.playback, PlaybackState::Stopped);
+}
+
+#[test]
+fn one_slow_party_does_not_lengthen_the_sleep_deadline_for_the_others() {
+    let slow = [Answer::Pending, Answer::Pending, Answer::Ready];
+    let (mut p, guests) = dark_player("party-slow", &slow);
+    let started = Instant::now();
+    assert_eq!(p.rt.prepare_sleep(), Err("sleep_preparation_busy".into()));
+    let took = started.elapsed();
+    assert!(took >= For::Sleep.limit() && took < For::Sleep.limit() + MARGIN);
+    for guest in &guests {
+        let seen = guest.seen.lock().unwrap();
+        assert!(seen.began[0].1 > For::Sleep.limit() - MARGIN);
+        assert_eq!(seen.resumed, 1, "told that the sleep is off");
+    }
+    let order = guests[0].order.lock().unwrap();
+    assert_eq!(order.iter().filter(|o| *o == "poll c").count(), 1);
+    assert!(order.len() < 450, "polled {} times", order.len());
+    assert!(!p.rt.sleep_prepared);
+}
+
+#[test]
+fn a_party_that_refuses_ends_the_sleep_at_once() {
+    let no = Answer::Refused("saving".into());
+    let (mut p, guests) = dark_player("party-no", &[Answer::Pending, no]);
+    let started = Instant::now();
+    assert_eq!(p.rt.prepare_sleep(), Err("sleep_preparation_busy".into()));
+    assert!(started.elapsed() < For::Sleep.limit() / 2);
+    assert_eq!(guests[0].seen.lock().unwrap().resumed, 1);
+}
+
+#[test]
+fn a_stop_ends_in_half_a_second_with_a_party_that_never_answers() {
+    assert_eq!(For::Stop.limit(), Duration::from_millis(500));
+    let no = Answer::Refused("busy".into());
+    let (mut p, guests) = dark_player("party-stop", &[no, Answer::Pending, Answer::Ready]);
+    let log = p.main.log.clone();
+    let started = Instant::now();
+    assert!(shut_down(&mut p.rt, &log, None).is_none());
+    let took = started.elapsed();
+    assert!(took >= For::Stop.limit() && took < For::Stop.limit() + MARGIN);
+    let order = guests[0].order.lock().unwrap();
+    assert_eq!(order[..3], ["begin a", "begin b", "begin c"]);
+    assert_eq!(order.iter().filter(|o| *o == "poll a").count(), 1);
+    assert_eq!(guests[1].seen.lock().unwrap().began[0].0, For::Stop);
+}
+
+#[test]
+fn a_power_off_waits_two_seconds_and_no_refusal_stops_it() {
+    let intent = reborn_core::platform::ShutdownIntent {
+        id: "off".into(),
+        restart: false,
+        low_battery: false,
+    };
+    assert_eq!(ending(Some(&intent)), For::PowerOff);
+    assert_eq!(ending(None), For::Stop);
+    let no = Answer::Refused("busy".into());
+    let (mut p, _) = dark_player("party-off", &[no, Answer::Pending]);
+    let started = Instant::now();
+    let deadline = p.rt.parties.begin(For::PowerOff);
+    assert_eq!(p.rt.parties.settle(For::PowerOff, deadline), Ok(()));
+    let took = started.elapsed();
+    assert!(took >= For::PowerOff.limit() && took < For::PowerOff.limit() + MARGIN);
+}
+
+#[test]
+fn a_need_keeps_the_player_awake_until_it_ends() {
+    let (mut p, guests) = dark_player("party-need", &[Answer::Ready]);
+    let now = Instant::now();
+    let later = now + Duration::from_secs(600);
+    let why = |p: &Player, at| p.rt.awake_need(at).map(|need| need.why);
+    let set = |need| guests[0].seen.lock().unwrap().need = need;
+    p.rt.headless = false;
+    p.rt.dark_since = now.checked_sub(Duration::from_secs(70));
+    p.rt.last_activity = now - Duration::from_secs(70);
+    let due = p.rt.dark_timers().min().unwrap();
+    assert!(due <= now, "nothing else holds the sleep");
+    assert_eq!(why(&p, now), None);
+
+    set(need(AwakeReason::Busy, Some(later)));
+    assert_eq!(why(&p, now), Some(AwakeReason::Busy));
+    assert_eq!(why(&p, later), None, "over at its end");
+    assert_eq!(
+        p.rt.dark_timers().min(),
+        Some(later),
+        "the loop waits for it"
+    );
+    assert!(p.rt.dark_and_quiet(), "a silent need may wait long");
+    let _ = p.rt.unused.seconds(false, now - Duration::from_secs(60));
+    p.rt.automatic_sleep_tick();
+    assert_eq!(p.rt.unused.seconds(false, now), 0, "a need is use");
+    assert!(p.rt.sleep_requested_at.is_none(), "no sleep asked for");
+    assert!(p.rt.sleep_attempt.is_some(), "work: a minute more after it");
+
+    p.rt.sleep_attempt = None;
+    set(need(AwakeReason::HeadsetPause, None));
+    assert_eq!(p.rt.dark_timers().min(), None, "an open need has no timer");
+    p.rt.model.library.scanning = true;
+    assert_eq!(why(&p, now), Some(AwakeReason::Busy), "the first in order");
+    assert!(!p.rt.dark_and_quiet());
+    p.rt.model.library.scanning = false;
+
+    set(None);
+    guests[0].seen.lock().unwrap().sounding = true;
+    assert_eq!(why(&p, now), Some(AwakeReason::Playing));
+    assert!(p.rt.audible() && !p.rt.dark_and_quiet());
+    p.rt.headless = true;
+}
+
+#[test]
+fn a_need_for_wifi_holds_its_idle_power_down() {
+    let (mut p, guests) = dark_player("party-wifi", &[Answer::Ready]);
+    let now = Instant::now();
+    p.rt.dark_since = now.checked_sub(Duration::from_secs(3));
+    p.rt.wifi_state.enabled = true;
+    p.rt.model.platform.battery.charging = reborn_core::platform::ChargingState::OnBattery;
+    assert_eq!(p.rt.dark_timers().count(), 2, "sleep and Wi-Fi");
+    let wants = |keep_wifi| Need {
+        keep_wifi,
+        ..Need::open(AwakeReason::Busy)
+    };
+    guests[0].seen.lock().unwrap().need = Some(wants(false));
+    assert_eq!(p.rt.dark_timers().count(), 1, "only the sleep waits");
+    assert!(!p.rt.wifi_wanted(now));
+    guests[0].seen.lock().unwrap().need = Some(wants(true));
+    assert_eq!(p.rt.dark_timers().count(), 0);
+    assert!(p.rt.wifi_wanted(now));
+}
+
+#[test]
+fn the_players_own_reasons_keep_their_order_and_ends() {
+    let (mut p, _) = dark_player("party-own", &[]);
+    let now = Instant::now();
+    let hold = Duration::from_secs(reborn_core::platform::HEADSET_PAUSE_AWAKE_SECS);
+    let why = |p: &Player, at| p.rt.awake_need(at).map(|need| need.why);
+    assert_eq!(why(&p, now), None);
+    p.rt.sleep_refused_for_charger = true;
+    p.rt.model.platform.battery.cable = true;
+    assert_eq!(why(&p, now), Some(AwakeReason::ChargerHold));
+    p.rt.headset_paused = Some(now);
+    let last = now + hold - Duration::from_millis(1);
+    assert_eq!(why(&p, last), Some(AwakeReason::HeadsetPause));
+    assert_eq!(why(&p, now + hold), Some(AwakeReason::ChargerHold));
+    assert_eq!(p.rt.sleep_objection(), None, "Power still sleeps at once");
+    p.rt.model.platform.busy = Some(reborn_core::PlatformTask::Refresh);
+    assert_eq!(why(&p, now), Some(AwakeReason::Busy));
+    assert_eq!(p.rt.sleep_objection(), None, "the sleep's own task");
+    p.rt.model.playback = PlaybackState::Buffering;
+    assert_eq!(why(&p, now), Some(AwakeReason::Playing));
+    assert_eq!(p.rt.sleep_objection(), Some("playback_active"));
+    p.rt.model.screen_off = false;
+    assert_eq!(why(&p, now), Some(AwakeReason::ScreenOn));
+}
+
+#[test]
+fn power_over_a_sounding_party_leaves_the_screen_and_the_sound() {
+    let (mut p, guests) = dark_player("party-power", &[Answer::Ready]);
+    p.rt.model.screen_off = false;
+    guests[0].seen.lock().unwrap().sounding = true;
+    let request = Effect::Platform(reborn_core::PlatformTask::SleepRequest);
+    assert_eq!(p.rt.effect(request), Ok(()));
+    assert!(!p.rt.model.screen_off && guests[0].seen.lock().unwrap().sounding);
+    assert_eq!(
+        p.rt.model.platform.snapshot.sleep.problem,
+        Some(reborn_core::platform::SleepProblem::PlaybackActive)
+    );
+}
+
+#[test]
+fn only_a_playing_station_wants_wifi() {
+    let (mut p, _) = dark_player("party-station", &[]);
+    let now = Instant::now();
+    p.rt.model.playback = PlaybackState::Playing;
+    assert!(!p.rt.wifi_wanted(now), "a song");
+    let place = p.rt.model.queue_position;
+    p.rt.model.queue[place].source_id = reborn_core::RADIO_SOURCE.into();
+    assert!(p.rt.model.current().unwrap().is_radio());
+    assert!(p.rt.wifi_wanted(now));
+    p.rt.model.playback = PlaybackState::Paused;
+    assert!(!p.rt.wifi_wanted(now));
+}
+
+/// Unused seconds a minute after three dark hours in which a guest was in `state`.
+/// The runtime itself keeps a sleep state that can never ask for a power-off.
+fn unused_after_hours(name: &str, state: impl Fn(&mut Seen)) -> u64 {
+    let (mut p, guests) = dark_player(name, &[Answer::Ready]);
+    let now = Instant::now();
+    let ago = |seconds| now.checked_sub(Duration::from_secs(seconds)).unwrap();
+    assert_eq!(p.rt.unused.seconds(false, ago(3 * 3600)), 0);
+    p.rt.headless = false;
+    p.rt.last_activity = ago(3 * 3600);
+    state(&mut guests[0].seen.lock().unwrap());
+    p.rt.automatic_sleep_tick();
+    let mut seen = guests[0].seen.lock().unwrap();
+    (seen.need, seen.sounding) = (None, false);
+    drop(seen);
+    p.rt.automatic_sleep_tick();
+    assert!(!p.rt.sleepless_off_asked);
+    p.rt.headless = true;
+    let minute = Instant::now() + Duration::from_secs(60);
+    p.rt.unused.seconds(false, minute)
+}
+/// What a player that cannot sleep any more would do after `unused` seconds.
+fn would_power_off(unused: u64) -> bool {
+    use reborn_core::platform::*;
+    let sleep = SleepState {
+        phase: SleepPhase::SleepRefused,
+        problem: Some(SleepProblem::RetriesExhausted),
+        ..Default::default()
+    };
+    let battery = BatteryState {
+        charging: ChargingState::OnBattery,
+        ..Default::default()
+    };
+    no_sleep_power_off_due(&sleep, unused, &battery)
+}
+
+#[test]
+fn hours_of_a_partys_need_are_use() {
+    let unused = unused_after_hours("party-hours", |seen| {
+        seen.need = need(AwakeReason::HeadsetPause, None);
+    });
+    assert!((59..=61).contains(&unused), "{unused} s unused");
+    assert!(!would_power_off(unused) && would_power_off(3 * 3600));
+}
+
+#[test]
+fn hours_of_a_partys_sound_are_use() {
+    let unused = unused_after_hours("party-heard", |seen| seen.sounding = true);
+    assert!((59..=61).contains(&unused), "{unused} s unused");
+    assert!(!would_power_off(unused));
+}
