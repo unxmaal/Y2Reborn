@@ -12,7 +12,7 @@ use std::{collections::HashMap, path::Path};
 /// The album artist of a compilation (the name players and taggers use).
 pub const VARIOUS_ARTISTS: &str = "Various Artists";
 
-/// Within one folder of one storage, the songs of one album title share one
+/// Within one folder of one storage (its `CD 1`, `CD 2` folders included), the songs of one album title share one
 /// album artist (`album_artist`). A song whose album artist changed keeps its
 /// own in `own_album_artist` (Last.fm sends that one).
 pub fn unify_album_artists(tracks: &mut [Track]) {
@@ -26,8 +26,9 @@ pub fn unify_album_artists(tracks: &mut [Track]) {
             untitled.push(i);
             continue;
         }
+        let folder = t.path.parent().map(crate::queue::album_folder);
         albums
-            .entry((t.source_id.as_str(), t.path.parent(), t.album.as_str()))
+            .entry((t.source_id.as_str(), folder, t.album.as_str()))
             .or_default()
             .push(i);
     }
@@ -247,5 +248,21 @@ mod tests {
             "a tag that was right stays"
         );
         assert_eq!(tracks[4].own_album_artist.as_deref(), Some(""));
+    }
+
+    #[test]
+    fn the_discs_of_a_compilation_stay_one_album() {
+        let mut tracks = vec![
+            song("Hits/CD1", "a", "X", "Hits", ""),
+            song("Hits/CD1", "b", "X", "Hits", ""),
+            song("Hits/CD2", "c", "X", "Hits", ""),
+            song("Hits/CD2", "d", "Y", "Hits", ""),
+        ];
+        unify_album_artists(&mut tracks);
+        assert!(
+            tracks.iter().all(|t| t.album_artist == VARIOUS_ARTISTS),
+            "{:?}",
+            tracks.iter().map(|t| &t.album_artist).collect::<Vec<_>>()
+        );
     }
 }
