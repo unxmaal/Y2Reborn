@@ -898,3 +898,44 @@ fn page_detail(
         _ => format!("{songs} · {length}"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_song_of_a_large_folder_album_and_artist_is_listed_in_order() {
+        let n = 10_000;
+        // One folder, album, artist and title for all of them.
+        let tracks: Vec<Track> = (0..n)
+            .map(|i| Track {
+                id: i as i64 + 1,
+                path: format!("/sd/One/{i}.mp3").into(),
+                filename: format!("{i}.mp3"),
+                title: "Same".into(),
+                artist: "Artist".into(),
+                album: "One".into(),
+                album_artist: "Artist".into(),
+                track: i as u32 + 1,
+                online: true,
+                ..Default::default()
+            })
+            .collect();
+        for (screen, filter) in [
+            (Screen::Tracks, String::new()),
+            (Screen::Tracks, "artist:Artist".to_owned()),
+            (Screen::Album, album_filter(&tracks[0])),
+            (Screen::Folders, "folder:/sd/One".to_owned()),
+        ] {
+            let mut m = AppModel {
+                screen,
+                ..Default::default()
+            };
+            m.navigation.filter = filter;
+            let mut c = Catalog::default();
+            c.ensure(&m, &tracks);
+            let songs: Vec<usize> = c.rows.iter().filter_map(Row::track).collect();
+            assert!(songs.iter().copied().eq(0..n), "{screen:?}");
+        }
+    }
+}

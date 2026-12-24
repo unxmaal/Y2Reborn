@@ -881,4 +881,28 @@ mod tests {
             None
         );
     }
+
+    #[test]
+    fn a_frame_of_up_next_takes_time_like_the_queue_not_its_square() {
+        let time = |queued: usize| {
+            let songs = model(queued as i64 + 1, 0, 0).queue;
+            let ui = Ui::default();
+            let mut m = AppModel::default();
+            m.replace_queue(songs[..1].to_vec(), 0).unwrap();
+            m.queue_last(songs[1..].to_vec()).unwrap();
+            m.screen = Screen::Queue;
+            let once = || {
+                let at = std::time::Instant::now();
+                std::hint::black_box(ui.draw(&m, &songs, false).len());
+                at.elapsed().as_secs_f64()
+            };
+            (0..10).map(|_| once()).fold(f64::MAX, f64::min)
+        };
+        let (small, large) = (time(1_200), time(4_800));
+        assert!(
+            large < small * 11.,
+            "4 times the queued songs took {:.0} times as long",
+            large / small
+        );
+    }
 }

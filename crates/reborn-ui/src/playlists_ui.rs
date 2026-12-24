@@ -509,6 +509,7 @@ impl Ui {
                     selected: t,
                     members,
                     shuffle: ShuffleMode::Off,
+                    whole: false,
                     source,
                     origin,
                 }

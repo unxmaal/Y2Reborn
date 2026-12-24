@@ -226,22 +226,16 @@ pub fn music(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactiv
 }
 
 fn recently_added(c: &mut Canvas, ui: &Ui, tracks: &[Track]) {
-    let mut seen = std::collections::HashSet::new();
-    let recent: Vec<(usize, &Track)> = tracks
-        .iter()
-        .enumerate()
-        .rev()
-        .filter(|(_, t)| t.is_music() && t.artwork && seen.insert(components::art_key(t)))
-        .take(4)
-        .collect();
+    let recent = ui.recent_covers(tracks);
     if recent.is_empty() {
         return;
     }
     components::section_label(c, 272., 72., "Recently added");
-    for (slot, item) in recent.iter().enumerate() {
+    for (slot, &index) in recent.iter().enumerate() {
+        let item = tracks.get(index).map(|t| (index, t));
         let x = 272. + (slot % 2) as f32 * 92.;
         let y = 94. + (slot / 2) as f32 * 92.;
-        cover_rounded(c, ui, Some(*item), x, y, 84., 10.);
+        cover_rounded(c, ui, item, x, y, 84., 10.);
     }
 }
 

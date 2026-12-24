@@ -4018,6 +4018,32 @@ fn volume_is_a_bare_line_that_fades_and_carries_no_text() {
 }
 
 #[test]
+fn homes_recently_added_covers_are_the_newest_songs_and_looked_for_once() {
+    let mut ui = radios();
+    let mut m = app(Screen::Home);
+    m.queue.clear();
+    let mut tracks = m.library.tracks.clone();
+    let count = tracks.len() as i64;
+    for (i, t) in tracks.iter_mut().enumerate() {
+        t.artwork = true;
+        t.album = format!("Album {i}");
+        t.added = count - i as i64;
+    }
+    let newest: Vec<u64> = tracks[..4].iter().map(art_key).collect();
+    let shown = |ui: &mut Ui, m: &AppModel, tracks: &[Track]| -> Vec<u64> {
+        ui.draw(m, tracks, false);
+        let wanted = ui.take_wanted_thumbs();
+        wanted.into_iter().map(|(key, _)| key).collect()
+    };
+    assert_eq!(shown(&mut ui, &m, &tracks), newest);
+    // Changed where it lies, which the app never does: a second look would show it.
+    tracks[7].added = 1_000;
+    assert_eq!(shown(&mut ui, &m, &tracks), newest, "sorted once");
+    ui.invalidate_catalog();
+    assert_eq!(shown(&mut ui, &m, &tracks)[0], art_key(&tracks[7]));
+}
+
+#[test]
 fn covers_are_requested_while_missing_and_drawn_once_resident() {
     use reborn_graphics::Tex;
     let mut ui = radios();
@@ -5005,7 +5031,10 @@ fn a_new_library_at_an_old_address_shows_its_own_names() {
     replace_library(&mut tracks, read);
     assert_eq!((tracks.as_ptr(), tracks.len()), old);
     for ((screen, _, new), rows) in lists.iter().zip(shown(&mut m, &tracks)) {
-        assert!(rows.contains(new), "{screen:?} still shows the old library: {rows}");
+        assert!(
+            rows.contains(new),
+            "{screen:?} still shows the old library: {rows}"
+        );
     }
 }
 
@@ -5982,6 +6011,7 @@ fn playlists_section_lists_favorites_first_then_a_to_z_and_opens_a_playlist() {
             selected: 1,
             members: vec![1, 4, 2],
             shuffle: ShuffleMode::Off,
+            whole: true,
             source: "Road Trip".into(),
             origin: Some(reborn_core::QueueOrigin {
                 screen: Screen::Playlist,
@@ -7961,6 +7991,7 @@ fn albums_artists_genres_and_search_results_queue_as_a_whole() {
             selected: members[0],
             members,
             shuffle: ShuffleMode::Off,
+            whole: true,
             source: rows[1].label.clone(),
             origin: Some(reborn_core::QueueOrigin {
                 screen: Screen::Album,
@@ -8864,6 +8895,7 @@ fn a_folder_lists_its_folders_then_its_songs_by_file_name() {
             selected: two,
             members: vec![one, two, ten],
             shuffle: ShuffleMode::Off,
+            whole: false,
             source: "Clubland 28".into(),
             origin: Some(reborn_core::QueueOrigin {
                 screen: Screen::Folders,
@@ -9003,6 +9035,7 @@ fn a_playlist_sorts_its_page_and_plays_in_that_order() {
             selected: 1,
             members: vec![1, 2, 4],
             shuffle: ShuffleMode::Off,
+            whole: true,
             source: "Road Trip".into(),
             origin: Some(reborn_core::QueueOrigin {
                 screen: Screen::Playlist,
@@ -10284,7 +10317,11 @@ fn library_lists_remember_their_row_going_forward_too() {
     Ui::back(&mut m);
     assert_eq!(m.screen, Screen::Home);
     Ui::go(&mut m, Screen::Artists, "");
-    assert_eq!((m.navigation.focus, m.navigation.scroll), (37, 30), "back at the artist left");
+    assert_eq!(
+        (m.navigation.focus, m.navigation.scroll),
+        (37, 30),
+        "back at the artist left"
+    );
     // Home's own button keeps it too.
     m.navigation.focus = 12;
     Ui::home(&mut m);
@@ -10313,12 +10350,18 @@ fn library_lists_remember_their_row_going_forward_too() {
 fn favorites_rows_carry_a_heart() {
     use crate::canvas::Icon;
     use crate::components::favorite_icon;
-    assert_eq!(favorite_icon("fav_toggle", "Add to Favorites"), Some(Icon::Heart));
+    assert_eq!(
+        favorite_icon("fav_toggle", "Add to Favorites"),
+        Some(Icon::Heart)
+    );
     assert_eq!(
         favorite_icon("fav_toggle", "Remove from Favorites"),
         Some(Icon::HeartOn)
     );
-    assert_eq!(favorite_icon("radio_favorite", "Add to Favorites"), Some(Icon::Heart));
+    assert_eq!(
+        favorite_icon("radio_favorite", "Add to Favorites"),
+        Some(Icon::Heart)
+    );
     assert_eq!(favorite_icon("play_next", "Play Next"), None);
 }
 

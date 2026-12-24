@@ -8,6 +8,7 @@ pub mod unplayable;
 use reborn_core::{MediaSource, Source, Track};
 use reborn_media::{Cancel, MediaFile};
 use reborn_observability::{HealthState, Level, Observer};
+use reborn_platform::storage::file_mtime;
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -246,6 +247,12 @@ fn open(path: &Path) -> Result<Connection, OpenFailure> {
         )
         .map_err(|e| classify_open_error(e, OpenStage::Migration))?;
     }
+    // Additive like year: the scan that first met each song (Recently Added); older rows stay at 0.
+    if !has_column(&c, "added")? {
+        c.execute_batch("ALTER TABLE tracks ADD COLUMN added INTEGER NOT NULL DEFAULT 0;")
+            .map_err(|e| classify_open_error(e, OpenStage::Migration))?;
+    }
+    scanned_sources(&c).map_err(|e| classify_open_error(e, OpenStage::Migration))?;
     books_only_reread(&c).map_err(|e| classify_open_error(e, OpenStage::Migration))?;
     quick_check(&c)?;
     // Additive indexes preserve the v1 file format and rollback compatibility.
@@ -273,6 +280,27 @@ fn open(path: &Path) -> Result<Connection, OpenFailure> {
         CREATE TEMP TABLE scan_candidates(position INTEGER PRIMARY KEY,path TEXT NOT NULL,size INTEGER NOT NULL,mtime INTEGER NOT NULL);")
         .map_err(|error| classify_open_error(error, OpenStage::Setup))?;
     Ok(c)
+}
+/// The sources a whole scan has read, each with its last `Track::added`; those with older rows count.
+fn scanned_sources(c: &Connection) -> rusqlite::Result<()> {
+    if c.prepare("SELECT serial FROM scanned_sources").is_ok() {
+        return Ok(());
+    }
+    c.execute_batch(
+        "BEGIN IMMEDIATE;
+         CREATE TABLE scanned_sources(source_id TEXT PRIMARY KEY,serial INTEGER NOT NULL);
+         INSERT INTO scanned_sources SELECT DISTINCT source_id,0 FROM tracks;
+         COMMIT;",
+    )
+}
+/// The `Track::added` of songs new to this scan; 0 in a source's first one, where file dates order them.
+fn scan_serial(c: &Connection, source: &str) -> rusqlite::Result<i64> {
+    c.query_row(
+        "SELECT CASE WHEN EXISTS(SELECT 1 FROM scanned_sources WHERE source_id=?1)
+            THEN (SELECT max(serial)+1 FROM scanned_sources) ELSE 0 END",
+        [source],
+        |r| r.get(0),
+    )
 }
 /// The year a date tag starts with ("2024", "2024-02-29", "2024-02-29T10:00"); 0 for none.
 fn year_of(date: &str) -> u16 {
@@ -354,11 +382,12 @@ fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Track> {
         series_part: r.get(22)?,
         book: false,
         own_album_artist: None,
+        added: r.get(23)?,
     };
     track.book = reborn_core::books::is_book(&track);
     Ok(track)
 }
-const SELECT:&str="SELECT t.id,t.source_id,t.path,t.filename,t.size,t.mtime,t.title,t.artist,t.album,t.album_artist,t.track,t.disc,t.duration_ms,t.codec,t.sample_rate,t.channels,t.bitrate,t.artwork,s.online,t.genre,t.year,t.series,t.series_part FROM tracks t JOIN sources s ON s.id=t.source_id";
+const SELECT:&str="SELECT t.id,t.source_id,t.path,t.filename,t.size,t.mtime,t.title,t.artist,t.album,t.album_artist,t.track,t.disc,t.duration_ms,t.codec,t.sample_rate,t.channels,t.bitrate,t.artwork,s.online,t.genre,t.year,t.series,t.series_part,t.added FROM tracks t JOIN sources s ON s.id=t.source_id";
 fn list(c: &Connection, f: &Filter) -> Result<Vec<Track>, String> {
     let mut sql = format!("{SELECT} WHERE t.deleted=0");
     // Keep values bound, but expose actual predicates to SQLite so it can seek
@@ -486,11 +515,60 @@ fn retain(c: &mut Connection, source: &str, paths: &[PathBuf]) -> Result<(), Str
     }
     tx.commit().map_err(err)
 }
+const GONE: &str =
+    "source_id=?1 AND deleted=0 AND NOT EXISTS (SELECT 1 FROM scan_seen WHERE id=tracks.id)";
+/// A song this scan met at a new place while its old one is gone was moved, not added.
+fn keep_added_of_moved(tx: &Connection, source: &str) -> rusqlite::Result<()> {
+    let serial: i64 = tx
+        .query_row(
+            "SELECT serial FROM scanned_sources WHERE source_id=?1",
+            [source],
+            |r| r.get(0),
+        )
+        .optional()?
+        .unwrap_or(0);
+    if serial == 0 {
+        return Ok(());
+    }
+    let file = |r: &rusqlite::Row<'_>| -> rusqlite::Result<((String, i64, i64), i64)> {
+        Ok(((r.get(0)?, r.get(1)?, r.get(2)?), r.get(3)?))
+    };
+    let gone: HashMap<_, i64> = tx
+        .prepare(&format!(
+            "SELECT filename,size,mtime,added FROM tracks WHERE {GONE}"
+        ))?
+        .query_map([source], file)?
+        .collect::<rusqlite::Result<_>>()?;
+    if gone.is_empty() {
+        return Ok(());
+    }
+    let new: Vec<_> = tx
+        .prepare("SELECT filename,size,mtime,id FROM tracks WHERE source_id=?1 AND deleted=0 AND added=?2 AND id IN (SELECT id FROM scan_seen)")?
+        .query_map(params![source, serial], file)?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut update = tx.prepare("UPDATE tracks SET added=?1 WHERE id=?2")?;
+    for (key, id) in new {
+        if let Some(added) = gone.get(&key) {
+            update.execute([added, &id])?;
+        }
+    }
+    Ok(())
+}
 fn finish(c: &mut Connection, source: &Source, complete: bool) -> Result<ScanFinish, String> {
     let prune = complete && source_identity_is_current(source);
     let tx = c.transaction().map_err(err)?;
     let removed = if prune {
-        tx.execute("UPDATE tracks SET deleted=1 WHERE source_id=?1 AND deleted=0 AND NOT EXISTS (SELECT 1 FROM scan_seen WHERE id=tracks.id)", [&source.id]).map_err(err)? as u64
+        keep_added_of_moved(&tx, &source.id).map_err(err)?;
+        tx.execute(
+            "INSERT OR IGNORE INTO scanned_sources VALUES(?1,0)",
+            [&source.id],
+        )
+        .map_err(err)?;
+        tx.execute(
+            &format!("UPDATE tracks SET deleted=1 WHERE {GONE}"),
+            [&source.id],
+        )
+        .map_err(err)? as u64
             + retire_pre_cid_copy(&tx, source)?
     } else {
         0
@@ -709,13 +787,20 @@ fn batch_tracked(
 ) -> Result<(), String> {
     let tx = c.transaction().map_err(err)?;
     {
-        let mut q=tx.prepare_cached("INSERT INTO tracks(source_id,path,filename,size,mtime,title,artist,album,album_artist,track,disc,duration_ms,codec,sample_rate,channels,bitrate,artwork,seen,metadata_revision,genre,year,series,series_part) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23) ON CONFLICT(source_id,path) DO UPDATE SET filename=excluded.filename,size=excluded.size,mtime=excluded.mtime,title=excluded.title,artist=excluded.artist,album=excluded.album,album_artist=excluded.album_artist,track=excluded.track,disc=excluded.disc,duration_ms=excluded.duration_ms,codec=excluded.codec,sample_rate=excluded.sample_rate,channels=excluded.channels,bitrate=excluded.bitrate,artwork=excluded.artwork,seen=excluded.seen,metadata_revision=excluded.metadata_revision,genre=excluded.genre,year=excluded.year,series=excluded.series,series_part=excluded.series_part,deleted=0 WHERE tracks.deleted<>0 OR tracks.metadata_revision IS NOT excluded.metadata_revision OR
+        let mut q=tx.prepare_cached("INSERT INTO tracks(source_id,path,filename,size,mtime,title,artist,album,album_artist,track,disc,duration_ms,codec,sample_rate,channels,bitrate,artwork,seen,metadata_revision,genre,year,series,series_part,added) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24) ON CONFLICT(source_id,path) DO UPDATE SET filename=excluded.filename,size=excluded.size,mtime=excluded.mtime,title=excluded.title,artist=excluded.artist,album=excluded.album,album_artist=excluded.album_artist,track=excluded.track,disc=excluded.disc,duration_ms=excluded.duration_ms,codec=excluded.codec,sample_rate=excluded.sample_rate,channels=excluded.channels,bitrate=excluded.bitrate,artwork=excluded.artwork,seen=excluded.seen,metadata_revision=excluded.metadata_revision,genre=excluded.genre,year=excluded.year,series=excluded.series,series_part=excluded.series_part,added=CASE WHEN tracks.deleted<>0 THEN excluded.added ELSE tracks.added END,deleted=0 WHERE tracks.deleted<>0 OR tracks.metadata_revision IS NOT excluded.metadata_revision OR
  tracks.filename IS NOT excluded.filename OR tracks.size IS NOT excluded.size OR tracks.mtime IS NOT excluded.mtime OR
  tracks.title IS NOT excluded.title OR tracks.artist IS NOT excluded.artist OR tracks.album IS NOT excluded.album OR
  tracks.album_artist IS NOT excluded.album_artist OR tracks.track IS NOT excluded.track OR tracks.disc IS NOT excluded.disc OR
  tracks.duration_ms IS NOT excluded.duration_ms OR tracks.codec IS NOT excluded.codec OR tracks.sample_rate IS NOT excluded.sample_rate OR
  tracks.channels IS NOT excluded.channels OR tracks.bitrate IS NOT excluded.bitrate OR tracks.artwork IS NOT excluded.artwork OR tracks.genre IS NOT excluded.genre OR tracks.year IS NOT excluded.year OR tracks.series IS NOT excluded.series OR tracks.series_part IS NOT excluded.series_part").map_err(err)?;
         let mut presence = tx.prepare_cached("INSERT OR IGNORE INTO scan_seen SELECT id FROM tracks WHERE source_id=?1 AND path=?2").map_err(err)?;
+        if let Some(new) = tracks.first().filter(|t| t.added > 0) {
+            tx.execute(
+                "UPDATE scanned_sources SET serial=?1 WHERE source_id=?2 AND serial<?1",
+                params![new.added, new.source_id],
+            )
+            .map_err(err)?;
+        }
         for t in tracks {
             q.execute(params![
                 t.source_id,
@@ -740,7 +825,8 @@ fn batch_tracked(
                 t.genre,
                 t.year,
                 t.series,
-                t.series_part
+                t.series_part,
+                t.added
             ])
             .map_err(err)?;
             if mark_seen {
@@ -1003,6 +1089,7 @@ impl Database {
             .spawn(move || {
                 let mut generation = 0_i64;
                 let mut active_scan: Option<(String, i64)> = None;
+                let mut added = 0;
                 log.health_set("database", HealthState::Ok, true, "schema ready");
                 loop {
                     let idle = log.idle("database", 15);
@@ -1064,9 +1151,12 @@ impl Database {
                                     "DELETE FROM scan_seen; DELETE FROM scan_candidates;",
                                 )
                                 .map_err(err);
-                            if r.is_ok() {
+                            let r = r.and_then(|()| scan_serial(&c, &source).map_err(err));
+                            if let Ok(serial) = r {
+                                added = serial;
                                 active_scan = Some((source, generation));
                             }
+                            let r = r.map(|_| ());
                             // Nobody waits any more: no scan will follow.
                             if reply.try_send(r.clone().map(|()| generation)).is_err() {
                                 active_scan = None;
@@ -1086,7 +1176,8 @@ impl Database {
                             let _ = reply.try_send(r.clone());
                             r.map(|_| ())
                         }
-                        DbCommand::Batch(v, token, reply) => {
+                        DbCommand::Batch(mut v, token, reply) => {
+                            v.iter_mut().for_each(|t| t.added = added);
                             let r = if active_scan.as_ref().is_some_and(|(source, active)| {
                                 *active == token && v.iter().all(|t| &t.source_id == source)
                             }) {
@@ -1457,14 +1548,6 @@ impl Scanner {
         self.cancel.store(true, Ordering::Relaxed)
     }
 }
-fn file_mtime(meta: &fs::Metadata) -> Option<i64> {
-    let nanos = |d: Duration| d.as_nanos().min(i64::MAX as u128) as i64;
-    // Before 1970 counts backwards.
-    Some(match meta.modified().ok()?.duration_since(UNIX_EPOCH) {
-        Ok(after) => nanos(after),
-        Err(before) => -nanos(before.duration()),
-    })
-}
 fn same_file(before: &fs::Metadata, after: &fs::Metadata) -> bool {
     before.dev() == after.dev()
         && before.ino() == after.ino()
@@ -1782,6 +1865,7 @@ impl ScanBatch<'_> {
                     // Not stored: `from_row` derives it when the catalog loads.
                     book: false,
                     own_album_artist: None,
+                    added: 0,
                 }
             }
             Err(e) => {

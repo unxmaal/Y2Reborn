@@ -358,6 +358,7 @@ impl Runtime {
             .filter(|&i| i == index || tracks[i].is_music())
             .collect();
         self.play_members(index, members, shuffle, "Songs".into(), None)
+            .map(|_| ())
     }
 }
 

@@ -96,3 +96,121 @@ fn recently_added_is_newest_file_first() {
     let tracks = vec![song("old", 10), song("new", 30), song("mid", 20)];
     assert_eq!(recently_added(&tracks), vec![1, 2, 0]);
 }
+
+fn sized(path: &str, size: u64) -> Track {
+    Track {
+        path: path.into(),
+        filename: path.rsplit('/').next().unwrap().into(),
+        size,
+        ..song("x", 1)
+    }
+}
+
+#[test]
+fn songs_copied_today_are_recently_added_whatever_their_file_date() {
+    let mut library: Vec<Track> = (0..200).map(|i| song(&format!("{i}"), 1_000 + i)).collect();
+    // Copied to a library that exists: a computer keeps the file's own old date.
+    let mut new = song("new", 5);
+    new.added = 1;
+    library.push(new);
+    library[0].mtime = i64::MAX; // a file dated in the future
+    let list = recently_added(&library);
+    assert_eq!(
+        list[..3],
+        [200, 0, 199],
+        "then the first scan's by file date"
+    );
+    assert_eq!(list.len(), LIST_LEN);
+}
+
+#[test]
+fn a_favourite_keeps_its_plays_after_a_big_library_was_played_once() {
+    let mut stats = PlayStats::default();
+    let favourite = song("favourite", 1);
+    for _ in 0..3 {
+        stats.record(&favourite);
+    }
+    let others: Vec<Track> = (0..KEEP + 20).map(|i| song(&format!("{i}"), 1)).collect();
+    others.iter().for_each(|t| stats.record(t));
+    assert_eq!(stats.plays(&favourite), 3);
+    assert_eq!(stats.songs.len(), KEEP);
+    let newest = others.len() - 1;
+    assert_eq!(stats.recently_played(&others)[0], newest);
+    assert_eq!(
+        stats.plays(&others[0]),
+        0,
+        "the longest unplayed of the least played went"
+    );
+}
+
+#[test]
+fn a_song_new_to_a_full_record_is_recently_played_and_can_gather_plays() {
+    let mut stats = PlayStats::default();
+    for i in 0..KEEP {
+        let t = song(&format!("{i}"), 1);
+        stats.record(&t);
+        stats.record(&t);
+    }
+    let new = song("new", 1);
+    stats.record(&new);
+    stats.record(&song("another", 1));
+    stats.record(&new);
+    assert_eq!(stats.plays(&new), 2);
+}
+
+#[test]
+fn a_moved_song_keeps_its_plays_once_its_old_file_is_gone() {
+    let old = sized("/sd/Album/one.mp3", 500);
+    let new = sized("/sd/Sorted/Album/one.mp3", 500);
+    let mut stats = PlayStats::default();
+    stats.record(&old);
+    // Both files exist: two songs.
+    assert!(!stats.follow(&[old.clone(), new.clone()], std::slice::from_ref(&old)));
+    assert_eq!((stats.plays(&old), stats.plays(&new)), (1, 0));
+    // A library that never had the old file proves nothing gone.
+    assert!(!stats.follow(std::slice::from_ref(&new), &[]));
+    let generation = stats.generation();
+    assert!(stats.follow(std::slice::from_ref(&new), std::slice::from_ref(&old)));
+    assert_eq!((stats.plays(&old), stats.plays(&new)), (0, 1));
+    assert!(
+        stats.generation() > generation,
+        "Most Played is built again"
+    );
+}
+
+#[test]
+fn plays_never_move_between_songs_that_only_look_alike() {
+    let (a, b) = (sized("/sd/A/01.mp3", 500), sized("/sd/B/01.mp3", 500));
+    let mut stats = PlayStats::default();
+    stats.record(&a);
+    stats.record(&b);
+    // Both gone, one like them left: whose plays it has is unknown.
+    let left = sized("/sd/C/01.mp3", 500);
+    assert!(!stats.follow(std::slice::from_ref(&left), &[a.clone(), b.clone()]));
+    // One gone, two like it: which one it became is unknown.
+    let two = [b.clone(), left.clone(), sized("/sd/D/01.mp3", 500)];
+    assert!(!stats.follow(&two, std::slice::from_ref(&left)));
+    // The one left has plays of its own.
+    assert!(!stats.follow(std::slice::from_ref(&b), &two));
+    // Another size is another song.
+    let mut stats = PlayStats::default();
+    stats.record(&a);
+    assert!(!stats.follow(&[sized("/sd/C/01.mp3", 501)], std::slice::from_ref(&a)));
+    assert_eq!(stats.plays(&a), 1);
+}
+
+#[test]
+fn a_play_record_saved_before_loads_and_learns_where_its_songs_are() {
+    let saved = r#"{"seq":7,"songs":{"/sd/Album/one.mp3":{"plays":4,"last":7}}}"#;
+    let mut stats: PlayStats = serde_json::from_str(saved).unwrap();
+    let old = sized("/sd/Album/one.mp3", 500);
+    assert_eq!(stats.plays(&old), 4);
+    let new = sized("/sd/Sorted/one.mp3", 500);
+    assert!(
+        !stats.follow(std::slice::from_ref(&new), std::slice::from_ref(&old)),
+        "no size known"
+    );
+    assert!(stats.follow(std::slice::from_ref(&old), std::slice::from_ref(&new)));
+    assert!(stats.follow(std::slice::from_ref(&new), std::slice::from_ref(&old)));
+    assert_eq!(stats.plays(&new), 4);
+}

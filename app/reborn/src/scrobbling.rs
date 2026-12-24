@@ -225,6 +225,16 @@ impl Runtime {
             return;
         };
         self.model.play_stats.record(&track);
+        self.save_play_stats();
+    }
+    /// Play counts follow moved songs; called with the library read again, before it replaces the old one.
+    pub(crate) fn follow_moved_songs(&mut self, tracks: &[reborn_core::Track]) {
+        let was = &self.model.library.tracks;
+        if self.model.play_stats.follow(tracks, was) {
+            self.save_play_stats();
+        }
+    }
+    fn save_play_stats(&mut self) {
         if let Err(e) = self.model.play_stats.save(&self.root.join(PLAY_STATS)) {
             self.log.emit(
                 Level::Warn,

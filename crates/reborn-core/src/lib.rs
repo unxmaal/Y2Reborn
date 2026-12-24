@@ -484,6 +484,9 @@ pub struct Track {
     /// stored in the library. None: `album_artist` is the song's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own_album_artist: Option<String>,
+    /// Which scan first met the song, in order; 0: a library's first one (`play_stats::recently_added`).
+    #[serde(default)]
+    pub added: i64,
 }
 
 /// The largest left/right balance in dB (Settings > Sound > Balance).
@@ -630,7 +633,7 @@ impl std::fmt::Debug for LastFmRequest {
 /* A queue occurrence is a playback identity, not a library identity. Two
  * occurrences may reference the same Track, so boundary and artwork updates
  * must be able to address the occurrence that was scheduled. */
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct QueueEntryId(pub u64);
 /// Semantic actions are the only input vocabulary exposed to the product/UI
 /// layer. Linux event types and key codes stop at `reborn-platform::input`.
@@ -1560,7 +1563,7 @@ pub struct AppModel {
     pub queue_position: usize,
     /// Entries you queued (Play Next, Add to Queue); see `queue`.
     #[serde(default)]
-    pub queue_queued: Vec<QueueEntryId>,
+    pub queue_queued: std::collections::BTreeSet<QueueEntryId>,
     /// The source's entries in its own order (Shuffle off restores it).
     #[serde(default)]
     pub queue_order: Vec<QueueEntryId>,
@@ -1653,6 +1656,8 @@ pub enum Effect {
         /// Off: as the Shuffle setting says; Songs or Albums: a Shuffle row
         /// (any song or album may come first).
         shuffle: ShuffleMode,
+        /// The whole list was asked for (Play, Shuffle), not one song in it.
+        whole: bool,
         /// What Up Next calls it ("Night Drive", "Search “bri”").
         source: String,
         /// The page it was played from (Now Playing's Go to <Source>).
@@ -1889,39 +1894,39 @@ impl AppModel {
         index: usize,
         track: Track,
     ) -> Result<QueueEntryId, String> {
-        if self.queue.len() >= MAX_QUEUE || index > self.queue.len() {
+        let ids = self.insert_queue_entries(index, vec![track])?;
+        Ok(QueueEntryId(ids.start))
+    }
+    /// Insert `tracks` at `index`, in their order; the new entries' numbers.
+    pub(crate) fn insert_queue_entries(
+        &mut self,
+        index: usize,
+        tracks: Vec<Track>,
+    ) -> Result<std::ops::Range<u64>, String> {
+        let (len, count) = (self.queue.len(), tracks.len());
+        if len + count > MAX_QUEUE || index > len {
             return Err("queue is full or insertion index is invalid".into());
         }
-        let mut raw = self
-            .queue_entry_ids
-            .iter()
-            .map(|id| id.0)
-            .max()
+        let last = self.queue_entry_ids.iter().map(|id| id.0).max();
+        let ids = last
             .unwrap_or(0)
-            .saturating_add(1);
-        if raw == 0 {
-            raw = 1;
+            .checked_add(1)
+            .and_then(|first| Some(first..first.checked_add(count as u64)?))
+            .ok_or("queue entry identity exhausted")?;
+        self.queue.splice(index..index, tracks);
+        self.queue_entry_ids
+            .splice(index..index, ids.clone().map(QueueEntryId));
+        if index <= self.queue_position && len > 0 {
+            self.queue_position += count;
         }
-        while self.queue_entry_ids.iter().any(|id| id.0 == raw) {
-            raw = raw.saturating_add(1);
-            if raw == 0 {
-                return Err("queue entry identity exhausted".into());
-            }
-        }
-        let id = QueueEntryId(raw);
-        self.queue.insert(index, track);
-        self.queue_entry_ids.insert(index, id);
-        if index <= self.queue_position && self.queue.len() > 1 {
-            self.queue_position += 1;
-        }
-        Ok(id)
+        Ok(ids)
     }
     pub fn remove_queue_entry(&mut self, index: usize) -> Option<Track> {
         if index >= self.queue.len() || index == self.queue_position {
             return None;
         }
         let id = self.queue_entry_ids.remove(index);
-        self.queue_queued.retain(|q| *q != id);
+        self.queue_queued.remove(&id);
         self.queue_order.retain(|q| *q != id);
         let track = self.queue.remove(index);
         if index < self.queue_position {
@@ -1948,7 +1953,7 @@ impl AppModel {
         }
         self.queue.truncate(end);
         self.queue_entry_ids.truncate(end);
-        let kept = &self.queue_entry_ids;
+        let kept: std::collections::HashSet<_> = self.queue_entry_ids.iter().collect();
         self.queue_queued.retain(|q| kept.contains(q));
         self.queue_order.retain(|q| kept.contains(q));
         true

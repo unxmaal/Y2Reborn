@@ -18,8 +18,8 @@ type Resolved = ((u64, i64), Vec<Option<usize>>);
 pub struct Index {
     stamp: Option<crate::LibraryStamp>,
     by_path: HashMap<String, u32>,
-    /// Lower-case file name → tracks with that name.
-    by_name: HashMap<String, Vec<u32>>,
+    /// Lower-case file name → tracks with that name, in `tail_key` order once asked for.
+    by_name: HashMap<String, (bool, Vec<u32>)>,
     /// Resolved playlists: (path, file stamp) → entry → track.
     resolved: HashMap<PathBuf, Resolved>,
 }
@@ -68,6 +68,12 @@ fn key_of(name: &str) -> String {
     name.to_lowercase().nfc().collect()
 }
 
+/// A path's folders from its end up: paths with the same ending stand together.
+fn tail_key(path: &str) -> String {
+    let parts: Vec<&str> = path.split('/').rev().collect();
+    parts.join("\0")
+}
+
 /// Whether an entry's `#EXTINF` text (artist and title, or the title alone) can mean `t`.
 fn named_by(info: &str, t: &Track) -> bool {
     let text = key_of(info.split_once(',').map_or("", |(_, text)| text));
@@ -110,6 +116,7 @@ impl Index {
                     self.by_name
                         .entry(key_of(&name.to_string_lossy()))
                         .or_default()
+                        .1
                         .push(i as u32);
                 }
             }
@@ -123,7 +130,7 @@ impl Index {
     }
 
     fn lookup(
-        &self,
+        &mut self,
         tracks: &[Track],
         dir: &Path,
         location: &str,
@@ -162,23 +169,30 @@ impl Index {
             .map(key_of)
             .collect();
         let name = parts.last()?;
-        let candidates = self.by_name.get(name)?;
-        // Only the few songs with this file name are compared, so their
-        // paths are lower-cased here rather than kept twice for every song.
-        let score = |i: u32| -> usize {
-            key_of(&tracks[i as usize].path.to_string_lossy())
-                .split('/')
-                .rev()
-                .zip(parts.iter().rev())
-                .take_while(|(a, b)| a == b)
-                .count()
-        };
-        let most = candidates.iter().map(|&i| score(i)).max()?;
-        let best: Vec<usize> = candidates
+        let (sorted, candidates) = self.by_name.get_mut(name)?;
+        // A name many albums share may have thousands of songs: search them by their ending.
+        let key = |i: &u32| tail_key(&key_of(&tracks[*i as usize].path.to_string_lossy()));
+        if !std::mem::replace(sorted, true) {
+            candidates.sort_by_cached_key(key);
+        }
+        let wanted = tail_key(&parts.join("/"));
+        let near = candidates.partition_point(|i| key(i) < wanted);
+        let most = candidates[near.saturating_sub(1)..candidates.len().min(near + 1)]
             .iter()
-            .filter(|&&i| score(i) == most)
-            .map(|&i| i as usize)
-            .collect();
+            .map(|i| {
+                let ending = key(i);
+                let same = ending.split('\0').zip(wanted.split('\0'));
+                same.take_while(|(a, b)| a == b).count()
+            })
+            .max()?;
+        let ending: Vec<&str> = wanted.split('\0').take(most).collect();
+        let head = |i: &u32| key(i).split('\0').take(most).collect::<Vec<_>>().join("\0");
+        let ending = ending.join("\0");
+        let from = candidates[..near].partition_point(|i| head(i) < ending);
+        let to = near + candidates[near..].partition_point(|i| head(i) == ending);
+        let mut best: Vec<usize> = candidates[from..to].iter().map(|&i| i as usize).collect();
+        // Songs on the player first, then the library's order.
+        best.sort_unstable_by_key(|&i| (!tracks[i].online, i));
         let at = *best.first()?;
         let first = &tracks[at];
         // A `CD1` folder in common says as little as none.
@@ -414,12 +428,12 @@ mod tests {
             ),
             named("/m/Else/Intro.mp3", "Else", "Intro"),
         ];
-        let index = {
+        let mut index = {
             let mut index = Index::default();
             index.ensure(&tracks);
             index
         };
-        let r = |loc: &str, info| index.lookup(&tracks, Path::new("/m/Playlists"), loc, info);
+        let mut r = |loc: &str, info| index.lookup(&tracks, Path::new("/m/Playlists"), loc, info);
         let moved = r"C:\Old\Greatest Hits\01.mp3";
         assert_eq!(
             r(moved, Some("#EXTINF:1,Queen - Bohemian Rhapsody")),
@@ -520,5 +534,66 @@ mod tests {
         };
         assert_eq!(info_for(&track).lines().count(), 1);
         assert!(!info_for(&track).contains('\r'));
+    }
+
+    /// `n` songs of ripped albums, ten each, named alike, and a Windows computer's list of them.
+    fn ripped(n: usize) -> (Vec<Track>, Playlist) {
+        let name = |i: usize| {
+            let (album, track) = (i / 10, i % 10 + 1);
+            format!("Artist {}/Album {album}/Track {track:02}.mp3", album / 5)
+        };
+        let tracks = (0..n).map(|i| track(&format!("/media/sd/Music/{}", name(i))));
+        let entry = |i| reborn_core::playlist::PlaylistEntry {
+            location: format!("C:\\Me\\{}", name(i).replace('/', "\\")),
+            info: None,
+            extra: vec![],
+        };
+        let list = Playlist {
+            path: "/media/sd/Playlists/All.m3u".into(),
+            entries: (0..n).map(entry).collect(),
+            ..Default::default()
+        };
+        (tracks.collect(), list)
+    }
+
+    #[test]
+    fn a_windows_playlist_of_ripped_albums_opens_in_time_like_its_length() {
+        let time = |n: usize| {
+            let (tracks, list) = ripped(n);
+            let once = || {
+                let mut index = Index::default();
+                index.ensure(&tracks);
+                let at = std::time::Instant::now();
+                let found = index.resolve_all(&tracks, &list);
+                assert!(found.iter().enumerate().all(|(i, f)| *f == Some(i)));
+                at.elapsed().as_secs_f64()
+            };
+            (0..3).map(|_| once()).fold(f64::MAX, f64::min)
+        };
+        let (small, large) = (time(400), time(1_600));
+        assert!(
+            large < small * 11.,
+            "4 times the songs took {:.0} times as long",
+            large / small
+        );
+    }
+
+    #[test]
+    fn an_entry_finds_the_song_with_the_longest_ending_in_common() {
+        let mut tracks = vec![
+            track("/media/sd/A/One/01.mp3"),
+            track("/media/sd/B/One/01.mp3"),
+            track("/media/sd/B/One/x/01.mp3"),
+            track("/media/sd/C/Two/01.mp3"),
+            track("/media/sd/One/01.mp3"),
+        ];
+        tracks[1].artist = "B".into();
+        let mut index = Index::default();
+        let mut find = |entry: &str| index.resolve(&tracks, Path::new("/none"), entry);
+        assert_eq!(find("C:/m/B/One/01.mp3"), Some(1));
+        assert_eq!(find("C:/m/A/One/01.mp3"), Some(0));
+        assert_eq!(find("C:/m/two/01.MP3"), Some(3));
+        assert_eq!(find("C:/m/Z/One/01.mp3"), None, "three albums named One");
+        assert_eq!(find("C:/m/Z/Nine/01.mp3"), None);
     }
 }

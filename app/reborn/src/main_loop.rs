@@ -1614,6 +1614,7 @@ impl MainLoop {
                                 rt.model.navigation.filter.clear();
                             }
                         }
+                        rt.follow_moved_songs(&t);
                         reborn_ui::replace_library(&mut rt.model.library.tracks, t);
                         // A restored queue names its songs: their details now.
                         rt.model.rehydrate_queue();
@@ -2986,6 +2987,146 @@ mod tests {
             starts < 5,
             "{starts} starts in 3 s, {:?}",
             p.rt.model.playback
+        );
+    }
+
+    /// Seconds one main-loop pass takes when a chapter answer of a book in `n` files is in.
+    fn chapter_pass(n: usize) -> f64 {
+        let mut p = Player::new(&format!("bible-{n}"), &[2], 0, RepeatMode::Off, false);
+        let one = p.rt.model.library.tracks[0].clone();
+        let parts: Vec<Track> = (0..n)
+            .map(|i| Track {
+                id: i as i64 + 1,
+                path: format!("/none/Audiobooks/Bible/{i:04}.mp3").into(),
+                filename: format!("{i:04}.mp3"),
+                book: true,
+                ..one.clone()
+            })
+            .collect();
+        let book = reborn_core::books::books(&parts).remove(0);
+        p.rt.model.replace_queue(parts.clone(), 0).unwrap();
+        p.rt.model.book = Some(reborn_core::books::Listening::new(&book, &parts, 1.));
+        let reader = books::ChapterReader::spawn().unwrap();
+        let mut best = f64::MAX;
+        for part in &parts[..5] {
+            reader.want(vec![part.path.clone()]);
+        }
+        p.rt.chapter_reader = Some(reader);
+        for _ in 0..20 {
+            thread::sleep(Duration::from_millis(10));
+            let before = p.rt.model.library.chapters.len();
+            let at = Instant::now();
+            p.rt.receive_chapters();
+            if p.rt.model.library.chapters.len() > before {
+                best = best.min(at.elapsed().as_secs_f64());
+            }
+        }
+        assert_eq!(p.rt.model.library.chapters.len(), 5);
+        assert_eq!(p.rt.model.book.as_ref().unwrap().chapters.len(), n);
+        best
+    }
+
+    #[test]
+    fn chapter_marks_of_a_book_in_many_files_do_not_hold_the_screen() {
+        let time = |n| (0..2).map(|_| chapter_pass(n)).fold(f64::MAX, f64::min);
+        let (small, large) = (time(300), time(1_200));
+        assert!(
+            large < small * 11.,
+            "4 times the files took {:.0} times as long",
+            large / small
+        );
+    }
+
+    /// Starts one effect in a library of 10,000 songs.
+    fn long_list(effect: Effect) -> Player {
+        let mut p = Player::new("long-list", &[2], 0, RepeatMode::Off, false);
+        let one = p.rt.model.library.tracks[0].clone();
+        p.rt.model.library.tracks = vec![one; 10_000];
+        p.rt.ui.notice.clear();
+        p.rt.effect(effect).unwrap();
+        assert_eq!(p.rt.model.queue.len(), 5_000);
+        p
+    }
+    fn play_long(selected: usize, shuffle: ShuffleMode, whole: bool) -> Effect {
+        Effect::PlayCollection {
+            selected,
+            members: (0..10_000).collect(),
+            shuffle,
+            whole,
+            source: String::new(),
+            origin: None,
+        }
+    }
+
+    #[test]
+    fn more_songs_than_the_queue_holds_play_and_queue_as_many_as_fit_and_say_so() {
+        for shuffle in [ShuffleMode::Off, ShuffleMode::Songs] {
+            let p = long_list(play_long(0, shuffle, true));
+            assert_eq!(p.rt.ui.notice, "Playing 5000 of 10000 songs");
+        }
+        let mut p = long_list(play_long(0, ShuffleMode::Off, true));
+        let all: Vec<usize> = (0..10_000).collect();
+        let full = p.rt.queue_songs(all.clone(), true).unwrap_err();
+        assert_eq!(friendly_error(&full), "The queue is full.");
+        p.rt.play_members(0, vec![0, 1], ShuffleMode::Off, String::new(), None)
+            .unwrap();
+        p.rt.queue_songs(all.clone(), true).unwrap();
+        assert_eq!(p.rt.model.queue.len(), 5_000);
+        assert_eq!(p.rt.ui.notice, "The first 4998 of 10000 songs play next");
+        p.rt.model.queue.clear();
+        p.rt.model.queue_entry_ids.clear();
+        p.rt.queue_songs(all, false).unwrap();
+        assert_eq!(p.rt.model.queue.len(), 5_000);
+        assert_eq!(
+            p.rt.ui.notice,
+            "The first 5000 of 10000 songs added to queue"
+        );
+    }
+
+    #[test]
+    fn a_song_picked_in_a_long_list_plays_without_a_notice() {
+        for pick in [
+            Effect::Play(7_000),
+            play_long(7_000, ShuffleMode::Off, false),
+        ] {
+            assert_eq!(long_list(pick).rt.ui.notice, "");
+        }
+    }
+
+    #[test]
+    fn plays_stay_with_a_card_that_is_out_when_the_library_was_made_anew() {
+        let mut p = Player::new("new-library", &[2], 0, RepeatMode::Off, false);
+        let mut on_card = p.rt.model.library.tracks[0].clone();
+        on_card.duration_ms = 200_000;
+        on_card.path = "/none/card".into();
+        on_card.path.push(&on_card.filename);
+        p.rt.model.play_stats.record(&on_card);
+        let mut copy = on_card.clone();
+        copy.path = "/none/internal".into();
+        copy.path.push(&copy.filename);
+        p.rt.model.library.last_scan = Some(Default::default());
+        for before in [vec![], vec![copy.clone()]] {
+            p.rt.model.library.tracks = before;
+            p.rt.follow_moved_songs(std::slice::from_ref(&copy));
+        }
+        assert_eq!(p.rt.model.play_stats.plays(&on_card), 1);
+        assert_eq!(p.rt.model.play_stats.plays(&copy), 0);
+    }
+
+    #[test]
+    fn play_counts_follow_songs_moved_between_scans() {
+        let mut p = Player::new("moved-plays", &[2], 0, RepeatMode::Off, false);
+        let mut t = p.rt.model.library.tracks[0].clone();
+        t.duration_ms = 200_000;
+        p.rt.model.play_stats.record(&t);
+        t.path = "/none/Sorted".into();
+        t.path.push(&t.filename);
+        p.rt.follow_moved_songs(std::slice::from_ref(&t));
+        assert_eq!(p.rt.model.play_stats.plays(&t), 1);
+        let saved = p.root.join(scrobbling::PLAY_STATS);
+        assert_eq!(
+            reborn_core::play_stats::PlayStats::load(&saved).plays(&t),
+            1
         );
     }
 }

@@ -719,7 +719,10 @@ fn main_loop_interval(
 fn clear_cache(cache: &Path) -> std::io::Result<()> {
     let mut result = Ok(());
     let logos = fs::read_dir(reborn_platform::radio::logo_dir(cache));
-    for entry in fs::read_dir(cache)?.chain(logos.into_iter().flatten()).flatten() {
+    for entry in fs::read_dir(cache)?
+        .chain(logos.into_iter().flatten())
+        .flatten()
+    {
         if entry.file_type().is_ok_and(|t| t.is_file()) {
             if let Err(error) = fs::remove_file(entry.path()) {
                 result = Err(error);

@@ -78,15 +78,15 @@ impl PinnedTrack {
         })
     }
 }
+/// A file's modification time in nanoseconds, as the library keeps it; before 1970 counts backwards.
+pub fn file_mtime(meta: &fs::Metadata) -> Option<i64> {
+    let nanos = |d: std::time::Duration| d.as_nanos().min(i64::MAX as u128) as i64;
+    let since = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH);
+    Some(since.map_or_else(|before| -nanos(before.duration()), nanos))
+}
 impl TrackClaim {
     pub fn matches_revision(&self, size: u64, mtime: i64) -> bool {
-        self.revision.len() == size
-            && self
-                .revision
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .is_some_and(|t| t.as_nanos().min(i64::MAX as u128) as i64 == mtime)
+        self.revision.len() == size && file_mtime(&self.revision) == Some(mtime)
     }
     /// Fast freshness check for a previously admitted source. No blkid probe,
     /// helper, mutation or cached claim can qualify a replacement mount/card.
@@ -712,6 +712,40 @@ impl TransferRefresh {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_song_dated_before_1970_still_matches_its_file() {
+        use std::time::{Duration, UNIX_EPOCH};
+        let root = std::env::temp_dir().join(format!("reborn-old-date-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("a.mp3");
+        let file = std::fs::File::create(&path).unwrap();
+        let source = super::Source {
+            id: "internal".into(),
+            kind: super::MediaSource::Internal,
+            root: root.clone(),
+            mount: "test".into(),
+            mount_id: None,
+            online: true,
+        };
+        let track = super::Track {
+            source_id: "internal".into(),
+            path,
+            ..Default::default()
+        };
+        for (at, mtime) in [
+            (
+                UNIX_EPOCH - Duration::from_secs(86_400),
+                -86_400_000_000_000,
+            ),
+            (UNIX_EPOCH + Duration::from_secs(2), 2_000_000_000),
+        ] {
+            file.set_modified(at).unwrap();
+            let pinned = super::pin_source_path(&track, &source).unwrap();
+            assert!(pinned.matches_revision(0, mtime));
+            assert!(!pinned.matches_revision(0, -mtime));
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
     /// The SD card is the block device linked below its controller, as
     /// /sys/class/block links point; eMMC partitions and loops are not.
     #[test]

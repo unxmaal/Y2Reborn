@@ -209,16 +209,18 @@ pub(crate) fn parse_series(filter: &str) -> Option<(&str, &str)> {
     filter.strip_prefix(SERIES)?.split_once('\u{1f}')
 }
 
-/// Where a book stands: 0 in progress (with when it was last heard), 1 new,
-/// 2 finished.
-fn standing(m: &AppModel, tracks: &[Track], b: &Book) -> (u8, i64) {
+/// Its place among the last heard and the date of that, the newest first.
+type Recent = std::cmp::Reverse<(u64, i64)>;
+
+/// Where a book stands: 0 in progress (and its place among the last heard), 1 new, 2 finished.
+fn standing(m: &AppModel, tracks: &[Track], b: &Book) -> (u8, (u64, i64)) {
     let saved = m.library.shelf.find(b, tracks).map(|(_, p)| p.clone());
     let playing = m.book.as_ref().is_some_and(|l| l.key == b.key);
     match saved {
-        _ if playing => (0, i64::MAX),
-        Some(p) if p.finished => (2, 0),
-        Some(p) => (0, p.updated),
-        None => (1, 0),
+        _ if playing => (0, (u64::MAX, 0)),
+        Some(p) if p.finished => (2, (0, 0)),
+        Some(p) => (0, (p.heard, p.updated)),
+        None => (1, (0, 0)),
     }
 }
 
@@ -242,11 +244,11 @@ pub(crate) fn book_rows(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Vec<Item> {
             .collect();
     }
     let grouped = m.settings.audiobook_series;
-    let mut rows: Vec<((u8, i64, String), Item)> = vec![];
+    let mut rows: Vec<((u8, Recent, String), Item)> = vec![];
     let mut series: std::collections::HashMap<&str, usize> = Default::default();
     for b in &all {
         let (group, recent) = standing(m, tracks, b);
-        let order = (group, -recent, String::new());
+        let order = (group, std::cmp::Reverse(recent), String::new());
         match b.series.as_ref().filter(|_| grouped) {
             Some(s) => match series.get(s.key.as_str()) {
                 Some(&at) => rows[at].0 = rows[at].0.clone().min(order),
@@ -502,5 +504,34 @@ mod tests {
         assert_eq!(length(41 * 60_000), "41 min");
         assert_eq!(length(9 * 3_600_000 + 41 * 60_000), "9 h 41 min");
         assert_eq!(length(2 * 3_600_000), "2 h");
+    }
+
+    #[test]
+    fn the_book_heard_last_stands_first_after_the_clock_was_set_back() {
+        let tracks: Vec<Track> = ["Alpha", "Beta", "Gamma"]
+            .iter()
+            .map(|name| Track {
+                path: format!("/sd/Audiobooks/{name}/01.mp3").into(),
+                album: (*name).into(),
+                duration_ms: 3_600_000,
+                online: true,
+                book: true,
+                ..Default::default()
+            })
+            .collect();
+        let list = books::books(&tracks);
+        let mut m = AppModel::default();
+        // Alpha while the date was a month ahead, then Beta with the right one.
+        for (book, now) in [(0, 1_802_600_000), (1, 1_800_000_000)] {
+            let shelf = &mut m.library.shelf;
+            shelf.record(&list[book], &tracks, 0, 600_000, 1., now);
+        }
+        let first = |m: &AppModel| book_rows(&Ui::default(), m, &tracks)[0].label.clone();
+        assert_eq!(first(&m), "Beta");
+        // Places saved by the version before: by date, as then.
+        for place in m.library.shelf.books.values_mut() {
+            place.heard = 0;
+        }
+        assert_eq!(first(&m), "Alpha");
     }
 }
