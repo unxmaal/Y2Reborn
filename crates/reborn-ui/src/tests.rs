@@ -9206,7 +9206,7 @@ fn discovery_library() -> Vec<Track> {
 
 #[test]
 fn an_album_in_disc_folders_without_disc_tags_plays_disc_by_disc() {
-    let mut ui = radios();
+    let ui = radios();
     let mut m = app(Screen::Album);
     m.navigation.filter = "album:Band\u{1f}Double".into();
     m.library.tracks = [("CD1", 1), ("CD1", 2), ("CD2", 1), ("CD2", 2)]
