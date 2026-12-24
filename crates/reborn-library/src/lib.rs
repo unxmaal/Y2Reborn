@@ -1581,6 +1581,8 @@ struct ScanBatch<'a> {
     id: u64,
     stop: &'a AtomicBool,
     unreadable: &'a mut Unreadable,
+    /// Files that failed in this scan: remembered once the storage is known to be still there.
+    failed: &'a mut Vec<UnreadableKey>,
     /// Unreadable files per folder, for the folder records (`Folder`).
     unreadable_in: &'a mut HashMap<PathBuf, u64>,
     /// Threads reading tags (`scan_workers`).
@@ -1646,7 +1648,8 @@ impl ScanBatch<'_> {
                 Decoded::Unreadable => {
                     self.stats.unreadable += 1;
                     self.count_unreadable(&file.path);
-                    self.unreadable.insert(key);
+                    self.unreadable.remove(&key);
+                    self.failed.push(key);
                     retained.push(file.path);
                 }
             }
@@ -1994,6 +1997,7 @@ fn scan_sources(
         let seen = db.begin_scan(source.id.clone())?;
         let _open = OpenScan { db, token: seen };
         let mut unreadable_in = HashMap::new();
+        let mut failed = Vec::new();
         let mut batch_items = Vec::with_capacity(64);
         let mut complete = true;
         let mut playlists = vec![];
@@ -2139,6 +2143,7 @@ fn scan_sources(
                                 id,
                                 stop,
                                 unreadable: &mut *unreadable,
+                                failed: &mut failed,
                                 unreadable_in: &mut unreadable_in,
                                 workers,
                             }
@@ -2191,6 +2196,7 @@ fn scan_sources(
                     id,
                     stop,
                     unreadable: &mut *unreadable,
+                    failed: &mut failed,
                     unreadable_in: &mut unreadable_in,
                     workers,
                 }
@@ -2203,7 +2209,9 @@ fn scan_sources(
         if !walk.skipped.is_empty() {
             db.seen_folders(source.id.clone(), seen, std::mem::take(&mut walk.skipped))?;
         }
-        if !identity_is_current(source) {
+        if identity_is_current(source) {
+            unreadable.extend(failed);
+        } else {
             complete = false;
             stats.failures += 1;
         }
@@ -4119,6 +4127,53 @@ mod quick_scan_tests {
             .unwrap();
         let none = lib.scan(ScanMode::Quick, Some(7));
         assert_eq!((none.folders_skipped, none.unplayable), (0, expected));
+        lib.db.stop();
+    }
+
+    #[test]
+    fn songs_missed_when_the_card_went_away_are_read_when_it_is_back() {
+        let lib = Library::new("card-pulled");
+        fs::remove_dir_all(lib.media.join("Other")).unwrap();
+        fs::remove_file(lib.media.join("top.flac")).unwrap();
+        let (artist, away) = (lib.media.join("Artist"), lib.media.with_file_name("away"));
+        let mut unreadable = Unreadable::default();
+        let scan = |unreadable: &mut Unreadable, mode, present: &dyn Fn() -> bool| {
+            scan_sources(
+                &lib.db,
+                std::slice::from_ref(&lib.source),
+                &lib.log,
+                &AtomicBool::new(false),
+                |_| present(),
+                mode,
+                |_| Some(7),
+                unreadable,
+            )
+            .unwrap()
+        };
+        let checks = std::cell::Cell::new(0);
+        // The fifth check (after the root's two, Artist, Album) is the last before tags are read.
+        let pulled = scan(&mut unreadable, ScanMode::Quick, &|| {
+            checks.set(checks.get() + 1);
+            if checks.get() == 5 {
+                fs::rename(&artist, &away).unwrap();
+            }
+            checks.get() <= 5
+        });
+        assert!(!pulled.complete);
+        assert_eq!((pulled.discovered, pulled.unreadable), (2, 2));
+        assert!(lib.paths().is_empty());
+        // The card is back, its files untouched.
+        fs::rename(&away, &artist).unwrap();
+        let back = scan(&mut unreadable, ScanMode::Quick, &|| true);
+        let asked = scan(&mut unreadable, ScanMode::Walk, &|| true);
+        // A restart forgets the unreadable files, but not the folder records.
+        let restarted = scan(&mut Unreadable::default(), ScanMode::Quick, &|| true);
+        assert_eq!(
+            (back.rescanned, asked.rescanned, restarted.rescanned),
+            (2, 0, 0),
+            "songs read by: card back, Scan for Music, restart; library {:?}",
+            lib.paths()
+        );
         lib.db.stop();
     }
 

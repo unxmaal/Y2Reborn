@@ -112,8 +112,8 @@ pub fn album_shuffle<'a>(tracks: &[&'a Track], lead: Option<usize>, seed: u64) -
     for group in &mut groups {
         group.sort_by(|&a, &b| {
             let (x, y) = (tracks[a], tracks[b]);
-            (x.disc, x.track)
-                .cmp(&(y.disc, y.track))
+            (crate::books::disc_number(x), x.track)
+                .cmp(&(crate::books::disc_number(y), y.track))
                 .then_with(|| {
                     crate::sort::natural_key(&x.filename)
                         .cmp(&crate::sort::natural_key(&y.filename))

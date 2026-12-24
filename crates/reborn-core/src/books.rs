@@ -62,6 +62,28 @@ fn marker(path: &Path) -> Option<usize> {
         .position(|c| FOLDERS.contains(&fold(&c.as_os_str().to_string_lossy()).as_str()))
 }
 
+/// A song's disc: its tag, else the number of its `CD 2` or `Disc 2` folder, else 0.
+pub fn disc_number(track: &Track) -> u32 {
+    if track.disc > 0 {
+        return track.disc;
+    }
+    let folder = track.path.parent().and_then(Path::file_name);
+    let Some(name) = folder.and_then(|n| n.to_str()) else {
+        return 0;
+    };
+    ["disc", "disk", "cd"]
+        .iter()
+        .find_map(|word| {
+            let start = name.get(..word.len())?;
+            let rest = name.get(word.len()..)?;
+            start.eq_ignore_ascii_case(word).then_some(rest)
+        })
+        .map(|rest| rest.trim_matches([' ', '-', '_', '.']))
+        .filter(|n| n.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0)
+}
+
 /// `Disc 2`, `CD1`, `Part 3`, `Vol. 1`, `Side A` and the like.
 pub(crate) fn subdivision(name: &str) -> bool {
     let folded = fold(name);
