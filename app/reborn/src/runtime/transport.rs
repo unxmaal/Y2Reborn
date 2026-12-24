@@ -414,18 +414,35 @@ impl Runtime {
         }
     }
 
-    pub(crate) fn finish_track(&mut self) -> Result<(), String> {
-        self.with_model_action(Self::finish_track_inner)
+    /// The song ended. `paused`: a pause (headphones pulled too) came as it did, so the next
+    /// one waits for Play.
+    pub(crate) fn finish_track(&mut self, paused: bool) -> Result<(), String> {
+        self.with_model_action(|runtime| runtime.finish_track_inner(paused))
     }
-    pub(crate) fn finish_track_inner(&mut self) -> Result<(), String> {
+    /// Start the song now current, or leave it ready at its start.
+    pub(crate) fn go_on(&mut self, paused: bool) -> Result<(), String> {
+        if !paused {
+            return self.load();
+        }
+        self.release_hold();
+        self.model.invalidate();
+        self.playback.stop(self.model.generation);
+        self.active_transport_generation = None;
+        self.model.playback = PlaybackState::Paused;
+        self.dirty.mark_both();
+        self.checkpoint();
+        Ok(())
+    }
+    fn finish_track_inner(&mut self, paused: bool) -> Result<(), String> {
         // A book plays its parts in order once, whatever Repeat says.
-        if let Some(result) = self.finish_book_part() {
+        if let Some(result) = self.finish_book_part(paused) {
             return result;
         }
+        let paused = self.sleep_at_repeat() || paused;
         match self.model.settings.repeat {
             reborn_core::RepeatMode::Track => {
                 self.model.position_ms = 0;
-                self.load()
+                self.go_on(paused)
             }
             reborn_core::RepeatMode::All => {
                 if self.model.queue.is_empty() {
@@ -437,13 +454,18 @@ impl Runtime {
                     // Your queued songs that played leave; the start follows.
                     self.model.wrap();
                 }
-                self.load()
+                self.go_on(paused)
             }
             reborn_core::RepeatMode::Off => {
                 if self.model.queue_position + 1 < self.model.queue.len() {
                     self.model.step(1);
-                    self.load()
+                    self.go_on(paused)
                 } else {
+                    // Play starts the last song over.
+                    self.release_hold();
+                    self.model.position_ms = 0;
+                    self.model.playback = PlaybackState::Stopped;
+                    self.checkpoint();
                     Ok(())
                 }
             }

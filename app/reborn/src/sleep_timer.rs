@@ -99,6 +99,32 @@ impl Runtime {
             })
     }
 
+    /// The song ends and the same one follows (Repeat One, or Repeat All of one song): a timer
+    /// for its end is due, though the queue does not move. True: do not go on playing.
+    pub(crate) fn sleep_at_repeat(&mut self) -> bool {
+        use reborn_core::RepeatMode;
+        let last = self.model.queue_position + 1 >= self.model.queue.len();
+        let repeats = match self.model.settings.repeat {
+            RepeatMode::Track => true,
+            RepeatMode::All => self.model.queue.len() == 1,
+            RepeatMode::Off => false,
+        };
+        let Some(timer) = self.model.sleep_timer.filter(|t| {
+            repeats
+                && t.item == self.model.sleep_item()
+                && (t.choice == SleepChoice::EndOfItem
+                    || t.choice == SleepChoice::EndOfQueue && last)
+        }) else {
+            return false;
+        };
+        self.model.sleep_timer = None;
+        self.log_sleep_timer("paused", timer.choice);
+        self.paused_at = Some(Instant::now());
+        self.ui.flash("Sleep timer paused playback");
+        self.dirty.mark_both();
+        true
+    }
+
     /// Every pass of the main loop: fade, pause when due.
     pub(crate) fn sleep_timer_tick(&mut self) {
         let Some(timer) = self.model.sleep_timer else {

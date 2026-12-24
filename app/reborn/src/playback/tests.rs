@@ -971,6 +971,7 @@ fn stop_send_deadline_covers_a_full_command_queue() {
     let (decode, _decode_rx) = sync_channel(1);
     let (event_sender, events) = sync_channel(64);
     let mut playback = Playback {
+        unopened: Default::default(),
         decode,
         decoder: thread::current(),
         sink,
@@ -1011,6 +1012,7 @@ fn stop_with_unavailable_worker_fails_without_blocking() {
     let (decode, _decode_rx) = sync_channel(1);
     let (event_sender, events) = sync_channel(64);
     let mut playback = Playback {
+        unopened: Default::default(),
         decode,
         decoder: thread::current(),
         sink,
