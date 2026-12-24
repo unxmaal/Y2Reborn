@@ -40,11 +40,42 @@ const WORLDS: u8 = 13;
 const COMMANDS: [Command; 36] = {
     use Command::*;
     [
-        Nothing, Select, Back, Home, Options, ScrollForward, ScrollBack, NowPlaying, Queue,
-        PlayPause, Next, Previous, NextChapter, PreviousChapter, SeekForward, SeekBack, Scrub,
-        Stop, Shuffle, Repeat, VolumeUp, VolumeDown, BrightnessUp, BrightnessDown, SleepTimer,
-        ScreenOff, Wifi, Bluetooth, OpenMusic, OpenAudiobooks, OpenVideos, OpenPlaylists,
-        OpenRadio, OpenSearch, OpenSettings, Select,
+        Nothing,
+        Select,
+        Back,
+        Home,
+        Options,
+        ScrollForward,
+        ScrollBack,
+        NowPlaying,
+        Queue,
+        PlayPause,
+        Next,
+        Previous,
+        NextChapter,
+        PreviousChapter,
+        SeekForward,
+        SeekBack,
+        Scrub,
+        Stop,
+        Shuffle,
+        Repeat,
+        VolumeUp,
+        VolumeDown,
+        BrightnessUp,
+        BrightnessDown,
+        SleepTimer,
+        ScreenOff,
+        Wifi,
+        Bluetooth,
+        OpenMusic,
+        OpenAudiobooks,
+        OpenVideos,
+        OpenPlaylists,
+        OpenRadio,
+        OpenSearch,
+        OpenSettings,
+        Select,
     ]
 };
 
@@ -60,9 +91,24 @@ fn steps(seed: u64, count: usize) -> Vec<Step> {
             70..=76 => Step::Press(ContextMenu),
             77..=79 => Step::Press(Command(d.of(&COMMANDS))),
             80..=88 => Step::Press(d.of(&[
-                Home, NavigateUp, NavigateDown, NavigateLeft, NavigateRight, PlayPause,
-                ShowNowPlaying, PreviousTrack, NextTrack, SeekBackward, SeekForward, VolumeUp,
-                VolumeDown, ScreenWake, ScreenSleep, PowerShort, PowerHold, PowerHoldCancel,
+                Home,
+                NavigateUp,
+                NavigateDown,
+                NavigateLeft,
+                NavigateRight,
+                PlayPause,
+                ShowNowPlaying,
+                PreviousTrack,
+                NextTrack,
+                SeekBackward,
+                SeekForward,
+                VolumeUp,
+                VolumeDown,
+                ScreenWake,
+                ScreenSleep,
+                PowerShort,
+                PowerHold,
+                PowerHoldCancel,
             ])),
             _ => Step::World(d.below(WORLDS as usize) as u8, d.next()),
         })
@@ -72,9 +118,26 @@ fn steps(seed: u64, count: usize) -> Vec<Step> {
 fn words(d: &mut Dice) -> String {
     let long = "Very Long Title ".repeat(80);
     d.of(&[
-        "", " ", "A", "The", "Song", "Night Drive", "Ænima", "Élodie · Μουσική", "音楽の時間",
-        "مرحبا بالعالم", "👩‍👩‍👧‍👦🏳️‍🌈🇩🇪", "e\u{301}\u{301}\u{301}", "\u{0}\u{7}\n\t", "\u{202e}desrever",
-        "\u{200d}\u{fe0f}", "../../etc", "%s%n", "0", "#1", long.as_str(),
+        "",
+        " ",
+        "A",
+        "The",
+        "Song",
+        "Night Drive",
+        "Ænima",
+        "Élodie · Μουσική",
+        "音楽の時間",
+        "مرحبا بالعالم",
+        "👩‍👩‍👧‍👦🏳️‍🌈🇩🇪",
+        "e\u{301}\u{301}\u{301}",
+        "\u{0}\u{7}\n\t",
+        "\u{202e}desrever",
+        "\u{200d}\u{fe0f}",
+        "../../etc",
+        "%s%n",
+        "0",
+        "#1",
+        long.as_str(),
     ])
     .to_owned()
 }
@@ -84,8 +147,12 @@ fn songs(d: &mut Dice) -> Vec<Track> {
     let mut all: Vec<Track> = (0..count)
         .map(|i| {
             let (ext, folder) = d.of(&[
-                ("flac", "music"), ("mp3", "music"), ("m4b", "Audiobooks/One"),
-                ("mp3", "Audiobooks/Two"), ("mkv", "Videos"), ("opus", "music/a/b/c"),
+                ("flac", "music"),
+                ("mp3", "music"),
+                ("m4b", "Audiobooks/One"),
+                ("mp3", "Audiobooks/Two"),
+                ("mkv", "Videos"),
+                ("opus", "music/a/b/c"),
             ]);
             let filename = format!("{i}.{ext}");
             Track {
@@ -163,7 +230,11 @@ fn world(ui: &mut Ui, m: &mut AppModel, kind: u8, dice: u64) {
             m.apply(reborn_core::Event::SourceChanged(sources));
         }
         4 => {
-            ui.wifi = if d.one_in(4) { WifiView::default() } else { radio_wifi() };
+            ui.wifi = if d.one_in(4) {
+                WifiView::default()
+            } else {
+                radio_wifi()
+            };
             ui.wifi.powered = !d.one_in(4);
             ui.wifi.networks.truncate(d.below(3));
             for n in &mut ui.wifi.networks {
@@ -173,7 +244,11 @@ fn world(ui: &mut Ui, m: &mut AppModel, kind: u8, dice: u64) {
             ui.radio.online = ui.online();
         }
         5 => {
-            ui.bluetooth = if d.one_in(4) { BluetoothView::default() } else { radio_bluetooth() };
+            ui.bluetooth = if d.one_in(4) {
+                BluetoothView::default()
+            } else {
+                radio_bluetooth()
+            };
             for b in &mut ui.bluetooth.devices {
                 b.connected = d.one_in(2);
                 b.paired = d.one_in(2);
@@ -225,26 +300,47 @@ fn world(ui: &mut Ui, m: &mut AppModel, kind: u8, dice: u64) {
             m.platform.battery = BatteryState {
                 percent: d.of(&[None, Some(0), Some(4), Some(50), Some(100), Some(255)]),
                 estimated: d.one_in(2),
-                charging: d.of(&[ChargingState::OnBattery, ChargingState::Charging, ChargingState::Full]),
+                charging: d.of(&[
+                    ChargingState::OnBattery,
+                    ChargingState::Charging,
+                    ChargingState::Full,
+                ]),
                 cable: d.one_in(2),
                 level: d.of(&[LowBattery::Normal, LowBattery::Low, LowBattery::Critical]),
             };
         }
         9 => {
             let snapshot = &mut m.platform.snapshot;
-            snapshot.usb = d.of(&[UsbTransfer::Disconnected, UsbTransfer::Ready, UsbTransfer::Copying, UsbTransfer::Error]);
-            snapshot.storage.sd = d.of(&[SdCard::Absent, SdCard::Error, SdCard::NeedsRepair, SdCard::OnComputer]);
+            snapshot.usb = d.of(&[
+                UsbTransfer::Disconnected,
+                UsbTransfer::Ready,
+                UsbTransfer::Copying,
+                UsbTransfer::Error,
+            ]);
+            snapshot.storage.sd = d.of(&[
+                SdCard::Absent,
+                SdCard::Error,
+                SdCard::NeedsRepair,
+                SdCard::OnComputer,
+            ]);
             snapshot.update.phase = d.of(&[
                 UpdatePhase::UpToDate,
                 UpdatePhase::Checking,
-                UpdatePhase::Available { version: "9".into() },
+                UpdatePhase::Available {
+                    version: "9".into(),
+                },
                 UpdatePhase::ReadyToInstall,
                 UpdatePhase::Unknown,
             ]);
         }
         10 => {
             m.position_ms = d.of(&[0, 1, 100_000, u64::MAX]);
-            m.playback = d.of(&[PlaybackState::Playing, PlaybackState::Paused, PlaybackState::Stopped, PlaybackState::Error]);
+            m.playback = d.of(&[
+                PlaybackState::Playing,
+                PlaybackState::Paused,
+                PlaybackState::Stopped,
+                PlaybackState::Error,
+            ]);
         }
         11 => m.library.scanning = d.one_in(2),
         _ => {
@@ -258,19 +354,32 @@ fn world(ui: &mut Ui, m: &mut AppModel, kind: u8, dice: u64) {
 fn carry_out(ui: &mut Ui, m: &mut AppModel, effect: Effect) {
     let known = m.library.tracks.len();
     let inside = |what: &str, members: &[usize]| {
-        assert!(members.iter().all(|i| *i < known), "{what} names a song outside the library: {members:?} of {known}");
+        assert!(
+            members.iter().all(|i| *i < known),
+            "{what} names a song outside the library: {members:?} of {known}"
+        );
     };
     match effect {
         Effect::Play(i) | Effect::PlayShuffled(i) => {
             inside("Play", &[i]);
             let window = reborn_core::queue_window(known, i, reborn_core::MAX_QUEUE);
             let at = i - window.start;
-            m.replace_queue(m.library.tracks[window].to_vec(), at).unwrap();
+            m.replace_queue(m.library.tracks[window].to_vec(), at)
+                .unwrap();
             m.playback = PlaybackState::Playing;
         }
-        Effect::PlayCollection { selected, members, source, origin, .. } => {
+        Effect::PlayCollection {
+            selected,
+            members,
+            source,
+            origin,
+            ..
+        } => {
             inside("PlayCollection", &members);
-            let songs: Vec<Track> = members.iter().map(|i| m.library.tracks[*i].clone()).collect();
+            let songs: Vec<Track> = members
+                .iter()
+                .map(|i| m.library.tracks[*i].clone())
+                .collect();
             let at = members.iter().position(|i| *i == selected).unwrap_or(0);
             if m.replace_queue(songs, at).is_ok() {
                 m.set_source(source, None);
@@ -291,7 +400,10 @@ fn carry_out(ui: &mut Ui, m: &mut AppModel, effect: Effect) {
         }
         Effect::PlayNextCollection(members) | Effect::AddToQueueCollection(members) => {
             inside("a collection", &members);
-            let songs = members.iter().map(|i| m.library.tracks[*i].clone()).collect();
+            let songs = members
+                .iter()
+                .map(|i| m.library.tracks[*i].clone())
+                .collect();
             let _ = m.queue_last(songs);
         }
         Effect::NextTrack => {
@@ -370,7 +482,12 @@ fn carry_out(ui: &mut Ui, m: &mut AppModel, effect: Effect) {
 /// What the button router makes of a press while the keyboard has the buttons (`keyboard_route`).
 fn routed(ui: &Ui, m: &AppModel, action: Action, held: bool) -> Option<Action> {
     let context = ui.button_context(m);
-    if !context.keyboard || m.screen_off {
+    if m.screen_off {
+        // Power wakes; Select too here, or most of a run would pass in the dark.
+        let wakes = matches!(action, Action::PowerShort | Action::Select);
+        return Some(if wakes { Action::ScreenWake } else { action });
+    }
+    if !context.keyboard {
         return Some(action);
     }
     match action {
@@ -379,7 +496,9 @@ fn routed(ui: &Ui, m: &AppModel, action: Action, held: bool) -> Option<Action> {
         Action::PlayPause => Some(Action::NavigateDown),
         Action::PreviousTrack => Some(Action::NavigateLeft),
         Action::NextTrack => Some(Action::NavigateRight),
-        Action::WheelClockwise(_) | Action::WheelCounterClockwise(_) if !context.keyboard_wheel => None,
+        Action::WheelClockwise(_) | Action::WheelCounterClockwise(_) if !context.keyboard_wheel => {
+            None
+        }
         _ => Some(action),
     }
 }
@@ -395,31 +514,86 @@ fn look(ui: &mut Ui, m: &mut AppModel) {
     ui.observe(m);
     ui.expire_notice();
     if !m.screen_off {
+        SEEN.with_borrow_mut(|seen| {
+            let modal = format!("{:?}", m.navigation.modal);
+            let modal = modal
+                .split(['(', ')'])
+                .filter(|w| *w != "Some")
+                .take(3)
+                .collect::<Vec<_>>()
+                .join(" ");
+            for what in [
+                format!("{:?}", m.screen),
+                format!("modal {modal}"),
+                format!("keyboard {}", ui.keyboard.is_some()),
+            ] {
+                *seen.entry(what).or_default() += 1;
+            }
+        });
         let tracks = std::mem::take(&mut m.library.tracks);
         ui.normalize(m, &tracks);
         m.library.tracks = tracks;
         let frame = ui.draw(m, &m.library.tracks, false);
         assert!(!frame.is_empty(), "an empty picture on {:?}", m.screen);
-        assert!(frame.len() < 20_000, "{} pieces in one picture on {:?}", frame.len(), m.screen);
+        assert!(
+            frame.len() < 20_000,
+            "{} pieces in one picture on {:?}",
+            frame.len(),
+            m.screen
+        );
         for q in &frame {
             assert!(
-                [q.x, q.y, q.w, q.h].iter().all(|v| v.is_finite() && v.abs() < 1e6),
-                "a piece drawn at {} {} {} {} on {:?}", q.x, q.y, q.w, q.h, m.screen
+                [q.x, q.y, q.w, q.h]
+                    .iter()
+                    .all(|v| v.is_finite() && v.abs() < 1e6),
+                "a piece drawn at {} {} {} {} on {:?}",
+                q.x,
+                q.y,
+                q.w,
+                q.h,
+                m.screen
             );
         }
     }
-    assert!(m.queue.is_empty() || m.queue_position < m.queue.len(), "the queue is at {} of {}", m.queue_position, m.queue.len());
-    assert_eq!(m.queue.len(), m.queue_entry_ids.len(), "songs and entries in the queue");
+    assert!(
+        m.queue.is_empty() || m.queue_position < m.queue.len(),
+        "the queue is at {} of {}",
+        m.queue_position,
+        m.queue.len()
+    );
+    assert_eq!(
+        m.queue.len(),
+        m.queue_entry_ids.len(),
+        "songs and entries in the queue"
+    );
     let ids: std::collections::HashSet<_> = m.queue_entry_ids.iter().collect();
-    assert_eq!(ids.len(), m.queue_entry_ids.len(), "an entry is in the queue twice");
-    assert!(m.navigation.stack.len() < 64, "{} screens deep", m.navigation.stack.len());
-    assert!(m.navigation.remembered.len() < 1000, "{} places remembered", m.navigation.remembered.len());
+    assert_eq!(
+        ids.len(),
+        m.queue_entry_ids.len(),
+        "an entry is in the queue twice"
+    );
+    assert!(
+        m.navigation.stack.len() <= 64,
+        "{} screens deep",
+        m.navigation.stack.len()
+    );
+    assert_eq!(
+        m.navigation.stack.len(),
+        m.navigation.history.len(),
+        "screens and places to go back to"
+    );
+    assert!(
+        m.navigation.remembered.len() <= 32,
+        "{} places remembered",
+        m.navigation.remembered.len()
+    );
 }
 
 fn play(steps: &[Step], broken: bool) -> Result<(), String> {
     catch_unwind(AssertUnwindSafe(|| {
         let mut m = app(Screen::Home);
         let mut ui = radios();
+        ui.ui_motion = steps.len() % 2 == 1;
         for (at, step) in steps.iter().enumerate() {
             let began = Instant::now();
             match *step {
@@ -433,7 +607,11 @@ fn play(steps: &[Step], broken: bool) -> Result<(), String> {
                 Step::World(kind, dice) => world(&mut ui, &mut m, kind, dice),
             }
             look(&mut ui, &mut m);
-            assert!(began.elapsed() < Duration::from_secs(5), "step {at} {step:?} took {:?}", began.elapsed());
+            assert!(
+                began.elapsed() < Duration::from_secs(5),
+                "step {at} {step:?} took {:?}",
+                began.elapsed()
+            );
         }
         // From anywhere, Back leads home.
         m.screen_off = false;
@@ -447,19 +625,31 @@ fn play(steps: &[Step], broken: bool) -> Result<(), String> {
             press(&mut ui, &mut m, Action::Back, held);
             look(&mut ui, &mut m);
         }
-        assert!(m.screen == Screen::Home && m.navigation.modal.is_none(), "80 times Back stays on {:?} {:?}, {:?}", m.screen, m.navigation.filter, m.navigation.modal);
+        assert!(
+            m.screen == Screen::Home && m.navigation.modal.is_none(),
+            "80 times Back stays on {:?} {:?}, {:?}",
+            m.screen,
+            m.navigation.filter,
+            m.navigation.modal
+        );
         let saved = serde_json::to_vec(&m).expect("the session cannot be saved");
         serde_json::from_slice::<AppModel>(&saved).expect("the saved session cannot be read");
     }))
     .map_err(|e| {
         let text = e.downcast_ref::<String>().cloned();
-        text.or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default()
+        text.or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
+            .unwrap_or_default()
     })
 }
 
 /// The same fault: what it says up to the first number.
 fn same(a: &str, b: &str) -> bool {
-    let words = |s: &str| s.chars().take_while(|c| !c.is_ascii_digit()).take(60).collect::<String>();
+    let words = |s: &str| {
+        s.chars()
+            .take_while(|c| !c.is_ascii_digit())
+            .take(60)
+            .collect::<String>()
+    };
     words(a) == words(b)
 }
 
@@ -483,9 +673,13 @@ fn shorten(mut steps: Vec<Step>, broken: bool, why: &str) -> Vec<Step> {
 }
 
 fn setting(name: &str, otherwise: u64) -> u64 {
-    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(otherwise)
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(otherwise)
 }
 
+thread_local!(static SEEN: RefCell<std::collections::BTreeMap<String, usize>> = const { RefCell::new(std::collections::BTreeMap::new()) });
 thread_local!(static HUNTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
 
 /// Each different fault of these seeds, shortened.
@@ -503,7 +697,9 @@ fn hunt(seeds: std::ops::Range<u64>, count: usize, broken: bool) -> Vec<(u64, Ve
     let mut found: Vec<(u64, Vec<Step>, String)> = vec![];
     for seed in seeds {
         let all = steps(seed, count);
-        let Err(why) = play(&all, broken) else { continue };
+        let Err(why) = play(&all, broken) else {
+            continue;
+        };
         if found.iter().any(|f| same(&f.2, &why)) || (broken && why != PLANTED) {
             continue;
         }
@@ -520,8 +716,17 @@ fn hunt(seeds: std::ops::Range<u64>, count: usize, broken: bool) -> Vec<(u64, Ve
 #[test]
 fn a_monkey_at_the_buttons_breaks_nothing() {
     let first = setting("MONKEY_SEED", 1);
-    let found = hunt(first..first + setting("MONKEY_RUNS", 30), setting("MONKEY_STEPS", 300) as usize, false);
-    let told: Vec<String> = found.iter().map(|(seed, steps, why)| format!("seed {seed}: {why}\n  {steps:?}")).collect();
+    let found = hunt(
+        first..first + setting("MONKEY_RUNS", 30),
+        setting("MONKEY_STEPS", 300) as usize,
+        false,
+    );
+    // With --nocapture: where it has been, in frames.
+    SEEN.with_borrow(|seen| println!("{} places: {seen:?}", seen.len()));
+    let told: Vec<String> = found
+        .iter()
+        .map(|(seed, steps, why)| format!("seed {seed}: {why}\n  {steps:?}"))
+        .collect();
     assert!(found.is_empty(), "{}", told.join("\n"));
 }
 
