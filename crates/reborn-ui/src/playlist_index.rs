@@ -59,6 +59,15 @@ fn percent_decode(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// A name to compare: lower case, accents composed (a Mac writes them apart).
+fn key_of(name: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    if name.is_ascii() {
+        return name.to_ascii_lowercase();
+    }
+    name.to_lowercase().nfc().collect()
+}
+
 impl Index {
     fn ensure(&mut self, tracks: &[Track]) {
         let stamp = crate::library_stamp(tracks);
@@ -79,14 +88,14 @@ impl Index {
                     continue;
                 }
                 let Entry::Vacant(slot) =
-                    self.by_path.entry(t.path.to_string_lossy().to_lowercase())
+                    self.by_path.entry(key_of(&t.path.to_string_lossy()))
                 else {
                     continue;
                 };
                 slot.insert(i as u32);
                 if let Some(name) = t.path.file_name() {
                     self.by_name
-                        .entry(name.to_string_lossy().to_lowercase())
+                        .entry(key_of(&name.to_string_lossy()))
                         .or_default()
                         .push(i as u32);
                 }
@@ -121,7 +130,7 @@ impl Index {
             } else {
                 lexical(&dir.join(&text))
             };
-            let key = candidate.to_string_lossy().to_lowercase();
+            let key = key_of(&candidate.to_string_lossy());
             if let Some(&i) = self.by_path.get(&key) {
                 return Some(i as usize);
             }
@@ -131,17 +140,14 @@ impl Index {
         let parts: Vec<String> = text
             .split('/')
             .filter(|p| !p.is_empty() && !p.ends_with(':'))
-            .map(str::to_lowercase)
+            .map(key_of)
             .collect();
         let name = parts.last()?;
         let candidates = self.by_name.get(name)?;
         // Only the few songs with this file name are compared, so their
         // paths are lower-cased here rather than kept twice for every song.
         let score = |i: u32| -> usize {
-            tracks[i as usize]
-                .path
-                .to_string_lossy()
-                .to_lowercase()
+            key_of(&tracks[i as usize].path.to_string_lossy())
                 .split('/')
                 .rev()
                 .zip(parts.iter().rev())
@@ -368,6 +374,20 @@ mod tests {
             index.resolve(&tracks, list.parent().unwrap(), &location),
             Some(0)
         );
+    }
+
+    #[test]
+    fn a_mac_playlist_with_decomposed_accents_finds_its_songs() {
+        let tracks = vec![track("/media/sd/Music/Band/L'\u{e9}t\u{e9}.mp3")];
+        let mut index = Index::default();
+        let dir = Path::new("/media/sd/Playlists");
+        for location in [
+            "../Music/Band/L'\u{e9}t\u{e9}.mp3",
+            "../Music/Band/L'e\u{301}te\u{301}.mp3",
+        ] {
+            let found = index.resolve(&tracks, dir, location);
+            assert_eq!(found, Some(0), "{}", location.escape_unicode());
+        }
     }
 
     #[test]
