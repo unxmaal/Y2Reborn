@@ -183,6 +183,10 @@ impl LogoFetcher {
     fn settle(&mut self, key: u64) {
         self.settled.insert(key);
     }
+    /// Failed logos may be asked for again: Wi-Fi is back, or the cache was cleared.
+    fn forget_failures(&mut self) {
+        self.settled.clear();
+    }
     fn is_settled(&self, key: u64) -> bool {
         self.settled.contains(&key)
     }
@@ -708,11 +712,12 @@ fn main_loop_interval(
     }
 }
 
-/// Remove Reborn's disposable cache files; directories and anything else
-/// outside the application-owned cache are never touched.
+/// Remove Reborn's disposable cache files, station logos included; other directories and
+/// anything outside the application-owned cache are never touched.
 fn clear_cache(cache: &Path) -> std::io::Result<()> {
     let mut result = Ok(());
-    for entry in fs::read_dir(cache)?.flatten() {
+    let logos = fs::read_dir(reborn_platform::radio::logo_dir(cache));
+    for entry in fs::read_dir(cache)?.chain(logos.into_iter().flatten()).flatten() {
         if entry.file_type().is_ok_and(|t| t.is_file()) {
             if let Err(error) = fs::remove_file(entry.path()) {
                 result = Err(error);

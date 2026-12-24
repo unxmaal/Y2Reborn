@@ -444,15 +444,20 @@ pub fn fetch(url: &str) -> Result<Vec<u8>, String> {
 
 /// Logos larger than this are not downloaded (a logo is a few kilobytes).
 const LOGO_MAX_BYTES: usize = 300_000;
-/// A logo that could not be fetched is not asked for again this long.
+/// A logo its server refused, or that is no picture, is not asked for again this long.
 const LOGO_RETRY: Duration = Duration::from_secs(3 * 24 * 3600);
+
+/// Station logos, and the markers of missing ones.
+pub fn logo_dir(cache: &Path) -> PathBuf {
+    cache.join("radio-logos")
+}
 
 /// Where a station logo is kept: `<cache>/radio-logos/<key>.img`.
 pub fn logo_file(cache: &Path, key: u64) -> PathBuf {
-    cache.join("radio-logos").join(format!("{key:016x}.img"))
+    logo_dir(cache).join(format!("{key:016x}.img"))
 }
 
-/// The logo is on disk, or fetching it failed recently: do not fetch.
+/// The logo is on disk, or its server refused it recently: do not fetch.
 pub fn logo_settled(cache: &Path, key: u64) -> bool {
     let file = logo_file(cache, key);
     file.exists()
@@ -465,9 +470,10 @@ pub fn logo_settled(cache: &Path, key: u64) -> bool {
 
 /// Download a station logo once and keep it as a picture the decoder reads:
 /// PNG, JPEG or WebP as sent, the largest PNG inside an .ico. Anything else
-/// (SVG, GIF, BMP icons, web pages) is remembered as missing for a while.
+/// (SVG, GIF, BMP icons, web pages) is remembered as missing for a while; no answer is not.
 pub fn fetch_logo(url: &str, cache: &Path, key: u64) -> Result<PathBuf, String> {
     let file = logo_file(cache, key);
+    let mut answered = true;
     let result = (|| {
         if !http_url(url) {
             return Err("not an http(s) address".to_owned());
@@ -478,7 +484,12 @@ pub fn fetch_logo(url: &str, cache: &Path, key: u64) -> Result<PathBuf, String> 
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .output()
-            .map_err(|e| format!("network tool unavailable: {e}"))?;
+            .map_err(|e| {
+                answered = false;
+                format!("network tool unavailable: {e}")
+            })?;
+        // curl: 1 another protocol, 22 an HTTP error, 47 too many redirects, 63 too large.
+        answered = matches!(output.status.code(), Some(0 | 1 | 22 | 47 | 63));
         if !output.status.success() || output.stdout.len() > LOGO_MAX_BYTES {
             return Err("logo not available".into());
         }
@@ -493,7 +504,9 @@ pub fn fetch_logo(url: &str, cache: &Path, key: u64) -> Result<PathBuf, String> 
             Ok(file)
         }
         Err(e) => {
-            let _ = std::fs::write(file.with_extension("none"), b"");
+            if answered {
+                let _ = std::fs::write(file.with_extension("none"), b"");
+            }
             Err(e)
         }
     }
@@ -1366,6 +1379,31 @@ mod tests {
             finished.recv_timeout(Duration::from_secs(5)).is_ok(),
             "stopping the station hung"
         );
+    }
+
+    /// No answer says nothing about the logo; a refusal does.
+    #[test]
+    fn only_a_logo_the_server_refused_waits_days_for_another_try() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        let root = std::env::temp_dir().join(format!("reborn-logo-retry-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let gone = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/a.png", gone.local_addr().unwrap());
+        drop(gone);
+        assert!(fetch_logo(&url, &root, 1).is_err());
+        assert!(!logo_settled(&root, 1), "nobody answered: try again");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/a.png", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let _ = socket.read(&mut [0; 1024]);
+            let _ = socket.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+        });
+        assert!(fetch_logo(&url, &root, 2).is_err());
+        server.join().unwrap();
+        assert!(logo_settled(&root, 2), "the server has no such logo");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

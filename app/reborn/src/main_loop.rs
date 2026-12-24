@@ -1635,7 +1635,13 @@ impl MainLoop {
         }
         // From the current Wi-Fi view every pass, not only when an event arrives
         // (Beta 4 refused a station right after start while Wi-Fi was up).
-        rt.ui.radio.online = rt.ui.online();
+        let online = rt.ui.online();
+        if online && !rt.ui.radio.online {
+            if let Some(logos) = &mut rt.radio_logos {
+                logos.forget_failures();
+            }
+        }
+        rt.ui.radio.online = online;
         let playlist_replies: Vec<playlists::Reply> = rt
             .playlist_worker
             .as_ref()
