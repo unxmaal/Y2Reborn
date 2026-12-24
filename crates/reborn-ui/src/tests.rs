@@ -9188,6 +9188,39 @@ fn discovery_library() -> Vec<Track> {
 }
 
 #[test]
+fn an_album_in_disc_folders_without_disc_tags_plays_disc_by_disc() {
+    let mut ui = radios();
+    let mut m = app(Screen::Album);
+    m.navigation.filter = "album:Band\u{1f}Double".into();
+    m.library.tracks = [("CD1", 1), ("CD1", 2), ("CD2", 1), ("CD2", 2)]
+        .into_iter()
+        .map(|(folder, track)| Track {
+            title: format!("{folder} song {track}"),
+            artist: "Band".into(),
+            album: "Double".into(),
+            album_artist: "Band".into(),
+            path: format!("/data/music/Double/{folder}/0{track}.flac").into(),
+            filename: format!("0{track}.flac"),
+            track,
+            online: true,
+            ..Default::default()
+        })
+        .collect();
+    ui.invalidate_catalog();
+    let tracks = m.library.tracks.clone();
+    let songs: Vec<String> = ui
+        .rows(&m, &tracks)
+        .into_iter()
+        .filter(|r| r.key.starts_with("track:"))
+        .map(|r| r.label)
+        .collect();
+    assert_eq!(
+        songs,
+        ["CD1 song 1", "CD1 song 2", "CD2 song 1", "CD2 song 2"]
+    );
+}
+
+#[test]
 fn an_album_with_and_without_album_artist_is_listed_once() {
     // Y2Reborn #45, #46: one Discovery, one Homework; the compilation stays
     // one album, not one per song.

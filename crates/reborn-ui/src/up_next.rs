@@ -642,7 +642,7 @@ impl Ui {
                 (
                     reborn_core::sort::fold(&t.album_artist),
                     reborn_core::sort::fold(&t.album),
-                    t.disc,
+                    reborn_core::books::disc_number(t),
                     t.track,
                     t.path.clone(),
                 )
