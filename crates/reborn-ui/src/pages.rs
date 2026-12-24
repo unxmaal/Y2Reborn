@@ -1280,7 +1280,9 @@ fn sleep(m: &AppModel) -> Page {
             Some(SleepProblem::PlaybackActive) => "Pause music before putting the player to sleep. Power can turn off the screen while music plays.",
             Some(SleepProblem::QualificationPending) => "Sleep is not available yet, so Power turned off the screen instead. You can also power off.",
             Some(SleepProblem::RecoveryRequired) => "A sleep failed, so sleep is off \
-                 until the next update. Power off the player to save battery.",
+                 for now. Power off the player to save battery.",
+            Some(SleepProblem::RetriesExhausted) => "Sleep failed again, so it is off until \
+                 the next update. Unused on battery, the player powers off after 2 hours.",
             Some(SleepProblem::Busy) => "The player is finishing another task. Try again when it finishes.",
             _ => "The player could not sleep safely. Try again or power off.",
         }),

@@ -44,8 +44,11 @@ pub enum SleepProblem {
     Busy,
     DifferentBoot,
     RestorationFailed,
-    /// A sleep failed once in the kernel: the platform allows none until the next update.
+    /// A sleep failed in the kernel: the platform allows none for now (an older one: until the next
+    /// update).
     RecoveryRequired,
+    /// Sleeps failed again and again: the platform tries none until the next update.
+    RetriesExhausted,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -114,6 +117,39 @@ pub fn automatic_sleep_due(
         && dark_seconds.is_some_and(|seconds| seconds >= 60)
         && inactive_seconds >= 60
         && since_attempt_seconds.is_none_or(|seconds| seconds >= 60)
+}
+
+/// How long a player that can no longer sleep stays on, dark and unused.
+pub const NO_SLEEP_POWER_OFF_SECS: u64 = 2 * 3600;
+
+/// Since when nobody used the player: from the first look that found it so, not from the last key
+/// (hours of music in the dark are use).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Unused(Option<Instant>);
+
+impl Unused {
+    pub fn seconds(&mut self, used: bool, now: Instant) -> u64 {
+        if used {
+            self.0 = None;
+            return 0;
+        }
+        let since = *self.0.get_or_insert(now);
+        now.saturating_duration_since(since).as_secs()
+    }
+}
+
+/// Whether a player whose platform tries no sleep any more powers off: awake it would empty its
+/// battery by the morning.
+pub fn no_sleep_power_off_due(
+    sleep: &SleepState,
+    unused_seconds: u64,
+    battery: &BatteryState,
+) -> bool {
+    sleep.phase == SleepPhase::SleepRefused
+        && sleep.problem == Some(SleepProblem::RetriesExhausted)
+        && battery.charging == ChargingState::OnBattery
+        && !battery.cable
+        && unused_seconds >= NO_SLEEP_POWER_OFF_SECS
 }
 
 /// The wait before the next automatic sleep after `refusals` sleeps in a row
@@ -745,6 +781,60 @@ mod tests {
             ..SleepState::default()
         };
         assert!(!sleeping.refused_but_screen_can_blank());
+    }
+
+    #[test]
+    fn only_a_player_that_can_no_longer_sleep_powers_off_and_only_on_battery() {
+        let long = NO_SLEEP_POWER_OFF_SECS;
+        let refused = |problem| SleepState {
+            phase: SleepPhase::SleepRefused,
+            problem: Some(problem),
+            ..SleepState::default()
+        };
+        let power = |charging, cable| BatteryState {
+            charging,
+            cable,
+            ..BatteryState::default()
+        };
+        let battery = power(ChargingState::OnBattery, false);
+        let exhausted = refused(SleepProblem::RetriesExhausted);
+        assert!(no_sleep_power_off_due(&exhausted, long, &battery));
+        assert!(!no_sleep_power_off_due(&exhausted, long - 1, &battery));
+        for other in [
+            power(ChargingState::OnBattery, true), // full, on its cable
+            power(ChargingState::Charging, true),
+            power(ChargingState::Unknown, false),
+        ] {
+            assert!(!no_sleep_power_off_due(&exhausted, long, &other));
+        }
+        for problem in [
+            SleepProblem::RecoveryRequired,
+            SleepProblem::Busy,
+            SleepProblem::Other,
+        ] {
+            assert!(!no_sleep_power_off_due(&refused(problem), long, &battery));
+        }
+        let awake = SleepState {
+            phase: SleepPhase::Restored,
+            ..exhausted
+        };
+        assert!(!no_sleep_power_off_due(&awake, long, &battery));
+    }
+
+    #[test]
+    fn music_that_ended_a_minute_ago_is_not_hours_without_use() {
+        let start = Instant::now();
+        let at = |seconds| start + std::time::Duration::from_secs(seconds);
+        let mut unused = Unused::default();
+        // Three hours of music in the dark, no key pressed.
+        for seconds in (0..=10_800).step_by(5) {
+            assert_eq!(unused.seconds(true, at(seconds)), 0);
+        }
+        assert_eq!(unused.seconds(false, at(10_805)), 0);
+        assert_eq!(unused.seconds(false, at(10_865)), 60);
+        assert_eq!(unused.seconds(false, at(18_005)), 7_200);
+        assert_eq!(unused.seconds(true, at(18_010)), 0, "used again");
+        assert_eq!(unused.seconds(false, at(18_015)), 0);
     }
 
     #[test]
