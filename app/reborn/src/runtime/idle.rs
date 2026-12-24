@@ -7,33 +7,43 @@ impl Runtime {
     /// Block Wi-Fi at runtime once the player has been dark and idle on battery
     /// long enough. The saved preference is untouched; wake restores the radio.
     pub(crate) fn wifi_idle_tick(&mut self) {
-        let Some(since) = self.dark_since else {
-            return;
-        };
-        let playing = self.audible();
+        match self.wifi_idle_switch(Instant::now()) {
+            Some(true) => self.wifi_idle_restore(),
+            Some(false) => self.wifi_idle_power_down(),
+            None => {}
+        }
+    }
+
+    /// What the idle tick switches the radio to; none leaves it as it is.
+    pub(crate) fn wifi_idle_switch(&self, now: Instant) -> Option<bool> {
+        let since = self.dark_since?;
         // A station started while dark (a headphone button, the queue) needs the radio back.
-        let wanted = self.wifi_wanted(Instant::now());
+        let wanted = self.wifi_wanted(now);
         if wanted && self.wifi_idle_off {
-            return self.wifi_idle_restore();
+            return Some(true);
         }
         if self.headless || self.wifi_idle_off || self.wifi_idle_failed {
-            return;
+            return None;
         }
         // Music to Bluetooth headphones keeps Wi-Fi: powering it up again at the screen wake
         // stalls their stream on the shared radio chip (Y2Reborn #265).
-        let headphones = playing && matches!(self.model.output, AudioOutput::Bluetooth(_));
+        let headphones = self.audible() && matches!(self.model.output, AudioOutput::Bluetooth(_));
         let busy = self.model.platform.busy.is_some() || self.ui.wifi.scan.active();
         let on_battery =
             self.model.platform.battery.charging == reborn_core::platform::ChargingState::OnBattery;
-        if !reborn_core::platform::wifi_idle_power_down(
+        reborn_core::platform::wifi_idle_power_down(
             since.elapsed().as_secs(),
             self.wifi_state.enabled,
             wanted || headphones,
             on_battery,
             busy,
-        ) {
-            return;
-        }
+        )
+        .then_some(false)
+    }
+
+    fn wifi_idle_power_down(&mut self) {
+        let dark = self.dark_since.map(|since| since.elapsed().as_secs());
+        let playing = self.audible();
         match wifi::radio(false, false) {
             Ok(()) => {
                 self.wifi_idle_off = true;
@@ -43,7 +53,7 @@ impl Runtime {
                     "idle_power_down",
                     "Wi-Fi blocked while the player is dark and nothing needs it",
                     None,
-                    json!({"dark_seconds":since.elapsed().as_secs(),"playing":playing}),
+                    json!({"dark_seconds":dark,"playing":playing}),
                 );
             }
             Err(error) => {
@@ -277,11 +287,22 @@ impl Runtime {
 
     /// Why a sleep must not begin now, asked before anything is stopped.
     pub(crate) fn sleep_objection(&self) -> Option<&'static str> {
-        if self.audible() {
+        if self.playback_wanted() {
             return Some("playback_active");
         }
-        let needed = self.parties.needs(Instant::now()).next().is_some();
-        (needed || self.working()).then_some("sleep_preparation_busy")
+        // Any other need only puts off the automatic sleep.
+        (self.working() || self.party_needs(AwakeReason::Busy)).then_some("sleep_preparation_busy")
+    }
+
+    /// Sound is heard or about to be: the music's or a party's.
+    pub(crate) fn playback_wanted(&self) -> bool {
+        self.music_active() || self.party_needs(AwakeReason::Playing)
+    }
+
+    fn party_needs(&self, why: AwakeReason) -> bool {
+        self.parties
+            .needs(Instant::now())
+            .any(|need| need.why == why)
     }
 
     /// Sleep is off for good and nobody used the player for hours: save and power off (once a run).
