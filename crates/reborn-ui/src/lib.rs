@@ -110,11 +110,7 @@ type GroupCount = Option<(LibraryStamp, String, usize)>;
 /// Songs and milliseconds per (album artist, album), for a library.
 type AlbumTotals = Option<(LibraryStamp, HashMap<(String, String), AlbumTotal>)>;
 /// The same of one genre's songs only, for a library and genre.
-type GenreTotals = Option<(
-    LibraryStamp,
-    String,
-    HashMap<(String, String), AlbumTotal>,
-)>;
+type GenreTotals = Option<(LibraryStamp, String, HashMap<(String, String), AlbumTotal>)>;
 /// Library stamp and whether it holds a book and a film on the player.
 type ShelvesCache = Option<(LibraryStamp, (bool, bool))>;
 /// Library stamp, the playing song's id and source, and its library index.
