@@ -2910,8 +2910,12 @@ mod tests {
         let mut p = Player::new("shuffle-late", &seconds, 4_000, RepeatMode::Off, false);
         p.until(1, 5_500);
         p.rt.effect(Effect::SetShuffle(ShuffleMode::Songs)).unwrap();
-        p.run(Duration::from_millis(3_000));
-        assert_ne!(p.playing(), 1);
+        // Looked at as the song changes: a busy machine may run on into the one after.
+        let limit = Instant::now() + Duration::from_secs(20);
+        while p.playing() == 1 {
+            assert!(Instant::now() < limit, "the second song never came");
+            p.run(Duration::from_millis(20));
+        }
         assert_eq!(
             p.rt.model.queue.len() - p.rt.model.queue_position - 1,
             29,
