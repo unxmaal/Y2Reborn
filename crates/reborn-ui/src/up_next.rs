@@ -127,15 +127,15 @@ impl Layout {
 
 /// Library stamp, the history as read, its rows (library indices).
 type HistoryRows = (
-    (usize, usize),
+    crate::LibraryStamp,
     Vec<reborn_core::queue::HistoryEntry>,
     Vec<usize>,
 );
 /// Library stamp and each song's library index by (id, source).
-type LibraryIds = ((usize, usize), HashMap<(i64, String), usize>);
+type LibraryIds = (crate::LibraryStamp, HashMap<(i64, String), usize>);
 /// Library stamp and each song's library index by the hash of its (source, path), as the
 /// history names songs (`path_key`).
-type LibraryPaths = ((usize, usize), HashMap<u64, usize>);
+type LibraryPaths = (crate::LibraryStamp, HashMap<u64, usize>);
 
 /// History rows and library indices by id and by path, kept until they change.
 #[derive(Default)]

@@ -16,7 +16,7 @@ type Resolved = ((u64, i64), Vec<Option<usize>>);
 
 #[derive(Default)]
 pub struct Index {
-    stamp: Option<(usize, usize)>,
+    stamp: Option<crate::LibraryStamp>,
     by_path: HashMap<String, u32>,
     /// Lower-case file name → tracks with that name.
     by_name: HashMap<String, Vec<u32>>,

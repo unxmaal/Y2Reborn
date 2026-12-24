@@ -53,7 +53,7 @@ pub(crate) fn unplayable_message(t: &Track) -> String {
 }
 
 /// The Videos rows with the library they were made from (its address and length).
-pub(crate) type RowsCache = ((usize, usize), Vec<Item>);
+pub(crate) type RowsCache = (crate::LibraryStamp, Vec<Item>);
 
 impl Ui {
     /// The Videos rows, made once per library.

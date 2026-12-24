@@ -168,8 +168,7 @@ pub struct Catalog {
 /// What the rows were built from: the library, the screen and its filter, who Artists lists
 /// and how albums are ordered (Albums, and within an artist, Y2Reborn #75).
 type Stamp = (
-    usize,
-    usize,
+    crate::LibraryStamp,
     Screen,
     String,
     reborn_core::ArtistsList,
@@ -181,7 +180,7 @@ type Stamp = (
 /// A whole-library list: the library, the screen, who Artists lists and how
 /// Albums orders them.
 type WholeKey = (
-    (usize, usize),
+    crate::LibraryStamp,
     Screen,
     reborn_core::ArtistsList,
     (reborn_core::AlbumOrder, reborn_core::ArtistAlbums),
@@ -382,8 +381,7 @@ impl Catalog {
     }
     pub fn ensure(&mut self, m: &AppModel, tracks: &[Track]) {
         let stamp = (
-            tracks.as_ptr() as usize,
-            tracks.len(),
+            crate::library_stamp(tracks),
             m.screen,
             m.navigation.filter.clone(),
             m.settings.artists_list,
