@@ -408,8 +408,9 @@ impl Client {
             *announced = true;
         }
         let mut lines = BufReader::new(reader);
+        let mut line = Vec::new();
         loop {
-            if self.read(&mut lines).is_err() {
+            if self.read(&mut lines, &mut line).is_err() {
                 return Session::Lost;
             }
             self.flush_state();
@@ -433,14 +434,12 @@ impl Client {
         }
     }
 
-    /// Every complete line the daemon sent.
-    fn read(&mut self, lines: &mut BufReader<UnixStream>) -> Result<(), ()> {
+    /// Every complete line the daemon sent; `line` keeps the part of one still on its way.
+    fn read(&mut self, lines: &mut BufReader<UnixStream>, line: &mut Vec<u8>) -> Result<(), ()> {
         loop {
-            let mut line = String::new();
-            match lines.read_line(&mut line) {
-                Ok(0) => return Err(()),
-                Ok(_) if !line.ends_with('\n') => return Err(()),
-                Ok(_) => self.message(&line),
+            match lines.read_until(b'\n', line) {
+                Ok(_) if !line.ends_with(b"\n") => return Err(()),
+                Ok(_) => self.message(&String::from_utf8_lossy(&std::mem::take(line))),
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
                 Err(_) => return Err(()),
             }
