@@ -425,6 +425,7 @@ struct Runtime {
     sleep_block_told: bool,
     /// Powering off instead of sleeping was asked for this run.
     sleepless_off_asked: bool,
+    unused: reborn_core::platform::Unused,
     /// The platform refused the last sleep because a charger or computer is
     /// connected: automatic sleep waits until the battery shows no cable.
     sleep_refused_for_charger: bool,

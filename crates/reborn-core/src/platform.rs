@@ -119,23 +119,37 @@ pub fn automatic_sleep_due(
         && since_attempt_seconds.is_none_or(|seconds| seconds >= 60)
 }
 
-/// How long a player that can no longer sleep stays on, dark and untouched.
+/// How long a player that can no longer sleep stays on, dark and unused.
 pub const NO_SLEEP_POWER_OFF_SECS: u64 = 2 * 3600;
+
+/// Since when nobody used the player: from the first look that found it so, not from the last key
+/// (hours of music in the dark are use).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Unused(Option<Instant>);
+
+impl Unused {
+    pub fn seconds(&mut self, used: bool, now: Instant) -> u64 {
+        if used {
+            self.0 = None;
+            return 0;
+        }
+        let since = *self.0.get_or_insert(now);
+        now.saturating_duration_since(since).as_secs()
+    }
+}
 
 /// Whether a player whose platform tries no sleep any more powers off: awake it would empty its
 /// battery by the morning.
 pub fn no_sleep_power_off_due(
     sleep: &SleepState,
-    dark_seconds: Option<u64>,
-    inactive_seconds: u64,
+    unused_seconds: u64,
     battery: &BatteryState,
 ) -> bool {
     sleep.phase == SleepPhase::SleepRefused
         && sleep.problem == Some(SleepProblem::RetriesExhausted)
         && battery.charging == ChargingState::OnBattery
         && !battery.cable
-        && inactive_seconds >= NO_SLEEP_POWER_OFF_SECS
-        && dark_seconds.is_some_and(|seconds| seconds >= NO_SLEEP_POWER_OFF_SECS)
+        && unused_seconds >= NO_SLEEP_POWER_OFF_SECS
 }
 
 /// The wait before the next automatic sleep after `refusals` sleeps in a row
@@ -777,44 +791,50 @@ mod tests {
             problem: Some(problem),
             ..SleepState::default()
         };
-        let power = |charging| BatteryState {
+        let power = |charging, cable| BatteryState {
             charging,
+            cable,
             ..BatteryState::default()
         };
-        let battery = power(ChargingState::OnBattery);
+        let battery = power(ChargingState::OnBattery, false);
         let exhausted = refused(SleepProblem::RetriesExhausted);
-        let due =
-            |s: &SleepState, dark, idle, b: &BatteryState| no_sleep_power_off_due(s, dark, idle, b);
-        assert!(due(&exhausted, Some(long), long, &battery));
-        assert!(!due(&exhausted, Some(long - 1), long, &battery));
-        assert!(
-            !due(&exhausted, Some(long), long - 1, &battery),
-            "a button in the dark"
-        );
-        assert!(!due(&exhausted, None, long, &battery), "the screen is on");
-        for charging in [ChargingState::Charging, ChargingState::default()] {
-            assert!(!due(&exhausted, Some(long), long, &power(charging)));
+        assert!(no_sleep_power_off_due(&exhausted, long, &battery));
+        assert!(!no_sleep_power_off_due(&exhausted, long - 1, &battery));
+        for other in [
+            power(ChargingState::OnBattery, true), // full, on its cable
+            power(ChargingState::Charging, true),
+            power(ChargingState::Unknown, false),
+        ] {
+            assert!(!no_sleep_power_off_due(&exhausted, long, &other));
         }
-        let full_on_its_cable = BatteryState {
-            cable: true,
-            ..battery
-        };
-        assert!(!due(&exhausted, Some(long), long, &full_on_its_cable));
         for problem in [
             SleepProblem::RecoveryRequired,
             SleepProblem::Busy,
             SleepProblem::Other,
         ] {
-            assert!(
-                !due(&refused(problem), Some(long), long, &battery),
-                "{problem:?}"
-            );
+            assert!(!no_sleep_power_off_due(&refused(problem), long, &battery));
         }
         let awake = SleepState {
             phase: SleepPhase::Restored,
             ..exhausted
         };
-        assert!(!due(&awake, Some(long), long, &battery));
+        assert!(!no_sleep_power_off_due(&awake, long, &battery));
+    }
+
+    #[test]
+    fn music_that_ended_a_minute_ago_is_not_hours_without_use() {
+        let start = Instant::now();
+        let at = |seconds| start + std::time::Duration::from_secs(seconds);
+        let mut unused = Unused::default();
+        // Three hours of music in the dark, no key pressed.
+        for seconds in (0..=10_800).step_by(5) {
+            assert_eq!(unused.seconds(true, at(seconds)), 0);
+        }
+        assert_eq!(unused.seconds(false, at(10_805)), 0);
+        assert_eq!(unused.seconds(false, at(10_865)), 60);
+        assert_eq!(unused.seconds(false, at(18_005)), 7_200);
+        assert_eq!(unused.seconds(true, at(18_010)), 0, "used again");
+        assert_eq!(unused.seconds(false, at(18_015)), 0);
     }
 
     #[test]

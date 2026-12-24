@@ -189,6 +189,16 @@ impl Runtime {
             self.paused_at,
             Instant::now(),
         );
+        let headset_hold = reborn_core::platform::headset_pause_awake(
+            self.headset_paused.map(|since| since.elapsed().as_secs()),
+        );
+        let used = playing
+            || busy
+            || !self.model.screen_off
+            || headset_hold
+            || self.model.platform.battery.cable
+            || self.last_activity.elapsed().as_secs() < 60;
+        let unused_seconds = self.unused.seconds(used, Instant::now());
         if playing || busy || !self.model.screen_off {
             self.sleep_attempt = Some(Instant::now());
             return self.publish_awake(if !self.model.screen_off {
@@ -199,9 +209,7 @@ impl Runtime {
                 AwakeReason::Busy
             });
         }
-        if reborn_core::platform::headset_pause_awake(
-            self.headset_paused.map(|since| since.elapsed().as_secs()),
-        ) {
+        if headset_hold {
             return self.publish_awake(AwakeReason::HeadsetPause);
         }
         if reborn_core::platform::charger_holds_sleep(
@@ -211,7 +219,7 @@ impl Runtime {
             return self.publish_awake(AwakeReason::ChargerHold);
         }
         self.sleep_refused_for_charger = false;
-        self.power_off_without_sleep();
+        self.power_off_without_sleep(unused_seconds);
         let due = reborn_core::platform::automatic_sleep_due(
             self.model.screen_off,
             self.dark_since.map(|since| since.elapsed().as_secs()),
@@ -237,13 +245,12 @@ impl Runtime {
     }
 
     /// Sleep is off for good and nobody used the player for hours: save and power off (once a run).
-    fn power_off_without_sleep(&mut self) {
+    fn power_off_without_sleep(&mut self, unused_seconds: u64) {
         let platform = &self.model.platform;
         if self.sleepless_off_asked
             || !reborn_core::platform::no_sleep_power_off_due(
                 &platform.snapshot.sleep,
-                self.dark_since.map(|since| since.elapsed().as_secs()),
-                self.last_activity.elapsed().as_secs(),
+                unused_seconds,
                 &platform.battery,
             )
         {
