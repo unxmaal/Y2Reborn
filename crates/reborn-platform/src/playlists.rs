@@ -247,7 +247,7 @@ pub fn parse(text: &str) -> Playlist {
     let mut playlist = Playlist::default();
     let mut info = None;
     let mut extra = vec![];
-    for line in text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)) {
+    for line in text.split(['\n', '\r']) {
         let line = line.trim_start_matches('\u{FEFF}');
         if line.chars().count() > MAX_LINE_CHARS || playlist.entries.len() >= MAX_ENTRIES {
             playlist.read_only = true;
@@ -458,6 +458,15 @@ mod tests {
                 assert_eq!(parse(&decoded).entries[0].location, line);
             }
         }
+    }
+
+    #[test]
+    fn a_playlist_with_old_mac_line_ends_holds_its_songs() {
+        // iTunes on a Mac exports M3U with a carriage return alone.
+        let text = "#EXTM3U\r#EXTINF:215,A - One\rA/One.mp3\r#EXTINF:9,A - Two\rA/Two.mp3\r";
+        let playlist = parse(text);
+        let locations: Vec<_> = playlist.entries.iter().map(|e| &e.location).collect();
+        assert_eq!(locations, ["A/One.mp3", "A/Two.mp3"]);
     }
 
     #[test]
