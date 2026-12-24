@@ -142,3 +142,18 @@ fn tag_lyrics_are_timed_when_they_carry_timestamps_and_plain_text_otherwise() {
     assert_eq!(parse_tag(&[0xff, 0xfe]), Err(Error::InvalidUtf8));
     assert!(parse_tag(b"").unwrap().lines.is_empty());
 }
+
+#[test]
+fn old_mac_line_ends_and_colon_hundredths_are_read() {
+    let times = |bytes: &[u8]| -> Vec<(u64, String)> {
+        let lyrics = parse(bytes).unwrap();
+        let line = |l: &Line| (l.at_ms, l.text.to_string());
+        lyrics.lines.iter().map(line).collect()
+    };
+    let expected = vec![(1_000, "one".to_owned()), (2_500, "two".to_owned())];
+    assert_eq!(times(b"[00:01.00]one\r[00:02.50]two\r"), expected);
+    assert_eq!(times(b"[00:01:00]one\n[00:02:50]two\n"), expected);
+    let plain = parse_tag(b"one\rtwo\r\rthree").unwrap();
+    let plain: Vec<&str> = plain.lines.iter().map(|l| &*l.text).collect();
+    assert_eq!(plain, ["one", "two", "", "three"]);
+}

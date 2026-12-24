@@ -101,7 +101,7 @@ pub fn parse(bytes: &[u8]) -> Result<Lyrics, Error> {
     let text = std::str::from_utf8(bytes).map_err(|_| Error::InvalidUtf8)?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let (mut lines, mut offset, mut expanded) = (Vec::new(), 0i64, 0usize);
-    for (index, raw) in text.lines().enumerate() {
+    for (index, raw) in input_lines(text).enumerate() {
         if index >= MAX_INPUT_LINES {
             return Err(Error::TooManyLines);
         }
@@ -165,7 +165,7 @@ pub fn parse_tag(bytes: &[u8]) -> Result<Lyrics, Error> {
     let text = std::str::from_utf8(bytes).map_err(|_| Error::InvalidUtf8)?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut lines: Vec<Line> = Vec::new();
-    for (index, raw) in text.lines().enumerate() {
+    for (index, raw) in input_lines(text).enumerate() {
         if index >= MAX_INPUT_LINES {
             return Err(Error::TooManyLines);
         }
@@ -190,19 +190,25 @@ pub fn parse_tag(bytes: &[u8]) -> Result<Lyrics, Error> {
     })
 }
 
+/// Lines ended by `\n`, `\r\n` or, in old Mac files, `\r` alone.
+fn input_lines(text: &str) -> impl Iterator<Item = &str> {
+    let end = if text.contains('\n') { '\n' } else { '\r' };
+    text.split_terminator(end)
+}
+
 fn timestamp(tag: &str) -> Option<u64> {
     let (minutes, seconds) = tag.split_once(':')?;
     if minutes.is_empty() || !minutes.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let (seconds, fraction) = seconds.split_once('.').unwrap_or((seconds, ""));
+    let (seconds, fraction) = seconds.split_once(['.', ':']).unwrap_or((seconds, ""));
     if seconds.len() != 2 || !seconds.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
     if fraction.len() > 3 || !fraction.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    if tag.ends_with('.') {
+    if tag.ends_with(['.', ':']) {
         return None;
     }
     let seconds = seconds.parse::<u64>().ok().filter(|&s| s < 60)?;
