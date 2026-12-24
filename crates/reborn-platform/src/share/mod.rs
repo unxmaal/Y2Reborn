@@ -7,7 +7,7 @@
 mod files;
 mod http;
 
-use self::http::Request;
+use self::http::{Body, Request};
 use serde_json::json;
 use std::fs::{self, File};
 use std::io::{self, BufReader, Read, Write};
@@ -76,6 +76,8 @@ struct Shared {
     changes: AtomicU64,
     received: AtomicU64,
     window: fn(bool) -> Result<(), String>,
+    /// Requests that hold the write window now: only the last one ends it.
+    holders: Mutex<usize>,
 }
 
 /// A running share. Dropping it stops the server.
@@ -128,6 +130,7 @@ impl Share {
             changes: AtomicU64::new(0),
             received: AtomicU64::new(0),
             window,
+            holders: Mutex::new(0),
         });
         let host = own_address().unwrap_or(Ipv4Addr::LOCALHOST);
         let address = match port {
@@ -142,6 +145,10 @@ impl Share {
     }
     pub fn code(&self) -> &str {
         &self.shared.code
+    }
+    /// End running transfers and take no new ones. Nothing changes on a storage after this.
+    pub fn stop(&self) {
+        self.shared.stop.store(true, Ordering::Relaxed);
     }
     /// How often something on a storage changed since the start.
     pub fn changes(&self) -> u64 {
@@ -167,7 +174,7 @@ impl Share {
 
 impl Drop for Share {
     fn drop(&mut self) {
-        self.shared.stop.store(true, Ordering::Relaxed);
+        self.stop();
     }
 }
 
@@ -185,7 +192,6 @@ fn accept(listener: &TcpListener, shared: &Arc<Shared>) {
         let (shared, count) = (shared.clone(), open.clone());
         let client = move || {
             let _ = stream.set_nonblocking(false);
-            let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
             let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
             serve(stream, &shared);
             count.fetch_sub(1, Ordering::Relaxed);
@@ -217,6 +223,9 @@ fn serve(stream: TcpStream, shared: &Shared) {
     let Ok(request) = http::read(&mut input) else {
         return text(&mut out, "400 Bad Request", "Bad request");
     };
+    let Ok(mut body) = Body::new(input, request.length, &shared.stop) else {
+        return;
+    };
     if request.method == "GET" && request.path == "/" {
         return http::answer(
             &mut out,
@@ -227,7 +236,7 @@ fn serve(stream: TcpStream, shared: &Shared) {
         );
     }
     if request.path == "/api/enter" {
-        http::drain(&mut input, request.length);
+        body.drain_stranger();
         return enter(&mut out, &request, shared);
     }
     let known = request.cookie(COOKIE).is_some_and(|token| {
@@ -235,7 +244,7 @@ fn serve(stream: TcpStream, shared: &Shared) {
         sessions.iter().any(|s| s == token)
     });
     if !known {
-        http::drain(&mut input, request.length);
+        body.drain_stranger();
         return text(
             &mut out,
             "401 Unauthorized",
@@ -243,8 +252,8 @@ fn serve(stream: TcpStream, shared: &Shared) {
         );
     }
     let _used = Used::new(shared);
-    if let Err(error) = route(&mut input, &mut out, &request, shared) {
-        http::drain(&mut input, request.length);
+    if let Err(error) = route(&mut body, &mut out, &request, shared) {
+        body.drain();
         let (status, message) = match error.kind() {
             io::ErrorKind::NotFound => ("404 Not Found", "Not found".to_owned()),
             io::ErrorKind::AlreadyExists => ("409 Conflict", "That name is taken".to_owned()),
@@ -305,7 +314,9 @@ struct Window<'a> {
 impl<'a> Window<'a> {
     fn open(shared: &'a Shared, storage: &Storage) -> io::Result<Self> {
         if storage.guarded {
+            let mut holders = shared.holders.lock().unwrap_or_else(|e| e.into_inner());
             (shared.window)(true).map_err(|_| io::ErrorKind::ReadOnlyFilesystem)?;
+            *holders += 1;
         }
         Ok(Self {
             shared,
@@ -323,15 +334,21 @@ impl<'a> Window<'a> {
 
 impl Drop for Window<'_> {
     fn drop(&mut self) {
-        if self.held {
-            let _ = (self.shared.window)(false);
-        }
+        // Counted first: ending the window can take a while, and a stop looks at the count.
         self.shared.changes.fetch_add(1, Ordering::Relaxed);
+        if self.held {
+            let holders = self.shared.holders.lock();
+            let mut holders = holders.unwrap_or_else(|e| e.into_inner());
+            *holders -= 1;
+            if *holders == 0 {
+                let _ = (self.shared.window)(false);
+            }
+        }
     }
 }
 
 fn route(
-    input: &mut BufReader<TcpStream>,
+    input: &mut Body,
     out: &mut TcpStream,
     request: &Request,
     shared: &Shared,
@@ -360,9 +377,19 @@ fn route(
                 &json!({"entries": entries, "free": free, "total": total}),
             )
         }
-        ("GET", "/api/file") => download(out, &path),
+        ("GET", "/api/file") => download(out, &path, &shared.stop),
+        // Asked before a big file is sent, which would be refused only after its last byte.
+        ("POST", "/api/check") => {
+            let size = request.param("size").parse();
+            let size = size.map_err(|_| io::ErrorKind::InvalidInput)?;
+            may_upload(&path, request, size)?;
+            done(out)
+        }
         ("PUT", "/api/file") => {
             let _busy = Busy::new(shared);
+            if request.header("content-length").is_none() {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
             let mut window = Window::open(shared, storage)?;
             upload(input, &path, request, &mut window)?;
             shared.received.fetch_add(1, Ordering::Relaxed);
@@ -380,11 +407,8 @@ fn route(
                 return Err(io::ErrorKind::InvalidInput.into());
             };
             let target = parent.join(to);
-            if target.symlink_metadata().is_ok() {
-                return Err(io::ErrorKind::AlreadyExists.into());
-            }
             let _window = Window::open(shared, storage)?;
-            fs::rename(&path, target)?;
+            files::rename(&path, &target)?;
             done(out)
         }
         ("POST", "/api/delete") if path != storage.root => {
@@ -435,7 +459,7 @@ impl Drop for Busy<'_> {
     }
 }
 
-fn download(out: &mut TcpStream, path: &Path) -> io::Result<()> {
+fn download(out: &mut TcpStream, path: &Path, stop: &AtomicBool) -> io::Result<()> {
     let mut file = File::open(path)?;
     let info = file.metadata()?;
     if !info.is_file() {
@@ -469,40 +493,51 @@ fn download(out: &mut TcpStream, path: &Path) -> io::Result<()> {
         &[disposition],
     );
     out.write_all(head.as_bytes())?;
-    io::copy(&mut file, out)?;
+    let mut buffer = vec![0u8; 64 * 1024];
+    while !stop.load(Ordering::Relaxed) {
+        let got = file.read(&mut buffer)?;
+        if got == 0 {
+            break;
+        }
+        out.write_all(&buffer[..got])?;
+    }
     Ok(())
 }
 
-/// Receive a file beside its place as `.name.part` and move it there when it is whole, so a
-/// broken transfer leaves no half song. An existing file stays unless the page asked to replace.
-fn upload(
-    input: &mut BufReader<TcpStream>,
-    path: &Path,
-    request: &Request,
-    window: &mut Window,
-) -> io::Result<()> {
-    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
-        return Err(io::ErrorKind::InvalidInput.into());
-    };
-    if path.symlink_metadata().is_ok() && request.param("replace") != "1" {
+fn taken(path: &Path, request: &Request) -> bool {
+    path.is_dir() || path.symlink_metadata().is_ok() && request.param("replace") != "1"
+}
+
+/// Whether a file of `size` bytes can come to `path`, whose folder may not exist yet.
+fn may_upload(path: &Path, request: &Request, size: u64) -> io::Result<()> {
+    if taken(path, request) {
         return Err(io::ErrorKind::AlreadyExists.into());
     }
-    if path.is_dir() {
-        return Err(io::ErrorKind::AlreadyExists.into());
-    }
-    // A folder dropped on the page arrives file by file with its folders in the path.
-    fs::create_dir_all(parent)?;
-    if files::space(parent).0 < request.length {
+    let there = path.ancestors().skip(1).find(|p| p.is_dir());
+    if files::space(there.unwrap_or(path)).0 < size {
         return Err(io::ErrorKind::StorageFull.into());
     }
-    let part = parent.join(format!(".{}.part", name.to_string_lossy()));
+    Ok(())
+}
+
+/// Receive a file beside its place under a hidden name of its own and move it there when it is whole, so a
+/// broken transfer leaves no half song. An existing file stays unless the page asked to replace.
+fn upload(input: &mut Body, path: &Path, request: &Request, window: &mut Window) -> io::Result<()> {
+    static PARTS: AtomicU64 = AtomicU64::new(0);
+    let Some(parent) = path.parent() else {
+        return Err(io::ErrorKind::InvalidInput.into());
+    };
+    may_upload(path, request, request.length)?;
+    // A folder dropped on the page arrives file by file with its folders in the path.
+    fs::create_dir_all(parent)?;
+    let number = PARTS.fetch_add(1, Ordering::Relaxed);
+    let part = parent.join(format!(".share-{number}.part"));
     let result = (|| {
         let mut file = File::create(&part)?;
         let mut left = request.length;
         let mut buffer = vec![0u8; 256 * 1024];
         while left > 0 {
-            let want = buffer.len().min(left as usize);
-            let got = input.read(&mut buffer[..want])?;
+            let got = input.read(&mut buffer)?;
             if got == 0 {
                 return Err(io::ErrorKind::UnexpectedEof.into());
             }
@@ -511,6 +546,12 @@ fn upload(
             window.renew();
         }
         file.sync_all()?;
+        if input.stopped() {
+            return Err(io::ErrorKind::ConnectionAborted.into());
+        }
+        if taken(path, request) {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
         fs::rename(&part, path)
     })();
     if result.is_err() {

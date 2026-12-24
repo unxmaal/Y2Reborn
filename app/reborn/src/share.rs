@@ -109,6 +109,7 @@ impl Runtime {
         let Some(stopped) = SHARE.take() else {
             return;
         };
+        stopped.stop();
         let (changes, received) = (stopped.changes(), stopped.received());
         drop(stopped);
         self.ui.share = reborn_ui::ShareView::default();

@@ -3385,8 +3385,12 @@ mod scan_safety_tests {
             (result.map(|stats| stats.complete), sleep)
         };
         let failing = |db: &Database, _: &Path| {
-            db.execute_test_sql("CREATE TRIGGER full BEFORE INSERT ON tracks WHEN NEW.path LIKE '%changed.flac' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END;".into())
-                .unwrap()
+            db.execute_test_sql(
+                "CREATE TRIGGER full BEFORE INSERT ON tracks WHEN NEW.path LIKE '%changed.flac' \
+                 BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END;"
+                    .into(),
+            )
+            .unwrap()
         };
         let (scan, sleep) = run("sleep-after-full", &failing, false);
         assert!(scan.unwrap_err().contains("full"));
@@ -3432,7 +3436,9 @@ mod scan_safety_tests {
         let root = root("enospc-batch");
         let (db, log, source, _) = seed_changed_audio(&root);
         db.execute_test_sql(
-            "CREATE TRIGGER fail_full BEFORE INSERT ON tracks WHEN NEW.path LIKE '%changed.flac' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END;".into(),
+            "CREATE TRIGGER fail_full BEFORE INSERT ON tracks WHEN NEW.path LIKE '%changed.flac' \
+                 BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END;"
+                .into(),
         )
         .unwrap();
 

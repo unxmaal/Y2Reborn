@@ -1,0 +1,419 @@
+//! Hostile owners, neighbours and networks.
+use super::*;
+
+static OPEN: AtomicBool = AtomicBool::new(false);
+/// The platform's contract: one holder name, so any release ends it.
+fn one_holder(open: bool) -> Result<(), String> {
+    OPEN.store(open, Ordering::SeqCst);
+    Ok(())
+}
+
+fn at(root: PathBuf, window: fn(bool) -> Result<(), String>) -> (Share, Client) {
+    let storage = Storage {
+        key: "internal",
+        name: "Internal Storage",
+        root,
+        guarded: true,
+    };
+    let share = Share::start_with(vec![storage], 0, window).unwrap();
+    let port = share.address.rsplit(':').next().unwrap().parse().unwrap();
+    let mut client = Client {
+        port,
+        cookie: String::new(),
+    };
+    entered(&share, &mut client);
+    (share, client)
+}
+
+fn put(client: &Client, name: &str, length: usize, first: &[u8]) -> TcpStream {
+    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, client.port)).unwrap();
+    let head = format!(
+        "PUT /api/file?root=internal&path=/{name} HTTP/1.1\r\nCookie: {}\r\nContent-Length: {length}\r\n\r\n",
+        client.cookie
+    );
+    stream.write_all(head.as_bytes()).unwrap();
+    stream.write_all(first).unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    stream
+}
+
+fn answer(mut stream: TcpStream) -> String {
+    let mut text = vec![];
+    let _ = stream.read_to_end(&mut text);
+    String::from_utf8_lossy(&text)
+        .lines()
+        .next()
+        .unwrap_or("no answer")
+        .to_owned()
+}
+
+fn resident() -> u64 {
+    let status = fs::read_to_string("/proc/self/status").unwrap();
+    let line = status.lines().find(|l| l.starts_with("VmRSS")).unwrap();
+    line.split_whitespace().nth(1).unwrap().parse().unwrap()
+}
+
+#[test]
+fn a_header_line_without_an_end_is_not_kept_in_memory() {
+    let (_share, client, root) = started("endless", false);
+    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, client.port)).unwrap();
+    let before = resident();
+    let block = vec![b'a'; 1 << 20];
+    let sent = (0..96)
+        .take_while(|_| stream.write_all(&block).is_ok())
+        .count();
+    std::thread::sleep(Duration::from_millis(300));
+    let grown = resident().saturating_sub(before) / 1024;
+    fs::remove_dir_all(root).unwrap();
+    assert!(
+        sent < 32,
+        "a stranger sent {sent} MB of one line; memory grew {grown} MB"
+    );
+}
+
+#[test]
+fn eight_silent_strangers_do_not_shut_the_owner_out() {
+    let (share, mut client, root) = started("silent", false);
+    entered(&share, &mut client);
+    let silent: Vec<_> = (0..CONNECTIONS)
+        .map(|_| TcpStream::connect((Ipv4Addr::LOCALHOST, client.port)).unwrap())
+        .collect();
+    std::thread::sleep(Duration::from_secs(1));
+    let began = Instant::now();
+    let mut tries = vec![];
+    while began.elapsed() < Duration::from_secs(5) {
+        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, client.port)).unwrap();
+        let _ = stream.write_all(b"GET / HTTP/1.1\r\n\r\n");
+        tries.push(answer(stream));
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    drop(silent);
+    fs::remove_dir_all(root).unwrap();
+    assert!(tries.iter().any(|t| t.contains("200")), "{tries:?}");
+}
+
+#[test]
+fn a_refused_big_file_is_answered_before_the_connection_ends() {
+    let (share, mut client, root) = started("big", false);
+    entered(&share, &mut client);
+    fs::write(root.join("book.m4b"), b"old").unwrap();
+    let size = 90 << 20;
+    let mut stream = put(&client, "book.m4b", size, b"");
+    let block = vec![0u8; 1 << 20];
+    let mut failed = None;
+    for sent in 0..90 {
+        if let Err(error) = stream.write_all(&block) {
+            failed = Some((sent, error.to_string()));
+            break;
+        }
+    }
+    let got = answer(stream);
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(
+        failed, None,
+        "(MB sent, error); the answer read after it: {got}"
+    );
+}
+
+#[test]
+fn a_retry_survives_the_end_of_the_stalled_first_try() {
+    let (share, mut client, root) = started("retry", false);
+    entered(&share, &mut client);
+    let song = vec![7u8; 200_000];
+    // Wi-Fi drops: the first try hangs until the read times out (shortened here to a hang-up).
+    let stalled = put(&client, "song.mp3", song.len(), &song[..100_000]);
+    let mut retry = put(&client, "song.mp3", song.len(), &song[..100_000]);
+    drop(stalled);
+    std::thread::sleep(Duration::from_millis(400));
+    retry.write_all(&song[100_000..]).unwrap();
+    retry.shutdown(std::net::Shutdown::Write).unwrap();
+    let got = answer(retry);
+    let there = root.join("song.mp3").exists();
+    fs::remove_dir_all(root).unwrap();
+    assert!(
+        got.contains("200") && there,
+        "retry: {got}; song there: {there}"
+    );
+}
+
+#[test]
+fn a_received_song_is_not_changed_by_another_upload_of_its_name() {
+    let (share, mut client, root) = started("two", false);
+    entered(&share, &mut client);
+    let mut first = put(&client, "01.mp3", 200_000, &[b'A'; 100_000]);
+    let second = put(&client, "01.mp3", 200_000, &[b'B'; 200_000]);
+    let got = answer(second);
+    first.write_all(&[b'A'; 100_000]).unwrap();
+    first.shutdown(std::net::Shutdown::Write).unwrap();
+    let other = answer(first);
+    let kept = fs::read(root.join("01.mp3")).unwrap();
+    let mixed = kept.iter().filter(|b| **b == b'A').count();
+    fs::remove_dir_all(root).unwrap();
+    assert!(
+        mixed == 0 || mixed == kept.len(),
+        "second: {got}, first: {other}; {mixed} of {} bytes are the other song's",
+        kept.len()
+    );
+}
+
+#[test]
+fn a_name_the_card_can_hold_can_be_uploaded() {
+    let (share, mut client, root) = started("long", false);
+    entered(&share, &mut client);
+    let name = format!("{}.mp3", "あ".repeat(83));
+    assert!(files::name_ok(&name));
+    fs::write(root.join(&name), b"x").unwrap();
+    fs::remove_file(root.join(&name)).unwrap();
+    let encoded: String = name.bytes().map(|b| format!("%{b:02X}")).collect();
+    let target = format!("/api/file?root=internal&path=/{encoded}");
+    let (status, _, body) = client.call("PUT", &target, b"music");
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(
+        status,
+        200,
+        "{}: {}",
+        name.len(),
+        String::from_utf8_lossy(&body)
+    );
+}
+
+#[test]
+fn every_visible_name_on_the_card_is_listed() {
+    let (share, mut client, root) = started("names", false);
+    entered(&share, &mut client);
+    let names = [" Intro.mp3", "Live ", "AC\\DC.mp3", "a\nb.mp3"];
+    for name in names {
+        fs::write(root.join(name), b"x").unwrap();
+    }
+    let (_, _, body) = client.call("GET", "/api/list?root=internal&path=/", b"");
+    let list: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let entries = list["entries"].as_array().unwrap();
+    let missing: Vec<_> = names
+        .iter()
+        .filter(|n| !entries.iter().any(|e| e["name"] == **n))
+        .collect();
+    fs::remove_dir_all(root).unwrap();
+    assert!(
+        missing.is_empty(),
+        "on the card but not on the page: {missing:?}"
+    );
+}
+
+#[test]
+fn a_small_change_leaves_the_write_window_of_a_running_upload_open() {
+    let root = std::env::temp_dir().join(format!("share-window-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    let (share, client) = at(root.clone(), one_holder);
+    let upload = put(&client, "long.flac", 1000, &[0; 10]);
+    assert!(share.busy() && OPEN.load(Ordering::SeqCst));
+    assert_eq!(
+        client.status("POST", "/api/folder?root=internal&path=/New"),
+        200
+    );
+    std::thread::sleep(Duration::from_millis(200));
+    let (busy, open) = (share.busy(), OPEN.load(Ordering::SeqCst));
+    drop(upload);
+    fs::remove_dir_all(root).unwrap();
+    assert!(busy && open, "upload running: {busy}, window open: {open}");
+}
+
+#[test]
+fn stopping_ends_a_running_upload() {
+    let (share, mut client, root) = started("stop", false);
+    entered(&share, &mut client);
+    let mut upload = put(&client, "late.mp3", 200_000, &[1; 100_000]);
+    // What share_stop reads to decide on a scan.
+    let changes = share.changes();
+    drop(share);
+    std::thread::sleep(Duration::from_secs(2));
+    let _ = upload.write_all(&[1; 100_000]);
+    let got = answer(upload);
+    let there = root.join("late.mp3").exists();
+    fs::remove_dir_all(root).unwrap();
+    assert!(
+        !there,
+        "2 s after the stop: {got}, file there: {there}, changes seen at the stop: {changes}"
+    );
+}
+
+#[test]
+fn a_case_only_rename_is_not_a_taken_name() {
+    // The Mac's read-only mount stands in for a card that ignores case.
+    let root = PathBuf::from("/w");
+    if !root.join("cargo.toml").exists() {
+        return; // no such mount here
+    }
+    let (_share, client) = at(root, window);
+    let (status, _, body) = client.call(
+        "POST",
+        "/api/rename?root=internal&path=/Cargo.toml&to=cargo.toml",
+        b"",
+    );
+    assert_ne!(status, 409, "{}", String::from_utf8_lossy(&body));
+}
+
+#[test]
+fn a_card_that_fills_up_is_told_at_once() {
+    let root = PathBuf::from(format!("/dev/shm/share-full-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    let (_share, client) = at(root.clone(), window);
+    let size = 40 << 20;
+    let mut upload = put(&client, "a.flac", size, &[1; 1000]);
+    fs::write(root.join("other"), vec![1u8; 40 << 20]).unwrap();
+    upload.write_all(&vec![1u8; size - 1000]).unwrap();
+    let began = Instant::now();
+    let got = answer(upload);
+    let waited = began.elapsed().as_secs();
+    let part = root.join(".a.flac.part").exists();
+    fs::remove_dir_all(root).unwrap();
+    assert!(got.contains("507") && !part, "{got}, part left: {part}");
+    assert!(waited < 5, "{got} only after {waited} s");
+}
+
+// What held up.
+
+#[test]
+fn a_broken_replacement_keeps_the_good_song() {
+    let (share, mut client, root) = started("cut", false);
+    entered(&share, &mut client);
+    fs::write(root.join("a.mp3"), b"good").unwrap();
+    let cut = put(&client, "a.mp3&replace=1", 1000, b"half");
+    drop(cut);
+    std::thread::sleep(Duration::from_millis(400));
+    let names: Vec<_> = fs::read_dir(&root)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(fs::read(root.join("a.mp3")).unwrap(), b"good");
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert_eq!(share.received(), 0);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn odd_requests_are_refused_and_leave_nothing_open() {
+    let (share, mut client, root) = started("odd", false);
+    entered(&share, &mut client);
+    fs::write(root.join("a\r\nX-Bad: 1\".mp3"), b"x").unwrap();
+    let (status, head, _) = client.call(
+        "GET",
+        "/api/file?root=internal&path=/a%0D%0AX-Bad:%201%22.mp3",
+        b"",
+    );
+    assert!(status == 200 && !head.contains("\nX-Bad"), "{head}");
+    for (target, want) in [
+        ("%2e%2e%2fetc", 403),
+        ("a%00b", 403),
+        ("Albums%2F..%2F..%2Fetc%2Fpasswd", 403),
+        ("//etc/passwd", 404),
+    ] {
+        let target = format!("/api/file?root=internal&path={target}");
+        assert_eq!(client.status("GET", &target), want, "{target}");
+    }
+    for method in ["HEAD", "OPTIONS", "BREW"] {
+        assert_eq!(
+            client.status(method, "/api/file?root=internal&path=/Albums"),
+            404
+        );
+    }
+    let files = || fs::read_dir("/proc/self/fd").unwrap().count();
+    let before = files();
+    for request in [
+        "GET / HTTP/1.1\r\nContent-Length: -1\r\n\r\n",
+        "PUT /api/file HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n",
+        "\r\n\r\n",
+        "GET / HTTP/1.1\r\n\r\nGET / HTTP/1.1\r\n\r\n",
+    ] {
+        for _ in 0..50 {
+            let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, client.port)).unwrap();
+            stream.write_all(request.as_bytes()).unwrap();
+            assert_ne!(answer(stream), "no answer", "{request}");
+        }
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    // Other tests share the process: a leak would be about 200.
+    assert!(files() < before + 60, "{before} then {}", files());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_big_file_is_refused_before_it_is_sent() {
+    let (share, mut client, root) = started("check", false);
+    entered(&share, &mut client);
+    fs::write(root.join("a.flac"), b"old").unwrap();
+    let ask = |path: &str, size: u64| {
+        client.status(
+            "POST",
+            &format!("/api/check?root=internal&path={path}&size={size}"),
+        )
+    };
+    assert_eq!(ask("/a.flac", 5), 409);
+    assert_eq!(ask("/New/Folder/b.flac", 5), 200);
+    assert!(!root.join("New").exists(), "a question makes no folder");
+    assert_eq!(ask("/b.flac", 1 << 60), 507);
+    assert_eq!(ask("/.b", 5), 403);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_slow_head_gives_up_its_place() {
+    let (_share, client, root) = started("drip", false);
+    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, client.port)).unwrap();
+    let began = Instant::now();
+    while stream.write_all(b"a").is_ok() && began.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    fs::remove_dir_all(root).unwrap();
+    assert!(
+        began.elapsed() < Duration::from_secs(7),
+        "{:?}",
+        began.elapsed()
+    );
+}
+
+#[test]
+fn an_upload_without_a_length_is_no_empty_song() {
+    let (share, mut client, root) = started("nolength", false);
+    entered(&share, &mut client);
+    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, client.port)).unwrap();
+    let head = format!(
+        "PUT /api/file?root=internal&path=/a.mp3 HTTP/1.1\r\nCookie: {}\r\n\r\n",
+        client.cookie
+    );
+    stream.write_all(head.as_bytes()).unwrap();
+    let got = answer(stream);
+    let there = root.join("a.mp3").exists();
+    fs::remove_dir_all(root).unwrap();
+    assert!(got.contains("403") && !there, "{got}, file there: {there}");
+}
+
+#[test]
+fn a_name_from_the_card_can_be_renamed_and_deleted() {
+    let (share, mut client, root) = started("own", false);
+    entered(&share, &mut client);
+    fs::write(root.join(" Intro.mp3"), b"x").unwrap();
+    fs::write(root.join("AC\\DC.mp3"), b"x").unwrap();
+    let at = "root=internal&path=/%20Intro.mp3";
+    assert_eq!(
+        client.status("POST", &format!("/api/rename?{at}&to=Intro.mp3")),
+        200
+    );
+    assert_eq!(
+        client.status("POST", "/api/delete?root=internal&path=/AC%5CDC.mp3"),
+        200
+    );
+    assert_eq!(
+        client.status("POST", "/api/folder?root=internal&path=/%20New"),
+        403
+    );
+    // A hard link is another name, not the same one in other letters.
+    fs::hard_link(root.join("Intro.mp3"), root.join("Copy.mp3")).unwrap();
+    assert_eq!(
+        client.status(
+            "POST",
+            "/api/rename?root=internal&path=/Intro.mp3&to=Copy.mp3"
+        ),
+        409
+    );
+    fs::remove_dir_all(root).unwrap();
+}

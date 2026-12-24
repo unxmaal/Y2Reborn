@@ -120,6 +120,9 @@ jobs:
       - name: Tests
         working-directory: Y2Reborn
         run: cargo test --workspace --no-fail-fast
+      - name: Wi-Fi Share page
+        working-directory: Y2Reborn
+        run: node --test crates/reborn-platform/src/share/tests/page.test.mjs
 
       # Keep the dependencies only: the workspace's own crates change with every pull request.
       - name: Prune build cache

@@ -103,7 +103,8 @@ pub(crate) fn run() -> Result<(), String> {
                 "restore_failed",
                 "Saved session was rejected; starting with its readable settings",
                 None,
-                json!({"path":session_path,"error":error.to_string(),"settings_recovered":settings.is_some(),"kept":kept}),
+                json!({"path":session_path,"error":error.to_string(),
+                    "settings_recovered":settings.is_some(),"kept":kept}),
             );
             AppModel {
                 settings: settings.unwrap_or_default(),
