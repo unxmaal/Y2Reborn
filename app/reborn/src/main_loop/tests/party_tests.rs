@@ -351,3 +351,152 @@ fn hours_of_a_partys_sound_are_use() {
     assert!((59..=61).contains(&unused), "{unused} s unused");
     assert!(!would_power_off(unused));
 }
+
+#[test]
+fn a_partys_need_for_wifi_stops_the_idle_tick_and_brings_the_radio_back() {
+    let (mut p, guests) = dark_player("party-radio", &[Answer::Ready]);
+    let now = Instant::now();
+    let long = Duration::from_secs(reborn_core::platform::WIFI_IDLE_OFF_SECS);
+    p.rt.headless = false;
+    p.rt.dark_since = now.checked_sub(long);
+    p.rt.wifi_state.enabled = true;
+    p.rt.model.platform.battery.charging = reborn_core::platform::ChargingState::OnBattery;
+    let wants = |keep_wifi| {
+        guests[0].seen.lock().unwrap().need = Some(Need {
+            keep_wifi,
+            ..Need::open(AwakeReason::Busy)
+        })
+    };
+    wants(false);
+    assert_eq!(p.rt.wifi_idle_switch(now), Some(false), "off");
+    wants(true);
+    assert_eq!(p.rt.wifi_idle_switch(now), None, "kept");
+    p.rt.wifi_idle_off = true;
+    assert_eq!(p.rt.wifi_idle_switch(now), Some(true), "on again");
+    wants(false);
+    assert_eq!(p.rt.wifi_idle_switch(now), None, "stays off");
+    p.rt.headless = true;
+}
+
+/// How long the loop waits in the dark once its lists are made.
+fn dark_wait(p: &mut Player) -> Duration {
+    for _ in 0..500 {
+        let started = Instant::now();
+        p.main.wait(&mut p.rt);
+        let took = started.elapsed();
+        if took >= DARK_PLAYBACK_INTERVAL {
+            return took;
+        }
+    }
+    panic!("the lists were never done");
+}
+
+#[test]
+fn the_dark_loop_looks_twice_a_second_while_a_party_sounds() {
+    let (mut p, guests) = dark_player("party-interval", &[Answer::Ready]);
+    let silent = Duration::from_secs(1);
+    assert!(dark_wait(&mut p) >= silent);
+    guests[0].seen.lock().unwrap().sounding = true;
+    let took = dark_wait(&mut p);
+    assert!(took < silent, "waited {took:?}");
+}
+
+#[test]
+fn a_sounding_party_refuses_the_audio_test() {
+    let (mut p, guests) = dark_player("party-audio", &[Answer::Ready]);
+    let socket = p.root.join("run/s.sock");
+    // The Bluetooth test without Bluetooth headphones never opens an output.
+    let mut ask = || {
+        let socket = socket.clone();
+        let request = reborn_control::Request {
+            version: 1,
+            id: 1,
+            command: Command::Test {
+                name: reborn_control::Test::AudioBluetooth,
+                seconds: None,
+                saved: None,
+            },
+        };
+        let client = thread::spawn(move || reborn_control::call(&socket, &request));
+        while !client.is_finished() {
+            p.main.control_requests(&mut p.rt);
+            thread::sleep(Duration::from_millis(10));
+        }
+        client.join().unwrap().unwrap().error.unwrap()
+    };
+    assert!(ask().contains("select a connected Bluetooth"));
+    guests[0].seen.lock().unwrap().sounding = true;
+    assert!(ask().contains("pause playback"));
+}
+
+#[test]
+fn only_a_partys_work_or_sound_refuses_an_asked_sleep() {
+    let (mut p, guests) = dark_player("party-asked", &[Answer::Ready]);
+    let now = Instant::now();
+    let set = |why| guests[0].seen.lock().unwrap().need = need(why, None);
+    for (why, objection) in [
+        (AwakeReason::Playing, "playback_active"),
+        (AwakeReason::Busy, "sleep_preparation_busy"),
+    ] {
+        set(why);
+        assert_eq!(p.rt.sleep_objection(), Some(objection));
+        assert_eq!(p.rt.prepare_sleep(), Err(objection.into()));
+    }
+    for why in [
+        AwakeReason::ScreenOn,
+        AwakeReason::ChargerHold,
+        AwakeReason::RecentActivity,
+        AwakeReason::RetryWait,
+        AwakeReason::Requested,
+        AwakeReason::HeadsetPause,
+    ] {
+        set(why);
+        assert_eq!(p.rt.sleep_objection(), None, "{why:?}");
+    }
+    let ago = now.checked_sub(Duration::from_secs(70));
+    (p.rt.dark_since, p.rt.last_activity) = (ago, ago.unwrap());
+    p.rt.headless = false;
+    p.rt.automatic_sleep_tick();
+    p.rt.headless = true;
+    assert!(p.rt.sleep_requested_at.is_none(), "the automatic one waits");
+    assert!(p.rt.prepare_sleep().is_ok());
+}
+
+#[test]
+fn an_open_need_that_ends_unheard_lets_the_dark_loop_ask_for_sleep() {
+    let (mut p, guests) = dark_player("party-unheard", &[Answer::Ready]);
+    while p.rt.ui.prewarm(&p.rt.model, &p.rt.model.library.tracks) {}
+    p.rt.checkpoint();
+    let ago = Instant::now().checked_sub(Duration::from_secs(70));
+    (p.rt.dark_since, p.rt.last_activity) = (ago, ago.unwrap());
+    p.rt.headless = false;
+    p.main.inputs = Some(input::InputManager::open());
+    p.main.server.drain_wake();
+    guests[0].seen.lock().unwrap().need = need(AwakeReason::HeadsetPause, None);
+    p.rt.automatic_sleep_tick();
+    assert!(p.rt.sleep_requested_at.is_none());
+    let seen = guests[0].seen.clone();
+    let ends = Duration::from_secs(1);
+    let ending = thread::spawn(move || {
+        thread::sleep(ends);
+        seen.lock().unwrap().need = None;
+    });
+    let started = Instant::now();
+    p.main.wait(&mut p.rt);
+    let took = started.elapsed();
+    ending.join().unwrap();
+    assert!(p.main.dark_quiet.load(std::sync::atomic::Ordering::Relaxed));
+    assert!(took > ends && took < dark::PASS + MARGIN, "{took:?}");
+    p.main.periodic(&mut p.rt);
+    p.rt.headless = true;
+    assert!(p.rt.sleep_requested_at.is_some(), "asked in that pass");
+}
+
+#[test]
+fn power_over_a_party_that_still_buffers_leaves_the_screen() {
+    let (mut p, guests) = dark_player("party-buffers", &[Answer::Ready]);
+    p.rt.model.screen_off = false;
+    guests[0].seen.lock().unwrap().need = need(AwakeReason::Playing, None);
+    let asked = p.rt.on_platform(reborn_core::PlatformTask::SleepRequest);
+    assert!(asked.is_ok() && !p.rt.model.screen_off);
+}

@@ -4,7 +4,7 @@ use crate::*;
 impl Runtime {
     /// `Effect::Platform`.
     pub(crate) fn on_platform(&mut self, task: reborn_core::PlatformTask) -> Result<(), String> {
-        if task == reborn_core::PlatformTask::SleepRequest && !self.audible() {
+        if task == reborn_core::PlatformTask::SleepRequest && !self.playback_wanted() {
             // F48: Power turns the screen off at once, as on stock. It
             // stayed lit ≈1.7 s until the platform prepared, people
             // pressed again, and that press cancelled the sleep.
@@ -47,7 +47,7 @@ impl Runtime {
             self.sleep_attempt = Some(Instant::now());
             self.sleep_try_prepared = false;
             use reborn_core::platform::{SleepPhase, SleepProblem, SleepState};
-            if self.audible() {
+            if self.playback_wanted() {
                 self.model.platform.snapshot.sleep = SleepState {
                     phase: SleepPhase::SleepRefused,
                     problem: Some(SleepProblem::PlaybackActive),
