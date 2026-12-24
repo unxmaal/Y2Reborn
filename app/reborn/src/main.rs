@@ -423,6 +423,8 @@ struct Runtime {
     sleep_try_prepared: bool,
     /// The listener was told that the player cannot sleep (once a run).
     sleep_block_told: bool,
+    /// Powering off instead of sleeping was asked for this run.
+    sleepless_off_asked: bool,
     /// The platform refused the last sleep because a charger or computer is
     /// connected: automatic sleep waits until the battery shows no cable.
     sleep_refused_for_charger: bool,

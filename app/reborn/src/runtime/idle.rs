@@ -211,6 +211,7 @@ impl Runtime {
             return self.publish_awake(AwakeReason::ChargerHold);
         }
         self.sleep_refused_for_charger = false;
+        self.power_off_without_sleep();
         let due = reborn_core::platform::automatic_sleep_due(
             self.model.screen_off,
             self.dark_since.map(|since| since.elapsed().as_secs()),
@@ -233,6 +234,32 @@ impl Runtime {
         } else {
             self.publish_awake(AwakeReason::RecentActivity);
         }
+    }
+
+    /// Sleep is off for good and nobody used the player for hours: save and power off (once a run).
+    fn power_off_without_sleep(&mut self) {
+        let platform = &self.model.platform;
+        if self.sleepless_off_asked
+            || !reborn_core::platform::no_sleep_power_off_due(
+                &platform.snapshot.sleep,
+                self.dark_since.map(|since| since.elapsed().as_secs()),
+                self.last_activity.elapsed().as_secs(),
+                &platform.battery,
+            )
+        {
+            return;
+        }
+        self.sleepless_off_asked = true;
+        self.checkpoint();
+        let result = self.effect(Effect::PowerOff);
+        self.log.emit(
+            Level::Warn,
+            "power",
+            "sleepless_power_off",
+            "Powering off: sleep is off and the player was not used for hours",
+            None,
+            json!({"result":result}),
+        );
     }
 
     /// Tell the platform's energy accounting why the player is awake and where it plays

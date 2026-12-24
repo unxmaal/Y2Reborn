@@ -44,8 +44,11 @@ pub enum SleepProblem {
     Busy,
     DifferentBoot,
     RestorationFailed,
-    /// A sleep failed once in the kernel: the platform allows none until the next update.
+    /// A sleep failed in the kernel: the platform allows none for now (an older one: until the next
+    /// update).
     RecoveryRequired,
+    /// Sleeps failed again and again: the platform tries none until the next update.
+    RetriesExhausted,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -114,6 +117,25 @@ pub fn automatic_sleep_due(
         && dark_seconds.is_some_and(|seconds| seconds >= 60)
         && inactive_seconds >= 60
         && since_attempt_seconds.is_none_or(|seconds| seconds >= 60)
+}
+
+/// How long a player that can no longer sleep stays on, dark and untouched.
+pub const NO_SLEEP_POWER_OFF_SECS: u64 = 2 * 3600;
+
+/// Whether a player whose platform tries no sleep any more powers off: awake it would empty its
+/// battery by the morning.
+pub fn no_sleep_power_off_due(
+    sleep: &SleepState,
+    dark_seconds: Option<u64>,
+    inactive_seconds: u64,
+    battery: &BatteryState,
+) -> bool {
+    sleep.phase == SleepPhase::SleepRefused
+        && sleep.problem == Some(SleepProblem::RetriesExhausted)
+        && battery.charging == ChargingState::OnBattery
+        && !battery.cable
+        && inactive_seconds >= NO_SLEEP_POWER_OFF_SECS
+        && dark_seconds.is_some_and(|seconds| seconds >= NO_SLEEP_POWER_OFF_SECS)
 }
 
 /// The wait before the next automatic sleep after `refusals` sleeps in a row
@@ -745,6 +767,54 @@ mod tests {
             ..SleepState::default()
         };
         assert!(!sleeping.refused_but_screen_can_blank());
+    }
+
+    #[test]
+    fn only_a_player_that_can_no_longer_sleep_powers_off_and_only_on_battery() {
+        let long = NO_SLEEP_POWER_OFF_SECS;
+        let refused = |problem| SleepState {
+            phase: SleepPhase::SleepRefused,
+            problem: Some(problem),
+            ..SleepState::default()
+        };
+        let power = |charging| BatteryState {
+            charging,
+            ..BatteryState::default()
+        };
+        let battery = power(ChargingState::OnBattery);
+        let exhausted = refused(SleepProblem::RetriesExhausted);
+        let due =
+            |s: &SleepState, dark, idle, b: &BatteryState| no_sleep_power_off_due(s, dark, idle, b);
+        assert!(due(&exhausted, Some(long), long, &battery));
+        assert!(!due(&exhausted, Some(long - 1), long, &battery));
+        assert!(
+            !due(&exhausted, Some(long), long - 1, &battery),
+            "a button in the dark"
+        );
+        assert!(!due(&exhausted, None, long, &battery), "the screen is on");
+        for charging in [ChargingState::Charging, ChargingState::default()] {
+            assert!(!due(&exhausted, Some(long), long, &power(charging)));
+        }
+        let full_on_its_cable = BatteryState {
+            cable: true,
+            ..battery
+        };
+        assert!(!due(&exhausted, Some(long), long, &full_on_its_cable));
+        for problem in [
+            SleepProblem::RecoveryRequired,
+            SleepProblem::Busy,
+            SleepProblem::Other,
+        ] {
+            assert!(
+                !due(&refused(problem), Some(long), long, &battery),
+                "{problem:?}"
+            );
+        }
+        let awake = SleepState {
+            phase: SleepPhase::Restored,
+            ..exhausted
+        };
+        assert!(!due(&awake, Some(long), long, &battery));
     }
 
     #[test]
