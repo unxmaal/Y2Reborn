@@ -427,12 +427,14 @@ impl Runtime {
             Effect::QueueEntriesLast(ids) => self.on_queue_entries_last(ids)?,
             Effect::ClearQueued => {
                 if self.model.clear_queued() {
+                    self.forget_copies("state/session.json");
                     self.upcoming_changed();
                     self.checkpoint();
                 }
             }
             Effect::ClearQueue => {
                 if self.model.clear_future_queue() {
+                    self.forget_copies("state/session.json");
                     self.upcoming_changed();
                     self.checkpoint();
                 }

@@ -1,5 +1,5 @@
 use super::recover_settings;
-use reborn_core::{AppModel, CodecPreference, SESSION_SCHEMA_VERSION};
+use reborn_core::{AppModel, CodecPreference, Settings, SESSION_SCHEMA_VERSION};
 use serde_json::json;
 use std::fs;
 
@@ -18,7 +18,7 @@ fn settings_survive_a_session_from_a_newer_reborn() {
     )
     .unwrap();
     assert!(AppModel::restore(&path).is_err());
-    let settings = recover_settings(&path).unwrap();
+    let settings = recover_settings(&path, &Settings::default()).unwrap();
     assert_eq!(settings.volume, 62);
     assert_eq!(settings.theme, "classic");
     assert_eq!(settings.codec_preference, CodecPreference::Auto);
@@ -46,7 +46,7 @@ fn every_output_equalizer_survives_a_newer_session_and_is_checked() {
     )
     .unwrap();
     assert!(AppModel::restore(&path).is_err());
-    let mut settings = recover_settings(&path).unwrap();
+    let mut settings = recover_settings(&path, &Settings::default()).unwrap();
     fs::remove_file(&path).unwrap();
     assert!(matches!(settings.eq_output, Some(EqOutput::Jack)));
     // Checked like the equalizer in use: at most the bands the editor takes.
@@ -62,7 +62,7 @@ fn every_output_equalizer_survives_a_newer_session_and_is_checked() {
         serde_json::to_vec(&json!({"schema": SESSION_SCHEMA_VERSION + 1, "model": value})).unwrap(),
     )
     .unwrap();
-    let settings = recover_settings(&path).unwrap();
+    let settings = recover_settings(&path, &Settings::default()).unwrap();
     fs::remove_file(&path).unwrap();
     assert!(settings.output_eqs.is_empty());
     assert!(matches!(settings.eq_output, Some(EqOutput::Jack)));

@@ -870,9 +870,9 @@ fn install_refusal(error: &str) -> String {
 
 /// What can be kept of a session `AppModel::restore` refused (for example one
 /// an update newer than this Reborn wrote, read again after a rollback): every
-/// saved setting this version understands, field by field; the rest keeps its
-/// default. The queue is not recovered.
-fn recover_settings(path: &Path) -> Option<reborn_core::Settings> {
+/// saved setting this version understands, field by field; the rest stays as in
+/// `base`. The queue is not recovered.
+fn recover_settings(path: &Path, base: &reborn_core::Settings) -> Option<reborn_core::Settings> {
     use reborn_core::{Settings, BRIGHTNESS_MIN, SESSION_MAX_BYTES};
     use std::io::Read;
     let mut bytes = Vec::new();
@@ -887,9 +887,11 @@ fn recover_settings(path: &Path) -> Option<reborn_core::Settings> {
         .unwrap_or(&value)
         .get("settings")?
         .as_object()?;
-    let mut merged = serde_json::to_value(Settings::default()).ok()?;
-    // A session without the field saved the old volume scale.
-    merged["volume_scale"] = 0.into();
+    let mut merged = serde_json::to_value(base).ok()?;
+    if saved.contains_key("volume") {
+        // A session without the field saved the old volume scale.
+        merged["volume_scale"] = 0.into();
+    }
     for (key, field) in saved {
         let mut candidate = merged.clone();
         candidate[key.as_str()] = field.clone();

@@ -187,6 +187,7 @@ impl Runtime {
         let key = station.key().to_owned();
         if let Some(i) = self.radio_favorites.iter().position(|s| s.key() == key) {
             self.radio_favorites.remove(i);
+            self.forget_copies("state/radio.json");
             self.ui.flash("Removed from Favorites");
         } else {
             if self.radio_favorites.len() >= 200 {

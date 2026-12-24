@@ -24,6 +24,10 @@ impl Runtime {
             self.dirty.checkpoint_succeeded();
         }
     }
+    /// The listener cleared something that `file` holds: its copies must not bring it back.
+    pub(crate) fn forget_copies(&self, file: &str) {
+        reborn_core::copies::forget(&self.root.join(file));
+    }
     /// Playback moved on and nothing else changed: save the position alone. Without a session to
     /// put it beside, the session.
     pub(crate) fn checkpoint_position(&mut self) {

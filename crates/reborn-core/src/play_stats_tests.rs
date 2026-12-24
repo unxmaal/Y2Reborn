@@ -76,6 +76,7 @@ fn the_record_is_bounded_and_survives_a_save() {
     stats.save(&path).unwrap();
     let loaded = PlayStats::load(&path);
     assert_eq!(loaded.plays(&song("20", 1)), 1);
+    crate::copies::forget(&path);
     std::fs::write(&path, "{").unwrap();
     assert_eq!(PlayStats::load(&path).plays(&song("20", 1)), 0);
     assert!(
@@ -87,7 +88,9 @@ fn the_record_is_bounded_and_survives_a_save() {
         std::fs::write(&path, damaged).unwrap();
         PlayStats::load(&path);
     }
-    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3, "all are kept");
+    let files = std::fs::read_dir(&dir).unwrap().flatten();
+    let kept = files.filter(|e| e.path().is_file()).count();
+    assert_eq!(kept, 3, "all are kept");
     let _ = std::fs::remove_dir_all(dir);
 }
 

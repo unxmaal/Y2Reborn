@@ -1,5 +1,6 @@
 //! Startup and the main loop: `run` builds the runtime and drives input, playback, the platform and the screen.
 use crate::*;
+use reborn_core::copies;
 mod render;
 pub(crate) mod track_art;
 use std::ops::ControlFlow;
@@ -11,6 +12,39 @@ fn chapter_reader(headless: bool) -> Option<books::ChapterReader> {
     } else {
         books::ChapterReader::spawn().ok()
     }
+}
+
+/// The saved session; a damaged one's readable settings with the queue of its newest copy.
+fn open_session(path: &Path, log: &Observer) -> AppModel {
+    let error = match AppModel::restore(path) {
+        Ok(model) => return model,
+        Err(error) => error,
+    };
+    if error.kind() == std::io::ErrorKind::NotFound {
+        // A first start, or a reset: copies from before it must not come back.
+        copies::forget(path);
+        return AppModel::default();
+    }
+    // Keep the refused file (a newer Reborn may read it again after the
+    // update is installed once more) and every setting this one knows.
+    let (copy, kept) = copies::restore(path, |b| AppModel::read(b).ok());
+    let copied = copy.is_some();
+    let mut model = copy.unwrap_or_default();
+    let refused = kept.as_deref().unwrap_or(path);
+    let settings = recover_settings(refused, &model.settings);
+    log.emit(
+        Level::Warn,
+        "core",
+        "restore_failed",
+        "Saved session was rejected; starting with its readable settings",
+        None,
+        json!({"path":path,"error":error.to_string(),"copy":copied,
+            "settings_recovered":settings.is_some(),"kept":kept}),
+    );
+    if let Some(settings) = settings {
+        model.settings = settings;
+    }
+    model
 }
 
 /// The library's answer, if there is one. A reader that ended without answering is an error: waited
@@ -85,33 +119,12 @@ pub(crate) fn run() -> Result<(), String> {
     let log = Observer::new(&root.join("logs")).map_err(|e| e.to_string())?;
     log.install_panic_hook(reborn_core::BUILD_LABEL);
     reborn_platform::install_signals();
+    copies::count_starts_by(client::this_start);
     reborn_media::initialize_logging(log.clone());
     reborn_audio::initialize_logging(log.clone());
     log.emit(Level::Info,"startup","starting","Reborn Baseline 01",None,json!({"version":reborn_core::BUILD_LABEL,"ffmpeg":reborn_media::version(),"headless":headless,"process_setup_ms":process_started.elapsed().as_millis()}));
     let session_path = root.join("state/session.json");
-    let mut model = match AppModel::restore(&session_path) {
-        Ok(model) => model,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => AppModel::default(),
-        Err(error) => {
-            // Keep the refused file (a newer Reborn may read it again after the
-            // update is installed once more) and every setting this one knows.
-            let settings = recover_settings(&session_path);
-            let kept = reborn_core::keep_rejected(&session_path);
-            log.emit(
-                Level::Warn,
-                "core",
-                "restore_failed",
-                "Saved session was rejected; starting with its readable settings",
-                None,
-                json!({"path":session_path,"error":error.to_string(),
-                    "settings_recovered":settings.is_some(),"kept":kept}),
-            );
-            AppModel {
-                settings: settings.unwrap_or_default(),
-                ..AppModel::default()
-            }
-        }
-    };
+    let mut model = open_session(&session_path, &log);
     startup_phase(&log, process_started, "model_restored");
     if !headless {
         // A previous instance may have ended on the dark shutdown frame.
@@ -3140,6 +3153,125 @@ mod tests {
             reborn_core::play_stats::PlayStats::load(&saved).plays(&t),
             1
         );
+    }
+
+    /// What the copies of `state/NAME` hold.
+    fn copies_of(p: &Player, name: &str) -> Vec<String> {
+        let found = fs::read_dir(p.root.join("state/copies")).unwrap().flatten();
+        let own = found.filter(|e| e.file_name().to_string_lossy().starts_with(name));
+        own.map(|e| fs::read_to_string(e.path()).unwrap()).collect()
+    }
+
+    #[test]
+    fn no_copy_brings_back_what_the_listener_cleared() {
+        let mut p = Player::new("cleared", &[2, 2, 2], 0, RepeatMode::Off, false);
+        let session = p.root.join("state/session.json");
+        let sessions = |p: &Player| -> Vec<AppModel> {
+            let texts = copies_of(p, "session.json").into_iter();
+            texts
+                .map(|t| AppModel::read(t.as_bytes()).unwrap())
+                .collect()
+        };
+        for effect in [
+            Effect::ClearQueue,
+            Effect::ClearQueued,
+            Effect::ResetSettings,
+        ] {
+            let queued = p.rt.model.library.tracks[1].clone();
+            p.rt.model.insert_queue_entry(1, queued).unwrap();
+            p.rt.model.queue_queued = p.rt.model.queue_entry_ids[1..2].iter().copied().collect();
+            p.rt.model.settings.scrobble_log = true;
+            reborn_core::copies::forget(&session);
+            p.rt.model.checkpoint(&session).unwrap();
+            let (before, reset) = (p.rt.model.queue.len(), effect == Effect::ResetSettings);
+            assert!(sessions(&p)[0].queue.len() == before && sessions(&p)[0].settings.scrobble_log);
+            p.rt.effect(effect.clone()).unwrap();
+            for m in sessions(&p) {
+                let old = if reset {
+                    m.settings.scrobble_log
+                } else {
+                    m.queue.len() == before
+                };
+                assert!(!old, "{effect:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn no_copy_brings_back_a_forgotten_book_or_station() {
+        let mut p = quiet_player("forgotten");
+        let book = Track {
+            book: true,
+            online: true,
+            path: "/m/Audiobooks/Momo/01.mp3".into(),
+            filename: "01.mp3".into(),
+            duration_ms: 600_000,
+            ..Default::default()
+        };
+        p.rt.model.library.tracks.push(book);
+        let library = &mut p.rt.model.library;
+        let momo = reborn_core::books::books(&library.tracks).remove(0);
+        library
+            .shelf
+            .record(&momo, &library.tracks, 0, 61_000, 1., 1);
+        p.rt.write_shelf();
+        assert!(copies_of(&p, "books.json")[0].contains("Momo"));
+        p.rt.effect(Effect::ForgetBook(momo.key)).unwrap();
+        assert!(!copies_of(&p, "books.json").concat().contains("Momo"));
+        let station = reborn_core::RadioStation {
+            name: "Jazz".into(),
+            url: "http://jazz.example/".into(),
+            ..Default::default()
+        };
+        p.rt.toggle_favorite(station.clone()).unwrap();
+        assert!(copies_of(&p, "radio.json")[0].contains("Jazz"));
+        p.rt.toggle_favorite(station).unwrap();
+        assert!(!copies_of(&p, "radio.json").concat().contains("Jazz"));
+    }
+
+    #[test]
+    fn a_restored_file_is_told_once_with_the_screen_on() {
+        let mut p = quiet_player("told");
+        let path = p.root.join(scrobbling::PLAY_STATS);
+        p.rt.model.play_stats.save(&path).unwrap();
+        fs::write(&path, "{").unwrap();
+        reborn_core::play_stats::PlayStats::load(&path);
+        p.rt.model.screen_off = true;
+        p.pass();
+        assert_eq!(p.rt.ui.notice, "", "not in the dark");
+        p.rt.model.screen_off = false;
+        p.pass();
+        assert!(p.rt.ui.notice.contains("damaged"), "{}", p.rt.ui.notice);
+        p.rt.ui.notice.clear();
+        p.pass();
+        assert_eq!(p.rt.ui.notice, "");
+    }
+
+    #[test]
+    fn a_damaged_session_starts_with_the_copys_queue_and_its_own_newer_settings() {
+        let p = Player::new("damaged-session", &[2, 2], 0, RepeatMode::Off, false);
+        let path = p.root.join("state/session.json");
+        let mut model = p.rt.model.clone();
+        model.settings.volume = 20;
+        model.settings.theme = "classic".into();
+        model.checkpoint(&path).unwrap();
+        // Later settings, and a queue that does not read.
+        fs::write(
+            &path,
+            r#"{"schema":3,"model":{"queue":7,"settings":{"brightness":35}}}"#,
+        )
+        .unwrap();
+        let back = open_session(&path, &p.main.log);
+        assert_eq!((back.queue.len(), back.settings.brightness), (2, 35));
+        assert_eq!(
+            (back.settings.volume, &*back.settings.theme),
+            (20, "classic")
+        );
+        // A reset removes the file: nothing comes back, now or later.
+        fs::remove_file(&path).unwrap();
+        assert!(open_session(&path, &p.main.log).queue.is_empty());
+        fs::write(&path, "{").unwrap();
+        assert!(open_session(&path, &p.main.log).queue.is_empty());
     }
 
     fn quiet_player(name: &str) -> Player {

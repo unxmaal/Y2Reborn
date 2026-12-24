@@ -296,6 +296,31 @@ fn a_card_that_fills_up_is_told_at_once() {
     assert!(waited < 5, "{got} only after {waited} s");
 }
 
+#[test]
+fn a_full_card_takes_the_copies_before_a_save_fails() {
+    let Some((_alone, root)) = small_card("copies") else {
+        return;
+    };
+    let path = root.join("state/list.json");
+    let list = |n: u8| vec![n; 3 << 20];
+    let save = |n| reborn_core::copies::save(&path, &list(n), |_| Some(true));
+    let copies = || fs::read_dir(root.join("state/copies")).unwrap().count();
+    save(1).unwrap();
+    assert_eq!(copies(), 1);
+    // Nothing is left but what the copy takes.
+    let mut other = fs::File::create(root.join("other")).unwrap();
+    while other.write_all(&[1; 4096]).is_ok() {}
+    drop(other);
+    save(2).unwrap();
+    let saved = fs::read(&path).unwrap();
+    let left = copies();
+    save(3).unwrap();
+    let after = (fs::read(&path).unwrap() == list(3), copies());
+    fs::remove_dir_all(root).unwrap();
+    assert!(saved == list(2), "saved on a full card");
+    assert_eq!((left, after), (0, (true, 0)), "and no copy takes its room");
+}
+
 // What held up.
 
 #[test]

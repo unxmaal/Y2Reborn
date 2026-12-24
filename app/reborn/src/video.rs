@@ -7,7 +7,7 @@
 //! the screen stops it (the hardware decoder powers down); coming back starts it at the position
 //! the sound has reached.
 use crate::Runtime;
-use reborn_core::{PlaybackState, Screen};
+use reborn_core::{copies, PlaybackState, Screen};
 use reborn_media::Video;
 use reborn_observability::{Level, Observer};
 use reborn_platform::storage::{pin_track, PinnedTrack};
@@ -28,6 +28,9 @@ const LATE_MS: i64 = 120;
 const FAR_MS: i64 = 1500;
 /// The reported position moves the reader's clock at once when it is this far off, slowly else.
 const JUMP_MS: i64 = 300;
+
+/// How long the notice of a restored file stays.
+const RESTORED_SHOWN: Duration = Duration::from_secs(6);
 
 /// One picture ready for the screen.
 pub(crate) struct Frame {
@@ -358,11 +361,11 @@ impl Shelf {
 
     fn load(&mut self, file: &Path) {
         if !std::mem::replace(&mut self.loaded, true) {
-            self.places = std::fs::read(file)
-                .ok()
-                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-                .unwrap_or_default();
+            self.places = copies::load(file, Self::read).unwrap_or_default();
         }
+    }
+    fn read(bytes: &[u8]) -> Option<BTreeMap<String, u64>> {
+        serde_json::from_slice(bytes).ok()
     }
 
     /// Note where `film` (path, length, position) is, or that no film plays. Returns the place
@@ -381,7 +384,8 @@ impl Shelf {
                 self.places.remove(&path);
             }
             if let Ok(bytes) = serde_json::to_vec(&self.places) {
-                let _ = reborn_core::atomic_write(file, &bytes);
+                let filled = |b: &[u8]| Self::read(b).map(|places| !places.is_empty());
+                let _ = copies::save(file, &bytes, filled);
             }
         }
         let resume = film.as_ref().and_then(|(path, length, position)| {
@@ -509,6 +513,30 @@ impl Runtime {
         self.sleep_timer_tick();
         self.buttons_trial_tick();
         self.video_tick();
+        self.tell_restored();
+    }
+
+    /// Say once that a damaged file was replaced by a copy, when the screen can show it.
+    fn tell_restored(&mut self) {
+        if self.boot_fade > 0 || self.model.screen_off {
+            return;
+        }
+        let restored = copies::take_restored(&self.root);
+        for file in &restored {
+            self.log.emit(
+                Level::Warn,
+                "core",
+                "restored_from_copy",
+                "A damaged file was replaced by its newest copy",
+                None,
+                json!({"path":file.path,"kept":file.kept,"copy":file.copy}),
+            );
+        }
+        if !restored.is_empty() {
+            self.ui
+                .flash("Some saved data was damaged. An earlier copy is in use.");
+            self.ui.notice_until = Some(Instant::now() + RESTORED_SHOWN);
+        }
     }
 
     fn video_tick(&mut self) {
@@ -701,6 +729,12 @@ mod tests {
         // Another start of the player reads the file.
         let mut shelf = Shelf::default();
         assert_eq!(shelf.follow(film(300), &file), Some(125_000));
+        let good = std::fs::read(&file).unwrap();
+        for bad in [&good[..0], &good[..good.len() / 2], &[0; 30], b"[]"] {
+            std::fs::write(&file, bad).unwrap();
+            let mut shelf = Shelf::default();
+            assert_eq!(shelf.follow(film(300), &file), Some(125_000), "{bad:?}");
+        }
         // Watched to the end: it starts over next time.
         shelf.follow(film(595_000), &file);
         shelf.follow(None, &file);

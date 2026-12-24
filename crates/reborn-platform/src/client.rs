@@ -757,6 +757,14 @@ pub fn usb_now() -> UsbTransfer {
 
 const USB_RECEIPT: &str = "/run/y2/usb-transfer.json";
 const BOOT_ID: &str = "/proc/sys/kernel/random/boot_id";
+/// Which start of the player this is, and the seconds since it began, sleep included.
+pub fn this_start() -> (String, u64) {
+    let boot = fs::read_to_string(BOOT_ID).unwrap_or_default();
+    (
+        boot.trim().to_owned(),
+        crate::scrobble::boottime_ms() / 1000,
+    )
+}
 
 #[cfg(test)]
 fn usb_from(udc: &Path, receipt: &Path, boot_id: &Path) -> UsbTransfer {

@@ -4,14 +4,13 @@
 use crate::Runtime;
 use reborn_core::{
     books::{self, Book, ChapterMark, Shelf},
-    BookStart, PlaybackState, Track,
+    copies, BookStart, PlaybackState, Track,
 };
 use reborn_media::{Cancel, MediaFile};
 use reborn_observability::Level;
 use serde_json::json;
 use std::{
     collections::HashMap,
-    io::Read,
     path::{Path, PathBuf},
     sync::mpsc::{channel, Receiver, Sender},
     time::Duration,
@@ -286,31 +285,27 @@ impl Runtime {
         let book = self.book_by_key(key).ok_or("This book is not available")?;
         let library = &mut self.model.library;
         library.shelf.forget(&book, &library.tracks);
+        self.forget_copies("state/books.json");
         self.write_shelf();
         Ok(())
     }
 }
 
 /// A shelf file larger than this is not read (thousands of books fit).
-const SHELF_MAX_BYTES: u64 = 4 * 1024 * 1024;
+const SHELF_MAX_BYTES: usize = 4 * 1024 * 1024;
 
-/// The saved shelf, empty when there is none or it cannot be read.
+/// The saved shelf or, if it is damaged, its newest copy; empty when there is none.
 pub fn load_shelf(path: &Path) -> Shelf {
-    let mut bytes = vec![];
-    std::fs::File::open(path)
-        .and_then(|f| f.take(SHELF_MAX_BYTES + 1).read_to_end(&mut bytes))
-        .ok()
-        .filter(|_| bytes.len() as u64 <= SHELF_MAX_BYTES)
-        .and_then(|_| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_else(|| {
-            reborn_core::keep_rejected(path);
-            Shelf::default()
-        })
+    let small = |bytes: &[u8]| bytes.len() <= SHELF_MAX_BYTES;
+    copies::load(path, |b| Shelf::read(b).filter(|_| small(b))).unwrap_or_default()
 }
 
 pub fn save_shelf(path: &Path, shelf: &Shelf) -> Result<(), String> {
     let bytes = serde_json::to_vec(shelf).map_err(|e| e.to_string())?;
-    reborn_core::atomic_write(path, &bytes).map_err(|e| e.to_string())
+    copies::save(path, &bytes, |b| {
+        Shelf::read(b).map(|s| !s.books.is_empty())
+    })
+    .map_err(|e| e.to_string())
 }
 
 /// Reads chapter marks off the UI thread; a file that cannot be read has
@@ -399,10 +394,16 @@ mod tests {
         );
         save_shelf(&path, &shelf).unwrap();
         assert_eq!(load_shelf(&path), shelf);
+        let good = std::fs::read(&path).unwrap();
+        for bad in [&good[..0], &good[..good.len() / 2], &[0; 99], b"{}", b"[1]"] {
+            std::fs::write(&path, bad).unwrap();
+            assert_eq!(load_shelf(&path), shelf, "{bad:?}");
+        }
+        copies::forget(&path);
         std::fs::write(&path, b"{not json").unwrap();
         assert_eq!(load_shelf(&path), Shelf::default());
         let kept = std::fs::read_dir(&dir).unwrap().flatten();
-        let kept = kept.filter(|e| std::fs::read(e.path()).unwrap() == b"{not json");
+        let kept = kept.filter(|e| std::fs::read(e.path()).is_ok_and(|b| b == b"{not json"));
         assert!(
             !path.exists() && kept.count() == 1,
             "the damaged file is kept"
