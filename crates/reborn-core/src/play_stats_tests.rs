@@ -76,6 +76,12 @@ fn the_record_is_bounded_and_survives_a_save() {
     stats.save(&path).unwrap();
     let loaded = PlayStats::load(&path);
     assert_eq!(loaded.plays(&song("20", 1)), 1);
+    std::fs::write(&path, "{").unwrap();
+    assert_eq!(PlayStats::load(&path).plays(&song("20", 1)), 0);
+    assert!(
+        !path.exists(),
+        "the damaged file is kept under another name"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 

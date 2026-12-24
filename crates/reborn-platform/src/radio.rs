@@ -57,7 +57,10 @@ pub fn load_favorites(path: &Path) -> Vec<Station> {
                 .take(200)
                 .collect()
         })
-        .unwrap_or_default()
+        .unwrap_or_else(|| {
+            reborn_core::keep_rejected(path);
+            vec![]
+        })
 }
 
 pub fn save_favorites(path: &Path, favorites: &[Station]) -> io::Result<()> {
@@ -1297,6 +1300,10 @@ mod tests {
         assert!(load_favorites(&path).is_empty());
         std::fs::write(&path, "not json").unwrap();
         assert!(load_favorites(&path).is_empty());
+        assert!(
+            !path.exists(),
+            "the damaged file is kept under another name"
+        );
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
