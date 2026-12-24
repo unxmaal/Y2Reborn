@@ -152,7 +152,7 @@ impl Known {
     /// own Playlists folder (made on the player); a storage not yet known is
     /// walked once.
     fn paths(&mut self, roots: &[PathBuf]) -> Vec<PathBuf> {
-        let mut out = BTreeSet::new();
+        let (mut own, mut out) = (BTreeSet::new(), BTreeSet::new());
         let mut walked = false;
         for root in roots {
             let known = self.roots.entry(root.clone()).or_insert_with(|| {
@@ -162,12 +162,16 @@ impl Known {
                     .collect()
             });
             out.extend(known.iter().cloned());
-            out.extend(files::discover(&[root.join(files::FOLDER)]));
+            own.extend(files::discover(&[root.join(files::FOLDER)]));
         }
         if walked {
             self.save();
         }
-        out.into_iter().take(files::MAX_PLAYLISTS).collect()
+        // The player's own first: a thousand album playlists must not hide them.
+        let others = out.into_iter().filter(|p| !own.contains(p));
+        let others: Vec<_> = others.take(files::MAX_PLAYLISTS.saturating_sub(own.len())).collect();
+        own.extend(others);
+        own.into_iter().take(files::MAX_PLAYLISTS).collect()
     }
     /// A playlist made, renamed or deleted here stays known.
     fn follow(&mut self, reply: &Reply) {
@@ -390,6 +394,24 @@ mod tests {
         names.sort();
         assert_eq!(names, ["Favorites", "Road Trip"]);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_thousand_album_playlists_do_not_hide_the_players_own() {
+        let dir = std::env::temp_dir().join(format!("reborn-plm-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(files::FOLDER)).unwrap();
+        let favorites = dir.join(files::FOLDER).join("Favorites.m3u8");
+        std::fs::write(&favorites, "../a.mp3\n").unwrap();
+        // Ripped and downloaded albums often carry an .m3u each.
+        let albums = (0..files::MAX_PLAYLISTS)
+            .map(|n| dir.join(format!("Music/Album {n}/album.m3u")))
+            .collect();
+        let mut known = Known::default();
+        known.learn(vec![(dir.clone(), albums)]);
+        let listed = known.paths(std::slice::from_ref(&dir));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(listed.contains(&favorites), "Favorites is not listed");
     }
 
     #[test]
