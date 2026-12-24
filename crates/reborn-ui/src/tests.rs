@@ -7036,6 +7036,10 @@ fn internal_storage_setup_is_offered_only_for_a_waiting_old_library_and_confirme
     // Report 20261019-153610: restarting on a low battery never sets it up.
     m.platform.snapshot.internal_setup = InternalSetup::Pending(SetupWait::Battery);
     assert!(visible_text(&ui, &m).contains("Connect a charger and restart"));
+    // Nothing to confirm: the platform never erases what it cannot read.
+    m.platform.snapshot.internal_setup = InternalSetup::Pending(SetupWait::Unreadable);
+    assert!(visible_text(&ui, &m).contains("Old files can't be read"));
+    assert!(!(ui.rows(&m, &[]).iter()).any(|r| r.key == "confirm:internal_setup"));
     m.platform.snapshot.internal_setup = InternalSetup::Waiting {
         files: 1234,
         bytes: 3_100_000_000,

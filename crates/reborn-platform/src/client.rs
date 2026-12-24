@@ -94,6 +94,9 @@ fn call(args: &[&str], seconds: u64) -> Result<Value, String> {
     run(PROGRAM, args, Duration::from_secs(seconds), false)
 }
 
+/// `update stage` ends by itself when the download stalls; this only ends one that hangs.
+const STAGE_LIMIT: Duration = Duration::from_secs(4 * 3600);
+
 fn run(program: &str, args: &[&str], deadline: Duration, abortable: bool) -> Result<Value, String> {
     let mut child = Command::new(program)
         .args(args)
@@ -165,8 +168,17 @@ fn run(program: &str, args: &[&str], deadline: Duration, abortable: bool) -> Res
                 }
             }
         }
-        thread::sleep(Duration::from_millis(20));
+        thread::sleep(poll(started.elapsed()));
     }
+}
+
+/// How long to sleep between looks at a running command: a long one must not keep the CPU busy.
+fn poll(elapsed: Duration) -> Duration {
+    Duration::from_millis(if elapsed < Duration::from_secs(5) {
+        20
+    } else {
+        250
+    })
 }
 
 fn schema(value: Value, expected: &str) -> Result<Value, String> {
@@ -225,7 +237,7 @@ fn execute(task: PlatformTask) -> Reply {
             }
             return Reply::Operation(
                 task,
-                run(PROGRAM, &args, Duration::from_secs(950), true)
+                run(PROGRAM, &args, STAGE_LIMIT, true)
                     .map(|v| operation(&v))
                     .map_err(|e| update_stage_error(&e)),
             );
@@ -981,6 +993,9 @@ pub fn internal_setup(status: &Value) -> InternalSetup {
             Some("battery_low" | "battery_unknown") => SetupWait::Battery,
             _ => SetupWait::Restart,
         }),
+        Some("Waiting") if v.reason.as_deref() == Some("old_storage_unreadable") => {
+            InternalSetup::Pending(SetupWait::Unreadable)
+        }
         Some("Waiting") => InternalSetup::Waiting {
             files: count(v.files).min(u32::MAX as u64) as u32,
             bytes: count(v.bytes),
@@ -1960,6 +1975,13 @@ mod tests {
             let s = json!({"storage":{"internal_setup":{"state":"Pending","reason":reason}}});
             assert_eq!(internal_setup(&s), InternalSetup::Pending(wait));
         }
+        // Never offered for erasing: the platform refuses.
+        let unreadable = json!({"state":"Waiting","reason":"old_storage_unreadable","files":0});
+        let s = json!({"storage":{"internal_setup":unreadable}});
+        assert_eq!(
+            internal_setup(&s),
+            InternalSetup::Pending(SetupWait::Unreadable)
+        );
         // A cancelled queue followed by a check: the newer release is offered.
         v["system"]["update"] = json!({"state":"Failed","failure":"owner cancelled before installation",
             "download":{"state":"Checked","release_version":"1.0.0-platform-v1-power-final-candidate.49"}});
@@ -2178,6 +2200,14 @@ mod tests {
         assert_eq!(result.unwrap_err(), "download_cancelled");
         assert!(started.elapsed() < Duration::from_secs(4));
         assert!(!ABORT_DOWNLOAD.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn a_slow_download_is_given_the_time_the_platform_gives_it() {
+        // 120 s for each MiB of a 57 MiB release (Y2Linux, update/staging.rs).
+        assert!(STAGE_LIMIT > Duration::from_secs(57 * 120));
+        assert!(poll(Duration::ZERO) <= Duration::from_millis(20));
+        assert!(poll(Duration::from_secs(60)) >= Duration::from_millis(250));
     }
 
     #[test]

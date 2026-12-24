@@ -301,3 +301,47 @@ fn codec_rows_only_offer_policy_enabled_codecs_the_peer_supports() {
         ]
     );
 }
+
+#[test]
+fn a_state_that_arrives_in_two_parts_is_read_whole() {
+    use std::io::Write;
+    let (_tx, commands) = sync_channel(1);
+    let (states, _rx) = sync_channel(1);
+    let (_a, wake_receiver) = UnixStream::pair().unwrap();
+    let mut client = Client {
+        log: observer(),
+        socket: "/nonexistent".into(),
+        commands,
+        wake_receiver,
+        states,
+        ui_wake: None,
+        last: Status::default(),
+        waiting: Vec::new(),
+        unsent: None,
+    };
+    let mut state = radiod::State {
+        bluetooth: daemon_state(),
+        ..Default::default()
+    };
+    state.bluetooth.devices[0].name = "Kopfhörer".into();
+    let mut text = serde_json::to_string(&Message::State(Box::new(state))).unwrap();
+    text.push('\n');
+    let (mut daemon, player) = UnixStream::pair().unwrap();
+    player.set_nonblocking(true).unwrap();
+    let (mut lines, mut line) = (BufReader::new(player), Vec::new());
+    // Also cut inside a letter of two bytes.
+    let inside = text.find('ö').unwrap() + 1;
+    for cut in [1, inside, text.len() - 1] {
+        client.unsent = None;
+        daemon.write_all(&text.as_bytes()[..cut]).unwrap();
+        client.read(&mut lines, &mut line).unwrap();
+        assert!(client.unsent.is_none());
+        daemon.write_all(&text.as_bytes()[cut..]).unwrap();
+        client.read(&mut lines, &mut line).unwrap();
+        let status = client.unsent.take().expect("the whole state");
+        assert_eq!(status.devices[0].name, "Kopfhörer");
+    }
+    daemon.write_all(b"half").unwrap();
+    drop(daemon);
+    assert!(client.read(&mut lines, &mut line).is_err());
+}

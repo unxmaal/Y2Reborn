@@ -601,6 +601,8 @@ pub enum SetupWait {
     Battery,
     /// An update's health check, or anything else a later start clears.
     Restart,
+    /// The old storage could not be read, so nothing was erased.
+    Unreadable,
 }
 
 /// Everything Reborn knows about the platform from its last observation.

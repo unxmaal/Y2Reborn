@@ -1314,5 +1314,6 @@ pub(crate) fn pending_note(wait: reborn_core::platform::SetupWait) -> &'static s
     match wait {
         reborn_core::platform::SetupWait::Battery => "Connect a charger and restart",
         reborn_core::platform::SetupWait::Restart => "Restart to finish setting up",
+        reborn_core::platform::SetupWait::Unreadable => "Not set up · Old files can't be read",
     }
 }
