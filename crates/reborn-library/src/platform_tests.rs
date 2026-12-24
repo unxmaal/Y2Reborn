@@ -2,6 +2,31 @@
 use super::*;
 use std::process::{Command, Stdio};
 
+/// A scan that reads the tags in this process.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn scan_sources(
+    db: &Database,
+    sources: &[Source],
+    log: &Observer,
+    stop: &AtomicBool,
+    identity_is_current: impl Fn(&Source) -> bool,
+    mode: ScanMode,
+    fingerprint: impl Fn(&Path) -> Option<u64>,
+    unreadable: &mut Unreadable,
+) -> Result<ScanMetrics, String> {
+    let mut helpers = tag_helper::Helpers::default();
+    scan_with(
+        db,
+        sources,
+        log,
+        stop,
+        identity_is_current,
+        mode,
+        fingerprint,
+        unreadable,
+        &mut helpers,
+    )
+}
 fn scratch(label: &str) -> PathBuf {
     let path =
         std::env::temp_dir().join(format!("reborn-platform-db-{label}-{}", std::process::id()));

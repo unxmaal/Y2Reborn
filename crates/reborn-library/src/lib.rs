@@ -4,6 +4,9 @@ mod files;
 #[cfg(test)]
 mod platform_tests;
 pub use files::supported;
+#[cfg(test)]
+use platform_tests::scan_sources;
+pub mod tag_helper;
 pub mod unplayable;
 use reborn_core::{MediaSource, Source, Track};
 use reborn_media::{Cancel, MediaFile};
@@ -84,6 +87,9 @@ pub struct ScanMetrics {
     /// Audio files left out because Reborn cannot play their type, per type (Y2Reborn #104).
     #[serde(default)]
     pub unplayable: unplayable::Counts,
+    /// Helper processes started to read tags (`tag_helper`).
+    #[serde(default)]
+    pub helper_starts: u64,
 }
 #[derive(Debug, Clone, Default)]
 pub struct Filter {
@@ -1469,6 +1475,14 @@ pub struct Scanner {
 }
 impl Scanner {
     pub fn spawn(db: Database, log: Observer) -> Result<Self, String> {
+        Self::spawn_with(db, log, tag_helper::Helpers::default())
+    }
+    /// Tags are read in helper processes: a file that crashes the reader costs that file only.
+    pub fn spawn_with(
+        db: Database,
+        log: Observer,
+        mut helpers: tag_helper::Helpers,
+    ) -> Result<Self, String> {
         let (tx, rx) = sync_channel::<(Vec<Source>, ScanMode)>(1);
         let (rt, rr) = sync_channel(2);
         let cancel = Arc::new(AtomicBool::new(false));
@@ -1486,7 +1500,7 @@ impl Scanner {
                         break;
                     };
                     drop(idle);
-                    let result = scan_sources(
+                    let result = scan_with(
                         &db,
                         &sources,
                         &log,
@@ -1495,6 +1509,7 @@ impl Scanner {
                         mode,
                         quick_fingerprint,
                         &mut unreadable,
+                        &mut helpers,
                     );
                     let _ = rt.try_send(result);
                     running.fetch_sub(1, Ordering::AcqRel);
@@ -1568,7 +1583,8 @@ enum Decoded {
     Changed,
     Unreadable,
 }
-/// One file's tags, read off the scanner thread (`read_parallel`).
+/// One file's tags, read off the scanner thread (`read_parallel`, `tag_helper`).
+#[derive(Serialize, Deserialize)]
 enum TagRead {
     Parsed {
         metadata: Box<reborn_media::Metadata>,
@@ -1584,6 +1600,14 @@ enum TagRead {
     Fatal(String),
     /// A bug while reading this file: it counts as unreadable.
     Panicked,
+    /// Never opened (the storage went, too many crashes): try again on the next scan.
+    Unread,
+}
+/// A file whose tags are to be read, and where to open it.
+type Pending = (FileStamp, UnreadableKey, PathBuf);
+
+fn changed_since(path: &Path, before: Option<&fs::Metadata>) -> bool {
+    !before.is_some_and(|before| fs::metadata(path).is_ok_and(|after| same_file(before, &after)))
 }
 
 /// Open `path`, take its tags and close it; touches nothing shared.
@@ -1599,9 +1623,7 @@ fn read_tags(path: &Path, before: Option<&fs::Metadata>) -> TagRead {
         Ok(mut media) => TagRead::Parsed {
             metadata: Box::new(std::mem::take(&mut media.metadata)),
             elapsed_us,
-            changed: !before.is_some_and(|before| {
-                fs::metadata(path).is_ok_and(|after| same_file(before, &after))
-            }),
+            changed: changed_since(path, before),
         },
         Err(error) => TagRead::Failed { error, elapsed_us },
     }
@@ -1633,11 +1655,7 @@ fn heavy_mp4(path: &Path, bytes: u64) -> bool {
 
 /// `read_tags` for every pending file on up to `workers` threads, results in
 /// input order. Workers run at a lower priority than playback and the UI.
-fn read_parallel(
-    pending: &[(FileStamp, UnreadableKey, PathBuf)],
-    workers: usize,
-    stop: &AtomicBool,
-) -> Vec<TagRead> {
+fn read_parallel(pending: &[Pending], workers: usize, stop: &AtomicBool) -> Vec<TagRead> {
     let next = std::sync::atomic::AtomicUsize::new(0);
     let slots: Vec<Mutex<Option<TagRead>>> = pending.iter().map(|_| Mutex::new(None)).collect();
     let heavy = Mutex::new(());
@@ -1675,7 +1693,7 @@ fn read_parallel(
         .collect()
 }
 
-struct ScanBatch<'a> {
+struct ScanBatch<'a, 'b> {
     db: &'a Database,
     source: &'a Source,
     token: i64,
@@ -1691,10 +1709,9 @@ struct ScanBatch<'a> {
     failed: &'a mut Vec<UnreadableKey>,
     /// Unreadable files per folder, for the folder records (`Folder`).
     unreadable_in: &'a mut HashMap<PathBuf, u64>,
-    /// Threads reading tags (`scan_workers`).
-    workers: usize,
+    reader: &'a mut tag_helper::TagReader<'b>,
 }
-impl ScanBatch<'_> {
+impl ScanBatch<'_, '_> {
     fn process(&mut self, files: Vec<FileStamp>) -> Result<(), String> {
         let started = Instant::now();
         let reused = self.db.probe(
@@ -1735,7 +1752,9 @@ impl ScanBatch<'_> {
             pending.push((file, key, path));
         }
         // Tags are read on several cores; the results are applied in file order.
-        let reads = read_parallel(&pending, self.workers, self.stop);
+        let here = || source_identity_is_current(self.source);
+        let reads = self.reader.read(&pending, self.stop, &here);
+        self.stats.helper_starts = self.reader.starts();
         if self.stop.load(Ordering::Relaxed) {
             return Err("scan cancelled".into());
         }
@@ -1815,6 +1834,11 @@ impl ScanBatch<'_> {
             TagRead::Failed { error, elapsed_us } => (Err(error), elapsed_us),
             TagRead::Fatal(error) => return Err(error),
             TagRead::Panicked => return Ok(Decoded::Unreadable),
+            TagRead::Unread => {
+                *self.complete = false;
+                self.stats.failures += 1;
+                return Ok(Decoded::Changed);
+            }
         };
         self.stats.metadata_us += elapsed_us;
         let track = match parsed {
@@ -2033,7 +2057,7 @@ impl Drop for OpenScan<'_> {
     }
 }
 #[allow(clippy::too_many_arguments)]
-fn scan_sources(
+fn scan_with(
     db: &Database,
     sources: &[Source],
     log: &Observer,
@@ -2042,12 +2066,13 @@ fn scan_sources(
     mode: ScanMode,
     fingerprint: impl Fn(&Path) -> Option<u64>,
     unreadable: &mut Unreadable,
+    helpers: &mut tag_helper::Helpers,
 ) -> Result<ScanMetrics, String> {
     let reuse = mode != ScanMode::Rebuild;
     let mut workload = reborn_platform::workload::CpuWorkloadLease::acquire_workload_hint(
         reborn_platform::workload::Class::LibraryScan,
     );
-    let workers = scan_workers();
+    let mut reader = tag_helper::TagReader::new(helpers, scan_workers(), log);
     let start = Instant::now();
     let id = log.correlation();
     let mut stats = ScanMetrics {
@@ -2252,7 +2277,7 @@ fn scan_sources(
                                 unreadable: &mut *unreadable,
                                 failed: &mut failed,
                                 unreadable_in: &mut unreadable_in,
-                                workers,
+                                reader: &mut reader,
                             }
                             .process(std::mem::take(&mut batch_items))?;
                         }
@@ -2305,7 +2330,7 @@ fn scan_sources(
                     unreadable: &mut *unreadable,
                     failed: &mut failed,
                     unreadable_in: &mut unreadable_in,
-                    workers,
+                    reader: &mut reader,
                 }
                 .process(batch_items)?;
             } else {
@@ -3967,6 +3992,7 @@ mod parallel_read_tests {
             TagRead::Failed { .. } => "failed".into(),
             TagRead::Fatal(e) => format!("fatal {e}"),
             TagRead::Panicked => "panicked".into(),
+            TagRead::Unread => "unread".into(),
         }
     }
 

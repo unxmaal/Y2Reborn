@@ -233,7 +233,8 @@ pub(crate) fn run() -> Result<(), String> {
     );
     db.sources(model.sources.clone())?;
     let initial_catalog = db.catalog()?;
-    let scanner = Scanner::spawn(db.clone(), log.clone())?;
+    let helpers = reborn_library::tag_helper::Helpers::this_player();
+    let scanner = Scanner::spawn_with(db.clone(), log.clone(), helpers)?;
     scanner.scan(model.sources.clone())?;
     startup_phase(&log, process_started, "library_workers_ready");
     let inputs = if headless {

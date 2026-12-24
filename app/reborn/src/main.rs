@@ -1044,6 +1044,9 @@ fn haptic_tick(
 }
 
 fn main() {
+    if reborn_library::tag_helper::serve_if_asked() {
+        return;
+    }
     if let Err(error) = run() {
         let record = json!({"level":"ERROR","subsystem":"startup","event":"fatal","message":error});
         let _ = serde_json::to_writer(std::io::stderr(), &record);
