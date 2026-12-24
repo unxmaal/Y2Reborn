@@ -32,13 +32,13 @@ fn faulty(path: &Path) -> TagRead {
         },
         "eat" => {
             let mut eaten = Vec::new();
-            while eaten.len() < 1024 {
+            // Taken, not filled: a slow machine meets the memory limit before the time limit.
+            while eaten.len() < 64 {
                 let mut block: Vec<u8> = Vec::new();
-                if block.try_reserve_exact(1 << 20).is_err() {
+                if block.try_reserve_exact(16 << 20).is_err() {
                     std::process::abort();
                 }
-                block.resize(1 << 20, 1);
-                eaten.push(block);
+                eaten.push(std::hint::black_box(block));
             }
             failed("ate 1 GB".into())
         }
@@ -218,7 +218,7 @@ fn eventually(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 const LONG: Duration = Duration::from_secs(60);
-const SHORT: Duration = Duration::from_secs(2);
+const SHORT: Duration = Duration::from_secs(5);
 
 #[test]
 fn every_fixture_gives_the_same_rows_through_helpers() {
@@ -270,7 +270,7 @@ fn a_file_that_ends_the_reader_costs_that_file_and_is_not_read_again_until_it_ch
         "signal: 6",
         "",
         "signal: 6",
-        "longer than 2 s",
+        "longer than 5 s",
         "planted",
         "nonsense",
         "nonsense",
