@@ -49,7 +49,7 @@ use std::{
         Arc, Mutex,
     },
     thread,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 use views::*;
 /// A pause held in place gives its sink back after this long (the wired

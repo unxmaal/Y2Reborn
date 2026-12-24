@@ -20,7 +20,7 @@ impl Fixture {
         let modified = meta
             .modified()
             .unwrap()
-            .duration_since(UNIX_EPOCH)
+            .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos() as i64;
         let track = Track {

@@ -59,6 +59,9 @@ pub struct ScanMetrics {
     pub elapsed_ms: u64,
     pub tracks_per_sec: f64,
     pub complete: bool,
+    /// Folders left out for their depth.
+    #[serde(default)]
+    pub too_deep: u64,
     #[serde(default)]
     pub db_us: u64,
     #[serde(default)]
@@ -2183,6 +2186,7 @@ fn scan_sources(
             }
             // Never read, so nothing of it can be missing from the library.
             if depth >= 32 {
+                stats.too_deep += 1;
                 continue;
             }
             let parent = walk.walked[folder].path.clone();
@@ -4254,6 +4258,7 @@ mod quick_scan_tests {
         fs::remove_file(lib.media.join("top.flac")).unwrap();
         let second = scan_whatever(&lib);
         assert_eq!((first.complete, second.complete), (true, true));
+        assert_eq!((first.too_deep, second.too_deep), (1, 1), "but told");
         assert_eq!(lib.paths().len(), 2);
         lib.db.stop();
     }

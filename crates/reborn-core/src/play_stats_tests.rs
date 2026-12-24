@@ -82,6 +82,12 @@ fn the_record_is_bounded_and_survives_a_save() {
         !path.exists(),
         "the damaged file is kept under another name"
     );
+    // A player whose clock is not set yet gives every one the same second.
+    for damaged in ["[", "("] {
+        std::fs::write(&path, damaged).unwrap();
+        PlayStats::load(&path);
+    }
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3, "all are kept");
     let _ = std::fs::remove_dir_all(dir);
 }
 

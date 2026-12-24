@@ -96,21 +96,14 @@ pub(crate) fn run() -> Result<(), String> {
             // Keep the refused file (a newer Reborn may read it again after the
             // update is installed once more) and every setting this one knows.
             let settings = recover_settings(&session_path);
-            let kept = session_path.with_file_name(format!(
-                "session.json.rejected-{}",
-                SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0)
-            ));
-            let quarantined = fs::rename(&session_path, &kept).is_ok();
+            let kept = reborn_core::keep_rejected(&session_path);
             log.emit(
                 Level::Warn,
                 "core",
                 "restore_failed",
                 "Saved session was rejected; starting with its readable settings",
                 None,
-                json!({"path":session_path,"error":error.to_string(),"settings_recovered":settings.is_some(),"kept":quarantined.then_some(&kept)}),
+                json!({"path":session_path,"error":error.to_string(),"settings_recovered":settings.is_some(),"kept":kept}),
             );
             AppModel {
                 settings: settings.unwrap_or_default(),
@@ -2950,8 +2943,7 @@ mod tests {
             .set_upcoming(p.rt.model.generation, vec![], vec![]);
         fs::remove_file(p.root.join("music/2.wav")).unwrap();
         p.until(1, 1_500);
-        p.run(Duration::from_millis(1_500));
-        assert_eq!(p.playing(), 3, "{:?}", p.rt.model.playback);
+        p.until(3, 1);
     }
 
     #[test]
@@ -2963,12 +2955,21 @@ mod tests {
                 .set_upcoming(p.rt.model.generation, vec![], vec![]);
             fs::write(p.root.join("music/2.wav"), b"not a song").unwrap();
             p.until(1, 1_500);
-            p.run(Duration::from_millis(1_500));
-            assert_eq!(p.playing(), 3, "{name}: {:?}", p.rt.model.playback);
+            p.until(3, 1);
             for song in ["1.wav", "3.wav"] {
                 fs::write(p.root.join("music").join(song), b"not a song").unwrap();
             }
-            p.run(Duration::from_millis(4_000));
+            let limit = Instant::now() + Duration::from_secs(20);
+            while p.rt.passes_over()
+                || !matches!(
+                    p.rt.model.playback,
+                    PlaybackState::Stopped | PlaybackState::Error
+                )
+            {
+                assert!(Instant::now() < limit, "{name}: never ended");
+                p.pass();
+                thread::sleep(Duration::from_millis(10));
+            }
             let generation = p.rt.model.generation;
             p.run(Duration::from_millis(1_000));
             assert_eq!(p.rt.model.generation, generation, "{name}: still trying");
