@@ -120,3 +120,9 @@ fn the_dissolve_is_short_and_not_a_fixed_hold() {
     assert!(source.contains("boot_fade: reborn_ui::BOOT_FADE_FRAMES"));
     assert!(!source.contains("boot_fade: 6"));
 }
+
+#[test]
+fn the_start_remembers_the_last_headphones() {
+    let run = at(&main_source(), "lost_peer: LostPeer::at_start(");
+    assert!(run < at(&main_source(), "while !reborn_platform::stop_requested()"));
+}

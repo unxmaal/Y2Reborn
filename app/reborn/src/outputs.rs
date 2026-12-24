@@ -318,6 +318,11 @@ impl LostPeer {
             _ => None,
         }
     }
+    /// The headphones the last session played on, while Bluetooth is still starting.
+    pub(crate) fn at_start(last: Option<String>, bluetooth_on: bool, now: Instant) -> Option<Self> {
+        last.filter(|_| bluetooth_on)
+            .map(|address| Self::new(address, now))
+    }
     pub(crate) fn is(&self, output: &AudioOutput) -> bool {
         matches!(output, AudioOutput::Bluetooth(a) if a.eq_ignore_ascii_case(&self.address))
     }

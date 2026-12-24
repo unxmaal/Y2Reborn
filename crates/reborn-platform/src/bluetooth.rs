@@ -222,6 +222,11 @@ impl Status {
     }
 }
 
+/// Whether the owner has Bluetooth on (known before the radio daemon runs).
+pub fn enabled() -> bool {
+    std::fs::read_to_string("/data/bluetooth/enabled").is_ok_and(|on| on.trim() == "1")
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Pairing {
     pub device: String,

@@ -1580,6 +1580,9 @@ pub struct AppModel {
     pub history: Vec<queue::HistoryEntry>,
     pub position_ms: u64,
     pub output: AudioOutput,
+    /// The Bluetooth headphones a restored session last played on.
+    #[serde(skip)]
+    pub last_headphones: Option<String>,
     /// The headphone jack output plays on the internal speaker now: no
     /// headphones are in and the speaker is on (#28). Set by the runtime.
     #[serde(skip)]
@@ -2142,7 +2145,10 @@ impl AppModel {
         // Start on the jack; Bluetooth headphones take over again as soon as
         // their audio is ready (Reborn's automatic output). A saved Bluetooth
         // output whose peer is absent left playback with nowhere to go.
-        m.output = AudioOutput::Wired;
+        m.last_headphones = match std::mem::replace(&mut m.output, AudioOutput::Wired) {
+            AudioOutput::Bluetooth(address) => Some(address),
+            AudioOutput::Wired => None,
+        };
         m.generation = 0;
         m.navigation = NavigationState::default();
         m.settings.prepare_wired_start();
@@ -2609,6 +2615,22 @@ mod tests {
         assert_eq!(m.playback, PlaybackState::Playing);
         m.apply(Event::BluetoothDisconnected("a".into()));
         assert_eq!(m.playback, PlaybackState::Paused)
+    }
+    #[test]
+    fn a_restored_session_starts_on_the_jack_and_names_the_last_headphones() {
+        let restored = |output: AudioOutput| {
+            let saved = AppModel {
+                output,
+                ..Default::default()
+            };
+            let m = AppModel::read(&serde_json::to_vec(&saved).unwrap()).unwrap();
+            (m.output, m.last_headphones)
+        };
+        assert_eq!(
+            restored(AudioOutput::Bluetooth("a".into())),
+            (AudioOutput::Wired, Some("a".into()))
+        );
+        assert_eq!(restored(AudioOutput::Wired), (AudioOutput::Wired, None));
     }
     #[test]
     fn source_loss_invalidates_pcm() {

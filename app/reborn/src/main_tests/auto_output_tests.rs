@@ -69,6 +69,16 @@ fn switching_bluetooth_off_leaves_no_headphones_to_wait_for() {
     assert!(LostPeer::after_loss(&AudioOutput::Wired, false, t0).is_none());
 }
 #[test]
+fn a_start_waits_only_for_headphones_that_can_come_back() {
+    let t0 = Instant::now();
+    let last = || Some("AA:BB".to_string());
+    let lost = LostPeer::at_start(last(), true, t0).unwrap();
+    assert!(lost.is(&AudioOutput::Bluetooth("AA:BB".into())));
+    assert!(lost.applies(&AudioOutput::Wired, Some(false), t0));
+    assert!(LostPeer::at_start(last(), false, t0).is_none(), "off");
+    assert!(LostPeer::at_start(None, true, t0).is_none(), "the jack");
+}
+#[test]
 fn bluetooth_headphones_win_over_the_jack_once_per_connection() {
     let mut auto = AutoOutput::default();
     let mut s = status("AA", "/a");
