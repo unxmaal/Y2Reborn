@@ -58,7 +58,7 @@ fn snapshot() -> PlatformSnapshot {
     }
 }
 
-fn app(screen: Screen) -> AppModel {
+pub(crate) fn app(screen: Screen) -> AppModel {
     let mut m = AppModel {
         screen,
         ..Default::default()
@@ -85,7 +85,7 @@ fn app(screen: Screen) -> AppModel {
     m
 }
 
-fn radios() -> Ui {
+pub(crate) fn radios() -> Ui {
     Ui {
         wifi: radio_wifi(),
         bluetooth: radio_bluetooth(),
@@ -93,7 +93,7 @@ fn radios() -> Ui {
     }
 }
 
-fn radio_wifi() -> WifiView {
+pub(crate) fn radio_wifi() -> WifiView {
     WifiView {
         available: true,
         powered: true,
@@ -118,7 +118,7 @@ fn radio_wifi() -> WifiView {
     }
 }
 
-fn radio_bluetooth() -> BluetoothView {
+pub(crate) fn radio_bluetooth() -> BluetoothView {
     BluetoothView {
         available: true,
         powered: true,
