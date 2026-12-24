@@ -36,6 +36,8 @@ impl Dice {
 }
 
 const PLANTED: &str = "the planted fault";
+/// The longest a damaged file can claim (FFmpeg counts microseconds in 63 bits), in ms.
+const HUGE: u64 = i64::MAX as u64 / 1000;
 const WORLDS: u8 = 13;
 const COMMANDS: [Command; 36] = {
     use Command::*;
@@ -170,10 +172,10 @@ fn songs(d: &mut Dice) -> Vec<Track> {
                 track: d.of(&[0, 1, 7, u32::MAX]),
                 disc: d.of(&[0, 1, u32::MAX]),
                 year: d.of(&[0, 1999, u16::MAX]),
-                duration_ms: d.of(&[0, 1, 200_000, 36_000_000, u64::MAX]),
-                bitrate: d.of(&[0, 320_000, u64::MAX]),
+                duration_ms: d.of(&[0, 1, 200_000, 36_000_000, HUGE]),
+                bitrate: d.of(&[0, 320_000, HUGE]),
                 sample_rate: d.of(&[0, 44_100, 192_000, u32::MAX]),
-                size: d.of(&[0, 5_000_000, u64::MAX]),
+                size: d.of(&[0, 5_000_000, HUGE]),
                 codec: ext.into(),
                 online: !d.one_in(6),
                 artwork: d.one_in(2),
@@ -334,7 +336,7 @@ fn world(ui: &mut Ui, m: &mut AppModel, kind: u8, dice: u64) {
             ]);
         }
         10 => {
-            m.position_ms = d.of(&[0, 1, 100_000, u64::MAX]);
+            m.position_ms = d.of(&[0, 1, 100_000, HUGE]);
             m.playback = d.of(&[
                 PlaybackState::Playing,
                 PlaybackState::Paused,
