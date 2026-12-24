@@ -4018,6 +4018,32 @@ fn volume_is_a_bare_line_that_fades_and_carries_no_text() {
 }
 
 #[test]
+fn homes_recently_added_covers_are_the_newest_songs_and_looked_for_once() {
+    let mut ui = radios();
+    let mut m = app(Screen::Home);
+    m.queue.clear();
+    let mut tracks = m.library.tracks.clone();
+    let count = tracks.len() as i64;
+    for (i, t) in tracks.iter_mut().enumerate() {
+        t.artwork = true;
+        t.album = format!("Album {i}");
+        t.added = count - i as i64;
+    }
+    let newest: Vec<u64> = tracks[..4].iter().map(art_key).collect();
+    let shown = |ui: &mut Ui, m: &AppModel, tracks: &[Track]| -> Vec<u64> {
+        ui.draw(m, tracks, false);
+        let wanted = ui.take_wanted_thumbs();
+        wanted.into_iter().map(|(key, _)| key).collect()
+    };
+    assert_eq!(shown(&mut ui, &m, &tracks), newest);
+    // Changed where it lies, which the app never does: a second look would show it.
+    tracks[7].added = 1_000;
+    assert_eq!(shown(&mut ui, &m, &tracks), newest, "sorted once");
+    ui.invalidate_catalog();
+    assert_eq!(shown(&mut ui, &m, &tracks)[0], art_key(&tracks[7]));
+}
+
+#[test]
 fn covers_are_requested_while_missing_and_drawn_once_resident() {
     use reborn_graphics::Tex;
     let mut ui = radios();
@@ -5985,6 +6011,7 @@ fn playlists_section_lists_favorites_first_then_a_to_z_and_opens_a_playlist() {
             selected: 1,
             members: vec![1, 4, 2],
             shuffle: ShuffleMode::Off,
+            whole: true,
             source: "Road Trip".into(),
             origin: Some(reborn_core::QueueOrigin {
                 screen: Screen::Playlist,
@@ -7964,6 +7991,7 @@ fn albums_artists_genres_and_search_results_queue_as_a_whole() {
             selected: members[0],
             members,
             shuffle: ShuffleMode::Off,
+            whole: true,
             source: rows[1].label.clone(),
             origin: Some(reborn_core::QueueOrigin {
                 screen: Screen::Album,
@@ -8867,6 +8895,7 @@ fn a_folder_lists_its_folders_then_its_songs_by_file_name() {
             selected: two,
             members: vec![one, two, ten],
             shuffle: ShuffleMode::Off,
+            whole: false,
             source: "Clubland 28".into(),
             origin: Some(reborn_core::QueueOrigin {
                 screen: Screen::Folders,
@@ -9006,6 +9035,7 @@ fn a_playlist_sorts_its_page_and_plays_in_that_order() {
             selected: 1,
             members: vec![1, 2, 4],
             shuffle: ShuffleMode::Off,
+            whole: true,
             source: "Road Trip".into(),
             origin: Some(reborn_core::QueueOrigin {
                 screen: Screen::Playlist,

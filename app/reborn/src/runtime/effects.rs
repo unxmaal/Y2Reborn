@@ -166,9 +166,16 @@ impl Runtime {
                 selected,
                 members,
                 shuffle,
+                whole,
                 source,
                 origin,
-            } => self.play_members(selected, members, shuffle, source, origin)?,
+            } => {
+                let (playing, all) =
+                    self.play_members(selected, members, shuffle, source, origin)?;
+                if whole && playing < all {
+                    self.ui.flash(format!("Playing {playing} of {all} songs"));
+                }
+            }
             Effect::PlayQueue(index) => {
                 if !self.model.jump_to(index) {
                     return Err("invalid queue entry".into());

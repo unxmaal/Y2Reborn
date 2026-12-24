@@ -439,6 +439,7 @@ impl Ui {
                 selected: index,
                 members: self.filtered_indices(m, tracks),
                 shuffle: ShuffleMode::Off,
+                whole: false,
                 source: source_label(m),
                 origin: page_origin(m),
             }
@@ -524,6 +525,7 @@ impl Ui {
                 selected,
                 members,
                 shuffle: ShuffleMode::Off,
+                whole: false,
                 source: source_label(m),
                 origin: page_origin(m),
             }

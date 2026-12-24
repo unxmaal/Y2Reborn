@@ -577,3 +577,345 @@ fn the_published_catalog_lists_one_album_under_one_album_artist() {
     db.shutdown(Duration::from_secs(5)).unwrap();
     fs::remove_dir_all(root).unwrap();
 }
+
+/// 0.1 s of silence with a title.
+fn wav(path: &Path, title: &str) {
+    let mut name = title.as_bytes().to_vec();
+    name.resize(name.len() + 2 - name.len() % 2, 0);
+    let mut list = b"INFOINAM".to_vec();
+    list.extend((name.len() as u32).to_le_bytes());
+    list.extend(&name);
+    let mut b = b"WAVEfmt ".to_vec();
+    b.extend(16u32.to_le_bytes());
+    b.extend([1, 0, 1, 0]);
+    b.extend(8000u32.to_le_bytes());
+    b.extend(16000u32.to_le_bytes());
+    b.extend([2, 0, 16, 0]);
+    for (id, data) in [(b"LIST", &list), (b"data", &vec![0; 1600])] {
+        b.extend(id);
+        b.extend((data.len() as u32).to_le_bytes());
+        b.extend(data);
+    }
+    let mut file = b"RIFF".to_vec();
+    file.extend((b.len() as u32).to_le_bytes());
+    file.extend(b);
+    fs::write(path, file).unwrap();
+}
+fn set_time(path: &Path, seconds: i64) {
+    let since = Duration::from_secs(seconds.unsigned_abs());
+    let at = if seconds < 0 {
+        UNIX_EPOCH - since
+    } else {
+        UNIX_EPOCH + since
+    };
+    let file = fs::File::options().write(true).open(path).unwrap();
+    file.set_modified(at).unwrap();
+}
+/// A folder of real files with its library.
+struct Folders {
+    root: PathBuf,
+    db: Database,
+    log: Observer,
+    source: Source,
+}
+impl Drop for Folders {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+impl Folders {
+    fn new(label: &str) -> Self {
+        let root = scratch(label);
+        fs::create_dir_all(root.join("music")).unwrap();
+        let log = Observer::new(&root.join("logs")).unwrap();
+        let db = Database::spawn(root.join("library.db"), log.clone()).unwrap();
+        let source = Source {
+            root: root.join("music"),
+            ..source("internal")
+        };
+        db.sources(vec![source.clone()]).unwrap();
+        Self {
+            root,
+            db,
+            log,
+            source,
+        }
+    }
+    fn song(&self, name: &str, seconds: i64) -> PathBuf {
+        let path = self.source.root.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        wav(&path, name);
+        set_time(&path, seconds);
+        path
+    }
+    fn scan(&self, mode: ScanMode) -> ScanMetrics {
+        scan_sources(
+            &self.db,
+            std::slice::from_ref(&self.source),
+            &self.log,
+            &AtomicBool::new(false),
+            |_| true,
+            mode,
+            |_| Some(7),
+            &mut Unreadable::default(),
+        )
+        .unwrap()
+    }
+    fn songs(&self) -> Vec<Track> {
+        let answer = self.db.catalog().unwrap();
+        answer
+            .recv_timeout(Duration::from_secs(20))
+            .unwrap()
+            .unwrap()
+    }
+    /// Recently Added, by file name.
+    fn recent(&self) -> Vec<String> {
+        let songs = self.songs();
+        let recent = reborn_core::play_stats::recently_added(&songs);
+        recent.iter().map(|&i| songs[i].filename.clone()).collect()
+    }
+}
+#[test]
+fn songs_added_to_a_library_are_recently_added_whatever_their_date() {
+    let lib = Folders::new("recently-added");
+    lib.song("a.wav", 1_700_000_000);
+    lib.song("b.wav", 1_600_000_000);
+    lib.song("future.wav", 4_000_000_000);
+    lib.scan(ScanMode::Quick);
+    let first = ["future.wav", "a.wav", "b.wav"];
+    assert_eq!(lib.recent(), first, "the first scan: by file date");
+    lib.scan(ScanMode::Rebuild);
+    assert_eq!(lib.recent(), first, "a rebuild adds nothing");
+    lib.song("old.wav", 1_000_000_000);
+    lib.scan(ScanMode::Walk);
+    assert_eq!(lib.recent()[0], "old.wav", "copied last, dated first");
+    lib.song("older.wav", 900_000_000);
+    lib.scan(ScanMode::Walk);
+    assert_eq!(lib.recent()[..2], ["older.wav", "old.wav"]);
+    // Moved, not added.
+    fs::create_dir(lib.source.root.join("Sorted")).unwrap();
+    for name in ["b.wav", "old.wav"] {
+        let to = lib.source.root.join("Sorted").join(name);
+        fs::rename(lib.source.root.join(name), to).unwrap();
+    }
+    assert_eq!(lib.scan(ScanMode::Walk).removed, 2);
+    let after = ["older.wav", "old.wav", "future.wav", "a.wav", "b.wav"];
+    assert_eq!(lib.recent(), after);
+}
+/// A library on two storages, and the plays of one song as the player keeps them.
+struct Moves {
+    lib: Folders,
+    card: Source,
+    stats: reborn_core::play_stats::PlayStats,
+    shown: Vec<Track>,
+}
+impl Moves {
+    /// One played song, `one.wav`, on the card or in the internal storage.
+    fn new(label: &str, on_card: bool) -> (Self, PathBuf) {
+        let lib = Folders::new(label);
+        let card = Source {
+            root: lib.root.join("card"),
+            ..source("card")
+        };
+        fs::create_dir_all(card.root.join("Album")).unwrap();
+        let mut path = lib.song("Album/one.wav", 1_700_000_000);
+        if on_card {
+            let to = card.root.join("Album/one.wav");
+            fs::rename(&path, &to).unwrap();
+            path = to;
+        }
+        let mut moves = Self {
+            lib,
+            card,
+            stats: Default::default(),
+            shown: vec![],
+        };
+        moves.sources(true);
+        moves.scan(&moves.both()).unwrap();
+        moves.publish();
+        let mut song = moves.shown[0].clone();
+        song.duration_ms = 200_000;
+        moves.stats.record(&song);
+        assert_eq!(moves.plays(&path), 1);
+        (moves, path)
+    }
+    fn both(&self) -> [Source; 2] {
+        [self.lib.source.clone(), self.card.clone()]
+    }
+    fn sources(&mut self, card: bool) {
+        self.card.online = card;
+        self.lib.db.sources(self.both().to_vec()).unwrap();
+    }
+    fn scan(&self, sources: &[Source]) -> Result<ScanMetrics, String> {
+        self.scan_until(sources, "")
+    }
+    /// A scan stopped as it comes to the storage `last`.
+    fn scan_until(&self, sources: &[Source], last: &str) -> Result<ScanMetrics, String> {
+        let stop = AtomicBool::new(false);
+        scan_sources(
+            &self.lib.db,
+            sources,
+            &self.lib.log,
+            &stop,
+            |s| {
+                stop.fetch_or(s.id == last, Ordering::Relaxed);
+                true
+            },
+            ScanMode::Walk,
+            |_| Some(7),
+            &mut Unreadable::default(),
+        )
+    }
+    /// The library as the player reads it again after a scan.
+    fn publish(&mut self) {
+        let songs = self.lib.songs();
+        self.stats.follow(&songs, &self.shown);
+        self.shown = songs;
+    }
+    fn plays(&self, path: &Path) -> u32 {
+        self.stats.plays(&Track {
+            path: path.into(),
+            ..Default::default()
+        })
+    }
+}
+#[test]
+fn plays_stay_with_a_song_on_a_card_that_is_out() {
+    let (mut moves, on_card) = Moves::new("card-out", true);
+    let copy = moves.lib.source.root.join("one.wav");
+    fs::copy(&on_card, &copy).unwrap();
+    moves.sources(false);
+    assert!(moves.scan(&moves.both()).unwrap().complete);
+    moves.publish();
+    assert_eq!(moves.shown.len(), 2);
+    assert_eq!((moves.plays(&on_card), moves.plays(&copy)), (1, 0));
+}
+#[test]
+fn plays_move_only_when_a_scan_reached_the_storage_the_song_left() {
+    for stopped in [true, false] {
+        let (mut moves, old) = Moves::new(&format!("part-scan-{stopped}"), true);
+        let new = moves.lib.source.root.join("one.wav");
+        fs::rename(&old, &new).unwrap();
+        if stopped {
+            let scan = moves.scan_until(&moves.both(), "card");
+            assert_eq!(scan.unwrap_err(), "scan cancelled");
+        } else {
+            moves.scan(&moves.both()[..1]).unwrap();
+        }
+        moves.publish();
+        assert_eq!(moves.shown.len(), 2, "the new place is known already");
+        assert_eq!((moves.plays(&old), moves.plays(&new)), (1, 0));
+        moves.scan(&moves.both()).unwrap();
+        moves.publish();
+        assert_eq!((moves.plays(&old), moves.plays(&new)), (0, 1));
+    }
+}
+#[test]
+fn plays_wait_for_a_song_whose_new_place_is_scanned_later() {
+    let (mut moves, old) = Moves::new("later-scan", false);
+    let new = moves.card.root.join("one.wav");
+    fs::rename(&old, &new).unwrap();
+    moves.scan(&moves.both()[..1]).unwrap();
+    moves.publish();
+    assert_eq!((moves.shown.len(), moves.plays(&old)), (0, 1));
+    moves.scan(&moves.both()).unwrap();
+    moves.publish();
+    assert_eq!((moves.plays(&old), moves.plays(&new)), (0, 1));
+}
+#[test]
+fn an_interrupted_first_scan_keeps_the_order_of_file_dates() {
+    let root = scratch("first-scan");
+    let mut c = seeded(&root);
+    assert_eq!(scan_serial(&c, "one").unwrap(), 0);
+    batch(&mut c, vec![fixture(0, "one")], 1).unwrap();
+    finish(&mut c, &source("one"), false).unwrap();
+    assert_eq!(scan_serial(&c, "one").unwrap(), 0, "not read whole yet");
+    finish(&mut c, &source("one"), true).unwrap();
+    assert_eq!(scan_serial(&c, "one").unwrap(), 1);
+    assert_eq!(
+        scan_serial(&c, "two").unwrap(),
+        0,
+        "a card new to the player"
+    );
+    drop(c);
+    let _ = fs::remove_dir_all(root);
+}
+#[test]
+fn a_library_from_the_version_before_keeps_its_songs_and_their_order() {
+    let root = scratch("added-migration");
+    let mut c = seeded(&root);
+    batch(&mut c, vec![fixture(0, "one"), fixture(1, "one")], 1).unwrap();
+    c.execute_batch("ALTER TABLE tracks DROP COLUMN added; DROP TABLE scanned_sources;")
+        .unwrap();
+    drop(c);
+    let mut c = open(&root.join("library.db")).unwrap();
+    let songs = catalog(&mut c).unwrap();
+    assert_eq!(songs.len(), 2);
+    assert!(songs.iter().all(|t| t.added == 0), "by file date as before");
+    assert_eq!(scan_serial(&c, "one").unwrap(), 1, "the next song is new");
+    assert_eq!(scan_serial(&c, "two").unwrap(), 0);
+    drop(c);
+    let _ = fs::remove_dir_all(root);
+}
+#[test]
+fn a_clock_change_of_an_hour_keeps_every_song_and_its_id() {
+    let lib = Folders::new("hour-shift");
+    let files: Vec<PathBuf> = (0..200)
+        .map(|i| lib.song(&format!("{i:03}.wav"), 1_700_000_000))
+        .collect();
+    assert_eq!(lib.scan(ScanMode::Quick).rescanned, 200);
+    assert_eq!(lib.scan(ScanMode::Walk).reused, 200);
+    let ids = |songs: Vec<Track>| songs.iter().map(|t| t.id).collect::<Vec<_>>();
+    let before = ids(lib.songs());
+    files.iter().for_each(|f| set_time(f, 1_700_003_600));
+    let shifted = lib.scan(ScanMode::Walk);
+    assert_eq!((shifted.rescanned, shifted.removed), (200, 0));
+    assert_eq!(ids(lib.songs()), before);
+    assert!(
+        lib.songs().iter().all(|t| t.added == 0),
+        "nothing was added"
+    );
+}
+#[test]
+fn files_of_any_date_are_read_once() {
+    let lib = Folders::new("dates");
+    // 1969, 1980 and 2107 (the first and last dates of FAT), 2040.
+    let dates = [-86_400, 315_532_800, 4_354_819_198, 2_208_988_800];
+    for (i, date) in dates.into_iter().enumerate() {
+        lib.song(&format!("{i}.wav"), date);
+    }
+    assert_eq!(lib.scan(ScanMode::Walk).rescanned, 4);
+    let again = lib.scan(ScanMode::Walk);
+    assert_eq!(
+        (again.reused, again.rescanned, again.complete),
+        (4, 0, true)
+    );
+}
+#[test]
+fn a_thousand_folders_moved_together_are_found_at_their_new_place() {
+    let lib = Folders::new("moved-folders");
+    for i in 0..1_000 {
+        lib.song(&format!("Music/Artists/Album {i:04}/01.wav"), 1_700_000_000);
+    }
+    assert_eq!(lib.scan(ScanMode::Quick).rescanned, 1_000);
+    assert_eq!(lib.scan(ScanMode::Quick).folders_skipped, 1_003);
+    let music = lib.source.root.join("Music");
+    fs::rename(music.join("Artists"), music.join("Sorted")).unwrap();
+    let moved = lib.scan(ScanMode::Quick);
+    assert_eq!((moved.rescanned, moved.removed), (1_000, 1_000));
+    let songs = lib.songs();
+    assert!(songs
+        .iter()
+        .all(|t| t.path.starts_with(music.join("Sorted"))));
+    assert_eq!(songs.len(), 1_000);
+}
+#[test]
+fn rebuild_library_reads_new_tags_a_file_hides_behind_its_old_time_and_size() {
+    let lib = Folders::new("retagged");
+    let file = lib.song("a.wav", 1_700_000_000);
+    lib.scan(ScanMode::Walk);
+    wav(&file, "b.wav");
+    set_time(&file, 1_700_000_000);
+    lib.scan(ScanMode::Rebuild);
+    assert_eq!(lib.songs()[0].title, "b.wav");
+}

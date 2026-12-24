@@ -105,12 +105,7 @@ pub fn discover(roots: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 fn stamp(meta: &std::fs::Metadata) -> (u64, i64) {
-    let mtime = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_nanos().min(i64::MAX as u128) as i64);
-    (meta.len(), mtime)
+    (meta.len(), crate::storage::file_mtime(meta).unwrap_or(0))
 }
 
 /// The file's size and modification time now.

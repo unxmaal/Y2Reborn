@@ -9,7 +9,7 @@
 use crate::{AppModel, QueueEntryId, RepeatMode, Track, MAX_QUEUE};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
 };
 
@@ -207,10 +207,8 @@ impl AppModel {
         if self.queue.len().saturating_add(tracks.len()) > MAX_QUEUE {
             return Err("queue is full".into());
         }
-        for (offset, track) in tracks.into_iter().enumerate() {
-            let id = self.insert_queue_entry(at + offset, track)?;
-            self.queue_queued.push(id);
-        }
+        let ids = self.insert_queue_entries(at, tracks)?;
+        self.queue_queued.extend(ids.map(QueueEntryId));
         Ok(false)
     }
 
@@ -230,17 +228,28 @@ impl AppModel {
 
     /// Remove entries (never the song playing); how many went.
     pub fn remove_entries(&mut self, ids: &[QueueEntryId]) -> usize {
-        let mut indices: Vec<usize> = ids
-            .iter()
-            .filter_map(|id| self.entry_index(*id))
-            .filter(|&i| i != self.queue_position)
-            .collect();
-        indices.sort_unstable();
-        indices.dedup();
-        for &i in indices.iter().rev() {
-            self.remove_queue_entry(i);
+        let mut gone: HashSet<QueueEntryId> = ids.iter().copied().collect();
+        if let Some(current) = self.current_entry_id() {
+            gone.remove(&current);
         }
-        indices.len()
+        self.queue_queued.retain(|id| !gone.contains(id));
+        self.queue_order.retain(|id| !gone.contains(id));
+        self.drop_entries(&gone)
+    }
+
+    /// Take `gone` out of the list in one pass; how many went.
+    fn drop_entries(&mut self, gone: &HashSet<QueueEntryId>) -> usize {
+        let keep: Vec<bool> = self
+            .queue_entry_ids
+            .iter()
+            .map(|id| !gone.contains(id))
+            .collect();
+        let before = keep.iter().take(self.queue_position).filter(|k| !**k);
+        self.queue_position -= before.count();
+        let mut kept = keep.iter();
+        self.queue.retain(|_| kept.next() == Some(&true));
+        self.queue_entry_ids.retain(|id| !gone.contains(id));
+        keep.len() - self.queue_entry_ids.len()
     }
 
     /// Move an entry one place in Up Next. The first step out of your queue
@@ -257,11 +266,11 @@ impl AppModel {
         match (up, queued) {
             (true, true) if i == self.queue_position + 1 => false,
             (true, false) if i == source => {
-                self.queue_queued.push(id);
+                self.queue_queued.insert(id);
                 true
             }
             (false, true) if i + 1 == source => {
-                self.queue_queued.retain(|q| *q != id);
+                self.queue_queued.remove(&id);
                 true
             }
             (false, _) if i + 1 >= self.queue.len() => false,
@@ -272,23 +281,16 @@ impl AppModel {
 
     /// The chosen entries still to come, in their Up Next order.
     fn chosen_entries(&self, ids: &[QueueEntryId]) -> Vec<usize> {
-        let mut indices: Vec<usize> = ids
-            .iter()
-            .filter_map(|id| self.entry_index(*id))
-            .filter(|&i| i > self.queue_position)
-            .collect();
-        indices.sort_unstable();
-        indices.dedup();
-        indices
+        let ids: HashSet<&QueueEntryId> = ids.iter().collect();
+        (self.queue_position + 1..self.queue.len())
+            .filter(|&i| ids.contains(&self.queue_entry_ids[i]))
+            .collect()
     }
 
     /// The chosen entries become your queued songs, in `order`.
     fn queue_entries(&mut self, indices: &[usize], order: &[usize]) -> usize {
         for &i in indices {
-            let id = self.queue_entry_ids[i];
-            if !self.is_queued(id) {
-                self.queue_queued.push(id);
-            }
+            self.queue_queued.insert(self.queue_entry_ids[i]);
         }
         self.permute(order);
         indices.len()
@@ -301,7 +303,7 @@ impl AppModel {
         let start = self.queue_position + 1;
         let mut order: Vec<usize> = (0..start).collect();
         order.extend(&indices);
-        order.extend((start..self.queue.len()).filter(|i| !indices.contains(i)));
+        order.extend((start..self.queue.len()).filter(|i| indices.binary_search(i).is_err()));
         self.queue_entries(&indices, &order)
     }
 
@@ -313,9 +315,9 @@ impl AppModel {
         let start = self.queue_position + 1;
         let source = self.source_start();
         let mut order: Vec<usize> = (0..start).collect();
-        order.extend((start..source).filter(|i| !indices.contains(i)));
+        order.extend((start..source).filter(|i| indices.binary_search(i).is_err()));
         order.extend(&indices);
-        order.extend((source..self.queue.len()).filter(|i| !indices.contains(i)));
+        order.extend((source..self.queue.len()).filter(|i| indices.binary_search(i).is_err()));
         self.queue_entries(&indices, &order)
     }
 
@@ -340,7 +342,7 @@ impl AppModel {
                 .filter(|&i| self.is_queued(self.queue_entry_ids[i]))
                 .collect();
             let mut order: Vec<usize> = (0..start).collect();
-            order.extend(passed.filter(|i| !queued.contains(i)));
+            order.extend(passed.filter(|i| queued.binary_search(i).is_err()));
             order.push(index);
             order.extend(&queued);
             order.extend(index + 1..self.queue.len());
@@ -413,21 +415,9 @@ impl AppModel {
             self.queue_queued.clear();
             return;
         }
-        let gone: Vec<usize> = (0..self.queue.len())
-            .filter(|&i| {
-                let id = self.queue_entry_ids[i];
-                self.is_queued(id) && Some(id) != keep
-            })
-            .collect();
-        for &i in gone.iter().rev() {
-            self.queue.remove(i);
-            self.queue_entry_ids.remove(i);
-            if i < self.queue_position {
-                self.queue_position -= 1;
-            }
-        }
+        let queued = std::mem::take(&mut self.queue_queued).into_iter();
+        self.drop_entries(&queued.filter(|id| Some(*id) != keep).collect());
         self.queue_position = self.queue_position.min(self.queue.len().saturating_sub(1));
-        self.queue_queued.clear();
     }
 
     /// The next `n` entries in play order, as the decoder pre-opens them.
@@ -1135,5 +1125,87 @@ mod tests {
             next.is_empty(),
             "after the book's end the decoder plays {next:?}"
         );
+    }
+
+    /// The shortest of five runs of `work` on what `make` prepares.
+    fn best<T>(make: impl Fn() -> T, work: impl Fn(&mut T)) -> f64 {
+        (0..5)
+            .map(|_| {
+                let mut made = make();
+                let at = std::time::Instant::now();
+                work(&mut made);
+                at.elapsed().as_secs_f64()
+            })
+            .fold(f64::MAX, f64::min)
+    }
+    fn queued_to(n: i64) -> AppModel {
+        let mut m = album(n);
+        m.queue_last((10_001..=10_000 + n).map(song).collect())
+            .unwrap();
+        m
+    }
+
+    #[test]
+    fn queueing_and_clearing_many_songs_takes_time_like_their_number() {
+        type Work = fn(&mut AppModel, i64);
+        let steps: [(&str, Work); 5] = [
+            ("Add to Queue", |m, n| {
+                m.queue_last((20_001..=20_000 + n).map(song).collect())
+                    .unwrap();
+            }),
+            ("Play Next", |m, n| {
+                m.queue_next((20_001..=20_000 + n).map(song).collect())
+                    .unwrap();
+            }),
+            ("Clear Queue", |m, _| assert!(m.clear_queued())),
+            ("Previous", |m, _| {
+                m.anchor_queued();
+                m.queued_count();
+            }),
+            ("Repeat All", |m, _| assert!(m.wrap())),
+        ];
+        for (name, work) in steps {
+            let time = |n: i64| best(|| queued_to(n), |m| work(m, n));
+            let (small, large) = (time(400), time(1_600));
+            assert!(
+                large < small * 11.,
+                "{name}: 4 times the songs took {:.0} times as long",
+                large / small
+            );
+        }
+    }
+
+    #[test]
+    fn songs_queued_together_keep_their_order_and_the_place_playing() {
+        let mut m = album(3);
+        m.jump_to(1);
+        assert!(!m.queue_last(vec![song(11), song(12)]).unwrap());
+        assert!(!m.queue_next(vec![song(21), song(22)]).unwrap());
+        assert_eq!(titles(&m), ["s1", "s2", "s21", "s22", "s11", "s12", "s3"]);
+        let numbers: HashSet<_> = m.queue_entry_ids.iter().collect();
+        assert_eq!(numbers.len(), 7, "every entry has a number of its own");
+        // Songs before the one playing go: it stays the one playing.
+        let ids = [
+            m.queue_entry_ids[0],
+            m.queue_entry_ids[1],
+            m.queue_entry_ids[4],
+        ];
+        assert_eq!(m.remove_entries(&ids), 2);
+        assert_eq!(m.current().unwrap().title, "s2");
+        assert_eq!(titles(&m), ["s2", "s21", "s22", "s12", "s3"]);
+        assert!(m.clear_queued());
+        assert_eq!(titles(&m), ["s2", "s3"]);
+    }
+
+    #[test]
+    fn the_queue_of_a_session_saved_before_loads_with_its_queued_songs() {
+        let mut saved = serde_json::to_value(queued_to(2)).unwrap();
+        // As the version before wrote it: in the order they were queued.
+        saved["queue_queued"] = serde_json::json!([4, 3]);
+        let m: AppModel = serde_json::from_value(saved).unwrap();
+        assert_eq!(m.queued_count(), 2);
+        assert_eq!(titles(&m).len(), 4);
+        let written = serde_json::to_value(&m).unwrap();
+        assert_eq!(written["queue_queued"], serde_json::json!([3, 4]));
     }
 }

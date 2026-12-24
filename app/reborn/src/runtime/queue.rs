@@ -91,6 +91,7 @@ impl Runtime {
         );
         roots
     }
+    /// How many songs play, and of how many.
     pub(crate) fn play_members(
         &mut self,
         index: usize,
@@ -98,7 +99,7 @@ impl Runtime {
         shuffle: ShuffleMode,
         source: String,
         origin: Option<reborn_core::QueueOrigin>,
-    ) -> Result<(), String> {
+    ) -> Result<(usize, usize), String> {
         let online = self
             .model
             .library
@@ -167,6 +168,7 @@ impl Runtime {
             let start = selected_position - window.start;
             (window, start)
         };
+        let all = members.len();
         let chosen = &members[window];
         let queue = chosen
             .iter()
@@ -178,7 +180,9 @@ impl Runtime {
         self.model.replace_queue(queue, start)?;
         self.model.set_source(source, Some(&natural));
         self.model.queue_origin = origin;
-        self.load()
+        let playing = self.model.queue.len();
+        self.load()?;
+        Ok((playing, all))
     }
 
     /// A new song plays: the one before goes into the history.
@@ -209,15 +213,20 @@ impl Runtime {
     /// Play Next (`next`) or Add to Queue. An empty queue becomes the songs;
     /// Play Next then starts them.
     pub(crate) fn queue_songs(&mut self, members: Vec<usize>, next: bool) -> Result<(), String> {
-        let tracks = members
-            .into_iter()
-            .filter_map(|index| self.model.library.tracks.get(index).cloned())
-            .filter(|track| track.online)
-            .collect::<Vec<_>>();
-        let count = tracks.len();
-        if count == 0 {
+        let library = &self.model.library.tracks;
+        let mut members = members;
+        members.retain(|&index| library.get(index).is_some_and(|track| track.online));
+        let all = members.len();
+        if all == 0 {
             return Err("media source offline".into());
         }
+        members
+            .truncate(reborn_core::MAX_QUEUE - self.model.queue.len().min(reborn_core::MAX_QUEUE));
+        let count = members.len();
+        if count == 0 {
+            return Err("queue is full".into());
+        }
+        let tracks = members.iter().map(|&i| library[i].clone()).collect();
         let fresh = if next {
             self.model.queue_next(tracks)?
         } else {
@@ -231,6 +240,8 @@ impl Runtime {
             self.upcoming_changed();
         }
         self.ui.flash(match (next, count) {
+            (true, n) if n < all => format!("The first {n} of {all} songs play next"),
+            (false, n) if n < all => format!("The first {n} of {all} songs added to queue"),
             (true, 1) => "Plays next".to_owned(),
             (true, n) => format!("{n} songs play next"),
             (false, 1) => "Added to queue".to_owned(),

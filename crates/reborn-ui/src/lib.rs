@@ -578,6 +578,8 @@ pub struct Ui {
     /// every frame while the playing wave moves, and finding out reads every song of a library
     /// with neither.
     shelves: std::cell::Cell<ShelvesCache>,
+    /// The songs whose covers Home shows as recently added (`Ui::recent_covers`).
+    recent_covers: RefCell<Option<(LibraryStamp, Vec<usize>)>>,
     /// The playing song's library index, looked for once per song and library: Now Playing
     /// asks on every frame (its heart, a skin's `favorite`, the rows of its menu).
     playing_index: RefCell<PlayingIndex>,

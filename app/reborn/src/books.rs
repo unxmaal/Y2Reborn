@@ -10,6 +10,7 @@ use reborn_media::{Cancel, MediaFile};
 use reborn_observability::Level;
 use serde_json::json;
 use std::{
+    collections::HashMap,
     io::Read,
     path::{Path, PathBuf},
     sync::mpsc::{channel, Receiver, Sender},
@@ -168,10 +169,12 @@ impl Runtime {
             return;
         }
         if let Some(listening) = &self.model.book {
+            let queue = self.model.queue.iter().rev();
+            let queued: HashMap<&Path, &Track> = queue.map(|t| (t.path.as_path(), t)).collect();
             let parts: Vec<&Track> = listening
                 .parts
                 .iter()
-                .filter_map(|p| self.model.queue.iter().find(|t| &t.path == p))
+                .filter_map(|p| queued.get(p.as_path()).copied())
                 .collect();
             if parts.len() == listening.parts.len() {
                 let marks: Vec<_> = parts
@@ -389,6 +392,7 @@ mod tests {
                 part_size: 1234,
                 position_ms: 61_000,
                 updated: 1_792_000_000,
+                heard: 1,
                 finished: false,
                 speed: 1.25,
             },

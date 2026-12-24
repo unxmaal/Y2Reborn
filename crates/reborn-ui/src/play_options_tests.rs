@@ -171,3 +171,15 @@ fn play_all_on_an_artist_plays_the_albums_in_the_pages_order() {
         other => panic!("{other:?}"),
     }
 }
+
+#[test]
+fn only_play_and_shuffle_ask_for_the_whole_list() {
+    let tracks = crate::tests::app(Screen::Tracks).library.tracks;
+    for (key, asked) in [(PLAY_ALL, true), (SHUFFLE_ALL, true), ("track:3", false)] {
+        let mut m = crate::tests::app(Screen::Tracks);
+        match Ui::default().select_row(&mut m, &tracks, key) {
+            Effect::PlayCollection { whole, .. } => assert_eq!(whole, asked, "{key}"),
+            other => assert_eq!((other, asked), (Effect::Play(3), false)),
+        }
+    }
+}

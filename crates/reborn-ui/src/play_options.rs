@@ -167,6 +167,7 @@ impl Ui {
                 selected,
                 members,
                 shuffle,
+                whole: true,
                 source,
                 origin,
             };

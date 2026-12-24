@@ -637,6 +637,9 @@ pub struct Progress {
     pub position_ms: u64,
     /// Unix seconds of the last listening.
     pub updated: i64,
+    /// Counts up with every place saved: the order books were heard in, whatever the clock said.
+    #[serde(default)]
+    pub heard: u64,
     #[serde(default)]
     pub finished: bool,
     #[serde(default = "normal_speed")]
@@ -660,6 +663,9 @@ pub fn rewind_ms(paused_seconds: i64) -> u64 {
 }
 
 impl Shelf {
+    fn next_heard(&self) -> u64 {
+        self.books.values().map(|p| p.heard).max().unwrap_or(0) + 1
+    }
     /// This book's progress and the key it is stored under: its own key, or
     /// a record whose part is one of the book's files (by name and size).
     pub fn find<'a>(&'a self, book: &Book, tracks: &[Track]) -> Option<(&'a str, &'a Progress)> {
@@ -695,7 +701,8 @@ impl Shelf {
         let started = part > 0 || position_ms >= 10_000;
         // Saving a place that did not move (a pause, a shutdown) keeps the
         // time it was last listened at: the rewind and the order follow it.
-        let kept_time = old
+        let heard = self.next_heard();
+        let kept = old
             .as_ref()
             .and_then(|k| self.books.get(k))
             .filter(|p| {
@@ -705,7 +712,7 @@ impl Shelf {
                     && p.position_ms == position_ms
                     && (p.speed - speed).abs() < 0.001
             })
-            .map(|p| p.updated);
+            .map(|p| (p.updated, p.heard));
         let finished = old
             .as_ref()
             .and_then(|k| self.books.get(k))
@@ -731,7 +738,8 @@ impl Shelf {
                 part_name: t.filename.clone(),
                 part_size: t.size,
                 position_ms,
-                updated: kept_time.unwrap_or(now),
+                updated: kept.map_or(now, |(updated, _)| updated),
+                heard: kept.map_or(heard, |(_, heard)| heard),
                 finished,
                 speed,
             },
@@ -740,6 +748,7 @@ impl Shelf {
     /// Mark `book` finished (or not): finished books start over.
     pub fn set_finished(&mut self, book: &Book, tracks: &[Track], finished: bool, now: i64) {
         let speed = self.find(book, tracks).map_or(1.0, |(_, p)| p.speed);
+        let heard = self.next_heard();
         self.forget(book, tracks);
         if finished {
             let t = &tracks[book.parts[0]];
@@ -751,6 +760,7 @@ impl Shelf {
                     part_size: t.size,
                     position_ms: 0,
                     updated: now,
+                    heard,
                     finished: true,
                     speed,
                 },
@@ -1285,5 +1295,40 @@ mod tests {
         assert_eq!(part_of("Book 10"), Some(10_000));
         assert_eq!(part_of("1,5"), Some(1500));
         assert_eq!(part_of("x"), None);
+    }
+
+    #[test]
+    fn a_book_resumes_near_its_place_whatever_the_clock_says() {
+        let mut tracks = vec![file("/m/Audiobooks/B/1.mp3")];
+        tracks[0].duration_ms = 3_600_000;
+        let book = books(&tracks).remove(0);
+        let mut shelf = Shelf::default();
+        shelf.record(&book, &tracks, 0, 600_000, 1.0, 1_800_000_000);
+        // 1970, 2000, a little back, 2106.
+        for now in [0, 946_684_800, 1_790_000_000, 4_300_000_000] {
+            let (part, at) = shelf.resume(&book, &tracks, now);
+            assert!(part == 0 && (570_000..=600_000).contains(&at), "at {at}");
+        }
+    }
+
+    #[test]
+    fn a_shelf_saved_before_loads_and_its_books_stand_below_one_heard_now() {
+        let tracks = [file("/m/Audiobooks/A/1.mp3"), file("/m/Audiobooks/B/1.mp3")];
+        let list = books(&tracks);
+        let key = serde_json::to_string(&list[0].key).unwrap();
+        let saved = format!(
+            r#"{{"books":{{{key}:{{"part_path":"/m/Audiobooks/A/1.mp3","part_name":"1.mp3",
+                "part_size":0,"position_ms":20000,
+                "updated":1800000000,"finished":false,"speed":1.5}}}}}}"#
+        );
+        let mut shelf: Shelf = serde_json::from_str(&saved).unwrap();
+        let old = shelf.books[&list[0].key].clone();
+        assert_eq!((old.position_ms, old.speed, old.heard), (20_000, 1.5, 0));
+        shelf.record(&list[1], &tracks, 0, 20_000, 1.0, 5);
+        assert!(shelf.books[&list[1].key].heard > old.heard);
+        // Saved again unmoved: its place among the books stays.
+        let heard = shelf.books[&list[1].key].heard;
+        shelf.record(&list[1], &tracks, 0, 20_000, 1.0, 9);
+        assert_eq!(shelf.books[&list[1].key].heard, heard);
     }
 }

@@ -104,6 +104,7 @@ impl Ui {
     pub fn invalidate_catalog(&self) {
         self.catalog.borrow_mut().clear();
         self.shelves.set(None);
+        *self.recent_covers.borrow_mut() = None;
         *self.playing_index.borrow_mut() = None;
     }
     /// The catalog for this screen, with the playlists the search looks
@@ -197,12 +198,14 @@ impl Ui {
         )
     }
     pub(crate) fn row_at(&self, m: &AppModel, tracks: &[Track], index: usize) -> Option<Item> {
-        let mut item = self.row_at_plain(m, tracks, index)?;
-        // Select Songs: chosen rows carry a check (skins draw it as one).
+        Some(self.marked(m, self.row_at_plain(m, tracks, index)?))
+    }
+    /// Select Songs: chosen rows carry a check (skins draw it as one).
+    fn marked(&self, m: &AppModel, mut item: Item) -> Item {
         if let Some(on) = self.selection_mark(m, &item.key) {
             item.kind = RowKind::Check(on);
         }
-        Some(item)
+        item
     }
     pub(crate) fn row_at_plain(
         &self,
@@ -231,7 +234,13 @@ impl Ui {
         offset: usize,
         count: usize,
     ) -> Vec<Item> {
-        if Self::is_catalog(m.screen) || m.screen == Screen::Queue {
+        if m.screen == Screen::Queue {
+            let layout = self.up_next(m, tracks);
+            (offset..offset + count)
+                .filter_map(|i| self.up_next_item(m, tracks, &layout, i))
+                .map(|item| self.marked(m, item))
+                .collect()
+        } else if Self::is_catalog(m.screen) {
             (offset..offset + count)
                 .filter_map(|i| self.row_at(m, tracks, i))
                 .collect()

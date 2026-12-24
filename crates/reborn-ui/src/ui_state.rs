@@ -657,6 +657,22 @@ impl Ui {
         shelves
     }
 
+    /// The first covers of the Recently Added list, looked for once per library as `home_shelves`.
+    pub(crate) fn recent_covers(&self, tracks: &[Track]) -> Vec<usize> {
+        let stamp = crate::library_stamp(tracks);
+        let mut kept = self.recent_covers.borrow_mut();
+        if let Some((_, covers)) = kept.as_ref().filter(|(seen, _)| *seen == stamp) {
+            return covers.clone();
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut covers = reborn_core::play_stats::recently_added(tracks);
+        covers
+            .retain(|&i| tracks[i].artwork && seen.insert(crate::components::art_key(&tracks[i])));
+        covers.truncate(4);
+        *kept = Some((stamp, covers.clone()));
+        covers
+    }
+
     /// The accent of every control and state (UI v4): a skin's fixed accent,
     /// otherwise the one theme accent. It never follows the cover, so lists,
     /// Settings and sheets look the same with every song.

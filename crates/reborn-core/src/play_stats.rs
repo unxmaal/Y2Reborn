@@ -8,12 +8,12 @@
 //! path, so a rescan or a rebuilt library keeps it. Pure logic: the player loads and saves it.
 use crate::{scrobble::MIN_TRACK_MS, Track};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 /// How many songs each of the three lists shows.
 pub const LIST_LEN: usize = 100;
-/// Songs remembered at most; the longest unplayed go first.
+/// Songs remembered at most; the least played go first, never the last `LIST_LEN` played.
 const KEEP: usize = 5_000;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,7 +21,13 @@ struct Stat {
     plays: u32,
     /// `PlayStats::seq` when it last counted.
     last: u64,
+    /// The file's size, by which a moved song is found again; 0: not known yet.
+    #[serde(default)]
+    size: u64,
 }
+
+/// The lost records and the library's songs with one file name and size.
+type Pair<'a> = (Vec<&'a str>, Vec<&'a str>);
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PlayStats {
@@ -31,6 +37,9 @@ pub struct PlayStats {
     /// Changes with every counted play (the lists are built again).
     #[serde(skip)]
     generation: u64,
+    /// Songs with a record that left the library while the player ran.
+    #[serde(skip)]
+    lost: HashSet<String>,
 }
 
 /// Whether a play of `track` can count: a song long enough, not a station, book or film.
@@ -69,12 +78,81 @@ impl PlayStats {
             .or_default();
         stat.plays = stat.plays.saturating_add(1);
         stat.last = self.seq;
+        if track.size > 0 {
+            stat.size = track.size;
+        }
         if self.songs.len() > KEEP {
             let mut lasts: Vec<u64> = self.songs.values().map(|s| s.last).collect();
             lasts.sort_unstable();
-            let cut = lasts[self.songs.len() - KEEP];
-            self.songs.retain(|_, s| s.last >= cut);
+            let recent = lasts[lasts.len() - LIST_LEN];
+            let mut old: Vec<_> = self.songs.iter().filter(|(_, s)| s.last < recent).collect();
+            old.sort_unstable_by_key(|(_, s)| (s.plays, s.last));
+            let gone = old.into_iter().take(lasts.len() - KEEP);
+            let gone: Vec<String> = gone.map(|(path, _)| path.clone()).collect();
+            for path in gone {
+                self.songs.remove(&path);
+            }
         }
+    }
+    /// Moved songs keep their record. Gone is only a song the library had (`was`) and dropped (`tracks`).
+    pub fn follow(&mut self, tracks: &[Track], was: &[Track]) -> bool {
+        let mut changed = false;
+        let mut gone: HashSet<&str> = self.songs.keys().map(String::as_str).collect();
+        let mut sizes = vec![];
+        for t in tracks {
+            let Some(path) = t.path.to_str().filter(|p| gone.remove(p)) else {
+                continue;
+            };
+            if t.size > 0 && self.songs[path].size != t.size {
+                sizes.push((path, t.size));
+            }
+        }
+        self.lost.retain(|path| gone.contains(path.as_str()));
+        if !gone.is_empty() {
+            let had = was.iter().filter_map(|t| t.path.to_str());
+            self.lost
+                .extend(had.filter(|p| gone.contains(p)).map(str::to_owned));
+        }
+        // Only a name and size that one lost record and one unplayed song have is the same song.
+        let mut pairs: HashMap<(&str, u64), Pair> = HashMap::new();
+        for path in self.lost.iter().map(String::as_str) {
+            let name = Path::new(path).file_name().and_then(|n| n.to_str());
+            if let Some(name) = name.filter(|_| self.songs[path].size > 0) {
+                let key = (name, self.songs[path].size);
+                pairs.entry(key).or_default().0.push(path);
+            }
+        }
+        for t in tracks {
+            if pairs.is_empty() {
+                break;
+            }
+            if let Some((_, found)) = pairs.get_mut(&(t.filename.as_str(), t.size)) {
+                found.extend(t.path.to_str());
+            }
+        }
+        let moved: Vec<(String, String)> = pairs
+            .into_values()
+            .filter_map(|(lost, found)| match (&lost[..], &found[..]) {
+                ([from], [to]) if !self.songs.contains_key(*to) => {
+                    Some(((*from).to_owned(), (*to).to_owned()))
+                }
+                _ => None,
+            })
+            .collect();
+        for (path, size) in sizes {
+            if let Some(stat) = self.songs.get_mut(path) {
+                stat.size = size;
+                changed = true;
+            }
+        }
+        for (from, to) in moved {
+            if let Some(stat) = self.songs.remove(&from) {
+                self.songs.insert(to, stat);
+                self.generation = self.generation.wrapping_add(1);
+                changed = true;
+            }
+        }
+        changed
     }
     /// How often `track` was played.
     pub fn plays(&self, track: &Track) -> u32 {
@@ -106,13 +184,17 @@ impl PlayStats {
     }
 }
 
-/// The songs that arrived last, newest file first (the library's own order among equals).
+/// The songs that arrived last: by the scan that first met them, then the newest file first.
 pub fn recently_added(tracks: &[Track]) -> Vec<usize> {
     let mut found: Vec<usize> = (0..tracks.len())
         .filter(|&i| tracks[i].is_music())
         .collect();
-    found.sort_by(|&a, &b| tracks[b].mtime.cmp(&tracks[a].mtime).then(b.cmp(&a)));
-    found.truncate(LIST_LEN);
+    let newest = |&i: &usize| std::cmp::Reverse((tracks[i].added, tracks[i].mtime, i));
+    if found.len() > LIST_LEN {
+        found.select_nth_unstable_by_key(LIST_LEN, newest);
+        found.truncate(LIST_LEN);
+    }
+    found.sort_unstable_by_key(newest);
     found
 }
 
