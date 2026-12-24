@@ -304,7 +304,11 @@ pub(crate) fn run() -> Result<(), String> {
         headphones: None,
         click_spec: None,
         jack_pending: None,
-        lost_peer: None,
+        lost_peer: LostPeer::at_start(
+            model.last_headphones.take(),
+            !headless && bluetooth::enabled(),
+            Instant::now(),
+        ),
         bluetooth_off_by_user: false,
         playback_hints: reborn_platform::workload::Hints::default(),
         interaction_hints: reborn_platform::workload::Hints::default(),
@@ -2864,6 +2868,57 @@ mod tests {
             (PlaybackState::Paused, false, 0),
             "playback, on the speaker, and the frames it played"
         );
+    }
+
+    /// Play right after a start whose last output was these headphones, before Bluetooth is up.
+    fn play_at_start(name: &str, headphones: Option<bool>) -> Player {
+        let mut p = Player::new(name, &[5], 0, RepeatMode::Off, false);
+        p.until(1, 100);
+        p.rt.pause();
+        p.rt.release_hold_with(true);
+        p.rt.model.settings.speaker = true;
+        p.rt.headphones = headphones;
+        p.rt.lost_peer = LostPeer::at_start(Some("AA:BB".into()), true, Instant::now());
+        p
+    }
+
+    #[test]
+    fn play_at_start_waits_for_the_last_headphones_not_the_speaker() {
+        let mut p = play_at_start("start-bt", Some(false));
+        let written = p.written();
+        p.rt.effect(Effect::TogglePlayback).unwrap();
+        p.run(Duration::from_millis(300));
+        assert_eq!(
+            (p.rt.model.playback, p.written() - written),
+            (PlaybackState::Paused, 0),
+            "playback, and the frames the speaker played"
+        );
+        assert!(p.rt.lost_peer.as_ref().is_some_and(|l| l.play.is_some()));
+    }
+
+    #[test]
+    fn a_start_notes_once_when_bluetooth_is_up_or_has_failed() {
+        for (available, service) in [(true, "ready"), (false, "failed")] {
+            let mut p = play_at_start("start-radio", Some(false));
+            let radio = |p: &Player| p.rt.lost_peer.as_ref().unwrap().radio;
+            p.rt.bt_state.available = false;
+            p.rt.bt_state.service = "starting".into();
+            p.rt.lost_peer_tick();
+            assert!(radio(&p).is_none(), "still starting");
+            p.rt.bt_state.available = available;
+            p.rt.bt_state.service = service.into();
+            p.rt.lost_peer_tick();
+            let first = radio(&p);
+            assert!(first.is_some(), "{service}");
+            p.rt.lost_peer_tick();
+            assert_eq!(radio(&p), first, "{service}");
+        }
+    }
+
+    #[test]
+    fn play_at_start_with_wired_headphones_in_does_not_wait() {
+        let p = play_at_start("start-wired", Some(true));
+        assert!(!p.rt.awaits_lost_peer());
     }
 
     #[test]

@@ -78,6 +78,8 @@ const BT_VOLUME_ECHO: Duration = Duration::from_secs(1);
 const LOST_PEER_WINDOW: Duration = Duration::from_secs(120);
 /// How long one Play waits for them to come back.
 const LOST_PEER_PLAY_WAIT: Duration = Duration::from_secs(20);
+/// How long after a start Bluetooth may still be coming up; the wait above counts from then.
+const LOST_PEER_RADIO_WAIT: Duration = Duration::from_secs(45);
 
 /// Bluetooth headphones that report their own volume (AVRCP absolute
 /// volume) follow the player's volume, and Reborn's software level stays

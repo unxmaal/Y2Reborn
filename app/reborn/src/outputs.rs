@@ -293,6 +293,8 @@ pub(crate) struct LostPeer {
     pub(crate) since: Instant,
     /// A Play is waiting for them since then.
     pub(crate) play: Option<Instant>,
+    /// Bluetooth is up since then; none while it still starts.
+    pub(crate) radio: Option<Instant>,
 }
 
 impl LostPeer {
@@ -301,6 +303,7 @@ impl LostPeer {
             address,
             since,
             play: None,
+            radio: Some(since),
         }
     }
     /// What a loss of the selected output leaves to wait for: nothing when it was not Bluetooth, and
@@ -317,6 +320,13 @@ impl LostPeer {
             }
             _ => None,
         }
+    }
+    /// The headphones the last session played on, while Bluetooth is still starting.
+    pub(crate) fn at_start(last: Option<String>, bluetooth_on: bool, now: Instant) -> Option<Self> {
+        last.filter(|_| bluetooth_on).map(|address| Self {
+            radio: None,
+            ..Self::new(address, now)
+        })
     }
     pub(crate) fn is(&self, output: &AudioOutput) -> bool {
         matches!(output, AudioOutput::Bluetooth(a) if a.eq_ignore_ascii_case(&self.address))
@@ -335,8 +345,11 @@ impl LostPeer {
             && (self.play.is_some() || !self.expired(now))
     }
     pub(crate) fn gave_up(&self, now: Instant) -> bool {
-        self.play
-            .is_some_and(|at| now.saturating_duration_since(at) >= LOST_PEER_PLAY_WAIT)
+        let past = |from: Instant, wait| now.saturating_duration_since(from) >= wait;
+        self.play.is_some_and(|play| match self.radio {
+            Some(up) => past(play.max(up), LOST_PEER_PLAY_WAIT),
+            None => past(self.since, LOST_PEER_RADIO_WAIT) && past(play, LOST_PEER_PLAY_WAIT),
+        })
     }
     pub(crate) fn expired(&self, now: Instant) -> bool {
         self.play.is_none() && now.saturating_duration_since(self.since) >= LOST_PEER_WINDOW
