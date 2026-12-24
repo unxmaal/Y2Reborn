@@ -236,26 +236,48 @@ fn stopping_ends_a_running_upload() {
     );
 }
 
+/// A folder on a small FAT card, which CI mounts and names in `REBORN_TEST_CARD`; one test at a time.
+fn small_card(test: &str) -> Option<(std::sync::MutexGuard<'static, ()>, PathBuf)> {
+    static CARD: Mutex<()> = Mutex::new(());
+    let Some(card) = std::env::var_os("REBORN_TEST_CARD").map(PathBuf::from) else {
+        eprintln!("{test}: not run, REBORN_TEST_CARD names no card");
+        return None;
+    };
+    let alone = CARD.lock().unwrap_or_else(|e| e.into_inner());
+    let root = card.join(test);
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+    assert!(files::space(&root).1 < 100 << 20, "a card of about 64 MB");
+    Some((alone, root))
+}
+
 #[test]
 fn a_case_only_rename_is_not_a_taken_name() {
-    // The Mac's read-only mount stands in for a card that ignores case.
-    let root = PathBuf::from("/w");
-    if !root.join("cargo.toml").exists() {
-        return; // no such mount here
-    }
-    let (_share, client) = at(root, window);
+    let Some((_alone, root)) = small_card("rename") else {
+        return;
+    };
+    fs::write(root.join("Song.mp3"), b"song").unwrap();
+    assert!(root.join("song.MP3").exists(), "the card ignores case");
+    let (_share, client) = at(root.clone(), window);
     let (status, _, body) = client.call(
         "POST",
-        "/api/rename?root=internal&path=/Cargo.toml&to=cargo.toml",
+        "/api/rename?root=internal&path=/Song.mp3&to=song.mp3",
         b"",
     );
-    assert_ne!(status, 409, "{}", String::from_utf8_lossy(&body));
+    let names: Vec<_> = fs::read_dir(&root)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+    assert_eq!(names, ["song.mp3"]);
 }
 
 #[test]
 fn a_card_that_fills_up_is_told_at_once() {
-    let root = PathBuf::from(format!("/dev/shm/share-full-{}", std::process::id()));
-    fs::create_dir_all(&root).unwrap();
+    let Some((_alone, root)) = small_card("full") else {
+        return;
+    };
     let (_share, client) = at(root.clone(), window);
     let size = 40 << 20;
     let mut upload = put(&client, "a.flac", size, &[1; 1000]);
@@ -264,9 +286,13 @@ fn a_card_that_fills_up_is_told_at_once() {
     let began = Instant::now();
     let got = answer(upload);
     let waited = began.elapsed().as_secs();
-    let part = root.join(".a.flac.part").exists();
+    let names: Vec<_> = fs::read_dir(&root)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
     fs::remove_dir_all(root).unwrap();
-    assert!(got.contains("507") && !part, "{got}, part left: {part}");
+    assert!(got.contains("507"), "{got}");
+    assert_eq!(names, ["other"], "nothing of the song is left");
     assert!(waited < 5, "{got} only after {waited} s");
 }
 
