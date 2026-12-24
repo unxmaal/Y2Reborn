@@ -23,7 +23,7 @@ Internal Storage and the SD card.
 | Who may connect | Anyone on the same network who knows the six-digit code shown on the player's screen; five wrong codes lock for 30 s; a new code every time sharing starts | The traffic is not encrypted, so sharing is off unless the listener opens the page, and never runs unattended |
 | What is shared | The two music roots only (`/media/internal/music`, `/media/sd`); paths are resolved inside them, links are not followed, names starting with a dot are hidden | The same view a computer gets over USB |
 | SD card writes | Inside the platform's write window (`media write --holder reborn`), renewed while an upload runs, released after | The card stays read-only between writes (Beta 8.27) |
-| Uploads | One request per file (`PUT`), written to `.name.part` and renamed when complete; never over an existing file unless the page asked to replace it | A broken transfer leaves no half song in the library |
+| Uploads | One request per file (`PUT`), written to a hidden name of its own and renamed when complete; never over an existing file unless the page asked to replace it; a file over 16 MB is asked about first (`POST /api/check`) | A broken transfer leaves no half song in the library |
 | Sleep | The player stays awake while the page is open | Wi-Fi is off in sleep |
 | Settings place | Library ("Where is my music…"), a sub-page of `Screen::Library` with the filter `share` | Settings map rule: no new `Screen` value |
 | Without Wi-Fi | The page says so and leads to Wi-Fi | — |
