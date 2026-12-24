@@ -183,7 +183,10 @@ impl Index {
         let first = &tracks[at];
         // A `CD1` folder in common says as little as none.
         let folders = parts.iter().rev().take(most).skip(1);
-        if folders.into_iter().any(|f| !reborn_core::books::subdivision(f)) {
+        if folders
+            .into_iter()
+            .any(|f| !reborn_core::books::subdivision(f))
+        {
             let same = |&i: &usize| {
                 let t = &tracks[i];
                 (&t.title, &t.artist, t.duration_ms)
@@ -402,7 +405,11 @@ mod tests {
         };
         let tracks = vec![
             named("/m/Abba/Greatest Hits/01.mp3", "ABBA", "SOS"),
-            named("/m/Queen/Greatest Hits/01.mp3", "Queen", "Bohemian Rhapsody"),
+            named(
+                "/m/Queen/Greatest Hits/01.mp3",
+                "Queen",
+                "Bohemian Rhapsody",
+            ),
             named("/m/Else/Intro.mp3", "Else", "Intro"),
         ];
         let index = {
@@ -412,12 +419,18 @@ mod tests {
         };
         let r = |loc: &str, info| index.lookup(&tracks, Path::new("/m/Playlists"), loc, info);
         let moved = r"C:\Old\Greatest Hits\01.mp3";
-        assert_eq!(r(moved, Some("#EXTINF:1,Queen - Bohemian Rhapsody")), Some(1));
+        assert_eq!(
+            r(moved, Some("#EXTINF:1,Queen - Bohemian Rhapsody")),
+            Some(1)
+        );
         assert_eq!(r(moved, Some("#EXTINF:1,Blur - Beetlebum")), None);
         assert_eq!(r(moved, None), None, "two songs fit");
         // Only the file name fits: the words must too.
         assert_eq!(r("../Gone/Intro.mp3", Some("#EXTINF:1,Gone - Intro")), None);
-        assert_eq!(r("../Moved/Intro.mp3", Some("#EXTINF:1,Else - Intro")), Some(2));
+        assert_eq!(
+            r("../Moved/Intro.mp3", Some("#EXTINF:1,Else - Intro")),
+            Some(2)
+        );
         assert_eq!(r("../Moved/Intro.mp3", None), Some(2));
     }
 
