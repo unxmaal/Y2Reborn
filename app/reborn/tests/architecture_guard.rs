@@ -265,17 +265,13 @@ const HARDWARE_NAMES: [&str; 15] = [
 /// The one Rust file that may name the hardware freely.
 const DEVICE: &str = "crates/reborn-platform/src/device.rs";
 /// Names still outside `DEVICE`: (file, name, how often). Only ever lower or remove a line.
-const HARDWARE_LEFT: [(&str, &str, usize); 22] = [
+const HARDWARE_LEFT: [(&str, &str, usize); 15] = [
     ("crates/reborn-audio/native/audio.c", "hp output level", 3),
     ("crates/reborn-audio/native/audio.c", "pcm nonoversample", 1),
     ("crates/reborn-audio/native/audio.c", "y2audio", 7),
     ("crates/reborn-graphics/native/graphics.c", "mediatek", 1),
     ("crates/reborn-platform/src/client.rs", "11230000", 1),
     ("crates/reborn-platform/src/client.rs", "11240000", 1),
-    ("crates/reborn-platform/src/fm.rs", "18070000", 1),
-    ("crates/reborn-platform/src/fm.rs", "mediatek", 1),
-    ("crates/reborn-platform/src/fm.rs", "mt6", 3),
-    ("crates/reborn-platform/src/fm.rs", "y2 fm", 1),
     (
         "crates/reborn-platform/src/haptics.rs",
         "regulator-haptic",
@@ -285,9 +281,6 @@ const HARDWARE_LEFT: [(&str, &str, usize); 22] = [
     ("crates/reborn-platform/src/input.rs", "mt6", 1),
     ("crates/reborn-platform/src/input.rs", "mtk", 1),
     ("crates/reborn-platform/src/input.rs", "y2 navigation", 1),
-    ("crates/reborn-platform/src/jack.rs", "-0030", 1),
-    ("crates/reborn-platform/src/jack.rs", "y2_hp", 1),
-    ("crates/reborn-platform/src/jack.rs", "y2audio", 1),
     ("crates/reborn-platform/src/power.rs", "-0030", 1),
     ("crates/reborn-platform/src/power.rs", "y2_hp", 1),
     ("crates/reborn-platform/src/storage.rs", "11240000", 2),
@@ -320,17 +313,17 @@ fn literals(code: &str) -> Vec<String> {
             let stop = end(&close, 2 + hashes);
             out.push(here[2 + hashes..stop].to_owned());
             stop
-        } else if here.starts_with('"') {
+        } else if let Some(text) = here.strip_prefix('"') {
             let mut escaped = false;
-            let stop = here[1..]
+            let stop = text
                 .find(|c| {
                     let closes = c == '"' && !escaped;
                     escaped = c == '\\' && !escaped;
                     closes
                 })
-                .map_or(here.len(), |n| n + 2);
-            out.push(here[1..stop].to_owned());
-            stop
+                .unwrap_or(text.len());
+            out.push(text[..stop].to_owned());
+            (stop + 2).min(here.len())
         } else {
             1
         };
@@ -366,17 +359,18 @@ fn hardware_names(text: &str) -> Vec<String> {
     found
 }
 
-/// Code before the file's inline test module.
-fn production(code: &str) -> &str {
-    let mut from = 0;
-    while let Some(at) = code[from..].find("\n#[cfg(test)]\nmod ") {
-        let module = &code[from + at + 14..];
-        if module.lines().next().is_some_and(|l| l.ends_with('{')) {
-            return &code[..from + at];
-        }
-        from += at + 14;
+/// The code without its inline test modules (each ends at the first `}` that starts a line).
+fn production(code: &str) -> String {
+    let mut kept = String::new();
+    let mut rest = code;
+    while let Some(at) = rest.find("\n#[cfg(test)]\nmod ") {
+        let (before, module) = rest.split_at(at);
+        kept.push_str(before);
+        let head = module.lines().nth(2).unwrap_or("");
+        let end = if head.ends_with('{') { "\n}" } else { ";" };
+        rest = module.find(end).map_or("", |n| &module[n + end.len()..]);
     }
-    code
+    kept + rest
 }
 
 #[test]
@@ -396,7 +390,7 @@ fn hardware_is_named_in_the_device_description_only() {
             continue;
         }
         let text = fs::read_to_string(&file).unwrap();
-        for hardware in literals(production(&text))
+        for hardware in literals(&production(&text))
             .iter()
             .flat_map(|l| hardware_names(l))
         {
@@ -439,4 +433,6 @@ fn the_hardware_check_reads_strings_and_not_comments() {
         .flat_map(|l| hardware_names(l))
         .collect();
     assert_eq!(found, ["mt6", "y2_hp", "11240000", "-0030"]);
+    let code = "a\n#[cfg(test)]\nmod x;\nb\n#[cfg(test)]\nmod t {\n    c\n}\nd";
+    assert_eq!(production(code), "a\nb\nd");
 }

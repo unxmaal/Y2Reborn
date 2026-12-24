@@ -3,15 +3,13 @@
 //! the card's jack input, "Y2Audio Headphone" (SW_HEADPHONE_INSERT). A plug
 //! turns a playing speaker off in the kernel already; Reborn follows with the
 //! headphone route, and pauses on an unplug as the stock player does.
+use crate::device::DEVICE;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 
-const DEVICE_NAME: &str = "Y2Audio Headphone";
-/// The kernel's poll state, `<bus>-0030/y2_hp/jack` ("state=-1" until it has
-/// read the detector once). The DAC sits on bus 0 or 1, by probe order.
 const DEVICES: &str = "/sys/bus/i2c/devices";
 const EV_SW: u16 = 0x05;
 const SW_HEADPHONE_INSERT: u16 = 0x02;
@@ -30,18 +28,22 @@ fn device() -> Option<PathBuf> {
         .filter(|e| e.file_name().to_string_lossy().starts_with("event"))
         .find(|e| {
             fs::read_to_string(e.path().join("device/name"))
-                .is_ok_and(|name| name.trim() == DEVICE_NAME)
+                .is_ok_and(|name| name.trim() == DEVICE.jack.input)
         })
         .map(|e| PathBuf::from("/dev/input").join(e.file_name()))
 }
 
-/// The DAC's jack state file on whichever bus it probed.
+/// The detector's state file on whichever bus it probed ("state=-1" until the kernel has read it).
 fn state_path(devices: &Path) -> Option<PathBuf> {
     let mut found = fs::read_dir(devices)
         .ok()?
         .filter_map(Result::ok)
-        .filter(|e| e.file_name().to_str().is_some_and(|n| n.ends_with("-0030")))
-        .map(|e| e.path().join("y2_hp/jack"))
+        .filter(|e| {
+            e.file_name()
+                .to_str()
+                .is_some_and(|n| n.ends_with(DEVICE.jack.detector))
+        })
+        .map(|e| e.path().join(DEVICE.jack.state))
         .filter(|p| p.is_file())
         .collect::<Vec<_>>();
     found.sort();
@@ -116,6 +118,11 @@ mod tests {
         // SAFETY: the bytes of a fully initialized repr(C) struct.
         unsafe { std::slice::from_raw_parts((&e as *const libc::input_event).cast::<u8>(), size) }
             .to_vec()
+    }
+
+    #[test]
+    fn the_y2s_jack_input_has_its_kernels_name() {
+        assert_eq!(DEVICE.jack.input, "Y2Audio Headphone");
     }
 
     #[test]

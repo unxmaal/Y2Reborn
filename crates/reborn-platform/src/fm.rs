@@ -8,6 +8,7 @@
 //! headphones or Bluetooth, volume, pause). The wired headphone cable is the
 //! aerial. Stations are found by the tuner's own quality decision (soft-mute
 //! tune); there is no RDS yet.
+use crate::device::DEVICE;
 use reborn_core::RadioStation;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -25,7 +26,6 @@ pub const KHZ_MAX: u32 = 108_000;
 /// Scan raster (kHz). 100 kHz is the European/US grid of the stock Y2.
 pub const SCAN_STEP: u32 = 100;
 const ARECORD: &str = "/usr/bin/arecord";
-const CAPTURE_NAME: &str = "Y2 FM Capture";
 /// The tuner stays on this long after a stream ends, so moving to the next
 /// station does not power-cycle it.
 const POWER_GRACE: Duration = Duration::from_secs(3);
@@ -49,8 +49,8 @@ pub struct Paths {
 impl Default for Paths {
     fn default() -> Self {
         Self {
-            sysfs: "/sys/devices/platform/18070000.connectivity/fm".into(),
-            firmware: "/lib/firmware/mediatek/mt6582".into(),
+            sysfs: DEVICE.fm.tuner.into(),
+            firmware: DEVICE.fm.firmware.into(),
             pcm: "/proc/asound/pcm".into(),
             arecord: ARECORD.into(),
         }
@@ -135,9 +135,10 @@ impl Paths {
         if !self.sysfs.join("power").exists() {
             return Availability::NoTuner;
         }
-        let present = ["mt6627_fm_v1_patch.bin", "mt6627_fm_v1_coeff.bin"]
-            .iter()
-            .all(|n| fs::metadata(self.firmware.join(n)).is_ok_and(|m| m.is_file() && m.len() > 0));
+        let present =
+            DEVICE.fm.firmware_files.iter().all(|n| {
+                fs::metadata(self.firmware.join(n)).is_ok_and(|m| m.is_file() && m.len() > 0)
+            });
         if present {
             Availability::Ready
         } else {
@@ -209,7 +210,7 @@ impl Paths {
         let text = fs::read_to_string(&self.pcm).ok()?;
         text.lines().find_map(|line| {
             let (id, rest) = line.split_once(':')?;
-            if !rest.contains(CAPTURE_NAME) || !rest.contains("capture") {
+            if !rest.contains(DEVICE.fm.capture) || !rest.contains("capture") {
                 return None;
             }
             let (card, device) = id.trim().split_once('-')?;
@@ -377,6 +378,14 @@ mod tests {
         fs::create_dir_all(&p.sysfs).unwrap();
         fs::create_dir_all(&p.firmware).unwrap();
         p
+    }
+
+    #[test]
+    fn the_y2s_tuner_is_where_its_kernel_puts_it() {
+        let p = Paths::default();
+        let sysfs = "/sys/devices/platform/18070000.connectivity/fm";
+        assert_eq!(p.sysfs, Path::new(sysfs));
+        assert_eq!(p.firmware, Path::new("/lib/firmware/mediatek/mt6582"));
     }
 
     #[test]

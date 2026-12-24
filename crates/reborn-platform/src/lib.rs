@@ -4,6 +4,7 @@ pub mod bluetooth;
 pub mod client;
 pub mod codecs;
 pub mod contract;
+mod device;
 pub mod fm;
 pub mod geo;
 pub mod haptics;
