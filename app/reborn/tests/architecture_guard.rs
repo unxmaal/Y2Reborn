@@ -21,7 +21,7 @@ const PLATFORM_LITERALS: [&str; 9] = [
 ];
 
 /// Justified exceptions outside the platform crate: (file, literal, reason).
-const ALLOWED: [(&str, &str, &str); 11] = [
+const ALLOWED: [(&str, &str, &str); 13] = [
     (
         "app/reborn/src/playback/gauntlet_tests.rs",
         "\"/proc/",
@@ -51,6 +51,16 @@ const ALLOWED: [(&str, &str, &str); 11] = [
         "crates/reborn-library/src/lib.rs",
         "\"/proc/",
         "standard mountinfo identity and pinned directory handles for scanning",
+    ),
+    (
+        "crates/reborn-media/src/confine.rs",
+        "\"/proc/",
+        "a tag helper's own descriptors, closed before it reads a file",
+    ),
+    (
+        "crates/reborn-library/src/tag_helper.rs",
+        "\"/proc/",
+        "this program's own file, to start it as a helper, and its pinned directory handle",
     ),
     (
         "crates/reborn-library/src/lib.rs",

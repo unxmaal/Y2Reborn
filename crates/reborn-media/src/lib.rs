@@ -1,6 +1,8 @@
+mod confine;
 mod loader;
 mod native;
 mod video;
+pub use confine::confine;
 pub use native::{
     convert_pcm, crossfade_pcm, damaged_external_artwork, decode_image, embedded_lyrics,
     external_artwork, folder_artwork, folder_artwork_candidates, initialize_logging, logo_image,

@@ -256,11 +256,10 @@ fn api() -> Result<&'static MediaApi, String> {
         let api = MediaApi::load()?;
         // SAFETY: OnceLock serializes this process-wide allocation limit before worker access.
         unsafe { (api.limits)() };
-        if LOG.get().is_some() {
-            // SAFETY: the callbacks are static and the loaded membrane stays
-            // resident for the lifetime of the process.
-            unsafe { (api.logging)(log_callback, log_enabled) };
-        }
+        // Without a log (a tag helper) FFmpeg is silent instead of writing to stderr.
+        // SAFETY: the callbacks are static and the loaded membrane stays
+        // resident for the lifetime of the process.
+        unsafe { (api.logging)(log_callback, log_enabled) };
         Ok(api)
     }) {
         Ok(api) => Ok(api),

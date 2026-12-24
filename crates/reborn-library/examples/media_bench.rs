@@ -1,6 +1,6 @@
 //! Product-path benchmark. Existing media is read only; DB/logs use new scratch.
 use reborn_core::{MediaSource, Source};
-use reborn_library::{Database, Scanner};
+use reborn_library::{tag_helper::Helpers, Database, Scanner};
 use reborn_media::{Cancel, Decoder, MediaFile};
 use reborn_observability::Observer;
 use serde_json::json;
@@ -139,7 +139,9 @@ fn run() -> Result<(), String> {
             mount_id: None,
         };
         db.sources(vec![source.clone()])?;
-        let scanner = Scanner::spawn(db.clone(), log)?;
+        // With a Reborn binary as the last argument, tags are read in its helpers.
+        let helpers = args.get(4).map(Helpers::of).unwrap_or_default();
+        let scanner = Scanner::spawn_with(db.clone(), log, helpers)?;
         let mut rows = vec![];
         for operation in ["initial", "incremental"] {
             scanner.scan(vec![source.clone()])?;
