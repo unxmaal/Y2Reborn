@@ -714,6 +714,7 @@ impl Ui {
 
     /// The thumbnail `key` was looked for and its song has no cover (Y2Reborn #289).
     pub fn mark_cover_missing(&mut self, key: u64) {
+        self.covers_doubted.remove(&key);
         if self.covers_missing.len() < 4096 {
             self.covers_missing.insert(key);
         }
@@ -723,12 +724,23 @@ impl Ui {
     /// missing, so the list asks for it again after an eviction.
     pub fn cover_found(&mut self, key: u64) {
         self.covers_missing.remove(&key);
+        self.covers_doubted.remove(&key);
     }
 
     /// The library or a source changed, or the renderer started again: every missing cover is
     /// looked for again, as the thumbnail worker forgets its failures then (Y2Reborn #289).
     pub fn forget_missing_covers(&mut self) {
         self.covers_missing.clear();
+        self.covers_doubted.clear();
+    }
+
+    /// A scan ended: missing covers are looked for again, their stand-in shown until one is found.
+    pub fn doubt_missing_covers(&mut self) {
+        self.covers_doubted.clone_from(&self.covers_missing);
+    }
+
+    pub(crate) fn cover_doubted(&self, key: u64) -> bool {
+        self.covers_doubted.contains(&key)
     }
 
     /// The skin's picture for a cover that is missing, not loading (`images.no_cover`, Y2Reborn

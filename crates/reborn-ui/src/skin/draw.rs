@@ -6,7 +6,7 @@ use super::{
     ListSource, NativePart, Node, Paint, Palette, Scroll, Seg, Skin, Sliced, Turn, Var, LAYOUTS,
 };
 use crate::{
-    canvas::{Canvas, Icon, Moving},
+    canvas::{Canvas, Icon, Moving, RowMark},
     clusters, components, pages,
     screens::{count_label, is_current, row_track, screen_title},
     text::{self, Face},
@@ -50,6 +50,8 @@ pub(crate) struct Scene<'a> {
     /// list layout), `{position}` and the list each asked, and a list made from a page (Home,
     /// the stations) was made again each time.
     pub rows: std::cell::OnceCell<usize>,
+    /// The focused row of a trial drawing (`skin::reachable`) instead of the model's.
+    pub trial_focus: Option<usize>,
 }
 
 /// A sheet or dialog: its copy, choices and focus.
@@ -538,10 +540,12 @@ impl Scene<'_> {
         match source {
             ListSource::Rows => {
                 let count = self.row_count();
-                let focus = m.navigation.focus.min(count.saturating_sub(1));
-                let start = m
-                    .navigation
-                    .scroll
+                let (focus, scroll) = match self.trial_focus {
+                    Some(focus) => (focus, 0),
+                    None => (m.navigation.focus, m.navigation.scroll),
+                };
+                let focus = focus.min(count.saturating_sub(1));
+                let start = scroll
                     .min(focus)
                     .max(focus.saturating_add(1).saturating_sub(rows))
                     .min(count.saturating_sub(rows));
@@ -1222,7 +1226,12 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
                 }
             }
             let color = flow_glide(c, text, &mut b, s.paint(*paint));
+            let from = c.draw.len();
+            let named = row.is_some() && text.contains(&Seg::Var(Var::Label));
             if *scroll && marquee(c, &w, &value, b, color) {
+                if named {
+                    c.label = from..c.draw.len();
+                }
                 if row.is_some() && only(Var::Label) {
                     s.label_end.set(Some(b.x + b.w));
                 }
@@ -1252,6 +1261,9 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
                     s.label_end.set(Some(x + width));
                 }
                 w.draw(c, x.round(), cy + w.mid(), l, color);
+            }
+            if named {
+                c.label = from..c.draw.len();
             }
         }
         El::Icon {
@@ -1463,7 +1475,17 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
                 let mark = c.draw.len();
                 s.label_end.set(None);
                 let template = if r.focused { focused } else { plain };
+                c.label = 0..0;
                 nodes(c, s, template, b.x, y, Some(&r));
+                if *source == ListSource::Rows {
+                    let label = std::mem::take(&mut c.label);
+                    c.rows.push(RowMark {
+                        index,
+                        focused: r.focused,
+                        all: mark..c.draw.len(),
+                        label,
+                    });
+                }
                 // The focused row moves as one: its highlight and its text are never apart
                 // (9.3.44 glided the highlight alone, so the old row looked still selected and the
                 // new row's light text sat on the plain background). It keeps still while the

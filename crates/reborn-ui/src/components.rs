@@ -447,6 +447,9 @@ pub fn cover_rounded(
     if let Some(src) = ui.skin_no_cover(key) {
         // The skin's own picture for a missing cover (Y2Reborn #289).
         skin_picture(c, src, x, y, size);
+        if let (Some((index, _)), Some(key)) = (track, key.filter(|k| ui.cover_doubted(*k))) {
+            ui.want_thumb(key, index);
+        }
         return;
     }
     let (Some((index, t)), Some(key)) = (track, key) else {

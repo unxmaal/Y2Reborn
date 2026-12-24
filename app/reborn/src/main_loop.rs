@@ -1,7 +1,7 @@
 //! Startup and the main loop: `run` builds the runtime and drives input, playback, the platform and the screen.
 use crate::*;
 mod render;
-mod track_art;
+pub(crate) mod track_art;
 use std::ops::ControlFlow;
 use std::sync::mpsc::TryRecvError;
 
@@ -925,6 +925,11 @@ impl MainLoop {
                 }
                 if reply.full {
                     // Cover Flow's centre cover at full resolution.
+                    if reply.rgba.is_none() && rt.ui.collection_art.get() == Some(reply.thumb) {
+                        // The cover shown is gone.
+                        rt.ui.collection_art.set(None);
+                        rt.dirty.mark_render();
+                    }
                     if let (Some(mut rgba), Some(renderer)) = (reply.rgba, rt.graphics.as_mut()) {
                         if rt.ui.round_covers() {
                             reborn_ui::art::round_corners(&mut rgba, reborn_graphics::ART_SIZE);
@@ -948,7 +953,10 @@ impl MainLoop {
                             rt.dirty.mark_render();
                         }
                     }
-                    (None, _) => {
+                    (None, renderer) => {
+                        if let Some(renderer) = renderer {
+                            renderer.forget_thumb(reply.thumb);
+                        }
                         worker.record_failure(reply.thumb);
                         // A skin's `no_cover` picture stands in from now on (Y2Reborn #289).
                         rt.ui.mark_cover_missing(reply.thumb);
@@ -1588,6 +1596,8 @@ impl MainLoop {
             // keep the failed/incomplete scan state visible and truthful.
             if refresh_catalog {
                 rt.query = rt.db.catalog().ok();
+            } else {
+                rt.look_for_covers_again();
             }
             rt.dirty.mark_render();
         }
@@ -1632,10 +1642,7 @@ impl MainLoop {
                             self.log.emit(Level::Info, "startup", "library_ready", "Initial library published", None, json!({"elapsed_ms":self.process_started.elapsed().as_millis(),"tracks":rt.model.library.tracks.len()}));
                         }
                         rt.ui.invalidate_catalog();
-                        rt.ui.forget_missing_covers();
-                        if let Some(worker) = &mut rt.thumbs {
-                            worker.forget_failures();
-                        }
+                        rt.look_for_covers_again();
                     }
                     Err(e) => rt.fail("database", e),
                 }
@@ -2988,5 +2995,183 @@ mod tests {
             "{starts} starts in 3 s, {:?}",
             p.rt.model.playback
         );
+    }
+
+    fn quiet_player(name: &str) -> Player {
+        Player::new(name, &[2], 0, RepeatMode::Off, false)
+    }
+
+    /// The skin "Mine", which names the picture `bar.png`; `whole`: with that picture.
+    fn install_skin(p: &Player, whole: bool) {
+        let dir = p.root.join("music/Skins/Mine");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("skin.json"),
+            json!({"format": 1, "name": "Mine", "palette": {"bg": "#FFFFFF", "text": "#000000"},
+                "images": {"bar": "bar.png"},
+                "screens": {"toast": [{"type": "image", "w": 10, "h": 10, "image": "bar"}]}})
+            .to_string(),
+        )
+        .unwrap();
+        if whole {
+            let picture = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../skins/classic/images/battery.png");
+            fs::copy(picture, dir.join("bar.png")).unwrap();
+        }
+    }
+    fn mine(p: &Player) -> &reborn_ui::skin::SkinInfo {
+        p.rt.ui.themes.iter().find(|t| t.id == "Mine").unwrap()
+    }
+
+    #[test]
+    fn a_skin_that_does_not_load_leaves_the_current_look() {
+        let mut p = quiet_player("skin-refused");
+        let light = reborn_ui::theme::REBORN_LIGHT;
+        p.rt.effect(Effect::SetTheme(light.into())).unwrap();
+        install_skin(&p, false);
+        p.rt.effect(Effect::ScanThemes).unwrap();
+        p.rt.effect(Effect::SetTheme("Mine".into())).unwrap();
+        assert!(mine(&p).problem.is_some(), "refused, with the reason");
+        assert_eq!(p.rt.model.settings.theme, light);
+        assert!(p.rt.ui.light, "Reborn Light stays");
+        // One that loads replaces it, and Reborn Light can be chosen again.
+        install_skin(&p, true);
+        p.rt.effect(Effect::SetTheme("Mine".into())).unwrap();
+        assert!(!p.rt.ui.light && p.rt.ui.skin.is_some());
+        p.rt.effect(Effect::SetTheme(light.into())).unwrap();
+        assert!(p.rt.ui.light && p.rt.ui.skin.is_none());
+    }
+
+    #[test]
+    fn resetting_the_settings_brings_reborns_own_look_back() {
+        let mut p = quiet_player("skin-reset");
+        install_skin(&p, true);
+        for id in [reborn_ui::theme::REBORN_LIGHT, "Mine"] {
+            p.rt.effect(Effect::SetTheme(id.into())).unwrap();
+            assert_eq!(p.rt.model.settings.theme, id);
+            p.rt.effect(Effect::ResetSettings).unwrap();
+            assert_eq!(p.rt.model.settings.theme, "");
+            assert!(!p.rt.ui.light && p.rt.ui.skin.is_none(), "after {id}");
+        }
+    }
+
+    #[test]
+    fn a_repaired_skin_can_be_picked_without_a_restart() {
+        let mut p = quiet_player("skin-repaired");
+        install_skin(&p, false);
+        p.rt.effect(Effect::ScanThemes).unwrap();
+        p.rt.effect(Effect::SetTheme("Mine".into())).unwrap();
+        assert!(mine(&p).problem.is_some());
+        install_skin(&p, true);
+        p.rt.effect(Effect::ScanThemes).unwrap();
+        assert_eq!(mine(&p).problem, None);
+        p.rt.effect(Effect::SetTheme("Mine".into())).unwrap();
+        assert!(p.rt.ui.skin.is_some());
+    }
+
+    #[test]
+    fn a_chosen_skin_that_is_gone_leaves_a_usable_look_and_comes_back() {
+        let mut p = quiet_player("skin-gone");
+        p.rt.model.settings.theme = "Mine".into();
+        assert!(p.rt.apply_theme("Mine", false).is_err());
+        assert!(p.rt.ui.skin.is_none(), "Reborn's own look");
+        assert_eq!(p.rt.model.settings.theme, "Mine", "the choice stays");
+        install_skin(&p, true);
+        p.rt.retry_saved_skin();
+        assert!(p.rt.ui.skin.is_some());
+        // Taken away while in use, it stays on screen.
+        fs::remove_dir_all(p.root.join("music/Skins")).unwrap();
+        p.rt.retry_saved_skin();
+        assert!(p.rt.ui.skin.is_some());
+    }
+
+    #[test]
+    fn clearing_the_cache_keeps_the_playing_songs_cover() {
+        let mut p = quiet_player("art-clear");
+        p.rt.art = true;
+        p.rt.art_owner = crate::runtime::art_owner_of(&p.rt.model);
+        assert!(p.rt.art_owner.is_some());
+        p.rt.effect(Effect::ClearCache).unwrap();
+        assert!(p.rt.art, "Now Playing keeps its cover");
+        // A station's logo has no owner: it is read from the cache again.
+        p.rt.art_owner = None;
+        p.rt.effect(Effect::ClearCache).unwrap();
+        assert!(!p.rt.art);
+    }
+
+    #[test]
+    fn a_scan_replaces_the_covers_that_changed_and_no_others() {
+        let mut p = quiet_player("art-added");
+        let music = p.root.join("music");
+        let sources = vec![reborn_core::Source {
+            id: "internal".into(),
+            kind: reborn_core::MediaSource::Internal,
+            root: music.clone(),
+            online: true,
+            mount: "fixture".into(),
+            mount_id: None,
+        }];
+        p.rt.model.sources = sources.clone();
+        p.rt.db.sources(sources.clone()).unwrap();
+        p.rt.thumbs = Some(artwork::Worker::spawn().unwrap());
+        let scan = |p: &mut Player| {
+            p.rt.scanner.scan(sources.clone()).unwrap();
+            p.rt.model.apply(Event::LibraryScanStarted);
+            let limit = Instant::now() + Duration::from_secs(60);
+            while p.rt.model.library.scanning || p.rt.query.is_some() {
+                assert!(Instant::now() < limit, "the scan never ended");
+                p.main.scan_results(&mut p.rt);
+                p.main.query_results(&mut p.rt);
+                thread::sleep(Duration::from_millis(5));
+            }
+        };
+        scan(&mut p);
+        let track = p.rt.model.library.tracks[0].clone();
+        let key = reborn_ui::art_key(&track);
+        let job = |p: &Player, key| track_art::job(&p.rt.model, &track, key, p.root.join("cache"));
+        let replies = |p: &mut Player| p.rt.thumbs.as_ref().unwrap().when_idle();
+        let ask = |p: &mut Player| {
+            let job = job(p, key);
+            p.rt.thumbs.as_mut().unwrap().want(vec![job]);
+            replies(p)
+        };
+        // No cover yet; it is not looked for again on every pass, but after a scan.
+        assert!(matches!(&ask(&mut p)[..], [none] if none.rgba.is_none()));
+        p.rt.thumbs.as_mut().unwrap().record_failure(key);
+        p.rt.ui.mark_cover_missing(key);
+        assert!(ask(&mut p).is_empty(), "failed before");
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fixtures/covers");
+        let cover = music.join("cover.jpg");
+        fs::copy(fixtures.join("baseline.jpg"), &cover).unwrap();
+        scan(&mut p);
+        let added = ask(&mut p).remove(0).rgba;
+        assert!(added.is_some(), "the cover added");
+        // Cover Flow's centre shows it at full resolution too.
+        let centre = job(&p, key);
+        p.rt.thumbs.as_mut().unwrap().want_cover(centre);
+        assert!(matches!(&replies(&mut p)[..], [one] if one.full && one.rgba.is_some()));
+        p.rt.ui.collection_art.set(Some(key));
+        scan(&mut p);
+        assert_eq!(p.rt.ui.collection_art.get(), Some(key), "still shown");
+        assert!(
+            replies(&mut p).is_empty(),
+            "nothing changed, nothing made again"
+        );
+        fs::copy(fixtures.join("cmyk.jpg"), &cover).unwrap();
+        scan(&mut p);
+        assert_eq!(
+            p.rt.ui.collection_art.get(),
+            Some(key),
+            "shown until the new one is"
+        );
+        let mut new = replies(&mut p);
+        new.sort_by_key(|reply| reply.full);
+        assert_eq!(new.len(), 2, "the thumbnail and the large one");
+        assert!(!new[0].full && new[1].full && new[1].rgba.is_some());
+        assert!(new[0].rgba.is_some() && new[0].rgba != added, "replaced");
+        fs::remove_file(&cover).unwrap();
+        scan(&mut p);
+        let gone = replies(&mut p);
+        assert!(gone.len() == 2 && gone.iter().all(|r| r.rgba.is_none()));
     }
 }

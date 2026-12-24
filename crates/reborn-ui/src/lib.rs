@@ -568,6 +568,8 @@ pub struct Ui {
     /// Thumbnails found to have no cover: a skin's `no_cover` picture stands in for them
     /// (Y2Reborn #289), where a cover still loading keeps the calm placeholder.
     covers_missing: HashSet<u64>,
+    /// Those of them that a scan may have found a cover for: looked for again as they are shown.
+    covers_doubted: HashSet<u64>,
     wanted: RefCell<Vec<(u64, usize)>>,
     /// Station logos the last frame wanted: thumbnail key and logo address.
     wanted_logos: RefCell<Vec<(u64, String)>>,

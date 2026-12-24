@@ -8,6 +8,8 @@ use serde_json::json;
 use std::{fs, path::PathBuf, time::Instant};
 #[global_allocator]
 static ALLOCATOR: allocations::Counting = allocations::Counting;
+// It decodes covers only.
+#[allow(dead_code)]
 #[path = "../artwork.rs"]
 mod artwork;
 

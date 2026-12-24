@@ -5,7 +5,8 @@ text file, `skin.json`, plus any pictures and fonts you want, and copy the folde
 no computer tools are needed; a text editor is enough.
 
 A skin only changes the look. What the buttons do, the menus, playback and settings stay the same in every skin.
-Reborn's own look is always available as **Reborn** in the skin picker, so you can never lock yourself out.
+Reborn's own look is always available as **Reborn** in the skin picker, so you can never lock yourself out: Home,
+Settings, Display & Skin and the picker are drawn by Reborn when your layout shows no readable row or no highlight.
 
 This guide starts with the quickest way to a skin and builds up step by step. The [reference](#reference) at the
 end lists everything a skin can use.

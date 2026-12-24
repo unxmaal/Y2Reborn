@@ -146,7 +146,7 @@ impl Runtime {
         self.follow_output_eq();
         self.follow_battery_saver(saver);
         self.configure_wired();
-        if self.ui.skin.is_some() {
+        if self.ui.skin.is_some() || self.ui.light {
             let _ = self.apply_theme("", false);
         }
         if !self.headless && self.model.platform.brightness_available {
@@ -167,7 +167,10 @@ impl Runtime {
         if let Some(logos) = &mut self.radio_logos {
             logos.forget_failures();
         }
-        self.art = false;
+        // Only a station's logo is read again from the cache; a song's cover stays.
+        if self.art_owner.is_none() {
+            self.art = false;
+        }
         self.radio_art_pending = None;
         self.dirty.mark_render();
         self.ui.flash(if removed.is_ok() {

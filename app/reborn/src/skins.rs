@@ -33,7 +33,9 @@ fn bounded(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
 fn manifest(dir: &Path) -> Result<String, String> {
     let bytes =
         bounded(&dir.join(MANIFEST), MANIFEST_MAX).map_err(|e| format!("{MANIFEST} {e}"))?;
-    String::from_utf8(bytes).map_err(|_| format!("{MANIFEST} is not UTF-8 text"))
+    let text = String::from_utf8(bytes).map_err(|_| format!("{MANIFEST} is not UTF-8 text"))?;
+    // Windows' Notepad may start a file with a byte order mark.
+    Ok(text.trim_start_matches('\u{feff}').to_owned())
 }
 
 /// Skins found in `roots`, in name order. A folder name seen in an earlier
@@ -51,21 +53,24 @@ pub fn scan(roots: &[PathBuf]) -> Vec<SkinInfo> {
             .collect();
         dirs.sort();
         for dir in dirs {
-            let Some(id) = dir.file_name().and_then(|n| n.to_str()).map(str::to_owned) else {
+            let Some(id) = dir.file_name().map(|n| n.to_string_lossy().into_owned()) else {
                 continue;
             };
-            if !skin::valid_id(&id) || out.iter().any(|s| s.id == id) || out.len() >= MAX_SKINS {
+            if id.starts_with('.') || out.iter().any(|s| s.id == id) || out.len() >= MAX_SKINS {
                 continue;
             }
             if !dir.join(MANIFEST).is_file() {
                 continue;
             }
             let text = manifest(&dir);
-            out.push(skin::describe(
-                &id,
-                dir,
-                text.as_deref().map_err(Clone::clone),
-            ));
+            let mut info = skin::describe(&id, dir, text.as_deref().map_err(Clone::clone));
+            if !skin::valid_id(&id) {
+                info.problem = Some(format!(
+                    "Rename its folder \"{id}\": at most 64 letters A to Z, digits, spaces, \
+                     dots, - and _"
+                ));
+            }
+            out.push(info);
         }
     }
     out.sort_by_key(|s| s.name.to_lowercase());
@@ -246,5 +251,59 @@ mod tests {
         // An oversized manifest is refused before it is parsed.
         fs::write(dir.join(MANIFEST), vec![b' '; MANIFEST_MAX as usize + 1]).unwrap();
         assert!(load(&dir, "s", &decode).unwrap_err().contains("larger"));
+    }
+
+    #[test]
+    fn a_manifest_saved_by_windows_notepad_loads() {
+        let root = temp("bom");
+        let dir = root.0.join("Mine");
+        write(&dir, "Mine", 1, "images/bar.png");
+        let file = dir.join(MANIFEST);
+        let text = fs::read_to_string(&file).unwrap();
+        fs::write(&file, format!("\u{feff}{text}")).unwrap();
+        assert_eq!(scan(std::slice::from_ref(&root.0))[0].problem, None);
+        assert!(load(&dir, "Mine", &decode).is_ok());
+    }
+    #[test]
+    fn a_skin_folder_with_a_name_that_cannot_be_used_says_so() {
+        for name in ["Ember (1)", "Fr\u{fc}hling", "Eric's", &"long".repeat(17)] {
+            let root = temp("name");
+            write(&root.0.join(name), "Mine", 1, "images/bar.png");
+            let found = scan(std::slice::from_ref(&root.0));
+            assert_eq!(found.len(), 1, "\"{name}\" is left out without a word");
+            let problem = found[0].problem.as_deref().unwrap_or_default();
+            assert!(
+                problem.starts_with("Rename its folder"),
+                "{name}: {problem}"
+            );
+        }
+    }
+    #[test]
+    fn every_shipped_and_example_skin_draws_the_menus_itself() {
+        use reborn_core::{AppModel, Screen};
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let found = scan(&[base.join("skins"), base.join("docs/skin-example")]);
+        assert_eq!(found.len(), 25);
+        for info in found {
+            let skin = load(&info.dir, &info.id, &|f, w, h| {
+                reborn_media::decode_image(f, w, h)
+            })
+            .unwrap();
+            let mut ui = reborn_ui::Ui::default();
+            ui.skin = Some(std::rc::Rc::new(skin));
+            for screen in [
+                Screen::Home,
+                Screen::Settings,
+                Screen::SettingsDisplay,
+                Screen::Theme,
+            ] {
+                let m = AppModel {
+                    screen,
+                    ..Default::default()
+                };
+                let layout = ui.skin_layout_name(&m, &[]);
+                assert!(layout.is_some(), "{}: {screen:?}", info.id);
+            }
+        }
     }
 }
