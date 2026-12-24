@@ -383,6 +383,9 @@ fn the_helper_holds_three_descriptors_and_can_write_no_file() {
     assert_eq!(fs::read_dir(helper.join("fd")).unwrap().count(), 3);
     let first_to_go = fs::read_to_string(helper.join("oom_score_adj")).unwrap();
     assert_eq!(first_to_go.trim(), "1000");
+    let limits = fs::read_to_string(helper.join("limits")).unwrap();
+    let core = limits.lines().find(|l| l.starts_with("Max core")).unwrap();
+    assert_eq!(core.split_whitespace().nth(4), Some("1"), "{core}");
 }
 
 #[test]
