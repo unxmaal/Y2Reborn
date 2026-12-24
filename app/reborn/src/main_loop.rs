@@ -1478,7 +1478,18 @@ impl MainLoop {
                         rt.model.navigation.context_target = None;
                         rt.model.navigation.context_key = None;
                     }
+                    let paused = rt.model.playback == PlaybackState::Paused;
+                    let next = match &event {
+                        Event::TrackBoundary { next_entry_id, .. } if boundary => *next_entry_id,
+                        _ => None,
+                    };
+                    let again = next.is_some() && next == rt.model.current_entry_id();
+                    if let Some(id) = next {
+                        rt.model.bring_next(id, &rt.playback.unopened());
+                    }
                     rt.model.apply(event);
+                    // Taken out of the queue after the decoder had begun it.
+                    let removed = next.is_some_and(|id| rt.model.entry_index(id).is_none());
                     if boundary {
                         // The last song's cover until the new one's comes.
                         rt.hold_art();
@@ -1496,9 +1507,17 @@ impl MainLoop {
                             self.log
                                 .diagnostic(&rt.root.join("diagnostics"), rt.snapshot(), true);
                     }
-                    if ended {
-                        if let Err(e) = rt.finish_track() {
+                    if again && rt.sleep_at_repeat() {
+                        rt.model.position_ms = 0;
+                        let _ = rt.go_on(true);
+                    }
+                    if ended || removed {
+                        if let Err(e) = rt.finish_track(paused) {
                             rt.fail("playback", e);
+                        }
+                        if removed && rt.model.playback == PlaybackState::Stopped {
+                            rt.model.invalidate();
+                            rt.playback.stop(rt.model.generation);
                         }
                     }
                 }
@@ -2390,5 +2409,504 @@ mod tests {
         assert_eq!(catalog_answer(&rx), Some(Ok(7)));
         drop(tx);
         assert!(matches!(catalog_answer(&rx), Some(Err(_))));
+    }
+
+    /// A wired output that plays at real time, in S16LE stereo.
+    #[derive(Default)]
+    struct Heard {
+        queued: f64,
+        since: Option<Instant>,
+        written: u64,
+    }
+    impl Heard {
+        fn advance(&mut self) {
+            let now = Instant::now();
+            if let Some(since) = self.since.replace(now) {
+                let played = now.duration_since(since).as_secs_f64() * 44_100.;
+                self.queued = (self.queued - played).max(0.);
+            }
+        }
+    }
+    struct RealTime(Arc<Mutex<Heard>>);
+    impl reborn_audio::AudioSink for RealTime {
+        fn parameters(&self) -> reborn_audio::Parameters {
+            reborn_audio::Parameters {
+                rate: 44_100,
+                format: reborn_core::PcmFormat::S16LE,
+                channels: 2,
+                ..Default::default()
+            }
+        }
+        fn write(&mut self, pcm: &[u8]) -> Result<usize, String> {
+            loop {
+                let mut heard = self.0.lock().unwrap();
+                heard.advance();
+                let n = (pcm.len() / 4).min((4096. - heard.queued) as usize);
+                if n > 0 {
+                    heard.queued += n as f64;
+                    heard.written += n as u64;
+                    return Ok(n);
+                }
+                drop(heard);
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+        fn discard(&mut self) -> Result<(), String> {
+            self.0.lock().unwrap().queued = 0.;
+            Ok(())
+        }
+        fn delay(&self) -> u64 {
+            let mut heard = self.0.lock().unwrap();
+            heard.advance();
+            heard.queued as u64
+        }
+        fn pause(&mut self, on: bool) -> Result<(), String> {
+            if on {
+                self.discard()?;
+            }
+            Ok(())
+        }
+    }
+
+    /// The whole player without a screen, its first song playing.
+    struct Player {
+        rt: Runtime,
+        main: MainLoop,
+        heard: Arc<Mutex<Heard>>,
+        root: PathBuf,
+    }
+    impl Drop for Player {
+        fn drop(&mut self) {
+            let _ = self.rt.playback.shutdown(u64::MAX);
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+    impl Player {
+        /// Songs named by id from 1, of `seconds` each; `speaker`: the open output is the speaker's.
+        fn new(
+            name: &str,
+            seconds: &[u32],
+            crossfade_ms: u32,
+            repeat: RepeatMode,
+            speaker: bool,
+        ) -> Self {
+            let root =
+                std::env::temp_dir().join(format!("reborn-main-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&root);
+            for dir in ["state", "cache", "logs", "diagnostics", "music"] {
+                fs::create_dir_all(root.join(dir)).unwrap();
+            }
+            let log = Observer::new(&root.join("logs")).unwrap();
+            let db = Database::spawn(root.join("library.db"), log.clone()).unwrap();
+            let scanner = Scanner::spawn(db.clone(), log.clone()).unwrap();
+            let heard = Arc::new(Mutex::new(Heard::default()));
+            let sink = heard.clone();
+            let playback = playback::Playback::with_sink(
+                log.clone(),
+                root.join("cache"),
+                Box::new(move |_, _, _| Ok(Box::new(RealTime(sink.clone())))),
+            )
+            .unwrap();
+            let mut model = AppModel::default();
+            model.settings.music_directory = root.join("music");
+            model.settings.crossfade_ms = crossfade_ms;
+            model.settings.repeat = repeat;
+            model.settings.speaker = speaker;
+            let songs: Vec<Track> = (1..)
+                .zip(seconds)
+                .map(|(id, s)| song(&root.join("music"), id, *s))
+                .collect();
+            model.library.tracks = songs.clone();
+            let background = background::Gate::new(&model.settings.music_directory, &model.sources);
+            let server =
+                reborn_control::Server::spawn(&root.join("run/s.sock"), log.clone()).unwrap();
+            let diagnostics = diagnostics::Diagnostics::spawn(
+                log.clone(),
+                db.clone(),
+                root.clone(),
+                root.join("diagnostics"),
+            )
+            .unwrap();
+            let (observation_requests, _) = std::sync::mpsc::sync_channel(1);
+            let (_, observations) = std::sync::mpsc::sync_channel(1);
+            let (zone_tx, zone_rx) = std::sync::mpsc::channel();
+            let now = Instant::now();
+            let mut rt = Runtime {
+                queued_platform: None,
+                update_idle_since: None,
+                zone_lookup_again: false,
+                chapter_reader: None,
+                chapters_asked: HashSet::new(),
+                shelf_written: Default::default(),
+                paused_at: None,
+                scan_asked: false,
+                sleep_fading: false,
+                sleep_minutes_shown: None,
+                headphones: None,
+                click_spec: None,
+                jack_pending: None,
+                lost_peer: None,
+                bluetooth_off_by_user: false,
+                playback_hints: reborn_platform::workload::Hints::default(),
+                interaction_hints: reborn_platform::workload::Hints::default(),
+                model,
+                ui: Ui::default(),
+                platform: None,
+                platform_refresh_pending: false,
+                platform_observed: false,
+                announced_setup: false,
+                asked_reports: false,
+                boot_fade: 0,
+                thumbs: None,
+                playback,
+                log: log.clone(),
+                db,
+                scanner,
+                wifi: None,
+                bluetooth: None,
+                wifi_state: Default::default(),
+                bt_state: Default::default(),
+                bt_volume: BtVolume::default(),
+                graphics: None,
+                graphics_recovery: graphics_recovery::Recovery::default(),
+                woke_at: None,
+                power: Value::Null,
+                kernel_events: Arc::new(Mutex::new(Vec::new())),
+                background,
+                lyrics: Default::default(),
+                art: false,
+                art_square: Vec::new(),
+                history_seen: None,
+                history_track: None,
+                dirty: DirtyState {
+                    render: true,
+                    persistence: false,
+                    position: false,
+                },
+                root: root.clone(),
+                radio_favorites: reborn_platform::radio::load_favorites(
+                    &root.join("state/radio.json"),
+                ),
+                radio_current: None,
+                radio_sequence: 0,
+                whats_new_reply: None,
+                whats_new_asked: false,
+                radio_replies: std::sync::mpsc::channel(),
+                radio_directory: Arc::new(Mutex::new(None)),
+                radio_live: None,
+                radio_list: vec![],
+                scrobbles: reborn_core::scrobble::Tracker::default(),
+                scrobbles_unstamped: vec![],
+                scrobble_queue: reborn_platform::scrobble::Queue::new(
+                    root.join("state/scrobbles.jsonl"),
+                ),
+                clock_trusted: None,
+                lastfm: scrobbling::LastFm::load(&root),
+                radio_logos: None,
+                radio_art: None,
+                radio_art_pending: None,
+                resume_art: None,
+                art_owner: None,
+                art_held: None,
+                playlist_worker: None,
+                headless: true,
+                last_activity: Instant::now(),
+                query: None,
+                action_depth: 0,
+                action_before: None,
+                action_dirty_before: None,
+                pending_reconfiguration: None,
+                held_since: None,
+                loaded_dsp: None,
+                seek_until: None,
+                seek_run: None,
+                reconfiguration_attempted: false,
+                sink_release_started: false,
+                transition_generation: None,
+                active_transport_generation: None,
+                input_resume: false,
+                sleep_prepared: false,
+                sleep_prepared_since: None,
+                dark_since: None,
+                sleep_attempt: None,
+                sleep_refusals: 0,
+                sleep_try_prepared: false,
+                sleep_block_told: false,
+                sleep_refused_for_charger: false,
+                sleep_requested_at: None,
+                headset_paused: None,
+                wifi_idle_off: false,
+                wifi_idle_failed: false,
+                bt_idle_off: false,
+                awake_published: None,
+            };
+            let main = MainLoop {
+                log,
+                process_started: now,
+                performance: performance::Trace::new(None),
+                server,
+                diagnostics,
+                inputs: None,
+                jack: None,
+                motor: None,
+                player: None,
+                observation_requests,
+                observations,
+                last_snapshot: Arc::new(Mutex::new(json!({}))),
+                dark_quiet: Default::default(),
+                zone_tx,
+                zone_rx,
+                first_frame_presented: true,
+                first_interactive_presented: true,
+                initial_library_ready: true,
+                initial_platform_ready: true,
+                seek_ticked: None,
+                workload_tick: now,
+                xrun_guard: reborn_platform::workload::XrunGuard::default(),
+                observed: now,
+                snapshot_taken: now,
+                snapshot_quiet: false,
+                was_dark: false,
+                periodic: now,
+                checkpoint: now,
+                render_time: now,
+                monitor: None,
+                action_router: input::ActionRouter::new(),
+                input_screen_off: false,
+                last_sd: false,
+                usb_refresh: storage::TransferRefresh::since(0),
+                observation_pending: None,
+                xrun_bundle: 0.,
+                shutdown_intent: None,
+                power_poll: now,
+                player_publish: now,
+                platform_refresh: now,
+                usb_poll: now,
+                zone_found_on: None,
+                zone_tried: None,
+                zone_in_flight: false,
+                download_poll: now,
+                last_platform_screen: Screen::Home,
+                auto_output: AutoOutput::default(),
+            };
+            rt.headphones = Some(true);
+            rt.model.replace_queue(songs.clone(), 0).unwrap();
+            let (upcoming, _) = rt.model.upcoming(UPCOMING);
+            let spec = reborn_audio::SinkSpec {
+                output: AudioOutput::Wired,
+                rate: reborn_audio::WIRED_RATE,
+                format: reborn_core::PcmFormat::S16LE,
+                physical_bits: 16,
+                valid_bits: 16,
+                channels: 2,
+                layout: "stereo".into(),
+                device: "test".into(),
+                codec: None,
+                transport_object: None,
+                transport_device: None,
+                transport: None,
+                mode: None,
+                transport_generation: 0,
+                fallback: false,
+                fallback_reason: String::new(),
+                speaker,
+            };
+            let mut dsp = reborn_media::DspConfig::with_volume(80);
+            dsp.crossfade_ms = crossfade_ms;
+            let generation = rt.model.generation;
+            rt.playback
+                .load(songs[0].clone(), upcoming, 0, spec, generation, dsp, 1)
+                .unwrap();
+            rt.model.playback = PlaybackState::Buffering;
+            Self {
+                rt,
+                main,
+                heard,
+                root,
+            }
+        }
+        /// One pass of the main loop, as far as playback goes.
+        fn pass(&mut self) {
+            self.rt.background_ticks();
+            self.main.ui_and_jack(&mut self.rt);
+            self.main.playback_events(&mut self.rt);
+        }
+        fn run(&mut self, time: Duration) {
+            let until = Instant::now() + time;
+            while Instant::now() < until {
+                self.pass();
+                thread::sleep(Duration::from_millis(20));
+            }
+        }
+        /// Until song `id` is heard at `ms`.
+        fn until(&mut self, id: i64, ms: u64) {
+            let limit = Instant::now() + Duration::from_secs(20);
+            while self.playing() != id || self.rt.model.position_ms < ms {
+                assert!(Instant::now() < limit, "song {id} at {ms} ms never came");
+                self.pass();
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        fn playing(&self) -> i64 {
+            self.rt.model.current().map_or(0, |t| t.id)
+        }
+        fn written(&self) -> u64 {
+            self.heard.lock().unwrap().written
+        }
+    }
+
+    /// A 16-bit stereo WAV of `seconds`.
+    fn song(folder: &Path, id: i64, seconds: u32) -> Track {
+        let data = seconds * 44_100 * 4;
+        let mut wav = b"RIFF".to_vec();
+        wav.extend((36 + data).to_le_bytes());
+        wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
+        wav.extend(44_100u32.to_le_bytes());
+        wav.extend((44_100u32 * 4).to_le_bytes());
+        wav.extend(b"\x04\0\x10\0data");
+        wav.extend(data.to_le_bytes());
+        wav.extend((0..data / 2).flat_map(|i| ((i % 199) as i16).to_le_bytes()));
+        let path = folder.join(format!("{id}.wav"));
+        fs::write(&path, wav).unwrap();
+        Track {
+            id,
+            title: format!("song {id}"),
+            source_id: "internal".into(),
+            filename: format!("{id}.wav"),
+            size: fs::metadata(&path).unwrap().len(),
+            path,
+            duration_ms: u64::from(seconds) * 1000,
+            online: true,
+            ..Default::default()
+        }
+    }
+
+    /// The dark main loop passes twice a second: a song may end 400 ms before it looks.
+    const DARK_GAP: Duration = Duration::from_millis(400);
+
+    #[test]
+    fn a_pause_as_a_song_ends_stays_paused() {
+        let mut p = Player::new("pause-end", &[2, 3], 0, RepeatMode::Track, false);
+        p.until(1, 1_750);
+        thread::sleep(DARK_GAP);
+        p.rt.effect(Effect::TogglePlayback).unwrap();
+        assert_eq!(p.rt.model.playback, PlaybackState::Paused);
+        let written = p.written();
+        p.run(Duration::from_millis(1_000));
+        assert_eq!(
+            (p.rt.model.playback, p.written() - written),
+            (PlaybackState::Paused, 0),
+            "playback after Pause, and the frames it played"
+        );
+    }
+
+    #[test]
+    fn headphones_pulled_as_a_song_ends_do_not_go_on_from_the_speaker() {
+        let mut p = Player::new("jack-end", &[2, 3], 0, RepeatMode::Track, true);
+        p.until(1, 1_750);
+        thread::sleep(DARK_GAP);
+        p.rt.jack_pending = Some(false);
+        let written = p.written();
+        p.run(Duration::from_millis(1_000));
+        assert_eq!(p.rt.headphones, Some(false));
+        assert_eq!(
+            (
+                p.rt.model.playback,
+                p.rt.model.speaker_active,
+                p.written() - written
+            ),
+            (PlaybackState::Paused, false, 0),
+            "playback, on the speaker, and the frames it played"
+        );
+    }
+
+    #[test]
+    fn a_pause_at_a_gapless_song_change_stays_paused() {
+        let mut p = Player::new("pause-gapless", &[2, 4], 0, RepeatMode::Off, false);
+        p.until(1, 1_750);
+        thread::sleep(DARK_GAP);
+        p.rt.effect(Effect::TogglePlayback).unwrap();
+        assert_eq!(p.rt.model.playback, PlaybackState::Paused);
+        p.run(Duration::from_millis(1_000));
+        assert!(p.rt.playback.is_held(), "nothing sounds");
+        let held = p.rt.model.playback;
+        // The held pause runs out: only a paused player may sleep.
+        p.rt.held_since = Instant::now().checked_sub(HOLD_LIMIT);
+        p.run(Duration::from_millis(200));
+        assert_eq!(
+            (held, p.rt.model.playback),
+            (PlaybackState::Paused, PlaybackState::Paused),
+            "while held, and after the output closed"
+        );
+    }
+
+    #[test]
+    fn play_next_during_a_crossfade_is_not_dropped() {
+        let mut p = Player::new("next-late", &[8, 6, 6, 6], 4_000, RepeatMode::Off, false);
+        p.until(1, 5_500);
+        p.rt.effect(Effect::PlayNext(3)).unwrap();
+        let queued = p.rt.model.queue_entry_ids[1];
+        assert!(p.rt.model.is_queued(queued), "announced as next");
+        p.run(Duration::from_millis(3_000));
+        assert_ne!(p.playing(), 1);
+        let to_come = p.rt.model.upcoming(9).1;
+        assert!(
+            p.rt.model.current_entry_id() == Some(queued) || to_come.contains(&queued),
+            "song {} plays, to come {to_come:?}: {queued:?}, queued as next, is gone",
+            p.playing()
+        );
+    }
+
+    #[test]
+    fn shuffle_during_a_crossfade_skips_no_song() {
+        let mut seconds = vec![8];
+        seconds.extend([6; 30]);
+        let mut p = Player::new("shuffle-late", &seconds, 4_000, RepeatMode::Off, false);
+        p.until(1, 5_500);
+        p.rt.effect(Effect::SetShuffle(ShuffleMode::Songs)).unwrap();
+        p.run(Duration::from_millis(3_000));
+        assert_ne!(p.playing(), 1);
+        assert_eq!(
+            p.rt.model.queue.len() - p.rt.model.queue_position - 1,
+            29,
+            "songs to come after the second of 31"
+        );
+    }
+
+    #[test]
+    fn a_song_removed_during_a_crossfade_never_plays_under_another_name() {
+        let mut p = Player::new("remove-late", &[8, 6, 6], 4_000, RepeatMode::Off, false);
+        p.until(1, 5_500);
+        p.rt.effect(Effect::QueueRemove(1)).unwrap();
+        p.run(Duration::from_millis(3_500));
+        // Song 1 is over by now, whatever follows it.
+        assert_ne!(p.playing(), 1, "at {} ms", p.rt.model.position_ms);
+    }
+
+    #[test]
+    fn the_end_of_song_sleep_timer_pauses_with_repeat_one() {
+        let mut p = Player::new("sleep-one", &[2], 0, RepeatMode::Track, false);
+        p.until(1, 500);
+        p.rt.effect(Effect::SetSleepTimer(reborn_core::SleepChoice::EndOfItem))
+            .unwrap();
+        p.run(Duration::from_millis(3_000));
+        assert_eq!(p.rt.model.playback, PlaybackState::Paused);
+    }
+
+    #[test]
+    fn play_after_the_last_song_ended_is_heard() {
+        let mut p = Player::new("replay", &[2], 0, RepeatMode::Off, false);
+        p.until(1, 1_750);
+        p.run(Duration::from_millis(600));
+        assert_eq!(p.rt.model.playback, PlaybackState::Stopped);
+        let written = p.written();
+        p.rt.effect(Effect::TogglePlayback).unwrap();
+        p.run(Duration::from_millis(1_000));
+        let ms = (p.written() - written) * 1000 / 44_100;
+        assert!(
+            ms > 500,
+            "Play gave {ms} ms of sound, then {:?}",
+            p.rt.model.playback
+        );
     }
 }

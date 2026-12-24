@@ -169,6 +169,7 @@ struct Job {
     id: u64,
     cancel: Cancel,
 }
+type Unopened = Arc<Mutex<std::collections::HashSet<QueueEntryId>>>;
 /// What follows the song playing, sent while it plays (a queue edit, the
 /// next song reached): the decoder takes it at its next block instead of the
 /// song starting over (Beta 8.33; every edit used to reload the song).
@@ -273,6 +274,8 @@ pub struct Playback {
     click: Arc<AtomicBool>,
     click_spec: Arc<Mutex<Option<SinkSpec>>>,
     upcoming: Arc<Mutex<Option<Upcoming>>>,
+    /// Entries the decoder could not open and went past.
+    unopened: Unopened,
     cancel: Option<Cancel>,
     pending_start: Option<PendingStart>,
     sink_released: bool,
@@ -350,6 +353,8 @@ impl Playback {
         let sink_click_spec = click_spec.clone();
         let upcoming = Arc::new(Mutex::new(None::<Upcoming>));
         let decode_upcoming = upcoming.clone();
+        let unopened = Unopened::default();
+        let decode_unopened = unopened.clone();
         let state = Arc::new(Mutex::new(json!({
             "state":"stopped",
             "canonical_sample_format":"fltp",
@@ -385,6 +390,7 @@ impl Playback {
             db,
             decode_tempo,
             decode_upcoming,
+            decode_unopened,
             media_state,
             cache,
         };
@@ -431,6 +437,7 @@ impl Playback {
             click,
             click_spec,
             upcoming,
+            unopened,
             cancel: None,
             pending_start: None,
             sink_released: true,
@@ -455,6 +462,11 @@ impl Playback {
     /// The music's loudness as heard now (none while nothing plays).
     pub fn heard(&self) -> Option<reborn_ui::Levels> {
         crate::meter::heard_now(&self.levels)
+    }
+    /// The queue entries that could not be opened and were gone past.
+    pub fn unopened(&self) -> std::collections::HashSet<QueueEntryId> {
+        let unopened = self.unopened.lock();
+        unopened.unwrap_or_else(|e| e.into_inner()).clone()
     }
     /// What follows the song playing changed (a queue edit, the next song
     /// reached): the decoder of `generation` takes it without a restart.

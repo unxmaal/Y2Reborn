@@ -218,7 +218,7 @@ impl Runtime {
 
     /// The book's last part ended: it is finished and starts over next time.
     /// `false` when no book was playing.
-    pub(crate) fn finish_book_part(&mut self) -> Option<Result<(), String>> {
+    pub(crate) fn finish_book_part(&mut self, paused: bool) -> Option<Result<(), String>> {
         let (listening, part) = self.model.book_part()?;
         if part + 1 < listening.parts.len() {
             let next = listening.parts[part + 1].clone();
@@ -226,7 +226,7 @@ impl Runtime {
             self.model.queue_position = index;
             self.model.position_ms = 0;
             self.model.invalidate();
-            return Some(self.load());
+            return Some(self.go_on(paused));
         }
         let key = listening.key.clone();
         let first = listening.parts.first().cloned();

@@ -11,6 +11,7 @@ pub(super) struct DecodeWorker {
     pub(super) db: Arc<AtomicU64>,
     pub(super) decode_tempo: Arc<AtomicU64>,
     pub(super) decode_upcoming: Arc<Mutex<Option<Upcoming>>>,
+    pub(super) decode_unopened: Unopened,
     pub(super) media_state: Arc<Mutex<serde_json::Value>>,
     pub(super) cache: Arc<PathBuf>,
 }
@@ -75,6 +76,7 @@ impl DecodeWorker {
             de,
             db,
             decode_upcoming,
+            decode_unopened,
             media_state,
             cache,
             ..
@@ -137,7 +139,10 @@ impl DecodeWorker {
         let mut next_decoder = None;
         let mut next_pending = VecDeque::new();
         let mut packet_count = 0u64;
-        let open_next = |tracks: &[Track], start: usize| -> Option<(usize, BoundDecoder)> {
+        let open_next = |tracks: &[Track],
+                         entry_ids: &[QueueEntryId],
+                         start: usize|
+         -> Option<(usize, BoundDecoder)> {
             for (candidate, track) in tracks.iter().enumerate().skip(start) {
                 match BoundDecoder::open(
                     track,
@@ -155,14 +160,20 @@ impl DecodeWorker {
                     Err(e) if open_cancelled(&e) || job.cancel.is_cancelled() => {
                         return None;
                     }
-                    Err(e) => dl.emit(
-                        Level::Warn,
-                        "playback",
-                        "next_track_open_failed",
-                        &e,
-                        Some(job.id),
-                        json!({"track_id":track.id,"recovery":"skip_to_next_track"}),
-                    ),
+                    Err(e) => {
+                        let mut unopened =
+                            decode_unopened.lock().unwrap_or_else(|e| e.into_inner());
+                        unopened.extend(entry_ids.get(candidate));
+                        drop(unopened);
+                        dl.emit(
+                            Level::Warn,
+                            "playback",
+                            "next_track_open_failed",
+                            &e,
+                            Some(job.id),
+                            json!({"track_id":track.id,"recovery":"skip_to_next_track"}),
+                        )
+                    }
                 }
             }
             None
@@ -191,7 +202,7 @@ impl DecodeWorker {
                 send_stream_item(pt, db, de, generation, item, 0, dl)?;
             }
             let next = (job.gapless_enabled || crossfade_enabled)
-                .then(|| open_next(tracks, index + 1))
+                .then(|| open_next(tracks, entry_ids, index + 1))
                 .flatten();
             update_media_state(
                 media_state,
@@ -227,7 +238,7 @@ impl DecodeWorker {
                     preopened_index = None;
                     // A song not settled yet opens the one after it itself.
                     if (job.gapless_enabled || crossfade_enabled) && unsettled.is_none() {
-                        if let Some((candidate, next)) = open_next(&tracks, first) {
+                        if let Some((candidate, next)) = open_next(&tracks, &entry_ids, first) {
                             preopened_index = Some(candidate);
                             next_decoder = Some(next);
                         }

@@ -378,6 +378,31 @@ impl AppModel {
         }
     }
 
+    /// The decoder goes on with `id`, chosen before the last queue edits: it comes right after the
+    /// current song, and what an edit put before it follows it. `skipped` could not be opened.
+    pub fn bring_next(
+        &mut self,
+        id: QueueEntryId,
+        skipped: &std::collections::HashSet<QueueEntryId>,
+    ) {
+        let (now, len) = (self.queue_position, self.queue.len());
+        let Some(at) = self.entry_index(id).filter(|at| *at != now) else {
+            return;
+        };
+        let end = if at > now { at } else { len };
+        let (passed, waiting): (Vec<usize>, Vec<usize>) =
+            (now + 1..end).partition(|&i| skipped.contains(&self.queue_entry_ids[i]));
+        if waiting.is_empty() {
+            return;
+        }
+        let mut order: Vec<usize> = (0..=now).filter(|i| *i != at).collect();
+        order.extend(passed);
+        order.push(at);
+        order.extend(waiting);
+        order.extend((end..len).filter(|i| *i != at));
+        self.permute(&order);
+    }
+
     fn drop_played_queued(&mut self, keep: Option<QueueEntryId>) {
         let source_left = self
             .queue_entry_ids
@@ -417,7 +442,11 @@ impl AppModel {
         let mut indices: Vec<usize> = (self.queue_position + 1..self.queue.len())
             .take(n)
             .collect();
-        if self.settings.repeat == RepeatMode::All && indices.len() < n {
+        // A book ends; it does not lead back to its start.
+        if self.settings.repeat == RepeatMode::All
+            && indices.len() < n
+            && self.book_part().is_none()
+        {
             let only_queued = self.queue_entry_ids.iter().all(|id| self.is_queued(*id));
             indices.extend(
                 (0..=self.queue_position.min(self.queue.len().saturating_sub(1)))
@@ -1064,5 +1093,47 @@ mod tests {
             "position_ms":0,"output":{"kind":"wired"},"settings":serde_json::to_value(&m.settings).unwrap()});
         let old: AppModel = serde_json::from_value(old).unwrap();
         assert_eq!(old.queue[0].title, "s1");
+    }
+
+    #[test]
+    fn the_decoder_s_choice_comes_next_and_later_edits_follow_it() {
+        let mut m = AppModel::default();
+        m.replace_queue((1..=5).map(song).collect(), 0).unwrap();
+        let ids = m.queue_entry_ids.clone();
+        let order = |m: &AppModel| m.queue.iter().map(|t| t.id).collect::<Vec<_>>();
+        // Song 2 could not be opened: it stays behind.
+        m.bring_next(ids[2], &[ids[1]].into());
+        assert_eq!(order(&m), [1, 2, 3, 4, 5]);
+        // An edit put 2 and 3 before the song already begun: they follow it.
+        m.bring_next(ids[3], &Default::default());
+        assert_eq!((order(&m), m.queue_position), (vec![1, 4, 2, 3, 5], 0));
+        // Repeat All went on to the start while songs were added at the end.
+        m.queue_position = 2;
+        m.bring_next(ids[0], &Default::default());
+        assert_eq!((order(&m), m.queue_position), (vec![4, 2, 1, 3, 5], 1));
+    }
+
+    #[test]
+    fn repeat_all_never_leads_a_book_back_to_its_start() {
+        let mut parts: Vec<Track> = (1..=2).map(song).collect();
+        for t in &mut parts {
+            t.path = format!("/m/Audiobooks/B/{}.mp3", t.id).into();
+            t.book = true;
+        }
+        let book = crate::books::books(&parts).remove(0);
+        let mut m = AppModel::default();
+        m.settings.repeat = RepeatMode::All;
+        m.replace_queue(parts.clone(), 1).unwrap();
+        m.book = Some(crate::books::Listening::new(&book, &parts, 1.0));
+        assert_eq!(
+            m.book_part().map(|(_, part)| part),
+            Some(1),
+            "the last part"
+        );
+        let next: Vec<_> = m.upcoming(9).0.into_iter().map(|t| t.path).collect();
+        assert!(
+            next.is_empty(),
+            "after the book's end the decoder plays {next:?}"
+        );
     }
 }

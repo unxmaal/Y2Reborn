@@ -1955,7 +1955,10 @@ impl AppModel {
         match event {
             Event::TrackStarted { generation } if generation == self.generation => {
                 self.reopening = false;
-                self.playback = PlaybackState::Playing
+                // Paused while this was on its way: it stays paused.
+                if self.playback != PlaybackState::Paused {
+                    self.playback = PlaybackState::Playing
+                }
             }
             Event::TrackEnded { generation } if generation == self.generation => {
                 self.playback = PlaybackState::Stopped
@@ -1966,25 +1969,30 @@ impl AppModel {
                 next_track_id,
                 output_position_ms,
             } if generation == self.generation => {
-                let found = next_entry_id
-                    .and_then(|id| self.queue_entry_ids.iter().position(|entry| *entry == id))
-                    .or_else(|| {
-                        next_track_id
-                            .and_then(|id| self.queue.iter().position(|track| track.id == id))
-                    });
+                let found = match next_entry_id {
+                    Some(id) => self.entry_index(id),
+                    None => next_track_id
+                        .and_then(|id| self.queue.iter().position(|track| track.id == id)),
+                };
+                let playback = match self.playback {
+                    PlaybackState::Paused => PlaybackState::Paused,
+                    _ => PlaybackState::Buffering,
+                };
                 match (found, next_entry_id) {
                     (Some(next_position), _) if next_position > self.queue_position => {
                         self.queue_position = next_position;
                         self.position_ms = output_position_ms;
                         self.reopening = false;
-                        self.playback = PlaybackState::Buffering;
+                        self.playback = playback;
                     }
                     // Repeat All: the decoder went on from the end to the start.
-                    (Some(_), Some(id)) if self.settings.repeat == RepeatMode::All => {
-                        self.wrap_to(id);
+                    (Some(next), Some(id)) if self.settings.repeat == RepeatMode::All => {
+                        if next != self.queue_position {
+                            self.wrap_to(id);
+                        }
                         self.position_ms = output_position_ms;
                         self.reopening = false;
-                        self.playback = PlaybackState::Buffering;
+                        self.playback = playback;
                     }
                     _ => {}
                 }
