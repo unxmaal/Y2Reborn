@@ -674,7 +674,26 @@ fn catalog(c: &mut Connection) -> Result<Vec<Track>, String> {
         }
     }
     tx.commit().map_err(err)?;
+    // After the last page: the cursor compares with the names as stored.
+    tracks.iter_mut().for_each(compose_names);
     Ok(tracks)
+}
+/// One name written in two Unicode forms (a Mac's decomposed accents) is one name.
+fn compose_names(t: &mut Track) {
+    use unicode_normalization::{is_nfc, UnicodeNormalization};
+    let names = [
+        &mut t.title,
+        &mut t.artist,
+        &mut t.album,
+        &mut t.album_artist,
+        &mut t.genre,
+        &mut t.series,
+    ];
+    for name in names {
+        if !name.is_ascii() && !is_nfc(name) {
+            *name = name.nfc().collect();
+        }
+    }
 }
 fn batch(c: &mut Connection, tracks: Vec<Track>, seen: i64) -> Result<(), String> {
     batch_tracked(c, tracks, seen, false)
@@ -1436,11 +1455,12 @@ impl Scanner {
     }
 }
 fn file_mtime(meta: &fs::Metadata) -> Option<i64> {
-    meta.modified()
-        .ok()?
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .map(|t| t.as_nanos().min(i64::MAX as u128) as i64)
+    let nanos = |d: Duration| d.as_nanos().min(i64::MAX as u128) as i64;
+    // Before 1970 counts backwards.
+    Some(match meta.modified().ok()?.duration_since(UNIX_EPOCH) {
+        Ok(after) => nanos(after),
+        Err(before) => -nanos(before.duration()),
+    })
 }
 fn same_file(before: &fs::Metadata, after: &fs::Metadata) -> bool {
     before.dev() == after.dev()
@@ -2161,9 +2181,8 @@ fn scan_sources(
                 stats.failures += 1;
                 break;
             }
+            // Never read, so nothing of it can be missing from the library.
             if depth >= 32 {
-                complete = false;
-                stats.failures += 1;
                 continue;
             }
             let parent = walk.walked[folder].path.clone();
@@ -4186,5 +4205,90 @@ mod quick_scan_tests {
             Some((34, "exfat".into()))
         );
         assert_eq!(mount_id_for_path(Path::new("/data"), info), Some(22));
+    }
+
+    fn scan_whatever(lib: &Library) -> ScanMetrics {
+        scan_sources(
+            &lib.db,
+            std::slice::from_ref(&lib.source),
+            &lib.log,
+            &AtomicBool::new(false),
+            |_| true,
+            ScanMode::Walk,
+            |_| Some(7),
+            &mut Unreadable::default(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_song_dated_before_1970_does_not_keep_deleted_songs() {
+        let lib = Library::new("old-date");
+        let old = UNIX_EPOCH - Duration::from_secs(86_400);
+        let album = lib.media.join("Artist/Album");
+        let file = fs::File::options()
+            .write(true)
+            .open(album.join("1.flac"))
+            .unwrap();
+        file.set_modified(old).unwrap();
+        fs::File::open(&album).unwrap().set_modified(old).unwrap();
+        let first = scan_whatever(&lib);
+        fs::remove_file(lib.media.join("top.flac")).unwrap();
+        let second = scan_whatever(&lib);
+        assert_eq!(
+            (first.complete, second.complete, lib.paths()),
+            (
+                true,
+                true,
+                vec!["Artist/Album/1.flac".into(), "Artist/Album/2.flac".into()]
+            )
+        );
+        lib.db.stop();
+    }
+
+    #[test]
+    fn folders_too_deep_to_read_do_not_keep_deleted_songs() {
+        let lib = Library::new("deep");
+        fs::create_dir_all(lib.media.join(vec!["d"; 40].join("/"))).unwrap();
+        let first = scan_whatever(&lib);
+        fs::remove_file(lib.media.join("top.flac")).unwrap();
+        let second = scan_whatever(&lib);
+        assert_eq!((first.complete, second.complete), (true, true));
+        assert_eq!(lib.paths().len(), 2);
+        lib.db.stop();
+    }
+
+    #[test]
+    fn a_name_written_in_two_unicode_forms_is_one_artist() {
+        let path = std::env::temp_dir().join(format!("reborn-nfc-{}.db", std::process::id()));
+        let _ = fs::remove_file(&path);
+        let mut c = open(&path).unwrap();
+        c.execute(
+            "INSERT INTO sources(id,root,online) VALUES('internal','/m',1)",
+            [],
+        )
+        .unwrap();
+        let named = |n: i64, artist: &str| Track {
+            source_id: "internal".into(),
+            path: format!("/m/{n}.flac").into(),
+            filename: format!("{n}.flac"),
+            title: "T".into(),
+            artist: artist.into(),
+            online: true,
+            ..Default::default()
+        };
+        batch(
+            &mut c,
+            vec![named(1, "Beyonc\u{e9}"), named(2, "Beyonce\u{301}")],
+            1,
+        )
+        .unwrap();
+        let artists: Vec<String> = catalog(&mut c)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.artist)
+            .collect();
+        assert_eq!(artists, ["Beyonc\u{e9}", "Beyonc\u{e9}"]);
+        let _ = fs::remove_file(&path);
     }
 }
