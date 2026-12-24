@@ -226,8 +226,10 @@ pub struct Canvas {
     pub moving: Vec<Moving>,
     /// A skin draws Cover Flow's captions itself (`"captions": false`, Y2Reborn #100).
     pub(crate) skin_captions: bool,
-    /// A skin's sprite sheet was drawn: the next frame differs (Y2Reborn #141).
+    /// A skin drew something that moves all the time: the next frame differs.
     pub(crate) animated: bool,
+    /// When the first of a skin's sprite sheets shows its next picture (Y2Reborn #141).
+    pub(crate) next_picture: Option<std::time::Instant>,
     /// Where Cover Flow's captions ride while the row glides, for a skin's
     /// own captions: how far right of the centre and how much they show
     /// (Y2Reborn #112). `None` at rest or off Cover Flow.
@@ -328,6 +330,7 @@ impl Canvas {
             moving: Vec::new(),
             skin_captions: false,
             animated: false,
+            next_picture: None,
             flow_caption: None,
         }
     }
@@ -337,6 +340,7 @@ impl Canvas {
             moving: Vec::new(),
             skin_captions: false,
             animated: false,
+            next_picture: None,
             flow_caption: None,
         }
     }

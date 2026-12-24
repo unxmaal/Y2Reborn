@@ -18,7 +18,10 @@ use reborn_core::{
     AppModel, PlaybackState, RepeatMode, Screen, Track,
 };
 use reborn_graphics::{Quad, Tex, Warp};
-use std::{sync::OnceLock, time::Instant};
+use std::{
+    sync::OnceLock,
+    time::{Duration, Instant},
+};
 
 /// What a layout is drawn from, besides the model.
 pub(crate) struct Scene<'a> {
@@ -1027,8 +1030,20 @@ thread_local! {
 }
 
 fn clock() -> f32 {
+    started().elapsed().as_secs_f32()
+}
+
+fn started() -> Instant {
     static START: OnceLock<Instant> = OnceLock::new();
-    START.get_or_init(Instant::now).elapsed().as_secs_f32()
+    *START.get_or_init(Instant::now)
+}
+
+/// Pictures shown so far at `fps` a second, and when the next one is due.
+fn picture_step(fps: f32) -> (u64, Instant) {
+    let step = (started().elapsed().as_secs_f64() * f64::from(fps)) as u64;
+    let next = Duration::from_secs_f64((step + 1) as f64 / f64::from(fps));
+    // A microsecond later, so rounding never shows the same picture again.
+    (step, started() + next + Duration::from_micros(1))
 }
 
 /// Reborn's icon, or the skin's picture for it (`icons`, #164), tinted like the icon: a white
@@ -1158,9 +1173,9 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
         } => {
             let mut src = *src;
             if let Some((n, fps)) = frames {
-                let frame = (clock() * fps) as u64 % u64::from(*n);
-                src[0] += src[2] * frame as u16;
-                c.animated = true;
+                let (step, next) = picture_step(*fps);
+                src[0] += src[2] * (step % u64::from(*n)) as u16;
+                c.next_picture = Some(c.next_picture.map_or(next, |at| at.min(next)));
             }
             picture(c, src, *slice, at(*b, ox, oy), s.paint(*tint));
         }
