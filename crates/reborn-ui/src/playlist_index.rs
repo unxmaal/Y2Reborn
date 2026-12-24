@@ -87,8 +87,7 @@ impl Index {
                 if t.is_radio() || t.online != online {
                     continue;
                 }
-                let Entry::Vacant(slot) =
-                    self.by_path.entry(key_of(&t.path.to_string_lossy()))
+                let Entry::Vacant(slot) = self.by_path.entry(key_of(&t.path.to_string_lossy()))
                 else {
                     continue;
                 };
