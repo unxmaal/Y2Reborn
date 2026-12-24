@@ -50,7 +50,8 @@ pub fn load_favorites(path: &Path) -> Vec<Station> {
 }
 fn read_favorites(bytes: &[u8]) -> Option<Vec<Station>> {
     let saved: SavedStations = serde_json::from_slice(bytes).ok()?;
-    let stations = saved.favorites.into_iter().filter(|s| http_url(&s.url));
+    let known = |s: &Station| http_url(&s.url) || crate::fm::station_khz(&s.url).is_some();
+    let stations = saved.favorites.into_iter().filter(known);
     (saved.schema == 1).then(|| stations.take(200).collect())
 }
 
@@ -1291,6 +1292,19 @@ mod tests {
         )
         .unwrap();
         assert!(load_favorites(&path).is_empty());
+        let fm = |khz: &str| Station {
+            name: "FM".into(),
+            url: format!("fm:{khz}"),
+            ..Default::default()
+        };
+        save_favorites(&path, &[fm("98100"), station.clone(), fm("5")]).unwrap();
+        assert_eq!(
+            load_favorites(&path),
+            [fm("98100"), station.clone()],
+            "an FM station stays, one off the band does not"
+        );
+        copies::forget(&path);
+        save_favorites(&path, std::slice::from_ref(&station)).unwrap();
         for bad in [
             "",
             "not json",
