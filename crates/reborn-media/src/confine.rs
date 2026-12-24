@@ -23,7 +23,8 @@ pub fn confine(parent: u32, memory: u32) -> io::Result<()> {
         libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong) == 0
             && libc::setrlimit(libc::RLIMIT_DATA, &limit(memory)) == 0
             && libc::setrlimit(libc::RLIMIT_FSIZE, &limit(0)) == 0
-            && libc::setrlimit(libc::RLIMIT_CORE, &limit(0)) == 0
+            // Not 0: that still starts a piped crash reporter, which holds up this process's end.
+            && libc::setrlimit(libc::RLIMIT_CORE, &limit(1)) == 0
     };
     if !done {
         return Err(io::Error::last_os_error());
