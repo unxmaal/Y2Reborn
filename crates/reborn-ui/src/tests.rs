@@ -10271,3 +10271,30 @@ fn favorites_rows_carry_a_heart() {
     assert_eq!(favorite_icon("radio_favorite", "Add to Favorites"), Some(Icon::Heart));
     assert_eq!(favorite_icon("play_next", "Play Next"), None);
 }
+
+/// A pairing request or an alert over the open keyboard has the buttons: Back stayed the keys' Up
+/// arrow and moved from Cancel to Pair, and the wheel did nothing.
+#[test]
+fn a_dialog_over_the_keyboard_has_the_buttons() {
+    let mut m = app(Screen::Wifi);
+    let mut ui = radios();
+    ui.keyboard = Some(keyboard::Keyboard::new(
+        keyboard::Purpose::RadioSearch,
+        "ab",
+    ));
+    assert!(ui.button_context(&m).keyboard);
+    ui.pairing = Some("Phone shows code 123456.".into());
+    ui.pairing_focus = 1;
+    let context = ui.button_context(&m);
+    assert!(!context.keyboard && context.protected, "pairing request");
+    assert_eq!(
+        ui.model_action(&mut m, Action::Back),
+        Effect::ConfirmPairing(false)
+    );
+    assert!(ui.button_context(&m).keyboard, "the keys are back");
+    ui.alert = Some(Alert::BatteryLow);
+    assert!(!ui.button_context(&m).keyboard, "alert");
+    let _ = ui.model_action(&mut m, Action::Back);
+    assert!(ui.alert.is_none());
+    assert_eq!(ui.keyboard.as_ref().map(|k| k.text.as_str()), Some("ab"));
+}

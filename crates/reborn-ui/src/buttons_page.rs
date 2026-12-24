@@ -392,14 +392,15 @@ impl Ui {
 
     /// What the router needs to know about the screen to turn a button into commands.
     pub fn button_context(&self, m: &AppModel) -> ButtonContext {
-        let keyboard = self.keyboard.is_some();
+        // A pairing request or an alert covers the keys and takes the buttons.
+        let keyboard = self.keyboard.is_some() && self.pairing.is_none() && self.alert.is_none();
         let trial = m.navigation.modal == Some(Modal::Confirm(ConfirmAction::KeepButtons));
         let button_page =
             m.screen == Screen::Customize && parse(&m.navigation.filter).is_some() && !trial;
         let now_playing = m.screen == Screen::NowPlaying
             && m.navigation.modal.is_none()
             && m.current().is_some()
-            && !keyboard;
+            && self.keyboard.is_none();
         ButtonContext {
             layout: m.settings.buttons.layout(),
             layer: if now_playing {
@@ -416,10 +417,11 @@ impl Ui {
                 || self.update_run
                 || m.navigation.modal == Some(Modal::QuickMenu),
             keyboard,
-            keyboard_wheel: self
-                .keyboard
-                .as_ref()
-                .is_some_and(crate::keyboard::Keyboard::live),
+            keyboard_wheel: keyboard
+                && self
+                    .keyboard
+                    .as_ref()
+                    .is_some_and(crate::keyboard::Keyboard::live),
             station: m.current().is_some_and(Track::is_radio),
         }
     }
