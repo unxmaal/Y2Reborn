@@ -404,6 +404,8 @@ struct Runtime {
     seek_until: Option<Instant>,
     /// First and latest step of the current held seek (`seek_step`).
     seek_run: Option<(Instant, Instant)>,
+    /// The entry the player went on to by itself, and how many before it could not be opened.
+    went_on_to: Option<(QueueEntryId, usize)>,
     reconfiguration_attempted: bool,
     sink_release_started: bool,
     transition_generation: Option<u64>,

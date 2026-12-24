@@ -111,7 +111,13 @@ impl DecodeWorker {
             output,
             job.dsp.clone(),
             job.cancel.clone(),
-        )?;
+        )
+        .inspect_err(|e| {
+            if !open_cancelled(e) && !job.cancel.is_cancelled() {
+                let mut unopened = decode_unopened.lock().unwrap_or_else(|e| e.into_inner());
+                unopened.insert(job.entry_id);
+            }
+        })?;
         update_media_state(
             media_state,
             &tracks[0],
