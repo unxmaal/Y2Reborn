@@ -1,5 +1,6 @@
 //! The screen, the library scan, the cache and a settings reset.
 use crate::*;
+use reborn_core::platform::SleepProblem;
 
 impl Runtime {
     /// `Effect::ScanLibrary`.
@@ -86,11 +87,15 @@ impl Runtime {
         }
         self.model.apply(Event::ScreenWake);
         self.sleep_refusals = 0;
-        if self.model.platform.snapshot.sleep.problem
-            == Some(reborn_core::platform::SleepProblem::RecoveryRequired)
-            && !std::mem::replace(&mut self.sleep_block_told, true)
-        {
-            self.ui.flash("Sleep is off until the next update");
+        let blocked = match self.model.platform.snapshot.sleep.problem {
+            Some(SleepProblem::RecoveryRequired) => Some("Sleep is off for now"),
+            Some(SleepProblem::RetriesExhausted) => Some("Sleep is off until the next update"),
+            _ => None,
+        };
+        if let Some(text) = blocked {
+            if !std::mem::replace(&mut self.sleep_block_told, true) {
+                self.ui.flash(text);
+            }
         }
         self.woke_at = Some(Instant::now());
         // Sleep turned Bluetooth off; the headphones return after the wake.

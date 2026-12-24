@@ -331,3 +331,22 @@ fn every_codec_gets_its_cover_early_in_the_song_and_after_a_gapless_boundary() {
         );
     }
 }
+
+#[test]
+fn a_player_that_ended_owes_no_heartbeat() {
+    let clock = Arc::default();
+    let mut player = playback(&clock);
+    let log = player.observer.clone();
+    player.shutdown(1).unwrap();
+    drop(player);
+    // Both threads end a moment later, and a waiting decoder owes nothing either: it must last.
+    let began = Instant::now();
+    let mut quiet = Instant::now();
+    while quiet.elapsed() < Duration::from_millis(500) {
+        if log.owes("playback") || log.owes("audio") {
+            quiet = Instant::now();
+        }
+        assert!(began.elapsed() < Duration::from_secs(5), "a beat is left");
+        thread::sleep(Duration::from_millis(10));
+    }
+}

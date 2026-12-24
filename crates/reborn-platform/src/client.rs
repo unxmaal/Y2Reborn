@@ -1145,7 +1145,9 @@ fn sleep_state(product: &Product) -> SleepState {
         Some(SleepProblem::DifferentBoot)
     } else {
         reason.map(|s| {
-            if s.contains("recovery_required") {
+            if s.contains("retries_exhausted") {
+                SleepProblem::RetriesExhausted
+            } else if s.contains("recovery_required") {
                 SleepProblem::RecoveryRequired
             } else if s.contains("qualification") {
                 SleepProblem::QualificationPending
@@ -2374,6 +2376,12 @@ mod feature_completion_tests {
         let kernel = json!({"schema":"org.y2linux.sleep/v1", "state":"refused",
             "reason":"kernel_suspend_refused"});
         assert_eq!(sleep(&kernel).problem, Some(SleepProblem::Other));
+        let given_up = json!({"schema":"org.y2linux.sleep/v1", "state":"refused",
+            "reason":"sleep_retries_exhausted"});
+        assert_eq!(
+            sleep(&given_up).problem,
+            Some(SleepProblem::RetriesExhausted)
+        );
         for reason in ["sleep_recovery_required", "refused_sleep_recovery_required"] {
             let blocked = json!({"schema":"org.y2linux.sleep/v1", "state":"refused",
                 "reason":reason});

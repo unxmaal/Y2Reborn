@@ -396,7 +396,11 @@ impl Playback {
         };
         let decoder = thread::Builder::new()
             .name("playback".into())
-            .spawn(move || decode_worker.run())
+            .spawn(move || {
+                let log = decode_worker.dl.clone();
+                decode_worker.run();
+                log.worker_ended("playback");
+            })
             .map_err(|e| e.to_string())?
             .thread()
             .clone();
@@ -420,7 +424,11 @@ impl Playback {
         };
         thread::Builder::new()
             .name("audio".into())
-            .spawn(move || output_worker.run())
+            .spawn(move || {
+                let log = output_worker.al.clone();
+                output_worker.run();
+                log.worker_ended("audio");
+            })
             .map_err(|e| e.to_string())?;
         Ok(Self {
             decode: dt,

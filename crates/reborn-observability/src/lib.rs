@@ -533,6 +533,18 @@ impl Observer {
             deadline_seconds,
         }
     }
+    /// Whether a heartbeat is owed under this name.
+    pub fn owes(&self, worker: &str) -> bool {
+        let state = self.0.state.lock();
+        state.is_ok_and(|s| s.heartbeats.contains_key(worker))
+    }
+    /// The worker's thread is ending: its last beat is owed by nobody. Only that thread may
+    /// call this, as the last thing it does. A panic skips it, and so is still reported.
+    pub fn worker_ended(&self, worker: &str) {
+        if let Ok(mut s) = self.0.state.lock() {
+            s.heartbeats.remove(worker);
+        }
+    }
     pub fn health(&self) -> Value {
         let Ok(s) = self.0.state.lock() else {
             return json!({"overall":"failed"});
@@ -817,6 +829,8 @@ impl RotatingLog {
         f.flush()
     }
 }
+#[cfg(test)]
+mod ended_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
