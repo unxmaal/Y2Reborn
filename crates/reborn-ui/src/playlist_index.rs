@@ -68,6 +68,20 @@ fn key_of(name: &str) -> String {
     name.to_lowercase().nfc().collect()
 }
 
+/// Whether an entry's `#EXTINF` text (artist and title, or the title alone) can mean `t`.
+fn named_by(info: &str, t: &Track) -> bool {
+    let text = key_of(info.split_once(',').map_or("", |(_, text)| text));
+    let holds = |part: &str| text.contains(key_of(part).trim());
+    text.trim().is_empty()
+        || holds(crate::track_title(t)) && (!text.contains(" - ") || holds(&t.artist))
+}
+/// `01.mp3` or `Track 01.mp3`: a name many albums share.
+fn common_name(name: &str) -> bool {
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    let word: String = stem.chars().filter(|c| c.is_alphabetic()).collect();
+    ["", "track", "audiotrack", "titel", "piste", "pista"].contains(&word.as_str())
+}
+
 impl Index {
     fn ensure(&mut self, tracks: &[Track]) {
         let stamp = crate::library_stamp(tracks);
@@ -105,10 +119,16 @@ impl Index {
     /// The library track an entry names, if it is in the library.
     pub fn resolve(&mut self, tracks: &[Track], dir: &Path, location: &str) -> Option<usize> {
         self.ensure(tracks);
-        self.lookup(tracks, dir, location)
+        self.lookup(tracks, dir, location, None)
     }
 
-    fn lookup(&self, tracks: &[Track], dir: &Path, location: &str) -> Option<usize> {
+    fn lookup(
+        &self,
+        tracks: &[Track],
+        dir: &Path,
+        location: &str,
+        info: Option<&str>,
+    ) -> Option<usize> {
         let mut text = location.trim().to_owned();
         if text.len() > 7
             && text
@@ -153,21 +173,36 @@ impl Index {
                 .take_while(|(a, b)| a == b)
                 .count()
         };
-        let mut best: Option<(usize, u32)> = None;
-        let mut tie = false;
-        for &i in candidates {
-            let s = score(i);
-            match best {
-                Some((b, _)) if s < b => {}
-                Some((b, _)) if s == b => tie = true,
-                _ => {
-                    best = Some((s, i));
-                    tie = false;
-                }
+        let most = candidates.iter().map(|&i| score(i)).max()?;
+        let best: Vec<usize> = candidates
+            .iter()
+            .filter(|&&i| score(i) == most)
+            .map(|&i| i as usize)
+            .collect();
+        let at = *best.first()?;
+        let first = &tracks[at];
+        // A `CD1` folder in common says as little as none.
+        let folders = parts.iter().rev().take(most).skip(1);
+        if folders
+            .into_iter()
+            .any(|f| !reborn_core::books::subdivision(f))
+        {
+            let same = |&i: &usize| {
+                let t = &tracks[i];
+                (&t.title, &t.artist, t.duration_ms)
+                    == (&first.title, &first.artist, first.duration_ms)
+            };
+            if best.iter().all(same) {
+                return Some(at);
             }
+            let fits = |&i: &usize| info.is_some_and(|info| named_by(info, &tracks[i]));
+            return best.into_iter().find(fits);
         }
-        let (s, i) = best?;
-        (s >= 2 || (s == 1 && !tie && candidates.len() == 1)).then_some(i as usize)
+        let fits = match info {
+            Some(info) => named_by(info, first),
+            None => parts.len() == 1 || !common_name(name),
+        };
+        (candidates.len() == 1 && fits).then_some(at)
     }
 
     /// Every entry of a playlist resolved, cached until the file or the
@@ -185,7 +220,7 @@ impl Index {
             let list = playlist
                 .entries
                 .iter()
-                .map(|e| self.lookup(tracks, &dir, &e.location))
+                .map(|e| self.lookup(tracks, &dir, &e.location, e.info.as_deref()))
                 .collect();
             self.resolved
                 .insert(playlist.path.clone(), (playlist.stamp, list));
@@ -214,7 +249,12 @@ pub fn location_for(track: &Path, playlist: &Path, roots: &[PathBuf]) -> String 
                     .iter()
                     .map(|c| c.as_os_str().to_string_lossy().into_owned()),
             );
-            parts.join("/")
+            let path = parts.join("/");
+            // Read back, a line that starts with # is a comment and one with a space is trimmed.
+            if path.starts_with(['#', ' ']) {
+                return format!("./{path}");
+            }
+            path
         }
         _ => track.to_string_lossy().into_owned(),
     }
@@ -344,6 +384,54 @@ mod tests {
             ),
             Some(0)
         );
+    }
+
+    #[test]
+    fn a_deleted_song_s_entry_does_not_become_another_artist_s_song() {
+        // Queen's album was deleted; ABBA's has the same disc folder and file name.
+        let tracks = vec![track("/media/internal/music/ABBA/Gold/CD1/Track 01.mp3")];
+        let mut index = Index::default();
+        let dir = Path::new("/media/internal/music/Playlists");
+        let entry = "../Queen/Greatest Hits/CD1/Track 01.mp3";
+        assert_eq!(index.resolve(&tracks, dir, entry), None);
+    }
+
+    #[test]
+    fn an_entry_s_own_words_decide_between_songs_of_the_same_name() {
+        let named = |path: &str, artist: &str, title: &str| Track {
+            artist: artist.into(),
+            title: title.into(),
+            ..track(path)
+        };
+        let tracks = vec![
+            named("/m/Abba/Greatest Hits/01.mp3", "ABBA", "SOS"),
+            named(
+                "/m/Queen/Greatest Hits/01.mp3",
+                "Queen",
+                "Bohemian Rhapsody",
+            ),
+            named("/m/Else/Intro.mp3", "Else", "Intro"),
+        ];
+        let index = {
+            let mut index = Index::default();
+            index.ensure(&tracks);
+            index
+        };
+        let r = |loc: &str, info| index.lookup(&tracks, Path::new("/m/Playlists"), loc, info);
+        let moved = r"C:\Old\Greatest Hits\01.mp3";
+        assert_eq!(
+            r(moved, Some("#EXTINF:1,Queen - Bohemian Rhapsody")),
+            Some(1)
+        );
+        assert_eq!(r(moved, Some("#EXTINF:1,Blur - Beetlebum")), None);
+        assert_eq!(r(moved, None), None, "two songs fit");
+        // Only the file name fits: the words must too.
+        assert_eq!(r("../Gone/Intro.mp3", Some("#EXTINF:1,Gone - Intro")), None);
+        assert_eq!(
+            r("../Moved/Intro.mp3", Some("#EXTINF:1,Else - Intro")),
+            Some(2)
+        );
+        assert_eq!(r("../Moved/Intro.mp3", None), Some(2));
     }
 
     #[test]

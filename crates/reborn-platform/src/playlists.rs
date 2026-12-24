@@ -335,22 +335,26 @@ pub fn file_name_for(name: &str) -> Option<String> {
     (!cleaned.is_empty()).then_some(cleaned)
 }
 
-/// A new, empty playlist file `<dir>/<name>.m3u8`; an existing name is an
-/// error, never overwritten.
-pub fn create(dir: &Path, name: &str) -> Result<Playlist, String> {
+/// A new, empty playlist `<dir>/<name>.m3u8`, not yet written: it is saved once, with its
+/// songs, so a failed save leaves nothing. An existing name is an error, never overwritten.
+pub fn named(dir: &Path, name: &str) -> Result<Playlist, String> {
     let file = file_name_for(name).ok_or("Type a name for the playlist")?;
     let path = dir.join(format!("{file}.m3u8"));
     if path.exists() || dir.join(format!("{file}.m3u")).exists() {
         return Err(format!("A playlist named “{file}” exists already"));
     }
-    let mut playlist = Playlist {
+    Ok(Playlist {
         path,
         name: file,
         ..Default::default()
-    };
-    let (stamp, encoding) = write(&playlist)?;
-    playlist.stamp = stamp;
-    playlist.encoding = encoding;
+    })
+}
+
+/// `named`, written at once.
+#[cfg(test)]
+fn create(dir: &Path, name: &str) -> Result<Playlist, String> {
+    let mut playlist = named(dir, name)?;
+    (playlist.stamp, playlist.encoding) = write(&playlist)?;
     Ok(playlist)
 }
 
@@ -366,12 +370,14 @@ pub fn rename(path: &Path, name: &str) -> Result<PathBuf, String> {
         return Ok(target);
     }
     // A case-only rename on exFAT finds the file itself: that is fine.
-    let same_file = target
-        .file_name()
-        .zip(path.file_name())
+    // On ext4 `Mix` and `mix` are two files. Held open, so the inode keeps its number.
+    let held = std::fs::File::open(path).ok();
+    let same_file = held
+        .and_then(|f| f.metadata().ok())
+        .zip(std::fs::metadata(&target).ok())
         .is_some_and(|(a, b)| {
-            a.to_string_lossy()
-                .eq_ignore_ascii_case(&b.to_string_lossy())
+            use std::os::unix::fs::MetadataExt;
+            (a.dev(), a.ino()) == (b.dev(), b.ino())
         });
     // Either extension counts: two lists may not show the same name.
     let taken = ["m3u8", "m3u"]
@@ -554,6 +560,19 @@ mod tests {
             "taken"
         );
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn renaming_never_replaces_a_playlist_that_differs_in_case() {
+        let dir = temp_dir("case");
+        std::fs::write(dir.join("mix.m3u8"), "keep.mp3\n").unwrap();
+        // Internal Storage (ext4) holds both names.
+        create(&dir, "Mix").unwrap();
+        let _ = rename(&dir.join("Mix.m3u8"), "mix");
+        let left = read(&dir.join("mix.m3u8")).unwrap();
+        let left: Vec<_> = left.entries.iter().map(|e| e.location.as_str()).collect();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(left, ["keep.mp3"]);
     }
 
     #[test]

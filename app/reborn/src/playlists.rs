@@ -212,11 +212,11 @@ fn run(job: Job) -> Reply {
         ),
         Job::Known(_) => Reply::Failed("known playlists are kept by the worker".into()),
         Job::Create { dir, name, entries } => (|| {
-            let mut playlist = files::create(&dir, &name)?;
+            let mut playlist = files::named(&dir, &name)?;
             if !entries.is_empty() {
                 playlist.apply(&PlaylistEdit::Append(entries))?;
-                save(&mut playlist)?;
             }
+            save(&mut playlist)?;
             Ok(Reply::Saved {
                 playlist,
                 created: true,
@@ -228,7 +228,7 @@ fn run(job: Job) -> Reply {
                 Ok(playlist) => (playlist, false),
                 Err(_) if create && !path.exists() => {
                     let dir = path.parent().ok_or("no folder")?;
-                    (files::create(dir, &files::name_of(&path))?, true)
+                    (files::named(dir, &files::name_of(&path))?, true)
                 }
                 Err(e) => return Err(e),
             };
@@ -249,7 +249,7 @@ fn run(job: Job) -> Reply {
             let source = files::read(&path)?;
             let dir = path.parent().ok_or("no folder")?;
             let name = copy_name(dir, &source.name);
-            let mut copy = files::create(dir, &name)?;
+            let mut copy = files::named(dir, &name)?;
             copy.entries = source.entries;
             copy.trailer = source.trailer;
             save(&mut copy)?;
@@ -396,6 +396,53 @@ mod tests {
         names.sort();
         assert_eq!(names, ["Favorites", "Road Trip"]);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_song_named_with_a_hash_stays_in_a_playlist_beside_it() {
+        let dir = std::env::temp_dir().join(format!("reborn-plh-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("DMB")).unwrap();
+        let list = dir.join("DMB/Crash.m3u");
+        std::fs::write(&list, "Too Much.mp3\n").unwrap();
+        let location = reborn_ui::playlist_index::location_for(
+            &dir.join("DMB/#41.mp3"),
+            &list,
+            std::slice::from_ref(&dir),
+        );
+        let saved = run(Job::Edit {
+            path: list.clone(),
+            edit: PlaylistEdit::Append(vec![PlaylistEntry {
+                location,
+                info: None,
+                extra: vec![],
+            }]),
+            create: false,
+        });
+        assert!(matches!(saved, Reply::Saved { .. }), "reported as added");
+        let entries = files::read(&list).unwrap().entries.len();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(entries, 2, "songs in the file when read again");
+    }
+
+    #[test]
+    fn a_playlist_that_could_not_be_filled_is_not_left_empty() {
+        let dir = std::env::temp_dir().join(format!("reborn-ple-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let entry = PlaylistEntry {
+            location: "../a.mp3".into(),
+            info: None,
+            extra: vec![],
+        };
+        let reply = run(Job::Create {
+            dir: dir.clone(),
+            name: "Everything".into(),
+            entries: vec![entry; reborn_core::playlist::MAX_ENTRIES + 1],
+        });
+        assert!(matches!(reply, Reply::Failed(_)));
+        let left = dir.join("Everything.m3u8").exists();
+        let _ = std::fs::remove_dir_all(dir);
+        assert!(!left, "an empty playlist stays behind");
     }
 
     #[test]
