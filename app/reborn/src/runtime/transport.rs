@@ -612,9 +612,12 @@ impl Runtime {
     /// speaker) plays again like before.
     pub(crate) fn lost_peer_tick(&mut self) {
         let now = Instant::now();
-        let Some(lost) = self.lost_peer.as_ref() else {
+        let Some(lost) = self.lost_peer.as_mut() else {
             return;
         };
+        if self.bt_state.available || self.bt_state.service == "failed" {
+            lost.radio.get_or_insert(now);
+        }
         if lost.gave_up(now) {
             self.lost_peer = None;
             self.ui

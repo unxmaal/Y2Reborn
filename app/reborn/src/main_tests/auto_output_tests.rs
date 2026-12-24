@@ -79,6 +79,28 @@ fn a_start_waits_only_for_headphones_that_can_come_back() {
     assert!(LostPeer::at_start(None, true, t0).is_none(), "the jack");
 }
 #[test]
+fn play_at_a_start_counts_its_wait_from_when_bluetooth_is_up() {
+    let t0 = Instant::now();
+    let at = |s| t0 + Duration::from_secs(s);
+    let waiting = |radio: Option<u64>| {
+        let mut lost = LostPeer::at_start(Some("AA:BB".into()), true, t0).unwrap();
+        lost.play = Some(at(1));
+        lost.radio = radio.map(at);
+        lost
+    };
+    assert!(
+        !waiting(None).gave_up(at(44)),
+        "the radio is still starting"
+    );
+    assert!(waiting(None).gave_up(at(45)), "it never came up");
+    assert!(!waiting(Some(15)).gave_up(at(34)));
+    assert!(waiting(Some(15)).gave_up(at(35)));
+    let mut late = waiting(None);
+    late.play = Some(at(40));
+    assert!(!late.gave_up(at(59)), "each Play gets its own wait");
+    assert!(late.gave_up(at(60)));
+}
+#[test]
 fn bluetooth_headphones_win_over_the_jack_once_per_connection() {
     let mut auto = AutoOutput::default();
     let mut s = status("AA", "/a");

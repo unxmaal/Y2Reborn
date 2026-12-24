@@ -2897,6 +2897,25 @@ mod tests {
     }
 
     #[test]
+    fn a_start_notes_once_when_bluetooth_is_up_or_has_failed() {
+        for (available, service) in [(true, "ready"), (false, "failed")] {
+            let mut p = play_at_start("start-radio", Some(false));
+            let radio = |p: &Player| p.rt.lost_peer.as_ref().unwrap().radio;
+            p.rt.bt_state.available = false;
+            p.rt.bt_state.service = "starting".into();
+            p.rt.lost_peer_tick();
+            assert!(radio(&p).is_none(), "still starting");
+            p.rt.bt_state.available = available;
+            p.rt.bt_state.service = service.into();
+            p.rt.lost_peer_tick();
+            let first = radio(&p);
+            assert!(first.is_some(), "{service}");
+            p.rt.lost_peer_tick();
+            assert_eq!(radio(&p), first, "{service}");
+        }
+    }
+
+    #[test]
     fn play_at_start_with_wired_headphones_in_does_not_wait() {
         let p = play_at_start("start-wired", Some(true));
         assert!(!p.rt.awaits_lost_peer());
