@@ -2239,6 +2239,18 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     result?;
     fs::File::open(parent)?.sync_all()
 }
+/// Set aside a saved file that cannot be read, so the next save does not replace it. Returns its
+/// new place; one kept before stays.
+pub fn keep_rejected(path: &Path) -> Option<PathBuf> {
+    let name = path.file_name().filter(|_| path.is_file())?;
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let kept = (seconds..)
+        .map(|n| path.with_file_name(format!("{}.rejected-{n}", name.to_string_lossy())))
+        .find(|kept| !kept.exists())?;
+    fs::rename(path, &kept).ok().map(|()| kept)
+}
 /// How long before a song's crossfade starts the heavy class comes (the next
 /// decoder opens and fills ahead of it) and how long after a change it stays.
 pub const HEAVY_LEAD_MS: u64 = 15_000;

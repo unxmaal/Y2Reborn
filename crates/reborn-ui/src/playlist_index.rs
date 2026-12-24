@@ -263,7 +263,7 @@ pub fn location_for(track: &Path, playlist: &Path, roots: &[PathBuf]) -> String 
 /// The `#EXTINF` line Reborn writes for a song: seconds, "Artist - Title".
 pub fn info_for(track: &Track) -> String {
     let title = crate::track_title(track);
-    if track.artist.is_empty() {
+    let line = if track.artist.is_empty() {
         format!("#EXTINF:{},{title}", track.duration_ms / 1000)
     } else {
         format!(
@@ -271,7 +271,9 @@ pub fn info_for(track: &Track) -> String {
             track.duration_ms / 1000,
             track.artist
         )
-    }
+    };
+    // A line break in a tag would begin another entry.
+    line.replace(['\r', '\n'], " ")
 }
 
 #[cfg(test)]
@@ -507,5 +509,16 @@ mod tests {
             assert_eq!(r(&mut index, odd), None, "{odd}");
         }
         assert_eq!(percent_decode("%e2%80%99%zz%4"), "’%zz%4");
+    }
+
+    #[test]
+    fn a_line_break_in_a_tag_stays_inside_its_playlist_line() {
+        let track = Track {
+            artist: "A\r\nB".into(),
+            title: "One\nTwo".into(),
+            ..Default::default()
+        };
+        assert_eq!(info_for(&track).lines().count(), 1);
+        assert!(!info_for(&track).contains('\r'));
     }
 }

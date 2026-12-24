@@ -76,6 +76,18 @@ fn the_record_is_bounded_and_survives_a_save() {
     stats.save(&path).unwrap();
     let loaded = PlayStats::load(&path);
     assert_eq!(loaded.plays(&song("20", 1)), 1);
+    std::fs::write(&path, "{").unwrap();
+    assert_eq!(PlayStats::load(&path).plays(&song("20", 1)), 0);
+    assert!(
+        !path.exists(),
+        "the damaged file is kept under another name"
+    );
+    // A player whose clock is not set yet gives every one the same second.
+    for damaged in ["[", "("] {
+        std::fs::write(&path, damaged).unwrap();
+        PlayStats::load(&path);
+    }
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3, "all are kept");
     let _ = std::fs::remove_dir_all(dir);
 }
 

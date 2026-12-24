@@ -202,7 +202,11 @@ impl Runtime {
         let Some(length) = self.model.current().map(|t| t.duration_ms) else {
             return;
         };
-        self.model.position_ms = target.min(length.saturating_sub(1));
+        // A song of unknown length has no end to stop at.
+        self.model.position_ms = match length {
+            0 => target,
+            _ => target.min(length - 1),
+        };
         if matches!(
             self.model.playback,
             PlaybackState::Playing | PlaybackState::Buffering
@@ -439,7 +443,20 @@ impl Runtime {
             return result;
         }
         let paused = self.sleep_at_repeat() || paused;
+        // Without any sound, a song on repeat would start over as fast as it can open.
+        let silent = self.model.position_ms == 0
+            && match self.model.settings.repeat {
+                reborn_core::RepeatMode::Track => true,
+                reborn_core::RepeatMode::All => self.model.queue.len() == 1,
+                reborn_core::RepeatMode::Off => false,
+            };
         match self.model.settings.repeat {
+            _ if silent => {
+                self.release_hold();
+                self.model.playback = PlaybackState::Stopped;
+                self.checkpoint();
+                Ok(())
+            }
             reborn_core::RepeatMode::Track => {
                 self.model.position_ms = 0;
                 self.go_on(paused)
@@ -448,17 +465,12 @@ impl Runtime {
                 if self.model.queue.is_empty() {
                     return Ok(());
                 }
-                if self.model.queue_position + 1 < self.model.queue.len() {
-                    self.model.step(1);
-                } else {
-                    // Your queued songs that played leave; the start follows.
-                    self.model.wrap();
-                }
+                self.next_present(true);
                 self.go_on(paused)
             }
             reborn_core::RepeatMode::Off => {
                 if self.model.queue_position + 1 < self.model.queue.len() {
-                    self.model.step(1);
+                    self.next_present(false);
                     self.go_on(paused)
                 } else {
                     // Play starts the last song over.
@@ -470,6 +482,58 @@ impl Runtime {
                 }
             }
         }
+    }
+    /// Move on to the next song whose file is there; with none, to the last one tried.
+    fn next_present(&mut self, wrap: bool) {
+        let passed = self.went_on_to.take().map_or(0, |(_, n)| n);
+        for _ in 0..self.model.queue.len() {
+            if self.model.queue_position + 1 < self.model.queue.len() {
+                self.model.step(1);
+            } else if wrap {
+                // Your queued songs that played leave; the start follows.
+                self.model.wrap();
+            } else {
+                break;
+            }
+            if self
+                .model
+                .current()
+                .is_some_and(|t| t.is_radio() || t.path.is_file())
+            {
+                break;
+            }
+        }
+        self.went_on_to = self.model.current_entry_id().map(|id| (id, passed));
+    }
+    /// The song the player went on to by itself cannot be opened, and another one follows: pass
+    /// over it, as the decoder does with songs it opens ahead.
+    pub(crate) fn passes_over(&self) -> bool {
+        let Some((id, passed)) = self.went_on_to else {
+            return false;
+        };
+        let follows = self.model.queue_position + 1 < self.model.queue.len();
+        self.model.current_entry_id() == Some(id)
+            && self.playback.unopened().contains(&id)
+            && passed + 1 < self.model.queue.len()
+            && match self.model.settings.repeat {
+                reborn_core::RepeatMode::Track => false,
+                reborn_core::RepeatMode::All => true,
+                reborn_core::RepeatMode::Off => follows,
+            }
+    }
+    pub(crate) fn pass_over_unopened(&mut self) -> Result<(), String> {
+        // The output may still be opening for it.
+        if self.went_on_to.is_none()
+            || self.model.playback != PlaybackState::Error
+            || self.pending_reconfiguration.is_some()
+            || !self.passes_over()
+        {
+            return Ok(());
+        }
+        if let Some((_, passed)) = &mut self.went_on_to {
+            *passed += 1;
+        }
+        self.finish_track(false)
     }
     /// F51 (reports 666edc3c, 46be199c): a sleep turns Bluetooth off and a
     /// link drops now and then; the output then falls back to the jack, and a

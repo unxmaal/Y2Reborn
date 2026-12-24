@@ -65,7 +65,7 @@ pub fn one_album<'a>(tracks: impl IntoIterator<Item = &'a Track>) -> bool {
 
 /// The album's folder for a song's folder: a `CD 2` or `Disc 1` folder folds
 /// into the one above it.
-fn album_folder(parent: &Path) -> &Path {
+pub(crate) fn album_folder(parent: &Path) -> &Path {
     let mut dir = parent;
     while dir.components().count() > 1
         && dir

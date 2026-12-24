@@ -96,21 +96,14 @@ pub(crate) fn run() -> Result<(), String> {
             // Keep the refused file (a newer Reborn may read it again after the
             // update is installed once more) and every setting this one knows.
             let settings = recover_settings(&session_path);
-            let kept = session_path.with_file_name(format!(
-                "session.json.rejected-{}",
-                SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0)
-            ));
-            let quarantined = fs::rename(&session_path, &kept).is_ok();
+            let kept = reborn_core::keep_rejected(&session_path);
             log.emit(
                 Level::Warn,
                 "core",
                 "restore_failed",
                 "Saved session was rejected; starting with its readable settings",
                 None,
-                json!({"path":session_path,"error":error.to_string(),"settings_recovered":settings.is_some(),"kept":quarantined.then_some(&kept)}),
+                json!({"path":session_path,"error":error.to_string(),"settings_recovered":settings.is_some(),"kept":kept}),
             );
             AppModel {
                 settings: settings.unwrap_or_default(),
@@ -378,6 +371,7 @@ pub(crate) fn run() -> Result<(), String> {
         loaded_dsp: None,
         seek_until: None,
         seek_run: None,
+        went_on_to: None,
         reconfiguration_attempted: false,
         sink_release_started: false,
         transition_generation: None,
@@ -1478,6 +1472,10 @@ impl MainLoop {
                         rt.model.navigation.context_target = None;
                         rt.model.navigation.context_key = None;
                     }
+                    if matches!(&event, Event::TrackStarted { generation } if *generation == rt.model.generation)
+                    {
+                        rt.went_on_to = None;
+                    }
                     let paused = rt.model.playback == PlaybackState::Paused;
                     let next = match &event {
                         Event::TrackBoundary { next_entry_id, .. } if boundary => *next_entry_id,
@@ -1501,8 +1499,12 @@ impl MainLoop {
                         rt.dirty.mark_persistence();
                     }
                     if error {
-                        rt.model.invalidate();
-                        rt.playback.stop(rt.model.generation);
+                        // The output stays open for the song after one passed over.
+                        if !rt.passes_over() {
+                            rt.went_on_to = None;
+                            rt.model.invalidate();
+                            rt.playback.stop(rt.model.generation);
+                        }
                         let _ =
                             self.log
                                 .diagnostic(&rt.root.join("diagnostics"), rt.snapshot(), true);
@@ -1522,6 +1524,9 @@ impl MainLoop {
                     }
                 }
             }
+        }
+        if let Err(e) = rt.pass_over_unopened() {
+            rt.fail("playback", e);
         }
     }
 
@@ -2626,6 +2631,7 @@ mod tests {
                 loaded_dsp: None,
                 seek_until: None,
                 seek_run: None,
+                went_on_to: None,
                 reconfiguration_attempted: false,
                 sink_release_started: false,
                 transition_generation: None,
@@ -2912,6 +2918,73 @@ mod tests {
         assert!(
             ms > 500,
             "Play gave {ms} ms of sound, then {:?}",
+            p.rt.model.playback
+        );
+    }
+
+    #[test]
+    fn a_seek_in_a_song_of_unknown_length_does_not_go_to_its_start() {
+        let mut p = Player::new("seek-unknown", &[8], 0, RepeatMode::Off, false);
+        p.rt.model.queue[0].duration_ms = 0;
+        p.until(1, 1_000);
+        p.rt.seek_by(3_000);
+        assert!(
+            p.rt.model.position_ms >= 4_000,
+            "{}",
+            p.rt.model.position_ms
+        );
+    }
+
+    #[test]
+    fn a_missing_song_is_passed_over_without_gapless() {
+        let mut p = Player::new("missing", &[2, 2, 3], 0, RepeatMode::Off, false);
+        p.rt.model.settings.gapless_enabled = false;
+        p.rt.playback
+            .set_upcoming(p.rt.model.generation, vec![], vec![]);
+        fs::remove_file(p.root.join("music/2.wav")).unwrap();
+        p.until(1, 1_500);
+        p.until(3, 1);
+    }
+
+    #[test]
+    fn a_damaged_song_is_passed_over_without_gapless_and_damaged_ones_end() {
+        for (name, repeat) in [("bad", RepeatMode::Off), ("bad-all", RepeatMode::All)] {
+            let mut p = Player::new(name, &[2, 2, 3], 0, repeat, false);
+            p.rt.model.settings.gapless_enabled = false;
+            p.rt.playback
+                .set_upcoming(p.rt.model.generation, vec![], vec![]);
+            fs::write(p.root.join("music/2.wav"), b"not a song").unwrap();
+            p.until(1, 1_500);
+            p.until(3, 1);
+            for song in ["1.wav", "3.wav"] {
+                fs::write(p.root.join("music").join(song), b"not a song").unwrap();
+            }
+            let limit = Instant::now() + Duration::from_secs(20);
+            while p.rt.passes_over()
+                || !matches!(
+                    p.rt.model.playback,
+                    PlaybackState::Stopped | PlaybackState::Error
+                )
+            {
+                assert!(Instant::now() < limit, "{name}: never ended");
+                p.pass();
+                thread::sleep(Duration::from_millis(10));
+            }
+            let generation = p.rt.model.generation;
+            p.run(Duration::from_millis(1_000));
+            assert_eq!(p.rt.model.generation, generation, "{name}: still trying");
+        }
+    }
+
+    #[test]
+    fn an_empty_song_with_repeat_one_does_not_start_over_without_end() {
+        let mut p = Player::new("empty-one", &[0], 0, RepeatMode::Track, false);
+        let first = p.rt.model.generation;
+        p.run(Duration::from_millis(3_000));
+        let starts = p.rt.model.generation - first;
+        assert!(
+            starts < 5,
+            "{starts} starts in 3 s, {:?}",
             p.rt.model.playback
         );
     }

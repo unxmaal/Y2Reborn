@@ -299,7 +299,10 @@ pub fn load_shelf(path: &Path) -> Shelf {
         .ok()
         .filter(|_| bytes.len() as u64 <= SHELF_MAX_BYTES)
         .and_then(|_| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+        .unwrap_or_else(|| {
+            reborn_core::keep_rejected(path);
+            Shelf::default()
+        })
 }
 
 pub fn save_shelf(path: &Path, shelf: &Shelf) -> Result<(), String> {
@@ -394,6 +397,12 @@ mod tests {
         assert_eq!(load_shelf(&path), shelf);
         std::fs::write(&path, b"{not json").unwrap();
         assert_eq!(load_shelf(&path), Shelf::default());
+        let kept = std::fs::read_dir(&dir).unwrap().flatten();
+        let kept = kept.filter(|e| std::fs::read(e.path()).unwrap() == b"{not json");
+        assert!(
+            !path.exists() && kept.count() == 1,
+            "the damaged file is kept"
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
