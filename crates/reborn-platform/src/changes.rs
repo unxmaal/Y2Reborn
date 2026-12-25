@@ -148,3 +148,7 @@ impl AsFd for Changes {
 #[cfg(test)]
 #[path = "changes_tests.rs"]
 mod changes_tests;
+
+#[cfg(test)]
+#[path = "changes_gone_tests.rs"]
+mod changes_gone_tests;
