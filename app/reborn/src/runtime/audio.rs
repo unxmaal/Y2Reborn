@@ -116,7 +116,7 @@ impl Runtime {
             &self.bt_state,
         );
         if epoch_state != TransportEpochState::Current {
-            let pending = self.pending_reconfiguration.take().unwrap();
+            let mut pending = self.pending_reconfiguration.take().unwrap();
             let error = match epoch_state {
                 TransportEpochState::Changed => "Bluetooth transport changed during sink open",
                 TransportEpochState::Unavailable => {
@@ -124,6 +124,7 @@ impl Runtime {
                 }
                 TransportEpochState::Current => unreachable!(),
             };
+            let timeout_changed = keep_since_open(&mut self.model, &mut pending.previous);
             self.restore_failed_reconfiguration(
                 pending.previous,
                 pending.dirty_before,
@@ -131,6 +132,9 @@ impl Runtime {
                 true,
                 Some(pending.generation),
             );
+            if timeout_changed {
+                self.dirty.mark_persistence();
+            }
             self.tell(error);
             self.dirty.mark_render();
             return;
@@ -138,7 +142,7 @@ impl Runtime {
         let Some(result) = self.playback.poll_start() else {
             return;
         };
-        let Some(pending) = self.pending_reconfiguration.take() else {
+        let Some(mut pending) = self.pending_reconfiguration.take() else {
             if let Err(error) = result {
                 self.fail("playback", error);
             }
@@ -151,6 +155,7 @@ impl Runtime {
                 }
             }
             Err(error) => {
+                let timeout_changed = keep_since_open(&mut self.model, &mut pending.previous);
                 self.restore_failed_reconfiguration(
                     pending.previous,
                     pending.dirty_before,
@@ -158,6 +163,9 @@ impl Runtime {
                     true,
                     Some(pending.generation),
                 );
+                if timeout_changed {
+                    self.dirty.mark_persistence();
+                }
                 self.tell(format!("Playback could not start: {error}"));
                 self.dirty.mark_render();
             }
@@ -170,9 +178,13 @@ impl Runtime {
             // facts (`with_model_action`): they stay as they are now. Restoring the snapshot alone
             // emptied the library and the next checkpoint wrote an empty shelf (Y2Reborn #92).
             keep_live_parts(&mut self.model, &mut pending.previous);
+            let timeout_changed = keep_since_open(&mut self.model, &mut pending.previous);
             self.keep_held_volume(&mut pending.previous);
             self.model = pending.previous;
             self.dirty = pending.dirty_before;
+            if timeout_changed {
+                self.dirty.mark_persistence();
+            }
             self.log_output_rolled_back(&from, "start abandoned");
         }
     }
@@ -370,4 +382,20 @@ impl Runtime {
 pub(crate) fn keep_live_parts(live: &mut AppModel, previous: &mut AppModel) {
     previous.library = std::mem::take(&mut live.library);
     previous.platform = std::mem::take(&mut live.platform);
+}
+
+/// The listener and the player went on while the output opened: page, light, storage, counted
+/// plays, sleep timer and screen timeout are not part of the change that failed. True if the
+/// timeout differs, which then has to be saved.
+fn keep_since_open(live: &mut AppModel, previous: &mut AppModel) -> bool {
+    let timeout = live.settings.screen_timeout_seconds;
+    let changed = previous.settings.screen_timeout_seconds != timeout;
+    previous.screen = live.screen;
+    previous.navigation = std::mem::take(&mut live.navigation);
+    previous.screen_off = live.screen_off;
+    previous.sources = std::mem::take(&mut live.sources);
+    previous.play_stats = std::mem::take(&mut live.play_stats);
+    previous.sleep_timer = live.sleep_timer;
+    previous.settings.screen_timeout_seconds = timeout;
+    changed
 }
