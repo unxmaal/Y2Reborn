@@ -194,6 +194,19 @@ fn a_new_output_reaches_a_guest_and_a_loss_silences_it() {
 }
 
 #[test]
+fn a_guests_key_that_waits_is_dropped_when_the_listener_ends_the_wait() {
+    for (waiting, told) in [(false, 1), (true, 2)] {
+        let (mut p, guest) = with_guest(&format!("guest-wait-ended-{waiting}"));
+        p.rt.model.output = AudioOutput::Bluetooth("AA:BB".into());
+        p.rt.bluetooth_peer_lost("test");
+        p.rt.lost_peer.as_mut().unwrap().play = waiting.then(Instant::now);
+        let _ = p.rt.effect(Effect::BluetoothPower);
+        assert!(p.rt.lost_peer.is_none());
+        assert_eq!(guest.see().quiet, vec![Quiet::HeadphonesLost; told]);
+    }
+}
+
+#[test]
 fn headphones_that_return_start_no_music_for_a_guest() {
     let (mut p, _guest) = with_guest("guest-return");
     p.rt.lost_peer = LostPeer::at_start(Some("AA:BB".into()), true, Instant::now());

@@ -10,8 +10,8 @@ pub enum Quiet {
     SleepTimer,
 }
 
-/// Something with a sound output of its own. All but `release` return at once; none may enter or
-/// leave from inside a call.
+/// Something with a sound output of its own. All but `release` return at once (`quiet`
+/// may take 100 ms to close its device); none may enter or leave from inside a call.
 pub trait Guest {
     /// The player's output is closed, or why it is not: then the guest is out again.
     fn admitted(&mut self, closed: Result<(), String>);
