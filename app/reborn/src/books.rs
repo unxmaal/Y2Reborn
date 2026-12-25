@@ -161,8 +161,13 @@ impl Runtime {
         };
         let mut got = false;
         while let Ok((path, marks)) = reader.results.try_recv() {
-            self.model.library.chapters.insert(path, marks);
-            got = true;
+            if let Some(marks) = marks {
+                self.model.library.chapters.insert(path, marks);
+                got = true;
+            } else {
+                // Asked again when the book is opened next.
+                self.chapters_asked.remove(&path);
+            }
         }
         if !got {
             return;
@@ -308,11 +313,10 @@ pub fn save_shelf(path: &Path, shelf: &Shelf) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
-/// Reads chapter marks off the UI thread; a file that cannot be read has
-/// none (and is not asked for again by the caller).
+/// Reads chapter marks off the UI thread; `None`: the file could not be read.
 pub struct ChapterReader {
     requests: Sender<Vec<PathBuf>>,
-    pub results: Receiver<(PathBuf, Vec<ChapterMark>)>,
+    pub results: Receiver<(PathBuf, Option<Vec<ChapterMark>>)>,
 }
 impl ChapterReader {
     pub fn spawn() -> std::io::Result<Self> {
@@ -339,7 +343,7 @@ impl ChapterReader {
     }
 }
 
-pub fn read(path: &Path) -> Vec<ChapterMark> {
+pub fn read(path: &Path) -> Option<Vec<ChapterMark>> {
     let _cpu_hint = reborn_platform::workload::CpuWorkloadLease::acquire_workload_hint(
         reborn_platform::workload::Class::ArtworkDecode,
     );
@@ -356,7 +360,7 @@ pub fn read(path: &Path) -> Vec<ChapterMark> {
                 })
                 .collect()
         })
-        .unwrap_or_default()
+        .ok()
 }
 
 #[cfg(test)]
@@ -414,14 +418,14 @@ mod tests {
     #[test]
     fn chapter_marks_are_read_from_book_files() {
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fixtures");
-        let marks = read(&fixtures.join("book-chapters.m4b"));
+        let marks = read(&fixtures.join("book-chapters.m4b")).unwrap();
         let titles: Vec<_> = marks.iter().map(|m| m.title.as_str()).collect();
         assert_eq!(
             titles,
             ["Opening", "Chapter 1: The Start", "Kapitel 2: Über Umwege"]
         );
-        assert!(read(&fixtures.join("tone.flac")).is_empty());
-        assert!(read(&fixtures.join("missing.m4b")).is_empty());
+        assert_eq!(read(&fixtures.join("tone.flac")).map(|m| m.len()), Some(0));
+        assert!(read(&fixtures.join("missing.m4b")).is_none());
         let reader = ChapterReader::spawn().unwrap();
         reader.want(vec![fixtures.join("book-chapters.mp3")]);
         let (path, marks) = reader
@@ -429,6 +433,6 @@ mod tests {
             .recv_timeout(std::time::Duration::from_secs(10))
             .unwrap();
         assert!(path.ends_with("book-chapters.mp3"));
-        assert_eq!(marks.len(), 3);
+        assert_eq!(marks.unwrap().len(), 3);
     }
 }
