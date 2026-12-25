@@ -3,7 +3,7 @@ use crate::*;
 use reborn_core::copies;
 mod render;
 pub(crate) mod track_art;
-use reborn_platform::party::For;
+use reborn_platform::{changes, party::For};
 use std::ops::ControlFlow;
 use std::sync::mpsc::TryRecvError;
 
@@ -588,6 +588,11 @@ pub(crate) fn run() -> Result<(), String> {
         download_poll,
         last_platform_screen,
         auto_output,
+        live: live::Live::new(
+            changes::FOLDER.into(),
+            changes::CABLES.into(),
+            Instant::now(),
+        ),
     };
     while !reborn_platform::stop_requested() {
         if main_loop.pass(&mut rt).is_break() {
@@ -888,6 +893,7 @@ pub(crate) struct MainLoop {
     download_poll: Instant,
     last_platform_screen: Screen,
     auto_output: AutoOutput,
+    live: live::Live,
 }
 
 impl MainLoop {
@@ -2451,6 +2457,7 @@ impl MainLoop {
 mod tests {
     use super::*;
     mod guest_tests;
+    mod live_tests;
     mod party_tests;
     mod sleep_page_tests;
     mod station_tests;
@@ -2770,6 +2777,7 @@ mod tests {
                 download_poll: now,
                 last_platform_screen: Screen::Home,
                 auto_output: AutoOutput::default(),
+                live: live::Live::new(root.join("no-live"), root.join("no-udc"), now),
             };
             rt.headphones = Some(true);
             rt.model.replace_queue(songs.clone(), 0).unwrap();

@@ -45,6 +45,11 @@ pub fn pass_wait(
         .min(PASS)
 }
 
+/// How long the dark wait sleeps before it looks around: everything `left` while watched.
+pub fn slice(watched: bool, left: Duration) -> Duration {
+    todo!()
+}
+
 /// The earliest moment `reborn_core::platform::automatic_sleep_due` (with its
 /// retry wait and the paused-headset hold) can ask to sleep: 60 s dark, 60 s
 /// without input, the retry wait after the last attempt, and the end of a
