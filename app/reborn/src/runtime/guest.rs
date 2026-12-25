@@ -51,12 +51,12 @@ impl Runtime {
         music.filter(|_| !self.sleep_prepared)
     }
     /// The music a silent guest interrupted, if it still is as it was left.
-    fn music_goes_on(&mut self, music: Interrupted) {
+    pub(crate) fn music_goes_on(&mut self, music: Interrupted) {
         let goes_on = self.model.playback == PlaybackState::Paused
             && self.paused_at == music.paused_at
             && (music.speaker || !self.speaker_route());
         if goes_on {
-            if let Err(error) = self.with_model_action(|runtime| runtime.load()) {
+            if let Err(error) = self.with_model_action(|runtime| runtime.toggle()) {
                 self.fail("playback", error);
             }
         }

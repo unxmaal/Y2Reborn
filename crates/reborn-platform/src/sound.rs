@@ -23,7 +23,7 @@ pub trait Guest {
     fn quiet(&mut self, why: Quiet) -> bool;
     /// Open again on the player's output as it is now; a quiet guest stays quiet.
     fn output_changed(&mut self);
-    /// As `quiet`, with the device closed on return, within half a second.
+    /// As `quiet`, with the device closed on return; as the player's own output, at most 2 s.
     fn release(&mut self) -> Result<(), String>;
 }
 
@@ -86,7 +86,7 @@ impl Sound {
         Ok(())
     }
     /// `resume`: music it interrupted may go on, if the guest never sounded.
-    /// One not admitted yet is out at once and hears nothing more.
+    /// One not admitted yet is out at once and hears nothing more. Once for each `enter`.
     pub fn leave(&mut self, resume: bool) {
         if self.after.take().is_some() {
             return;

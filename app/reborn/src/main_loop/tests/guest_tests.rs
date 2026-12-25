@@ -392,3 +392,34 @@ fn a_guest_gone_silent_holds_the_headset_awake_as_a_pause_does() {
     p.rt.automatic_sleep_tick();
     assert_eq!(p.rt.headset_paused, Some(last));
 }
+
+#[test]
+fn a_book_goes_on_a_little_before_where_a_guest_stopped_it() {
+    use reborn_platform::sound::Interrupted;
+    let (mut p, _guest) = with_guest("guest-book");
+    let part = p.rt.model.current().unwrap().path.clone();
+    p.rt.model.book = Some(reborn_core::books::Listening {
+        key: "book".into(),
+        title: "Book".into(),
+        author: String::new(),
+        parts: vec![part],
+        part_ms: vec![20_000],
+        chapters: Vec::new(),
+        speed: 1.0,
+    });
+    p.rt.sound.leave(false);
+    p.pass();
+    assert!(!went_on(&p));
+    p.rt.model.position_ms = 12_000;
+    let paused_at = Instant::now().checked_sub(Duration::from_secs(31));
+    p.rt.paused_at = paused_at;
+    // A start that fails would put the position back; one that waits for headphones does not.
+    p.rt.headphones = Some(false);
+    p.rt.lost_peer = LostPeer::at_start(Some("AA:BB".into()), true, Instant::now());
+    p.rt.music_goes_on(Interrupted {
+        paused_at,
+        speaker: false,
+    });
+    assert!(p.rt.lost_peer.as_ref().unwrap().play.is_some());
+    assert_eq!(p.rt.model.position_ms, 7_000);
+}
