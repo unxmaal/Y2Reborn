@@ -88,9 +88,7 @@ impl Quad {
 
 /// Texture geometry shared with `native/graphics.c`.
 pub const FONT_PAGE_WIDTH: usize = 1024;
-/// Edge of the current track's and the browsed collection's artwork: the
-/// largest cover on screen (Home's card) shows it texel for texel.
-pub const ART_SIZE: usize = 180;
+pub use reborn_core::ART_SIZE;
 /// Edge of a library thumbnail: the largest list cover (128 px) is never enlarged.
 pub const THUMB_SIZE: usize = 128;
 pub const THUMB_CELL_W: usize = level_cell(THUMB_SIZE).0;
