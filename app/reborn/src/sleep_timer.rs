@@ -4,6 +4,7 @@
 use crate::Runtime;
 use reborn_core::{PlaybackState, SleepChoice, SleepItem, SleepTimer};
 use reborn_observability::Level;
+use reborn_platform::sound::Quiet;
 use serde_json::json;
 use std::time::{Duration, Instant};
 
@@ -154,6 +155,9 @@ impl Runtime {
                 self.log_sleep_timer(if playing { "paused" } else { "ended" }, timer.choice);
                 if playing {
                     self.pause();
+                }
+                // A silent guest hears of it too.
+                if self.sound.quiet(Quiet::SleepTimer) || playing {
                     self.ui.flash("Sleep timer paused playback");
                 }
                 self.end_sleep_fade();

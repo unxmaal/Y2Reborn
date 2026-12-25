@@ -222,7 +222,8 @@ impl Runtime {
         let s = &self.model.settings;
         let loud = s.loud_ok
             && self.wired_sink()
-            && self.model.playback == PlaybackState::Playing
+            && (self.model.playback == PlaybackState::Playing
+                || self.sound.sounding(Instant::now()))
             && s.volume > s.hp_level.safe_volume();
         if !loud {
             return;

@@ -70,6 +70,8 @@ impl Runtime {
                     json!({"error":error}),
                 );
             }
+            // A guest's too; one that stays open refuses the sleep later.
+            let _ = self.release_guest();
             self.checkpoint();
         }
         let worker = self.platform.as_ref().ok_or("System service is starting")?;

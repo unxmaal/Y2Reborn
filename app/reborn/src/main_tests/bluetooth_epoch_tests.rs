@@ -2,7 +2,7 @@ use super::{transport_epoch_state, TransportEpochState};
 use crate::bluetooth::{self, Device};
 use reborn_core::{AudioOutput, BluetoothPcm, PlaybackState};
 
-fn status(generation: u64) -> bluetooth::Status {
+pub(crate) fn status(generation: u64) -> bluetooth::Status {
     let mut status = bluetooth::Status::default();
     status.bluealsa = true;
     status.devices = vec![Device {

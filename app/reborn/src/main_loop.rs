@@ -414,6 +414,7 @@ pub(crate) fn run() -> Result<(), String> {
         bt_idle_off: false,
         awake_published: None,
         parties: Default::default(),
+        sound: Default::default(),
     };
     rt.model.library.shelf = books::load_shelf(&root.join("state/books.json"));
     rt.shelf_written = rt.model.library.shelf.clone();
@@ -776,6 +777,7 @@ fn shut_down(
             json!({}),
         );
     }
+    let _ = rt.sound.release();
     rt.model.playback = PlaybackState::Paused;
     rt.pending_reconfiguration = None;
     rt.checkpoint();
@@ -2099,10 +2101,7 @@ impl MainLoop {
             );
             rt.playback_hints
                 .publish(reborn_platform::workload::playback_class(
-                    matches!(
-                        rt.model.playback,
-                        PlaybackState::Playing | PlaybackState::Buffering
-                    ),
+                    rt.audible(),
                     rt.crossfade_heavy() || xrun_heavy,
                     false, // The scanner owns its independent scoped lease.
                 ));
@@ -2351,7 +2350,9 @@ impl MainLoop {
                 self.render_time.elapsed(),
             )
         };
-        let interval = if rt.sleep_fade_near() {
+        let interval = if rt.sound_due() {
+            Duration::ZERO
+        } else if rt.sleep_fade_near() {
             interval.min(Duration::from_millis(50))
         } else {
             interval
@@ -2445,6 +2446,7 @@ impl MainLoop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod guest_tests;
     mod party_tests;
 
     #[test]
@@ -2511,6 +2513,28 @@ mod tests {
                 self.discard()?;
             }
             Ok(())
+        }
+    }
+
+    fn real_time_spec(speaker: bool) -> reborn_audio::SinkSpec {
+        reborn_audio::SinkSpec {
+            output: AudioOutput::Wired,
+            rate: reborn_audio::WIRED_RATE,
+            format: reborn_core::PcmFormat::S16LE,
+            physical_bits: 16,
+            valid_bits: 16,
+            channels: 2,
+            layout: "stereo".into(),
+            device: "test".into(),
+            codec: None,
+            transport_object: None,
+            transport_device: None,
+            transport: None,
+            mode: None,
+            transport_generation: 0,
+            fallback: false,
+            fallback_reason: String::new(),
+            speaker,
         }
     }
 
@@ -2689,6 +2713,7 @@ mod tests {
                 bt_idle_off: false,
                 awake_published: None,
                 parties: Default::default(),
+                sound: Default::default(),
             };
             let main = MainLoop {
                 log,
@@ -2742,25 +2767,7 @@ mod tests {
             rt.headphones = Some(true);
             rt.model.replace_queue(songs.clone(), 0).unwrap();
             let (upcoming, _) = rt.model.upcoming(UPCOMING);
-            let spec = reborn_audio::SinkSpec {
-                output: AudioOutput::Wired,
-                rate: reborn_audio::WIRED_RATE,
-                format: reborn_core::PcmFormat::S16LE,
-                physical_bits: 16,
-                valid_bits: 16,
-                channels: 2,
-                layout: "stereo".into(),
-                device: "test".into(),
-                codec: None,
-                transport_object: None,
-                transport_device: None,
-                transport: None,
-                mode: None,
-                transport_generation: 0,
-                fallback: false,
-                fallback_reason: String::new(),
-                speaker,
-            };
+            let spec = real_time_spec(speaker);
             let mut dsp = reborn_media::DspConfig::with_volume(80);
             dsp.crossfade_ms = crossfade_ms;
             let generation = rt.model.generation;

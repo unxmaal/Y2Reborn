@@ -253,10 +253,13 @@ impl Runtime {
 
     pub(crate) fn fail(&mut self, sub: &str, error: String) {
         let peer_gone = selected_peer_gone(&self.model.output, &self.bt_state, &error);
-        self.ui.flash(
-            refused_card_error(&error, self.model.platform.snapshot.storage.sd)
-                .map_or_else(|| friendly_error(&error), str::to_owned),
-        );
+        self.ui
+            .flash(if self.sound.refusal().as_ref() == Some(&error) {
+                error.clone()
+            } else {
+                refused_card_error(&error, self.model.platform.snapshot.storage.sd)
+                    .map_or_else(|| friendly_error(&error), str::to_owned)
+            });
         self.log.emit(
             Level::Error,
             sub,
