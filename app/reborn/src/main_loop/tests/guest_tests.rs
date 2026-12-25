@@ -273,3 +273,11 @@ fn loud_listening_counts_a_guest() {
     p.rt.loud_listening_tick(Duration::from_secs(5));
     assert_eq!(p.rt.model.settings.loud_seconds, 5);
 }
+
+#[test]
+fn a_stop_closes_a_guest() {
+    let (mut p, guest) = with_guest("guest-stop");
+    let log = p.main.log.clone();
+    assert!(shut_down(&mut p.rt, &log, None).is_none());
+    assert_eq!(guest.see().released, 1);
+}

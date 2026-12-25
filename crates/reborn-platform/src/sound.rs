@@ -256,9 +256,17 @@ mod tests {
                 |_, g| g.borrow_mut().last = Some(Instant::now()),
                 false,
             ),
-            ("unplugged", |s, _| drop(s.quiet(Quiet::Unplugged)), false),
-            ("lost", |s, _| drop(s.quiet(Quiet::HeadphonesLost)), false),
-            ("timer", |s, _| drop(s.quiet(Quiet::SleepTimer)), false),
+            (
+                "unplugged",
+                |s, _| assert!(s.quiet(Quiet::Unplugged)),
+                false,
+            ),
+            (
+                "lost",
+                |s, _| assert!(s.quiet(Quiet::HeadphonesLost)),
+                false,
+            ),
+            ("timer", |s, _| assert!(s.quiet(Quiet::SleepTimer)), false),
             ("sleep", |s, _| s.release().unwrap(), false),
             ("not wanted", |s, _| s.leave(false), false),
         ];
