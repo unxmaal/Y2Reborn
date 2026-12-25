@@ -475,11 +475,8 @@ const SCREEN_NAMES: [&str; 7] = [
     "reborn_graphics",
 ];
 /// Screen names still on the sound side: (file, name, how often). Only ever lower or remove a line.
-const SCREEN_LEFT: [(&str, &str, usize); 10] = [
+const SCREEN_LEFT: [(&str, &str, usize); 7] = [
     ("app/reborn/src/books.rs", ".ui.", 2),
-    ("app/reborn/src/meter.rs", "reborn_ui", 1),
-    ("app/reborn/src/playback.rs", "reborn_graphics", 1),
-    ("app/reborn/src/playback.rs", "reborn_ui", 1),
     ("app/reborn/src/runtime/audio.rs", ".ui.", 5),
     ("app/reborn/src/runtime/effects/queue.rs", ".ui.", 4),
     ("app/reborn/src/runtime/effects/sound.rs", ".ui.", 5),
@@ -557,4 +554,29 @@ fn the_screen_count_reads_code_and_not_comments() {
         }
     "#;
     assert_eq!(screen_names(code), [(".ui.", 1), (".thumbs", 1)]);
+}
+
+#[test]
+fn the_sound_code_names_no_drawing_crate() {
+    let src = root().join("app/reborn/src");
+    let mut files = vec![
+        src.join("playback.rs"),
+        src.join("meter.rs"),
+        src.join("volume.rs"),
+    ];
+    sources(&src.join("playback"), &mut files);
+    let mut wrong = vec![];
+    for file in files {
+        let name = relative(&file);
+        if name.ends_with("tests.rs") {
+            continue;
+        }
+        let text = fs::read_to_string(&file).unwrap_or_else(|e| panic!("{name}: {e}"));
+        for (screen, _) in screen_names(&text) {
+            if screen.starts_with("reborn_") {
+                wrong.push(format!("{name} names {screen}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
