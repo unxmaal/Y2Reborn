@@ -97,11 +97,18 @@ fn root() -> PathBuf {
 }
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
+    sources_of(dir, &["rs"], out);
+}
+
+fn sources_of(dir: &Path, extensions: &[&str], out: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(dir).unwrap().flatten() {
         let path = entry.path();
         if path.is_dir() {
-            sources(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
+            sources_of(&path, extensions, out);
+        } else if path
+            .extension()
+            .is_some_and(|e| extensions.iter().any(|x| e == *x))
+        {
             out.push(path);
         }
     }
@@ -235,4 +242,197 @@ fn every_logged_subsystem_is_allowed() {
         "add to SUBSYSTEMS or the events are dropped:\n{}",
         missing.join("\n")
     );
+}
+
+/// Starts of names only this hardware (or Y2Linux's drivers for it) has, lower case.
+const HARDWARE_NAMES: [&str; 15] = [
+    "mt6",
+    "mtk",
+    "mediatek",
+    "cs43",
+    "apt32",
+    "-0030",
+    "y2audio",
+    "y2_hp",
+    "y2 fm",
+    "y2 headphone",
+    "y2 navigation",
+    "y2-workload",
+    "hp output level",
+    "pcm nonoversample",
+    "regulator-haptic",
+];
+/// The one Rust file that may name the hardware freely.
+const DEVICE: &str = "crates/reborn-platform/src/device.rs";
+/// Names still outside `DEVICE`: (file, name, how often). Only ever lower or remove a line.
+const HARDWARE_LEFT: [(&str, &str, usize); 15] = [
+    ("crates/reborn-audio/native/audio.c", "hp output level", 3),
+    ("crates/reborn-audio/native/audio.c", "pcm nonoversample", 1),
+    ("crates/reborn-audio/native/audio.c", "y2audio", 7),
+    ("crates/reborn-graphics/native/graphics.c", "mediatek", 1),
+    ("crates/reborn-platform/src/client.rs", "11230000", 1),
+    ("crates/reborn-platform/src/client.rs", "11240000", 1),
+    (
+        "crates/reborn-platform/src/haptics.rs",
+        "regulator-haptic",
+        1,
+    ),
+    ("crates/reborn-platform/src/input.rs", "apt32", 1),
+    ("crates/reborn-platform/src/input.rs", "mt6", 1),
+    ("crates/reborn-platform/src/input.rs", "mtk", 1),
+    ("crates/reborn-platform/src/input.rs", "y2 navigation", 1),
+    ("crates/reborn-platform/src/power.rs", "-0030", 1),
+    ("crates/reborn-platform/src/power.rs", "y2_hp", 1),
+    ("crates/reborn-platform/src/storage.rs", "11240000", 2),
+    ("crates/reborn-platform/src/workload.rs", "y2-workload", 1),
+];
+
+/// The string literals of Rust or C code, without comments.
+fn literals(code: &str) -> Vec<String> {
+    let mut out = vec![];
+    let mut rest = code;
+    while let Some(at) = rest.find(['"', '/', '\'', 'r']) {
+        let (before, here) = rest.split_at(at);
+        let end = |mark: &str, from: usize| {
+            here[from..]
+                .find(mark)
+                .map_or(here.len(), |n| from + n + mark.len())
+        };
+        let hashes = here[1..].bytes().take_while(|b| *b == b'#').count();
+        let word = before.ends_with(|c: char| c.is_alphanumeric() && c != 'b' || c == '_');
+        let skip = if here.starts_with("//") {
+            end("\n", 2)
+        } else if here.starts_with("/*") {
+            end("*/", 2)
+        } else if here.starts_with("'\"'") {
+            3
+        } else if here.starts_with("'\\") {
+            end("'", 3)
+        } else if here.starts_with('r') && !word && here[1 + hashes..].starts_with('"') {
+            let close = format!("\"{}", "#".repeat(hashes));
+            let stop = end(&close, 2 + hashes);
+            out.push(here[2 + hashes..stop].to_owned());
+            stop
+        } else if let Some(text) = here.strip_prefix('"') {
+            let mut escaped = false;
+            let stop = text
+                .find(|c| {
+                    let closes = c == '"' && !escaped;
+                    escaped = c == '\\' && !escaped;
+                    closes
+                })
+                .unwrap_or(text.len());
+            out.push(text[..stop].to_owned());
+            (stop + 2).min(here.len())
+        } else {
+            1
+        };
+        rest = &here[skip..];
+    }
+    out
+}
+
+/// The hardware names in one string: the listed ones where a word starts, and SoC register
+/// addresses as sysfs shows them (`11240000.mmc`).
+fn hardware_names(text: &str) -> Vec<String> {
+    let text = text.to_lowercase();
+    let starts = |at: usize| !text[..at].ends_with(|c: char| c.is_alphanumeric());
+    let mut found = vec![];
+    for name in HARDWARE_NAMES {
+        let hits = text
+            .match_indices(name)
+            .filter(|(at, _)| name.starts_with('-') || starts(*at));
+        found.extend(hits.map(|_| name.to_owned()));
+    }
+    for (dot, _) in text.match_indices('.') {
+        let Some(at) = dot.checked_sub(8).filter(|at| text.is_char_boundary(*at)) else {
+            continue;
+        };
+        let address = &text[at..dot];
+        if starts(at)
+            && address.bytes().all(|b| b.is_ascii_hexdigit())
+            && text[dot + 1..].starts_with(|c: char| c.is_ascii_alphabetic())
+        {
+            found.push(address.to_owned());
+        }
+    }
+    found
+}
+
+/// The code without its inline test modules (each ends at the first `}` that starts a line).
+fn production(code: &str) -> String {
+    let mut kept = String::new();
+    let mut rest = code;
+    while let Some(at) = rest.find("\n#[cfg(test)]\nmod ") {
+        let (before, module) = rest.split_at(at);
+        kept.push_str(before);
+        let head = module.lines().nth(2).unwrap_or("");
+        let end = if head.ends_with('{') { "\n}" } else { ";" };
+        rest = module.find(end).map_or("", |n| &module[n + end.len()..]);
+    }
+    kept + rest
+}
+
+#[test]
+fn hardware_is_named_in_the_device_description_only() {
+    let mut files = vec![];
+    for dir in ["crates", "app"] {
+        sources_of(&root().join(dir), &["rs", "c", "h"], &mut files);
+    }
+    let mut left = std::collections::BTreeMap::<(String, String), usize>::new();
+    for file in files {
+        let name = relative(&file);
+        if name == DEVICE
+            || name.contains("/tests/")
+            || name.contains("/main_tests/")
+            || name.ends_with("tests.rs")
+        {
+            continue;
+        }
+        let text = fs::read_to_string(&file).unwrap();
+        for hardware in literals(&production(&text))
+            .iter()
+            .flat_map(|l| hardware_names(l))
+        {
+            *left.entry((name.clone(), hardware)).or_default() += 1;
+        }
+    }
+    let allowed: std::collections::BTreeMap<_, _> = HARDWARE_LEFT
+        .iter()
+        .map(|(file, name, count)| ((file.to_string(), name.to_string()), *count))
+        .collect();
+    assert_eq!(allowed.len(), HARDWARE_LEFT.len(), "a line is there twice");
+    let mut wrong = vec![];
+    for (key, count) in &left {
+        let limit = allowed.get(key).copied().unwrap_or(0);
+        if *count > limit {
+            wrong.push(format!(
+                "{key:?}: {count}, allowed {limit}: name it in {DEVICE}"
+            ));
+        }
+    }
+    for (key, limit) in &allowed {
+        let count = left.get(key).copied().unwrap_or(0);
+        if count < *limit {
+            wrong.push(format!("{key:?}: only {count} left: lower HARDWARE_LEFT"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn the_hardware_check_reads_strings_and_not_comments() {
+    let code = r##"
+        // "mtk one"
+        /* "mtk two" */
+        let q = ('"', '\'', "http://x", "mt6582-\"keypad", r#"a "y2_hp" b"#);
+        fn f<'a>(x: &'a str) { g("/11240000.mmc/", "1-0030", "comtk 20261224.5") }
+    "##;
+    let found: Vec<_> = literals(code)
+        .iter()
+        .flat_map(|l| hardware_names(l))
+        .collect();
+    assert_eq!(found, ["mt6", "y2_hp", "11240000", "-0030"]);
+    let code = "a\n#[cfg(test)]\nmod x;\nb\n#[cfg(test)]\nmod t {\n    c\n}\nd";
+    assert_eq!(production(code), "a\nb\nd");
 }
