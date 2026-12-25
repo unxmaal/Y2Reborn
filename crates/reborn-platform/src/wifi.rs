@@ -103,6 +103,9 @@ pub struct Join {
     pub attempt: u64,
     pub ssid: String,
     pub outcome: JoinOutcome,
+    /// It connected, but the network will be gone after a restart.
+    #[serde(default)]
+    pub unsaved: bool,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum JoinOutcome {
@@ -730,7 +733,7 @@ impl PendingJoin {
                 }
             }
             c.request("ENABLE_NETWORK all")?;
-            c.request("SAVE_CONFIG")?;
+            save(&c)?;
         } else {
             if self.added {
                 c.request(&format!("REMOVE_NETWORK {}", self.id))?;
@@ -739,6 +742,17 @@ impl PendingJoin {
         }
         Ok(())
     }
+}
+/// Write the networks to the settings file. A file that was empty at the start does not allow it
+/// (`update_config` is off then), so a refusal is tried once more with it on.
+fn save(c: &Control) -> Result<(), String> {
+    c.request("SAVE_CONFIG")
+        .or_else(|_| {
+            c.request("SET update_config 1")?;
+            c.request("SAVE_CONFIG")
+        })
+        .map(|_| ())
+        .map_err(|e| format!("Couldn't save the Wi-Fi networks: {e}"))
 }
 /// The saved network of this name (its number may change when the supplicant starts again).
 fn saved_network(c: &Control, ssid: &str) -> Option<u32> {
@@ -1148,6 +1162,7 @@ fn run(log: Observer, rx: Receiver<Command>, et: SyncSender<Status>, paths: Path
                             attempt: pending.attempt,
                             ssid: ssid.clone(),
                             outcome: JoinOutcome::Checking,
+                            unsaved: false,
                         });
                         join = Some(pending);
                     },
@@ -1170,6 +1185,7 @@ fn run(log: Observer, rx: Receiver<Command>, et: SyncSender<Status>, paths: Path
                             attempt: pending.attempt,
                             ssid,
                             outcome: JoinOutcome::Checking,
+                            unsaved: false,
                         });
                         join = Some(pending);
                     },
@@ -1177,7 +1193,7 @@ fn run(log: Observer, rx: Receiver<Command>, et: SyncSender<Status>, paths: Path
             }
             Command::Forget(id) => Control::at(&paths).and_then(|c| {
                 c.request(&format!("REMOVE_NETWORK {id}"))?;
-                c.request("SAVE_CONFIG").map(|_| ())
+                save(&c)
             }),
         };
         if let Err(e) = result {
@@ -1267,12 +1283,13 @@ fn run(log: Observer, rx: Receiver<Command>, et: SyncSender<Status>, paths: Path
                     "Wi-Fi join checked",
                     Some(id),
                     json!({"outcome":format!("{outcome:?}"),"new_network":pending.added,
-                        "cleanup_error":finished.err()}),
+                        "cleanup_error":finished.as_ref().err()}),
                 );
                 current.join = Some(Join {
                     attempt: pending.attempt,
                     ssid: pending.ssid.clone(),
                     outcome,
+                    unsaved: outcome == JoinOutcome::Joined && finished.is_err(),
                 });
                 join = None;
                 // The saved list changed: read it again at once.
@@ -1423,6 +1440,22 @@ pub fn join_test(id: u32, wrong: bool) -> Result<serde_json::Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_save_is_tried_with_saving_allowed_and_then_reported() {
+        let fake = Supplicant::new(HEADER.into());
+        let c = Control::at(&fake.paths).unwrap();
+        fake.save.store(1, Ordering::Relaxed);
+        save(&c).unwrap();
+        let sent = fake.requests.lock().unwrap().clone();
+        assert!(sent.ends_with(&[
+            "SAVE_CONFIG".into(),
+            "SET update_config 1".into(),
+            "SAVE_CONFIG".into()
+        ]));
+        fake.save.store(2, Ordering::Relaxed);
+        assert!(save(&c).is_err());
+    }
 
     #[test]
     fn readiness_failures_become_user_problems() {
@@ -1582,6 +1615,8 @@ mod tests {
         requests: Arc<Mutex<Vec<String>>>,
         /// LIST_NETWORKS rows after the header (`id\tssid\tany\t`).
         saved: Arc<Mutex<String>>,
+        /// SAVE_CONFIG: 0 works, 1 needs `update_config`, 2 never works.
+        save: Arc<AtomicUsize>,
         stop: Arc<AtomicBool>,
         worker: Option<thread::JoinHandle<()>>,
     }
@@ -1621,6 +1656,8 @@ mod tests {
             let observed_requests = requests.clone();
             let saved = Arc::new(Mutex::new(String::new()));
             let listed = saved.clone();
+            let save = Arc::new(AtomicUsize::new(0));
+            let saving = save.clone();
             let stop = Arc::new(AtomicBool::new(false));
             let ending = stop.clone();
             let worker = thread::spawn(move || {
@@ -1671,6 +1708,16 @@ mod tests {
                                     .and_then(|l| l.split('\t').nth(1))
                                     .map_or("FAIL\n".to_owned(), |name| format!("\"{name}\"\n"))
                             }
+                            "SET update_config 1" => {
+                                let _ = saving.compare_exchange(
+                                    1,
+                                    0,
+                                    Ordering::Relaxed,
+                                    Ordering::Relaxed,
+                                );
+                                "OK\n"
+                            }
+                            "SAVE_CONFIG" if saving.load(Ordering::Relaxed) > 0 => "FAIL\n",
                             c if [
                                 "SET_NETWORK ",
                                 "SELECT_NETWORK ",
@@ -1698,6 +1745,7 @@ mod tests {
                 scans,
                 requests,
                 saved,
+                save,
                 stop,
                 worker: Some(worker),
             }
@@ -1936,6 +1984,7 @@ mod tests {
             attempt: 1,
             ssid: "Home".into(),
             outcome: JoinOutcome::Checking,
+            unsaved: false,
         });
         assert_eq!(problem(&s), None);
     }
