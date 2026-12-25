@@ -3089,6 +3089,43 @@ mod tests {
         );
     }
 
+    fn fixture(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/fixtures")
+            .join(name)
+    }
+
+    #[test]
+    fn a_book_that_could_not_be_read_is_asked_for_again_at_its_next_opening() {
+        let mut p = Player::new("chapters-again", &[2], 0, RepeatMode::Off, false);
+        let path = p.root.join("music/book.m4b");
+        let part = Track {
+            path: path.clone(),
+            filename: "book.m4b".into(),
+            book: true,
+            ..p.rt.model.library.tracks[0].clone()
+        };
+        p.rt.model.library.tracks = vec![part];
+        let book = reborn_core::books::books(&p.rt.model.library.tracks).remove(0);
+        p.rt.chapter_reader = Some(books::ChapterReader::spawn().unwrap());
+        let answered = |p: &mut Player| {
+            for _ in 0..500 {
+                p.rt.receive_chapters();
+                let marks = p.rt.model.library.chapters.get(&path).map(Vec::len);
+                if marks.is_some() || p.rt.chapters_asked.is_empty() {
+                    return marks;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            panic!("no answer from the chapter reader");
+        };
+        p.rt.request_chapters(&book);
+        assert_eq!(answered(&mut p), None);
+        fs::copy(fixture("book-chapters.m4b"), &path).unwrap();
+        p.rt.request_chapters(&book);
+        assert_eq!(answered(&mut p), Some(3));
+    }
+
     /// Seconds one main-loop pass takes when a chapter answer of a book in `n` files is in.
     fn chapter_pass(n: usize) -> f64 {
         let mut p = Player::new(&format!("bible-{n}"), &[2], 0, RepeatMode::Off, false);
@@ -3096,7 +3133,7 @@ mod tests {
         let parts: Vec<Track> = (0..n)
             .map(|i| Track {
                 id: i as i64 + 1,
-                path: format!("/none/Audiobooks/Bible/{i:04}.mp3").into(),
+                path: p.root.join(format!("music/{i:04}.mp3")),
                 filename: format!("{i:04}.mp3"),
                 book: true,
                 ..one.clone()
@@ -3108,6 +3145,7 @@ mod tests {
         let reader = books::ChapterReader::spawn().unwrap();
         let mut best = f64::MAX;
         for part in &parts[..5] {
+            fs::copy(fixture("tone.flac"), &part.path).unwrap();
             reader.want(vec![part.path.clone()]);
         }
         p.rt.chapter_reader = Some(reader);
