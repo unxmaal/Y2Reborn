@@ -81,6 +81,11 @@ impl Live {
         }
     }
 
+    /// How long until the first slow look is due; none while not watched.
+    pub fn next_look(&self, _now: Instant) -> Option<Duration> {
+        todo!()
+    }
+
     pub fn fd(&self) -> Option<BorrowedFd<'_>> {
         self.changes.as_ref().map(AsFd::as_fd)
     }
@@ -104,6 +109,10 @@ fn look(looked: &mut Option<Instant>, now: Instant, every: Duration, said: bool)
     }
     due
 }
+
+#[cfg(test)]
+#[path = "live_late_tests.rs"]
+mod live_late_tests;
 
 #[cfg(test)]
 #[path = "live_tests.rs"]

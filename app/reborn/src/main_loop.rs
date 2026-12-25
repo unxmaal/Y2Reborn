@@ -2459,6 +2459,7 @@ impl MainLoop {
 mod tests {
     use super::*;
     mod guest_tests;
+    mod live_late_tests;
     mod live_tests;
     mod party_tests;
     mod sleep_page_tests;
