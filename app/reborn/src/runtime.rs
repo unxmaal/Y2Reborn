@@ -9,6 +9,7 @@ pub(crate) use audio::keep_live_parts;
 mod effects;
 mod guest;
 mod idle;
+mod network;
 mod notices;
 mod platform;
 pub(crate) mod progress;
