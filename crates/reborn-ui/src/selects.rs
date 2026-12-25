@@ -635,6 +635,10 @@ impl Ui {
         self.wifi_join_seen = join.attempt;
         let typed = self.wifi_typed.take().filter(|t| t.ssid == join.ssid);
         match join.outcome {
+            WifiJoinOutcome::Joined if join.unsaved => self.flash(format!(
+                "Connected to {}, but it couldn't be saved",
+                join.ssid
+            )),
             WifiJoinOutcome::Joined => self.flash(format!("Connected to {}", join.ssid)),
             WifiJoinOutcome::WrongPassword => match typed {
                 Some(typed) => {

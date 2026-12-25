@@ -236,6 +236,7 @@ pub struct WifiJoin {
     pub attempt: u64,
     pub ssid: String,
     pub outcome: WifiJoinOutcome,
+    pub unsaved: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -2735,6 +2735,7 @@ fn a_wrong_wifi_password_reopens_the_keyboard_with_it_and_says_so() {
         attempt,
         ssid: "Café".into(),
         outcome,
+        unsaved: false,
     };
     ui.wifi.join = Some(join(WifiJoinOutcome::Checking, 1));
     ui.wifi_join_changed();
@@ -2755,6 +2756,12 @@ fn a_wrong_wifi_password_reopens_the_keyboard_with_it_and_says_so() {
     ui.wifi.join = Some(join(WifiJoinOutcome::Joined, 2));
     ui.wifi_join_changed();
     assert!(ui.notice.contains("Connected to Café"));
+    ui.wifi.join = Some(WifiJoin {
+        unsaved: true,
+        ..join(WifiJoinOutcome::Joined, 3)
+    });
+    ui.wifi_join_changed();
+    assert_eq!(ui.notice, "Connected to Café, but it couldn't be saved");
     // A saved network whose password stopped working: Wrong password on its
     // row, and selecting it asks for the new one instead of trying it again.
     ui.wifi.status = WifiStatus::Disconnected;
