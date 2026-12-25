@@ -10,6 +10,7 @@ mod effects;
 mod guest;
 mod idle;
 mod platform;
+pub(crate) mod progress;
 mod queue;
 mod radio;
 mod saver;

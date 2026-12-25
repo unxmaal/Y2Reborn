@@ -165,6 +165,7 @@ impl Runtime {
                 json!({"application_restore":result}),
             );
         }
+        self.progress_tick(Instant::now());
         if self.headless {
             return;
         }
