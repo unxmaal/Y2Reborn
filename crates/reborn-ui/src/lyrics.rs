@@ -99,6 +99,10 @@ impl View {
         self.generation.set(None);
         self.position.set(None);
     }
+    /// The wheel has moved away from the line being sung.
+    pub fn browsing(&self) -> bool {
+        self.manual.get().is_some()
+    }
     fn follow(&self) {
         self.manual.set(None);
         self.snap.set(true);

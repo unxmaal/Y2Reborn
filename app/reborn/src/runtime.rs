@@ -15,6 +15,7 @@ mod platform;
 pub(crate) mod progress;
 mod queue;
 mod radio;
+mod remote;
 mod saver;
 mod sleep;
 mod themes;
