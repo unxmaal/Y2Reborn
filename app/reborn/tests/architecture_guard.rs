@@ -289,7 +289,13 @@ const HARDWARE_LEFT: [(&str, &str, usize); 15] = [
 
 /// The string literals of Rust or C code, without comments.
 fn literals(code: &str) -> Vec<String> {
+    scan(code).0
+}
+
+/// The string literals outside comments, and the code without its `//` comments.
+fn scan(code: &str) -> (Vec<String>, String) {
     let mut out = vec![];
+    let mut kept = String::new();
     let mut rest = code;
     while let Some(at) = rest.find(['"', '/', '\'', 'r']) {
         let (before, here) = rest.split_at(at);
@@ -327,9 +333,14 @@ fn literals(code: &str) -> Vec<String> {
         } else {
             1
         };
+        kept.push_str(before);
+        if !here.starts_with("//") {
+            kept.push_str(&here[..skip]);
+        }
         rest = &here[skip..];
     }
-    out
+    kept.push_str(rest);
+    (out, kept)
 }
 
 /// The hardware names in one string: the listed ones where a word starts, and SoC register
@@ -435,4 +446,115 @@ fn the_hardware_check_reads_strings_and_not_comments() {
     assert_eq!(found, ["mt6", "y2_hp", "11240000", "-0030"]);
     let code = "a\n#[cfg(test)]\nmod x;\nb\n#[cfg(test)]\nmod t {\n    c\n}\nd";
     assert_eq!(production(code), "a\nb\nd");
+}
+
+/// The sound side, under `app/reborn/src`; `/**` takes every file in the folder.
+const SOUND_SIDE: [&str; 13] = [
+    "playback.rs",
+    "playback/**",
+    "meter.rs",
+    "volume.rs",
+    "outputs.rs",
+    "books.rs",
+    "sleep_timer.rs",
+    "runtime/transport.rs",
+    "runtime/audio.rs",
+    "runtime/guest.rs",
+    "runtime/progress.rs",
+    "runtime/effects/sound.rs",
+    "runtime/effects/queue.rs",
+];
+/// What ties code to the screen.
+const SCREEN_NAMES: [&str; 7] = [
+    ".ui.",
+    ".graphics",
+    ".thumbs",
+    ".art_owner",
+    ".art_held",
+    "reborn_ui",
+    "reborn_graphics",
+];
+/// Screen names still on the sound side: (file, name, how often). Only ever lower or remove a line.
+const SCREEN_LEFT: [(&str, &str, usize); 10] = [
+    ("app/reborn/src/books.rs", ".ui.", 2),
+    ("app/reborn/src/meter.rs", "reborn_ui", 1),
+    ("app/reborn/src/playback.rs", "reborn_graphics", 1),
+    ("app/reborn/src/playback.rs", "reborn_ui", 1),
+    ("app/reborn/src/runtime/audio.rs", ".ui.", 5),
+    ("app/reborn/src/runtime/effects/queue.rs", ".ui.", 4),
+    ("app/reborn/src/runtime/effects/sound.rs", ".ui.", 5),
+    ("app/reborn/src/runtime/guest.rs", ".ui.", 2),
+    ("app/reborn/src/runtime/transport.rs", ".ui.", 3),
+    ("app/reborn/src/sleep_timer.rs", ".ui.", 4),
+];
+
+/// How often each screen name occurs in production code, however the formatter split it.
+fn screen_names(code: &str) -> Vec<(&'static str, usize)> {
+    let code: String = scan(&production(code)).1.split_whitespace().collect();
+    SCREEN_NAMES
+        .into_iter()
+        .map(|name| (name, code.matches(name).count()))
+        .filter(|(_, count)| *count > 0)
+        .collect()
+}
+
+#[test]
+fn the_sound_side_does_not_gain_screen_code() {
+    let src = root().join("app/reborn/src");
+    let mut files = vec![];
+    for entry in SOUND_SIDE {
+        if let Some(folder) = entry.strip_suffix("/**") {
+            assert!(src.join(folder).is_dir(), "{entry}: no such folder");
+            sources(&src.join(folder), &mut files);
+        } else {
+            files.push(src.join(entry));
+        }
+    }
+    let mut left = std::collections::BTreeMap::<(String, String), usize>::new();
+    for file in files {
+        let name = relative(&file);
+        if name.ends_with("tests.rs") {
+            continue;
+        }
+        let text = fs::read_to_string(&file).unwrap_or_else(|e| panic!("{name}: {e}"));
+        for (screen, count) in screen_names(&text) {
+            left.insert((name.clone(), screen.to_owned()), count);
+        }
+    }
+    let allowed: std::collections::BTreeMap<_, _> = SCREEN_LEFT
+        .iter()
+        .map(|(file, name, count)| ((file.to_string(), name.to_string()), *count))
+        .collect();
+    assert_eq!(allowed.len(), SCREEN_LEFT.len(), "a line is there twice");
+    let mut wrong = vec![];
+    for (key, count) in &left {
+        let limit = allowed.get(key).copied().unwrap_or(0);
+        if *count > limit {
+            wrong.push(format!(
+                "{key:?}: {count}, allowed {limit}: keep the screen out of the sound side"
+            ));
+        }
+    }
+    for (key, limit) in &allowed {
+        let count = left.get(key).copied().unwrap_or(0);
+        if count < *limit {
+            wrong.push(format!(
+                "{key:?}: only {count} left, allowed {limit}: lower SCREEN_LEFT"
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn the_screen_count_reads_code_and_not_comments() {
+    let code = r#"
+        // self.ui.flash("a comment") and reborn_ui
+        fn f(&mut self) {
+            self.ui
+                .flash("x"); // self.graphics
+            g("http://x", self.thumbs);
+        }
+    "#;
+    assert_eq!(screen_names(code), [(".ui.", 1), (".thumbs", 1)]);
 }
