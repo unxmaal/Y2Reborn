@@ -2381,12 +2381,13 @@ impl MainLoop {
                 .dirty
                 .checkpoint_due()
                 .then(|| self.checkpoint + CHECKPOINT_EVERY);
-            let until = now
-                + dark::pass_wait(
-                    now,
-                    rt.dark_timers().chain(due),
-                    self.periodic + PERIODIC_EVERY + Duration::from_millis(1),
-                );
+            let pass = dark::pass_wait(
+                now,
+                rt.dark_timers().chain(due),
+                self.periodic + PERIODIC_EVERY + Duration::from_millis(1),
+            );
+            // Watched, a missed notice is still seen five seconds after the last look.
+            let until = now + self.live.next_look(now).map_or(pass, |look| pass.min(look));
             let shown = rt.model.platform.snapshot.usb;
             // Watched, a state's notice ends the wait.
             let watched = self.live.watched();

@@ -61,15 +61,22 @@ impl Live {
         } else {
             SHUTDOWN_POLL
         };
-        let usb_every = if self.watched() {
+        let watched = self.watched();
+        // One slow look that is due takes the other along, so one wake serves both.
+        let late = watched
+            && [self.shutdown_looked, self.usb_looked]
+                .into_iter()
+                .flatten()
+                .any(|at| now.saturating_duration_since(at) >= WATCHED);
+        let usb_every = if watched {
             WATCHED
         } else if dark {
             USB_POLL_DARK
         } else {
             USB_POLL
         };
-        let shutdown_said = everything || news.states.contains("shutdown");
-        let usb_said = everything || news.cable || news.states.contains("usb");
+        let shutdown_said = late || everything || news.states.contains("shutdown");
+        let usb_said = late || everything || news.cable || news.states.contains("usb");
         Due {
             shutdown: look(
                 &mut self.shutdown_looked,
@@ -82,8 +89,14 @@ impl Live {
     }
 
     /// How long until the first slow look is due; none while not watched.
-    pub fn next_look(&self, _now: Instant) -> Option<Duration> {
-        todo!()
+    pub fn next_look(&self, now: Instant) -> Option<Duration> {
+        let left = |looked: Option<Instant>| {
+            looked.map_or(Duration::ZERO, |at| {
+                (at + WATCHED).saturating_duration_since(now)
+            })
+        };
+        self.watched()
+            .then(|| left(self.shutdown_looked).min(left(self.usb_looked)))
     }
 
     pub fn fd(&self) -> Option<BorrowedFd<'_>> {
