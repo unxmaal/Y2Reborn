@@ -475,14 +475,9 @@ const SCREEN_NAMES: [&str; 7] = [
     "reborn_graphics",
 ];
 /// Screen names still on the sound side: (file, name, how often). Only ever lower or remove a line.
-const SCREEN_LEFT: [(&str, &str, usize); 7] = [
-    ("app/reborn/src/books.rs", ".ui.", 2),
-    ("app/reborn/src/runtime/audio.rs", ".ui.", 5),
+const SCREEN_LEFT: [(&str, &str, usize); 2] = [
     ("app/reborn/src/runtime/effects/queue.rs", ".ui.", 4),
     ("app/reborn/src/runtime/effects/sound.rs", ".ui.", 5),
-    ("app/reborn/src/runtime/guest.rs", ".ui.", 2),
-    ("app/reborn/src/runtime/transport.rs", ".ui.", 3),
-    ("app/reborn/src/sleep_timer.rs", ".ui.", 4),
 ];
 
 /// How often each screen name occurs in production code, however the formatter split it.
@@ -575,6 +570,29 @@ fn the_sound_code_names_no_drawing_crate() {
         for (screen, _) in screen_names(&text) {
             if screen.starts_with("reborn_") {
                 wrong.push(format!("{name} names {screen}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn no_sound_code_flashes() {
+    let src = root().join("app/reborn/src");
+    let mut wrong = vec![];
+    for file in [
+        "runtime/transport.rs",
+        "runtime/audio.rs",
+        "runtime/guest.rs",
+        "books.rs",
+        "sleep_timer.rs",
+        "runtime/sleep.rs",
+    ] {
+        let text = fs::read_to_string(src.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+        let code: String = scan(&production(&text)).1.split_whitespace().collect();
+        for call in [".flash(", ".show_volume("] {
+            if code.contains(call) {
+                wrong.push(format!("{file} holds {call}"));
             }
         }
     }

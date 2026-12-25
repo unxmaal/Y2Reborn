@@ -593,7 +593,7 @@ impl Runtime {
         let name = self
             .bt_name(&address)
             .unwrap_or_else(|| "Bluetooth headphones".into());
-        self.ui.flash(format!("Waiting for {name}…"));
+        self.tell(format!("Waiting for {name}…"));
         self.log.emit(
             Level::Info,
             "audio",
@@ -627,8 +627,7 @@ impl Runtime {
         if lost.gave_up(now) {
             self.lost_peer = None;
             self.sound.quiet(Quiet::HeadphonesLost);
-            self.ui
-                .flash("Bluetooth headphones didn't come back. Press Play to use the player.");
+            self.tell("Bluetooth headphones didn't come back. Press Play to use the player.");
             self.log.emit(
                 Level::Info,
                 "audio",
@@ -752,7 +751,7 @@ impl Runtime {
             JackMove::Pause => {
                 self.pause();
                 // #62: say why the music stopped, as a lost Bluetooth peer does.
-                self.ui.flash(HEADPHONES_LOST);
+                self.tell(HEADPHONES_LOST);
             }
             JackMove::Nothing if !active && self.model.playback != PlaybackState::Paused => {
                 self.model.speaker_active = self.speaker_route();

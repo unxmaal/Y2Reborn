@@ -210,7 +210,7 @@ impl Runtime {
         let target = listening.button_step(part, self.model.position_ms, forward);
         let Some((to, ms)) = target else {
             // The last chapter: Next keeps the place (Y2Player lost it here).
-            self.ui.flash("This is the last chapter");
+            self.tell("This is the last chapter");
             self.dirty.mark_render();
             return Some(Ok(()));
         };
@@ -250,7 +250,7 @@ impl Runtime {
         self.model.playback = PlaybackState::Stopped;
         self.model.invalidate();
         self.write_shelf();
-        self.ui.flash("Book finished");
+        self.tell("Book finished");
         self.dirty.mark_both();
         Some(Ok(()))
     }

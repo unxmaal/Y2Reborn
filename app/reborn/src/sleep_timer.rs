@@ -75,7 +75,7 @@ impl Runtime {
         self.model.sleep_timer = timer.after_listener_moved(before, now, was_playing);
         if self.model.sleep_timer.is_none() {
             self.log_sleep_timer("ended", timer.choice);
-            self.ui.flash("Sleep timer off");
+            self.tell("Sleep timer off");
         }
         if self.model.sleep_timer != Some(timer) {
             self.dirty.mark_render();
@@ -121,7 +121,7 @@ impl Runtime {
         self.model.sleep_timer = None;
         self.log_sleep_timer("paused", timer.choice);
         self.paused_at = Some(Instant::now());
-        self.ui.flash("Sleep timer paused playback");
+        self.tell("Sleep timer paused playback");
         self.dirty.mark_both();
         true
     }
@@ -158,7 +158,7 @@ impl Runtime {
                 }
                 // A silent guest hears of it too.
                 if self.sound.quiet(Quiet::SleepTimer) || playing {
-                    self.ui.flash("Sleep timer paused playback");
+                    self.tell("Sleep timer paused playback");
                 }
                 self.end_sleep_fade();
                 self.dirty.mark_both();
@@ -206,7 +206,7 @@ impl Runtime {
         self.pause();
         self.release_hold();
         self.model.position_ms = start;
-        self.ui.flash("Sleep timer paused playback");
+        self.tell("Sleep timer paused playback");
         self.dirty.mark_both();
         self.checkpoint();
     }
