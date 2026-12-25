@@ -627,7 +627,7 @@ mod tests {
     fn fake_curl(root: &Path, reply: &str) -> PathBuf {
         let script = root.join("curl");
         fs::write(root.join("reply.json"), reply).unwrap();
-        crate::write_program(
+        crate::tests::write_program(
             &script,
             &format!(
                 "#!/bin/sh\necho \"$@\" > {r}/argv\ncat > {r}/body\ncat {r}/reply.json\n",
@@ -761,7 +761,7 @@ mod tests {
         let root = dir("invalid");
         // Refuses any batch holding the play titled "Bad" (error 6).
         let script = root.join("curl");
-        crate::write_program(
+        crate::tests::write_program(
             &script,
             "#!/bin/sh\nbody=$(cat)\ncase \"$body\" in\n\
              *track%5B0%5D=Bad*|*track%5B1%5D=*) echo '{\"error\":6,\"message\":\"Invalid parameters\"}' ;;\n\

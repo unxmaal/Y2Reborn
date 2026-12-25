@@ -478,7 +478,7 @@ mod tests {
         fs::write(&p.pcm, "00-02: Y2 FM Capture x :  : capture 1\n").unwrap();
         // A stand-in arecord: records its arguments, writes a few bytes.
         let args = dir.path().join("args");
-        crate::write_program(
+        crate::tests::write_program(
             &p.arecord,
             &format!(
                 "#!/bin/sh\necho \"$@\" > {}\nprintf RIFF\nsleep 30\n",
