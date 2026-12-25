@@ -8,7 +8,8 @@
 //! socket (the platform's sleep RPCs, rebornctl), AVRCP commands, Bluetooth
 //! status (both write the control wake). Between full passes a
 //! one-second check reads only what lights the screen or starts the shutdown
-//! screen: the platform's shutdown intent and the USB state. The timers a
+//! screen: the platform's shutdown intent and the USB state (watched, their
+//! states end the wait instead and nothing is read). The timers a
 //! pass owes (the automatic sleep, Wi-Fi's idle power-down, a held pause, the
 //! sleep timer, a due checkpoint) end the wait when they are due.
 use reborn_core::platform::{sleep_retry_seconds, HEADSET_PAUSE_AWAKE_SECS};
@@ -16,7 +17,7 @@ use std::time::{Duration, Instant};
 
 /// The longest wait between two full passes while dark and quiet (1 s before).
 pub const PASS: Duration = Duration::from_secs(5);
-/// The shutdown intent and the USB state are read this often in between.
+/// Not watched, the shutdown intent and the USB state are read this often in between.
 pub const TICK: Duration = Duration::from_secs(1);
 /// Battery and media sources (the watchdog's observation) while dark and
 /// quiet; every 2 s otherwise, and once at once when the screen lights.
@@ -43,6 +44,15 @@ pub fn pass_wait(
             next.max(periodic_due).saturating_duration_since(now)
         })
         .min(PASS)
+}
+
+/// How long the dark wait sleeps before it looks around: everything `left` while watched.
+pub fn slice(watched: bool, left: Duration) -> Duration {
+    if watched {
+        left
+    } else {
+        left.min(TICK)
+    }
 }
 
 /// The earliest moment `reborn_core::platform::automatic_sleep_due` (with its

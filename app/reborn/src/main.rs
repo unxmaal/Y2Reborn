@@ -8,7 +8,6 @@ mod diagnostics;
 mod eq_files;
 mod fm;
 mod graphics_recovery;
-#[allow(dead_code)]
 mod live;
 mod lyrics;
 mod main_loop;
