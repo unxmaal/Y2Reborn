@@ -124,7 +124,7 @@ impl Runtime {
             e,
             Effect::BluetoothPower | Effect::BluetoothDevice { .. } | Effect::Output(_)
         ) {
-            self.lost_peer = None;
+            self.end_lost_wait();
         }
         match e {
             Effect::None => {}

@@ -719,7 +719,7 @@ impl Playback {
     pub fn switch_and_wait(&mut self, generation: u64) -> Result<Option<SinkSpec>, String> {
         self.release_and_wait(generation, Duration::from_secs(2), SinkCommand::Switch)
     }
-    fn stop_and_wait_with_timeout(
+    pub(crate) fn stop_and_wait_with_timeout(
         &mut self,
         generation: u64,
         timeout: Duration,
