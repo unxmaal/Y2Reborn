@@ -20,8 +20,7 @@ impl Runtime {
             .map_err(|_| "Bluetooth busy")?;
         self.model.settings.codec_preference = preference;
         self.dirty.mark_both();
-        self.ui
-            .flash("Codec saved. It applies when the headphones connect or at the next pause.");
+        self.tell("Codec saved. It applies when the headphones connect or at the next pause.");
         Ok(())
     }
 
@@ -44,7 +43,7 @@ impl Runtime {
         self.model.settings.volume = volume;
         self.playback.set_volume(self.sink_volume());
         self.send_bt_volume();
-        self.ui.show_volume();
+        self.tell_volume();
         self.dirty.mark_render();
         // A hold may adjust every 90 ms. Keep the atomic audio target
         // immediate; persist on the existing bounded checkpoint and
@@ -105,11 +104,10 @@ impl Runtime {
                 );
                 self.model.settings.eq_profile = Some(profile);
                 self.model.settings.eq_profile_on = true;
-                self.ui
-                    .flash(format!("Playing {name} · Preamp {preamp:+.1} dB"));
+                self.tell(format!("Playing {name} · Preamp {preamp:+.1} dB"));
                 self.reload_dsp()?;
             }
-            Err(e) => self.ui.flash(e),
+            Err(e) => self.tell(e),
         }
         Ok(())
     }
@@ -148,7 +146,7 @@ impl Runtime {
             self.checkpoint();
         }
         if raised {
-            self.ui.flash("Higher level · Volume lowered to match");
+            self.tell("Higher level · Volume lowered to match");
         }
         Ok(())
     }
