@@ -9,7 +9,7 @@ impl Runtime {
         let outermost = self.action_depth == 0;
         if outermost {
             if self.pending_reconfiguration.is_some() {
-                self.ui.flash("Audio output is still starting");
+                self.tell("Audio output is still starting");
                 self.dirty.mark_render();
                 return Err("audio reconfiguration is still pending".into());
             }
@@ -131,7 +131,7 @@ impl Runtime {
                 true,
                 Some(pending.generation),
             );
-            self.ui.flash(error);
+            self.tell(error);
             self.dirty.mark_render();
             return;
         }
@@ -158,7 +158,7 @@ impl Runtime {
                     true,
                     Some(pending.generation),
                 );
-                self.ui.flash(format!("Playback could not start: {error}"));
+                self.tell(format!("Playback could not start: {error}"));
                 self.dirty.mark_render();
             }
         }
@@ -249,8 +249,7 @@ impl Runtime {
             json!({"hp_level":self.model.settings.hp_level,"volume":self.model.settings.volume}),
         );
         self.cap_wired_volume();
-        self.ui
-            .flash("Volume lowered after 20 hours of loud listening");
+        self.tell("Volume lowered after 20 hours of loud listening");
         self.checkpoint();
     }
     /// The software level: full for headphones that hold the volume.
@@ -342,7 +341,7 @@ impl Runtime {
             if !echo && !self.bt_volume.unsent {
                 // Changed on the headphones.
                 self.model.settings.volume = avrcp_to_percent(reported);
-                self.ui.show_volume();
+                self.tell_volume();
                 self.dirty.mark_both();
                 self.dirty.mark_persistence();
             }

@@ -94,7 +94,7 @@ impl Runtime {
         let waits =
             self.awaits_lost_peer() && self.lost_peer.as_ref().is_some_and(|l| l.play.is_some());
         if self.sound.follow(route, waits) {
-            self.ui.flash(HEADPHONES_LOST);
+            self.tell(HEADPHONES_LOST);
             self.dirty.mark_render();
         }
     }
@@ -116,7 +116,7 @@ impl Runtime {
     /// The headphones left the jack: a guest does not go on from the speaker.
     pub(crate) fn guest_unplugged(&mut self) {
         if matches!(self.model.output, AudioOutput::Wired) && self.sound.quiet(Quiet::Unplugged) {
-            self.ui.flash(HEADPHONES_LOST);
+            self.tell(HEADPHONES_LOST);
         }
     }
     /// The guest's device closed, before a sleep.
