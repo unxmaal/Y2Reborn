@@ -18,7 +18,7 @@ impl Runtime {
         self.pause();
         self.sound.quiet(Quiet::HeadphonesLost);
         self.follow_output_eq();
-        self.ui.flash("Bluetooth disconnected. Playback paused.");
+        self.tell("Bluetooth disconnected. Playback paused.");
         self.log.emit(
             Level::Warn,
             "bluetooth",
