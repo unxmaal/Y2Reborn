@@ -105,9 +105,9 @@ fn a_state_is_looked_at_at_once() {
     assert_eq!(live.due(after(start, 2000), true), USB);
     dir.publish("other");
     assert_eq!(live.due(after(start, 3000), false), NONE);
-    // The five seconds count from the last look.
-    assert_eq!(live.due(after(start, 6000), false), SHUTDOWN);
-    assert_eq!(live.due(after(start, 7000), false), USB);
+    // A slow look takes both; the five seconds count from the first.
+    assert_eq!(live.due(after(start, 6000), false), BOTH);
+    assert_eq!(live.due(after(start, 7000), false), NONE);
 }
 
 #[test]
