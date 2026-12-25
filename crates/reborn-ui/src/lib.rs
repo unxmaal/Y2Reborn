@@ -1026,14 +1026,7 @@ fn display_or_unknown(value: &str) -> &str {
         value
     }
 }
-/// The music's loudness in three bands as heard now, each 0 (silence) to 1
-/// (loud): the playing wave moves with it (Beta 8.38).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Levels {
-    pub bass: f32,
-    pub mid: f32,
-    pub high: f32,
-}
+pub use reborn_core::Levels;
 
 /// Customize > Cover Flow is on: Albums and Audiobooks show their covers in
 /// a row (8.36; Albums only before).

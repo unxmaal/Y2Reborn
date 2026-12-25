@@ -11,6 +11,11 @@ pub mod fast_scroll;
 pub use fast_scroll::FastScroll;
 pub mod home;
 pub use home::{HOME_HIDEABLE, HOME_PINNABLE};
+mod levels;
+pub use levels::Levels;
+/// Edge of the current track's and the browsed collection's artwork: the
+/// largest cover on screen (Home's card) shows it texel for texel.
+pub const ART_SIZE: usize = 180;
 pub mod lyrics;
 mod names;
 pub mod output_eq;

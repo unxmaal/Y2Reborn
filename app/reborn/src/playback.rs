@@ -1,7 +1,6 @@
 use crate::volume::{VolumeRamp, MAX_BALANCE};
 use reborn_audio::{AlsaSink, AudioSink, SinkSpec};
-use reborn_core::{AudioOutput, Event, PcmFormat, QueueEntryId, Track};
-use reborn_graphics::ART_SIZE;
+use reborn_core::{AudioOutput, Event, Levels, PcmFormat, QueueEntryId, Track, ART_SIZE};
 use reborn_media::{
     convert_pcm, crossfade_pcm, damaged_external_artwork, external_artwork,
     folder_artwork_candidates, Cancel, Decoder, DspConfig, OutputSpec, Pcm,
@@ -468,7 +467,7 @@ impl Playback {
         events
     }
     /// The music's loudness as heard now (none while nothing plays).
-    pub fn heard(&self) -> Option<reborn_ui::Levels> {
+    pub fn heard(&self) -> Option<Levels> {
         crate::meter::heard_now(&self.levels)
     }
     /// The queue entries that could not be opened and were gone past.

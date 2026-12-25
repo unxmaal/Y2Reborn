@@ -3,8 +3,7 @@
 //! before the volume (the wave follows the music, not the volume), and timed
 //! by the output's delay so it moves with what is heard (Bluetooth lags by a
 //! fifth of a second). Three one-pole filters per frame: no spectrum.
-use reborn_core::PcmFormat;
-use reborn_ui::Levels;
+use reborn_core::{Levels, PcmFormat};
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex},
