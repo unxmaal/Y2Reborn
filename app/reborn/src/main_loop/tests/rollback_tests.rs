@@ -94,23 +94,171 @@ fn a_change_after_the_release_stops_playback() {
     assert_eq!(p.rt.active_transport_generation, None);
 }
 
-/// Today's fault: the listener went on while the output opened, and is taken back.
-#[test]
-fn a_failed_open_returns_to_the_old_page() {
-    let mut p = playing("rollback-open");
+const PEER: &str = "AA:BB";
+
+/// Where the listener was before, on headphones; the change goes to the jack.
+fn on_headphones(name: &str) -> Player {
+    let mut p = playing(name);
+    p.rt.model.output = AudioOutput::Bluetooth(PEER.into());
+    p.rt.dirty = DirtyState::default();
+    p
+}
+
+/// A start that waits for its output, without one behind it.
+fn waiting(name: &str) -> Player {
+    let mut p = on_headphones(name);
     p.rt.pending_reconfiguration = Some(PendingReconfiguration {
         previous: p.rt.model.clone(),
         dirty_before: p.rt.dirty,
         generation: p.rt.model.generation,
     });
-    p.rt.model.screen = Screen::Settings;
-    let pending = p.rt.pending_reconfiguration.take().unwrap();
-    p.rt.restore_failed_reconfiguration(
-        pending.previous,
-        pending.dirty_before,
-        FAILED,
-        true,
-        Some(pending.generation),
-    );
-    assert_eq!(p.rt.model.screen, Screen::NowPlaying);
+    p.rt.model.output = AudioOutput::Wired;
+    p.rt.model.queue_position = 1;
+    p.rt.model.settings.volume = 7;
+    p
+}
+
+/// The same with a start behind it, whose output can't be opened.
+fn opening(name: &str) -> Player {
+    let mut p = waiting(name);
+    p.rt.playback = playback::Playback::with_sink(
+        p.rt.log.clone(),
+        p.root.join("cache"),
+        Box::new(|_, _, _| Err(FAILED.into())),
+    )
+    .unwrap();
+    let start = playback::LoadRequest {
+        track: p.rt.model.queue[0].clone(),
+        music_root: p.root.join("music"),
+        entry_id: p.rt.model.current_entry_id().unwrap(),
+        queue: vec![],
+        queue_entry_ids: vec![],
+        position: 0,
+        spec: real_time_spec(true),
+        // The one a new playback is at; another is refused as stale.
+        generation: 0,
+        dsp: reborn_media::DspConfig::with_volume(7),
+        gapless_enabled: false,
+        id: 1,
+        fade_in: false,
+    };
+    p.rt.playback.begin_start_with_gapless(start).unwrap();
+    p
+}
+
+/// What the listener and the player do while the output opens.
+fn go_on(p: &mut Player) {
+    let m = &mut p.rt.model;
+    m.screen = Screen::Settings;
+    m.navigation.stack = vec![Screen::Home];
+    m.navigation.focus = 3;
+    m.screen_off = true;
+    m.sources = vec![reborn_core::Source {
+        id: "card".into(),
+        kind: reborn_core::MediaSource::Internal,
+        root: "/media/sd".into(),
+        online: true,
+        mount: "/media/sd".into(),
+        mount_id: Some(9),
+    }];
+    // Long enough for a play to count.
+    m.library.tracks[0].duration_ms = 200_000;
+    m.play_stats.record(&m.library.tracks[0]);
+    m.sleep_timer = Some(reborn_core::SleepTimer {
+        choice: reborn_core::SleepChoice::EndOfItem,
+        until: None,
+        item: Default::default(),
+    });
+    m.settings.screen_timeout_seconds = 17;
+}
+
+/// Page, light and the rest go on; output, queue and the other settings are back.
+fn assert_kept(p: &Player, volume: u8) {
+    let m = &p.rt.model;
+    assert_eq!(m.screen, Screen::Settings);
+    assert_eq!(m.navigation.stack, [Screen::Home]);
+    assert_eq!(m.navigation.focus, 3);
+    assert!(m.screen_off);
+    assert_eq!(m.sources.len(), 1);
+    assert_eq!(m.play_stats.plays(&m.library.tracks[0]), 1);
+    assert!(m.sleep_timer.is_some());
+    assert_eq!(m.settings.screen_timeout_seconds, 17);
+    assert_eq!(m.output, AudioOutput::Bluetooth(PEER.into()));
+    assert_eq!(m.queue_position, 0);
+    assert_eq!(m.settings.volume, volume);
+    assert!(p.rt.pending_reconfiguration.is_none());
+}
+
+/// Looks at the start until it has failed.
+fn let_it_fail(p: &mut Player) {
+    let end = Instant::now() + Duration::from_secs(5);
+    while p.rt.pending_reconfiguration.is_some() {
+        assert!(Instant::now() < end, "the start does not end");
+        p.rt.poll_pending_reconfiguration();
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The start goes to headphones that are gone by the next look.
+fn lose_the_transport(p: &mut Player) {
+    p.rt.model.output = AudioOutput::Bluetooth("CC:DD".into());
+    p.rt.model.playback = PlaybackState::Playing;
+    p.rt.active_transport_generation = Some(4);
+    p.rt.poll_pending_reconfiguration();
+}
+
+fn volume_before(p: &Player) -> u8 {
+    let pending = p.rt.pending_reconfiguration.as_ref().unwrap();
+    pending.previous.settings.volume
+}
+
+#[test]
+fn a_failed_start_keeps_page_and_light() {
+    let mut p = opening("rollback-start");
+    let volume = volume_before(&p);
+    go_on(&mut p);
+    let_it_fail(&mut p);
+    assert_kept(&p, volume);
+    assert_eq!(p.rt.model.last_error.as_deref(), Some(FAILED));
+}
+
+#[test]
+fn a_changed_transport_keeps_page_and_light() {
+    let mut p = waiting("rollback-transport");
+    let volume = volume_before(&p);
+    go_on(&mut p);
+    lose_the_transport(&mut p);
+    assert_kept(&p, volume);
+}
+
+#[test]
+fn an_abandoned_start_keeps_page_and_light() {
+    let mut p = waiting("rollback-abandoned");
+    let volume = volume_before(&p);
+    go_on(&mut p);
+    p.rt.abandon_pending_reconfiguration();
+    assert_kept(&p, volume);
+}
+
+#[test]
+fn a_new_screen_timeout_is_still_saved() {
+    let mut failed = opening("rollback-save-start");
+    go_on(&mut failed);
+    let_it_fail(&mut failed);
+    assert!(failed.rt.dirty.checkpoint_due(), "a failed start");
+
+    let mut lost = waiting("rollback-save-transport");
+    go_on(&mut lost);
+    lose_the_transport(&mut lost);
+    assert!(lost.rt.dirty.checkpoint_due(), "a changed transport");
+
+    let mut abandoned = waiting("rollback-save-abandoned");
+    go_on(&mut abandoned);
+    abandoned.rt.abandon_pending_reconfiguration();
+    assert!(abandoned.rt.dirty.checkpoint_due(), "an abandoned start");
+
+    let mut same = waiting("rollback-save-none");
+    same.rt.model.screen = Screen::Settings;
+    same.rt.abandon_pending_reconfiguration();
+    assert!(!same.rt.dirty.checkpoint_due(), "nothing to save");
 }
