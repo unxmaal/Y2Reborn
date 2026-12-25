@@ -81,6 +81,7 @@ fn a_guest_gets_a_closed_output_and_music_is_refused_until_it_leaves() {
         assert_eq!((p.playing(), p.rt.model.position_ms), (1, at), "as it was");
         assert_eq!(p.rt.model.playback, PlaybackState::Paused);
     }
+    p.rt.click_spec = Some(real_time_spec(false));
     p.rt.wheel_click();
     p.run(Duration::from_millis(200));
     assert_eq!(p.written(), written, "no music, no click");
@@ -280,4 +281,114 @@ fn a_stop_closes_a_guest() {
     let log = p.main.log.clone();
     assert!(shut_down(&mut p.rt, &log, None).is_none());
     assert_eq!(guest.see().released, 1);
+}
+
+#[test]
+fn a_guest_after_another_keeps_the_music_waiting() {
+    for (name, sounded) in [("silent", false), ("heard", true)] {
+        let (mut p, first) = with_guest(&format!("guest-two-{name}"));
+        p.rt.sound.leave(true);
+        let second = Stand::default();
+        p.rt.sound.enter(Box::new(second.clone())).unwrap();
+        p.pass();
+        assert_eq!(first.see().released, 1);
+        assert_eq!(second.see().admitted, [Ok(())], "in the same pass");
+        assert!(!went_on(&p), "no music in between");
+        second.see().last = sounded.then(Instant::now);
+        leave(&mut p);
+        assert_eq!(went_on(&p), !sounded, "{name}");
+    }
+}
+
+#[test]
+fn a_guest_that_leaves_before_it_was_let_in_changes_nothing() {
+    let mut p = Player::new("guest-brief", &[20], 0, RepeatMode::Off, false);
+    p.until(1, 200);
+    let guest = Stand::default();
+    p.rt.sound.enter(Box::new(guest.clone())).unwrap();
+    p.rt.sound.leave(true);
+    p.pass();
+    assert!(guest.see().admitted.is_empty());
+    assert_eq!(p.rt.model.playback, PlaybackState::Playing);
+}
+
+#[test]
+fn nobody_comes_while_a_sleep_is_prepared() {
+    let mut p = quiet_player("guest-asleep");
+    p.rt.pause();
+    p.rt.sleep_prepared = true;
+    let guest = Stand::default();
+    p.rt.sound.enter(Box::new(guest.clone())).unwrap();
+    p.pass();
+    assert!(guest.see().admitted.is_empty());
+    assert!(!p.rt.sound_due(), "the loop does not spin on it");
+    p.rt.sleep_prepared = false;
+    assert!(p.rt.sound_due());
+    p.pass();
+    assert_eq!(guest.see().admitted, [Ok(())]);
+    p.rt.sleep_prepared = true;
+    p.rt.sound.leave(true);
+    assert!(p.rt.sound_due(), "one that goes is not kept");
+}
+
+#[test]
+fn a_switch_moves_a_guest_and_starts_no_music() {
+    let (mut p, guest) = with_guest("guest-switch");
+    let headphones = AudioOutput::Bluetooth("01:02:03:04:05:06".into());
+    p.rt.bt_state = crate::bluetooth_epoch_tests::status(10);
+    p.rt.model.settings.speaker = true;
+    p.rt.headphones = Some(false);
+    p.rt.lost_peer = LostPeer::at_start(Some("01:02:03:04:05:06".into()), true, Instant::now());
+    p.rt.lost_peer.as_mut().unwrap().play = Some(Instant::now());
+    p.rt.sound_tick();
+    p.rt.switch(headphones).unwrap();
+    assert_eq!(p.rt.model.playback, PlaybackState::Paused);
+    p.rt.sound_tick();
+    p.rt.bt_state = crate::bluetooth_epoch_tests::status(11);
+    p.rt.sound_tick();
+    assert_eq!(guest.see().outputs, 2, "the headphones, then a new stream");
+    p.rt.switch(AudioOutput::Wired).unwrap();
+    p.rt.sound_tick();
+    assert_eq!(guest.see().outputs, 3, "the speaker, chosen");
+    assert!(guest.see().quiet.is_empty());
+}
+
+#[test]
+fn the_pass_that_lets_a_guest_in_or_out_comes_at_once() {
+    let mut p = quiet_player("guest-at-once");
+    p.rt.pause();
+    p.rt.model.screen_off = true;
+    let wait = |p: &mut Player| {
+        let from = Instant::now();
+        p.main.wait(&mut p.rt);
+        from.elapsed()
+    };
+    p.rt.ui.playlists.loaded = true;
+    while p.rt.ui.prewarm(&p.rt.model, &p.rt.model.library.tracks) {}
+    const LONG: Duration = Duration::from_millis(400);
+    assert!(wait(&mut p) >= LONG, "nothing to do");
+    p.rt.sound.enter(Box::new(Stand::default())).unwrap();
+    assert!(wait(&mut p) < LONG, "one comes");
+    p.pass();
+    p.rt.dirty.render = false;
+    assert!(wait(&mut p) >= LONG, "it is in");
+    p.rt.sound.leave(true);
+    assert!(wait(&mut p) < LONG, "it goes");
+}
+
+#[test]
+fn a_guest_gone_silent_holds_the_headset_awake_as_a_pause_does() {
+    let (mut p, guest) = with_guest("guest-headset");
+    p.rt.headless = false;
+    let paused = p.rt.paused_at.unwrap();
+    p.rt.automatic_sleep_tick();
+    assert_eq!(p.rt.headset_paused, None, "on the jack");
+    p.rt.bt_state = crate::bluetooth_epoch_tests::status(10);
+    p.rt.model.output = AudioOutput::Bluetooth("01:02:03:04:05:06".into());
+    p.rt.automatic_sleep_tick();
+    assert_eq!(p.rt.headset_paused, Some(paused));
+    let last = paused + Duration::from_millis(1);
+    guest.see().last = Some(last);
+    p.rt.automatic_sleep_tick();
+    assert_eq!(p.rt.headset_paused, Some(last));
 }

@@ -10,7 +10,8 @@ pub enum Quiet {
     SleepTimer,
 }
 
-/// Something with a sound output of its own. All but `release` return at once.
+/// Something with a sound output of its own. All but `release` return at once; none may enter or
+/// leave from inside a call.
 pub trait Guest {
     /// The player's output is closed, or why it is not: then the guest is out again.
     fn admitted(&mut self, closed: Result<(), String>);
@@ -61,75 +62,88 @@ struct Stay {
 }
 
 #[derive(Default)]
-pub struct Sound(Option<Stay>);
+pub struct Sound {
+    stay: Option<Stay>,
+    /// Asked for the sound while the one before it was leaving.
+    after: Option<Stay>,
+}
 
 impl Sound {
     /// Ask for the sound: the player is refused from now on, `admitted` follows in the next pass.
     pub fn enter(&mut self, guest: Box<dyn Guest>) -> Result<(), String> {
-        if let Some(refusal) = self.refusal() {
-            return Err(refusal);
-        }
-        self.0 = Some(Stay {
+        let new = Stay {
             guest,
             next: Some(Step::Admit),
             music: None,
             route: None,
             switched: false,
-        });
+        };
+        match (&self.stay, &self.after) {
+            (None, _) => self.stay = Some(new),
+            (Some(stay), None) if stay.next == Some(Step::End) => self.after = Some(new),
+            (Some(stay), None) | (_, Some(stay)) => return Err(stay.guest.refusal()),
+        }
         Ok(())
     }
     /// `resume`: music it interrupted may go on, if the guest never sounded.
+    /// One not admitted yet is out at once and hears nothing more.
     pub fn leave(&mut self, resume: bool) {
+        if self.after.take().is_some() {
+            return;
+        }
         if !resume {
             self.forget_music();
         }
-        match &mut self.0 {
+        match &mut self.stay {
             Some(stay) if stay.next != Some(Step::Admit) => stay.next = Some(Step::End),
             stay => *stay = None,
         }
     }
     pub fn taken(&self) -> bool {
-        self.0.is_some()
+        self.stay.is_some()
     }
     pub fn refusal(&self) -> Option<String> {
-        self.0.as_ref().map(|stay| stay.guest.refusal())
+        self.stay.as_ref().map(|stay| stay.guest.refusal())
     }
     pub fn sounding(&self, now: Instant) -> bool {
-        self.0.as_ref().is_some_and(|stay| stay.guest.sounding(now))
+        self.stay
+            .as_ref()
+            .is_some_and(|stay| stay.guest.sounding(now))
     }
     pub fn last_sounded(&self) -> Option<Instant> {
-        self.0.as_ref()?.guest.last_sounded()
+        self.stay.as_ref()?.guest.last_sounded()
     }
     pub fn next(&self) -> Option<Step> {
-        self.0.as_ref()?.next
+        self.stay.as_ref()?.next
     }
     /// The player's output closed, or did not: then the guest is out and music stays paused.
     pub fn admit(&mut self, closed: Result<(), String>, music: Option<Interrupted>) {
-        let Some(stay) = &mut self.0 else { return };
+        let Some(stay) = &mut self.stay else { return };
         let refused = closed.is_err();
         stay.next = None;
         stay.music = music;
         stay.guest.admitted(closed);
         if refused {
-            self.0 = None;
+            self.stay = None;
         }
     }
-    /// The guest is out; the music that may go on.
+    /// The guest is out, and the one that asked meanwhile is next; the music that may go on.
     pub fn end(&mut self) -> (Result<(), String>, Option<Interrupted>) {
-        let Some(mut stay) = self.0.take() else {
+        let after = self.after.take();
+        let Some(mut stay) = std::mem::replace(&mut self.stay, after) else {
             return (Ok(()), None);
         };
         let music = stay.music.filter(|_| stay.guest.last_sounded().is_none());
         (stay.guest.release(), music)
     }
     fn forget_music(&mut self) {
-        if let Some(stay) = &mut self.0 {
+        if let Some(stay) = &mut self.stay {
             stay.music = None;
         }
     }
     pub fn quiet(&mut self, why: Quiet) -> bool {
         self.forget_music();
-        self.0.as_mut().is_some_and(|stay| {
+        self.stay.as_mut().is_some_and(|stay| {
             // What it had open is closed: the next output is no change.
             stay.route = None;
             stay.guest.quiet(why)
@@ -137,18 +151,20 @@ impl Sound {
     }
     pub fn release(&mut self) -> Result<(), String> {
         self.forget_music();
-        self.0.as_mut().map_or(Ok(()), |stay| stay.guest.release())
+        self.stay
+            .as_mut()
+            .map_or(Ok(()), |stay| stay.guest.release())
     }
     /// The output was switched, by the listener or to headphones that came.
     pub fn switched(&mut self) {
-        if let Some(stay) = &mut self.0 {
+        if let Some(stay) = &mut self.stay {
             stay.switched = true;
         }
     }
     /// The output now. `waits`: for lost headphones, with nothing open. True: the listener is told
     /// that it went quiet, as the headphones went away and left the speaker.
     pub fn follow(&mut self, mut route: Route, waits: bool) -> bool {
-        let Some(stay) = &mut self.0 else {
+        let Some(stay) = &mut self.stay else {
             return false;
         };
         let switched = std::mem::take(&mut stay.switched);
@@ -372,5 +388,35 @@ mod tests {
         sound.quiet(Quiet::Unplugged);
         sound.follow(wired(true), false);
         assert_eq!(told(&seen), ["Unplugged"]);
+    }
+
+    #[test]
+    fn a_guest_that_comes_as_another_leaves_is_next() {
+        let (mut sound, first) = entered();
+        sound.admit(Ok(()), MUSIC);
+        sound.leave(true);
+        let second = Rc::new(RefCell::new(Seen::default()));
+        sound.enter(Box::new(Stand(second.clone()))).unwrap();
+        assert!(
+            sound.enter(Box::new(Stand(Rc::default()))).is_err(),
+            "a third"
+        );
+        assert_eq!(sound.next(), Some(Step::End), "the first goes first");
+        assert_eq!(sound.end(), (Ok(()), MUSIC));
+        assert_eq!(told(&first), ["admitted true", "release"]);
+        assert_eq!(sound.next(), Some(Step::Admit));
+        sound.admit(Ok(()), None);
+        assert_eq!(told(&second), ["admitted true"]);
+    }
+
+    #[test]
+    fn the_next_guest_may_think_better_of_it() {
+        let (mut sound, _first) = entered();
+        sound.admit(Ok(()), MUSIC);
+        sound.leave(true);
+        sound.enter(Box::new(Stand(Rc::default()))).unwrap();
+        sound.leave(false);
+        assert_eq!(sound.end(), (Ok(()), MUSIC), "the first one's music");
+        assert!(!sound.taken());
     }
 }

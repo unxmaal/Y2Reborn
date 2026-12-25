@@ -5,14 +5,29 @@ use reborn_platform::sound::{Interrupted, Quiet, Route, Step};
 impl Runtime {
     /// Let a guest in once the player's own output is closed, see it out, or tell it the output.
     pub(crate) fn sound_tick(&mut self) {
-        match self.sound.next() {
-            None if self.sound.taken() => self.guest_follows_output(),
-            None => return,
-            Some(Step::Admit) => self.admit_guest(),
-            Some(Step::End) => self.end_guest(),
+        if self.sound_due() {
+            let left = (self.sound.next() == Some(Step::End)).then(|| self.end_guest());
+            if self.sound_due() {
+                self.admit_guest(left.flatten());
+            } else if let Some(music) = left.flatten() {
+                self.music_goes_on(music);
+            }
+            self.dirty.mark_render();
+        } else if self.sound.taken() {
+            self.guest_follows_output();
         }
     }
-    fn admit_guest(&mut self) {
+    /// A guest comes or goes in the next pass, which then waits for nothing. Nobody comes while a
+    /// sleep is prepared.
+    pub(crate) fn sound_due(&self) -> bool {
+        match self.sound.next() {
+            Some(Step::Admit) => !self.sleep_prepared,
+            Some(Step::End) => true,
+            None => false,
+        }
+    }
+    /// `left`: music that the guest just gone had interrupted.
+    fn admit_guest(&mut self, left: Option<Interrupted>) {
         let playing = self.music_active();
         if playing {
             // As the listener's own Pause: a song that still starts stays the chosen one.
@@ -27,25 +42,24 @@ impl Runtime {
             paused_at: self.paused_at,
             speaker: self.speaker_route(),
         });
-        self.sound.admit(closed, music);
-        self.dirty.mark_render();
+        self.sound.admit(closed, music.or(left));
     }
-    fn end_guest(&mut self) {
+    fn end_guest(&mut self) -> Option<Interrupted> {
         let (released, music) = self.sound.end();
         self.tell_guest_error("guest_release_failed", &released);
         self.drop_waiting_play();
-        let goes_on = music.is_some_and(|music| {
-            self.model.playback == PlaybackState::Paused
-                && self.paused_at == music.paused_at
-                && (music.speaker || !self.speaker_route())
-                && !self.sleep_prepared
-        });
+        music.filter(|_| !self.sleep_prepared)
+    }
+    /// The music a silent guest interrupted, if it still is as it was left.
+    fn music_goes_on(&mut self, music: Interrupted) {
+        let goes_on = self.model.playback == PlaybackState::Paused
+            && self.paused_at == music.paused_at
+            && (music.speaker || !self.speaker_route());
         if goes_on {
             if let Err(error) = self.with_model_action(|runtime| runtime.load()) {
                 self.fail("playback", error);
             }
         }
-        self.dirty.mark_render();
     }
     /// A Play that waits for lost headphones was the other one's.
     fn drop_waiting_play(&mut self) {
