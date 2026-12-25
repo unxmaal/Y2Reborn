@@ -42,7 +42,7 @@ impl Runtime {
                 self.toggle_favorite(station)?;
             }
             RadioRequest::ToggleFavoriteCurrent => {
-                let station = self.radio_current.clone().ok_or("no station is playing")?;
+                let station = self.playing_station().ok_or("no station is playing")?;
                 self.toggle_favorite(station)?;
             }
             RadioRequest::PlayStation(station) => self.play_radio(*station)?,
@@ -234,17 +234,49 @@ impl Runtime {
             );
         }
     }
+    /// What `RadioStation::key` gives for the station in the queue; the queue outlives a restart.
+    fn playing_station_key(&self) -> Option<String> {
+        let track = self.model.current().filter(|t| t.is_radio())?;
+        Some(if track.filename.is_empty() {
+            track.path.to_string_lossy().into_owned()
+        } else {
+            track.filename.clone()
+        })
+    }
+    /// The first of the FM list, the Favorites and the owner's stations that holds `key`, or none.
+    fn list_with_station(&self, key: &str) -> Vec<reborn_core::RadioStation> {
+        let holds = |list: &Vec<reborn_core::RadioStation>| list.iter().any(|s| s.key() == key);
+        Some(self.fm_stations())
+            .filter(holds)
+            .or_else(|| Some(self.radio_favorites.clone()).filter(holds))
+            .or_else(|| {
+                Some(reborn_platform::radio::own_stations(&self.storage_roots())).filter(holds)
+            })
+            .unwrap_or_default()
+    }
+    fn playing_station(&self) -> Option<reborn_core::RadioStation> {
+        let key = self.playing_station_key()?;
+        self.radio_current
+            .iter()
+            .chain(&self.ui.radio.now)
+            .find(|s| s.key() == key)
+            .cloned()
+            .or_else(|| {
+                let list = self.list_with_station(&key);
+                list.into_iter().find(|s| s.key() == key)
+            })
+    }
     /// Previous/Next while a station plays: the neighbouring station of the
     /// list it was started from.
     pub(crate) fn zap(&mut self, delta: i32) -> Result<bool, String> {
-        let Some(current) = self.radio_current.as_ref() else {
+        let Some(key) = self.playing_station_key() else {
             return Ok(false);
         };
-        let Some(at) = self
-            .radio_list
-            .iter()
-            .position(|s| s.key() == current.key())
-        else {
+        let place = |list: &[reborn_core::RadioStation]| list.iter().position(|s| s.key() == key);
+        if place(&self.radio_list).is_none() {
+            self.radio_list = self.list_with_station(&key);
+        }
+        let Some(at) = place(&self.radio_list) else {
             return Ok(false);
         };
         let n = self.radio_list.len() as isize;

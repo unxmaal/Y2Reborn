@@ -2448,6 +2448,7 @@ mod tests {
     use super::*;
     mod guest_tests;
     mod party_tests;
+    mod station_tests;
 
     #[test]
     fn a_library_reader_that_ended_without_answering_is_not_waited_for() {

@@ -58,7 +58,7 @@ impl Runtime {
         })
     }
 
-    fn fm_stations(&self) -> Vec<reborn_core::RadioStation> {
+    pub(crate) fn fm_stations(&self) -> Vec<reborn_core::RadioStation> {
         FM.with_borrow(|state| {
             let stations = state.saved.iter().flat_map(|saved| &saved.stations);
             stations.map(|&khz| fm::station(khz)).collect()
