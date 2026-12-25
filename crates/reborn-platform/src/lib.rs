@@ -1,6 +1,7 @@
 pub mod allocation_counts;
 pub mod avrcp;
 pub mod bluetooth;
+pub mod changes;
 pub mod client;
 pub mod codecs;
 pub mod contract;
