@@ -2464,6 +2464,7 @@ mod tests {
     mod live_tests;
     mod notices_tests;
     mod party_tests;
+    mod rollback_tests;
     mod sleep_page_tests;
     mod station_tests;
 
