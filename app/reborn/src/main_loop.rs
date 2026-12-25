@@ -1947,7 +1947,7 @@ impl MainLoop {
                         (Radio::Bluetooth, RadioAction::On | RadioAction::Off) => {
                             rt.bluetooth_off_by_user = matches!(action, RadioAction::Off);
                             if rt.bluetooth_off_by_user {
-                                rt.lost_peer = None;
+                                rt.end_lost_wait();
                             }
                             rt.bluetooth
                                 .as_ref()

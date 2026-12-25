@@ -193,17 +193,92 @@ fn a_new_output_reaches_a_guest_and_a_loss_silences_it() {
     assert_eq!(guest.see().quiet, [Quiet::HeadphonesLost; 2]);
 }
 
+fn bluetooth_off_from_the_socket(p: &mut Player) {
+    let socket = p.root.join("run/s.sock");
+    let request = reborn_control::Request {
+        version: 1,
+        id: 1,
+        command: Command::Radio {
+            radio: reborn_control::Radio::Bluetooth,
+            action: reborn_control::RadioAction::Off,
+        },
+    };
+    let client = thread::spawn(move || reborn_control::call(&socket, &request));
+    while !client.is_finished() {
+        p.main.control_requests(&mut p.rt);
+        thread::sleep(Duration::from_millis(10));
+    }
+    client.join().unwrap().unwrap();
+}
+
 #[test]
 fn a_guests_key_that_waits_is_dropped_when_the_listener_ends_the_wait() {
-    for (waiting, told) in [(false, 1), (true, 2)] {
-        let (mut p, guest) = with_guest(&format!("guest-wait-ended-{waiting}"));
-        p.rt.model.output = AudioOutput::Bluetooth("AA:BB".into());
-        p.rt.bluetooth_peer_lost("test");
-        p.rt.lost_peer.as_mut().unwrap().play = waiting.then(Instant::now);
-        let _ = p.rt.effect(Effect::BluetoothPower);
-        assert!(p.rt.lost_peer.is_none());
-        assert_eq!(guest.see().quiet, vec![Quiet::HeadphonesLost; told]);
+    type End = fn(&mut Player);
+    let ends: [(&str, End); 2] = [
+        ("menu", |p| {
+            let _ = p.rt.effect(Effect::BluetoothPower);
+        }),
+        ("socket", bluetooth_off_from_the_socket),
+    ];
+    for (name, end) in ends {
+        for (waiting, told) in [(false, 1), (true, 2)] {
+            let (mut p, guest) = with_guest(&format!("guest-wait-ended-{name}-{waiting}"));
+            p.rt.model.output = AudioOutput::Bluetooth("AA:BB".into());
+            p.rt.bluetooth_peer_lost("test");
+            p.rt.lost_peer.as_mut().unwrap().play = waiting.then(Instant::now);
+            end(&mut p);
+            assert!(p.rt.lost_peer.is_none(), "{name}");
+            assert_eq!(
+                guest.see().quiet,
+                vec![Quiet::HeadphonesLost; told],
+                "{name}"
+            );
+        }
     }
+}
+
+/// Bluetooth headphones lost, a key or Play waits for them, then a plug goes in.
+fn plugged_while_waiting(p: &mut Player) {
+    p.rt.headphones = Some(false);
+    p.rt.model.output = AudioOutput::Bluetooth("AA:BB".into());
+    p.rt.bluetooth_peer_lost("test");
+    p.pass();
+    assert!(p.rt.wait_for_lost_peer());
+    p.pass();
+}
+
+#[test]
+fn a_guest_whose_key_waited_goes_on_in_headphones_plugged_in_meanwhile() {
+    let (mut p, guest) = with_guest("guest-wait-plug");
+    p.rt.model.settings.speaker = true;
+    p.pass();
+    plugged_while_waiting(&mut p);
+    let before = guest.see().quiet.clone();
+    let outputs = guest.see().outputs;
+    p.rt.jack_changed(true).unwrap();
+    p.pass();
+    assert_eq!(guest.see().outputs, outputs + 1, "it opens there");
+    let lost = p.rt.lost_peer.as_mut().unwrap();
+    let long_ago = Instant::now()
+        .checked_sub(Duration::from_secs(120))
+        .unwrap();
+    (lost.since, lost.radio) = (long_ago, Some(long_ago));
+    if let Some(play) = lost.play.as_mut() {
+        *play = long_ago;
+    }
+    p.rt.ui.notice.clear();
+    p.rt.lost_peer_tick();
+    assert_eq!(guest.see().quiet, before, "silenced in use");
+    assert_eq!(p.rt.ui.notice, "");
+    assert!(p.rt.lost_peer.is_none());
+}
+
+#[test]
+fn headphones_that_return_after_a_plug_start_no_paused_music() {
+    let mut p = Player::new("wait-plug-return", &[5], 0, RepeatMode::Off, true);
+    plugged_while_waiting(&mut p);
+    p.rt.jack_changed(true).unwrap();
+    assert!(p.rt.lost_peer.as_ref().unwrap().play.is_none());
 }
 
 #[test]

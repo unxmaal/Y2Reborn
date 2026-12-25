@@ -62,9 +62,19 @@ impl Runtime {
         }
     }
     /// A Play that waits for lost headphones was the other one's.
-    fn drop_waiting_play(&mut self) {
+    pub(crate) fn drop_waiting_play(&mut self) {
         if let Some(lost) = self.lost_peer.as_mut() {
             lost.play = None;
+        }
+    }
+    /// The listener ends the wait: a guest's key that waited is dropped, as a Play is.
+    pub(crate) fn end_lost_wait(&mut self) {
+        if self
+            .lost_peer
+            .take()
+            .is_some_and(|lost| lost.play.is_some())
+        {
+            self.sound.quiet(Quiet::HeadphonesLost);
         }
     }
     fn guest_follows_output(&mut self) {

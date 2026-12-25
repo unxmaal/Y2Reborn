@@ -124,15 +124,7 @@ impl Runtime {
             e,
             Effect::BluetoothPower | Effect::BluetoothDevice { .. } | Effect::Output(_)
         ) {
-            // A guest's key that waited is dropped, as a Play is.
-            if self
-                .lost_peer
-                .take()
-                .is_some_and(|lost| lost.play.is_some())
-            {
-                self.sound
-                    .quiet(reborn_platform::sound::Quiet::HeadphonesLost);
-            }
+            self.end_lost_wait();
         }
         match e {
             Effect::None => {}

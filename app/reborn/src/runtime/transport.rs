@@ -759,7 +759,11 @@ impl Runtime {
             }
             JackMove::Nothing => {}
         }
-        if !plugged {
+        if plugged {
+            // A choice of its own (`LostPeer::applies`): what waited goes on here, and the wait
+            // neither runs out nor starts music when the lost headphones return.
+            self.drop_waiting_play();
+        } else {
             self.guest_unplugged();
         }
         // Speaker and headphones each have their own equalizer; a held pause on the other route
