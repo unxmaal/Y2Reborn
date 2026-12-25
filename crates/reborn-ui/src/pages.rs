@@ -281,6 +281,7 @@ fn page_of(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
             page
         }
         Screen::SettingsSystem => system(ui, m),
+        Screen::Battery if m.navigation.filter == crate::SLEEP => crate::sleep_page::page(ui),
         Screen::Battery => battery(m),
         Screen::Sleep => sleep(m),
         // A skin that draws the usage charts on their own page (`storage_usage`): Storage keeps
@@ -1172,7 +1173,8 @@ fn battery(m: &AppModel) -> Page {
         },
     )
     .with_rows(vec![
-        row("Battery Saver", "battery_saver", saver).with_kind(RowKind::Chevron)
+        row("Battery Saver", "battery_saver", saver).with_kind(RowKind::Chevron),
+        row("Sleep", "sleep_record", "").with_kind(RowKind::Chevron),
     ])
 }
 

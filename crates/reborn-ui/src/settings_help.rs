@@ -207,6 +207,66 @@ const HELP: &[Help] = &[
          stops the animations. Your own brightness and screen settings come back when it ends. \
          At 15 % turns it on by itself when the battery runs low.",
     ),
+    help(
+        "sleep_record",
+        "How the player slept, and what kept it awake.",
+        "",
+    ),
+    help(
+        "value:Keeps It Awake*",
+        "What would keep the player awake if the screen went off now.",
+        "",
+    ),
+    help(
+        "value:Last Sleep*",
+        "The latest sleep on battery, with short wakes of its own in it.",
+        "",
+    ),
+    help(
+        "value:Awake in Between*",
+        "How long the player woke by itself during that sleep. Seconds are normal.",
+        "",
+    ),
+    help(
+        "value:Drain Asleep*",
+        "About 2 mA is normal. 10 mA or more means something kept running.",
+        "",
+    ),
+    help(
+        "value:Asleep*",
+        "Since the player started.",
+        "",
+    ),
+    help(
+        "value:Screen On*",
+        "Since the player started, on battery.",
+        "",
+    ),
+    help(
+        "value:Music, Screen Off*",
+        "Since the player started, on battery.",
+        "",
+    ),
+    help(
+        "value:Awake for Nothing*",
+        "Screen off and no music, but not asleep. Less is better.",
+        "",
+    ),
+    help(
+        "value:Mostly Because Of*",
+        "What kept the player awake longest without music.",
+        "",
+    ),
+    help(
+        "value:Since the Start*",
+        "The player writes its power record every ten minutes.",
+        "",
+    ),
+    help(
+        "value:Before: *",
+        "From the start before this one.",
+        "",
+    ),
     // ------------------------------------------------------------------ Buttons & Wheel
     help(
         "customize:buttons",

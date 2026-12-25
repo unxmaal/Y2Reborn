@@ -1008,3 +1008,31 @@ impl ReportDestination {
             .find(|d| d.argument() == value)
     }
 }
+
+/// What the platform's power record says of this start and of the one before.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PowerHistory {
+    pub current: Option<PowerRun>,
+    pub previous: Option<PowerRun>,
+}
+
+/// Seconds the player spent in each state from one start to its end.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PowerRun {
+    pub asleep: u64,
+    pub screen_on: u64,
+    pub dark_playing: u64,
+    pub dark_idle: u64,
+    /// What held it awake longest in the dark, music aside (the record's key).
+    pub held_by: Option<String>,
+    pub last_sleep: Option<LastSleep>,
+}
+
+/// The latest run of sleeps with only short wakes between them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LastSleep {
+    pub asleep: u64,
+    pub awake: u64,
+    /// Average drain in tenths of a mA, once measured over long enough.
+    pub tenths_ma: Option<u32>,
+}

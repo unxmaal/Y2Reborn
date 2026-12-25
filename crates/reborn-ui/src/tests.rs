@@ -2143,7 +2143,7 @@ fn settings_has_eight_places_and_each_setting_has_one_home() {
     // Battery: the charge and Battery Saver.
     let mut m = app(Screen::Settings);
     select_key(&mut ui, &mut m, "battery");
-    assert_eq!(keys(&ui, &m), ["battery_saver"]);
+    assert_eq!(keys(&ui, &m), ["battery_saver", "sleep_record"]);
     select_key(&mut ui, &mut m, "battery_saver");
     assert_eq!(crate::screens::screen_title(&m), "Battery › Battery Saver");
 
@@ -10293,7 +10293,7 @@ fn battery_saver_is_a_picker_of_battery() {
         let rows = ui.rows(m, &m.library.tracks);
         rows.into_iter().map(|r| r.key).collect()
     };
-    assert_eq!(keys(&ui, &m), ["battery_saver"]);
+    assert_eq!(keys(&ui, &m), ["battery_saver", "sleep_record"]);
     assert_eq!(select_key(&mut ui, &mut m, "battery_saver"), Effect::None);
     assert_eq!(
         (m.screen, m.navigation.filter.as_str()),

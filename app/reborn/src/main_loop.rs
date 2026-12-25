@@ -2240,6 +2240,9 @@ impl MainLoop {
         // with the next periodic block (they were read seldom in the dark).
         let woke = self.was_dark && !rt.model.screen_off;
         self.was_dark = rt.model.screen_off;
+        if self.was_dark {
+            rt.ui.power_history = None;
+        }
         if woke && self.observation_pending.is_none() {
             rt.background.refresh_pending(&mut self.observation_pending);
             if request_observation(
@@ -2448,6 +2451,7 @@ mod tests {
     use super::*;
     mod guest_tests;
     mod party_tests;
+    mod sleep_page_tests;
     mod station_tests;
 
     #[test]
