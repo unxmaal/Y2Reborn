@@ -276,7 +276,10 @@ pub fn wait_any<'a>(
     timeout: Duration,
     others: impl IntoIterator<Item = std::os::fd::BorrowedFd<'a>>,
 ) -> std::io::Result<bool> {
-    todo!()
+    match input {
+        Some(input) => input.wait_with(timeout, others),
+        None => crate::native::wait_readable(others.into_iter(), timeout),
+    }
 }
 
 /// The only layer that knows Linux event types, key codes, and device names.
