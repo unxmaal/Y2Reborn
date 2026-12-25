@@ -627,16 +627,13 @@ mod tests {
     fn fake_curl(root: &Path, reply: &str) -> PathBuf {
         let script = root.join("curl");
         fs::write(root.join("reply.json"), reply).unwrap();
-        fs::write(
+        crate::write_program(
             &script,
-            format!(
+            &format!(
                 "#!/bin/sh\necho \"$@\" > {r}/argv\ncat > {r}/body\ncat {r}/reply.json\n",
                 r = root.display()
             ),
-        )
-        .unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        );
         script
     }
 
@@ -764,15 +761,12 @@ mod tests {
         let root = dir("invalid");
         // Refuses any batch holding the play titled "Bad" (error 6).
         let script = root.join("curl");
-        fs::write(
+        crate::write_program(
             &script,
             "#!/bin/sh\nbody=$(cat)\ncase \"$body\" in\n\
              *track%5B0%5D=Bad*|*track%5B1%5D=*) echo '{\"error\":6,\"message\":\"Invalid parameters\"}' ;;\n\
              *) echo '{\"scrobbles\":{\"@attr\":{\"accepted\":1,\"ignored\":0}}}' ;;\nesac\n",
-        )
-        .unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        );
         let c = client_with(&script);
         let queue = crate::scrobble::Queue::new(root.join("q.jsonl"));
         let now = 1_800_000_000;

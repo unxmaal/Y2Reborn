@@ -82,3 +82,42 @@ pub use native::{
     evdev_monotonic_clock, filesystem_uuid, free_bytes, install_signals, monotonic_seconds, space,
     stop_requested,
 };
+
+/// A script a test runs. Another process writes it: a file this one had open for writing can be
+/// held by a child another test starts meanwhile, and running it then fails with ETXTBSY.
+#[cfg(test)]
+pub(crate) fn write_program(path: &std::path::Path, text: &str) {
+    use std::io::Write;
+    let mut writer = std::process::Command::new("/bin/sh")
+        .args(["-c", "cat >\"$0\" && chmod 755 \"$0\""])
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = writer.stdin.take().unwrap();
+    input.write_all(text.as_bytes()).unwrap();
+    drop(input);
+    assert!(writer.wait().unwrap().success());
+}
+
+#[cfg(test)]
+#[test]
+fn a_program_a_test_wrote_runs_while_other_tests_start_programs() {
+    let dir = std::env::temp_dir().join(format!("reborn-programs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::thread::scope(|threads| {
+        for n in 0..8 {
+            let path = dir.join(format!("program-{n}"));
+            threads.spawn(move || {
+                for _ in 0..50 {
+                    write_program(&path, "#!/bin/sh\nexit 0\n");
+                    assert!(std::process::Command::new(&path)
+                        .status()
+                        .unwrap()
+                        .success());
+                }
+            });
+        }
+    });
+    std::fs::remove_dir_all(dir).unwrap();
+}
