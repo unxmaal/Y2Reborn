@@ -475,10 +475,7 @@ const SCREEN_NAMES: [&str; 7] = [
     "reborn_graphics",
 ];
 /// Screen names still on the sound side: (file, name, how often). Only ever lower or remove a line.
-const SCREEN_LEFT: [(&str, &str, usize); 2] = [
-    ("app/reborn/src/runtime/effects/queue.rs", ".ui.", 4),
-    ("app/reborn/src/runtime/effects/sound.rs", ".ui.", 5),
-];
+const SCREEN_LEFT: [(&str, &str, usize); 0] = [];
 
 /// How often each screen name occurs in production code, however the formatter split it.
 fn screen_names(code: &str) -> Vec<(&'static str, usize)> {
@@ -587,6 +584,8 @@ fn no_sound_code_flashes() {
         "books.rs",
         "sleep_timer.rs",
         "runtime/sleep.rs",
+        "runtime/effects/sound.rs",
+        "runtime/effects/queue.rs",
     ] {
         let text = fs::read_to_string(src.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
         let code: String = scan(&production(&text)).1.split_whitespace().collect();
