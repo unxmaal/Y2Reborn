@@ -1123,3 +1123,7 @@ mod update_screen_tests;
 #[cfg(test)]
 #[path = "main_tests/scan_toast_tests.rs"]
 mod scan_toast_tests;
+
+#[cfg(test)]
+#[path = "main_tests/ticks_tests.rs"]
+mod ticks_tests;

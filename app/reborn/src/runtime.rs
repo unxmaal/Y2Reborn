@@ -17,5 +17,6 @@ mod radio;
 mod saver;
 mod sleep;
 mod themes;
+mod ticks;
 mod transport;
 mod whats_new;
