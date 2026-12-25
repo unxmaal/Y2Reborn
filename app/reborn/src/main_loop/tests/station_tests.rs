@@ -72,3 +72,18 @@ fn a_restored_favorite_can_be_removed_from_now_playing() {
         .unwrap();
     assert_eq!(p.rt.radio_favorites, list[1..]);
 }
+
+#[test]
+fn a_station_that_never_starts_is_told_in_the_log() {
+    let mut p = restored_station("still", &station("", 1));
+    p.rt.model.playback = PlaybackState::Buffering;
+    p.rt.automatic_sleep_tick();
+    assert!(!p.rt.progress.told);
+    p.rt.progress.since = Instant::now().checked_sub(Duration::from_secs(121));
+    p.rt.automatic_sleep_tick();
+    assert!(p.rt.progress.told);
+    assert_eq!(p.rt.model.playback, PlaybackState::Buffering, "only told");
+    p.rt.model.playback = PlaybackState::Paused;
+    p.rt.automatic_sleep_tick();
+    assert!(!p.rt.progress.told);
+}

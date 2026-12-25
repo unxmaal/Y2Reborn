@@ -413,6 +413,7 @@ pub(crate) fn run() -> Result<(), String> {
         wifi_idle_failed: false,
         bt_idle_off: false,
         awake_published: None,
+        progress: Default::default(),
         parties: Default::default(),
         sound: Default::default(),
     };
@@ -2713,6 +2714,7 @@ mod tests {
                 wifi_idle_failed: false,
                 bt_idle_off: false,
                 awake_published: None,
+                progress: Default::default(),
                 parties: Default::default(),
                 sound: Default::default(),
             };

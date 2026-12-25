@@ -443,6 +443,7 @@ struct Runtime {
     bt_idle_off: bool,
     /// The reason and output last written to `/run/y2/awake.json`.
     awake_published: Option<(reborn_platform::power::AwakeReason, &'static str)>,
+    progress: runtime::progress::Progress,
     /// Asked before sleep, power-off and stop; none yet.
     parties: reborn_platform::party::Parties,
     /// The player has the sound, or one guest; none yet.
