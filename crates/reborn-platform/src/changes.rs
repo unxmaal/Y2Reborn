@@ -36,7 +36,8 @@ pub struct News {
 pub struct Changes {
     epoll: OwnedFd,
     inotify: OwnedFd,
-    cables: Vec<OwnedFd>,
+    /// A place stays when its cable is let go, so the numbers of the others hold.
+    cables: Vec<Option<OwnedFd>>,
     first: bool,
 }
 
@@ -70,14 +71,15 @@ impl Changes {
     }
 
     pub fn follows_cable(&self) -> bool {
-        !self.cables.is_empty()
+        self.cables.iter().any(Option::is_some)
     }
 
     fn follow(&mut self, cable: OwnedFd) -> io::Result<()> {
         let data = EventData::new_u64(self.cables.len() as u64 + 1);
         epoll::add(&self.epoll, &cable, data, EventFlags::PRI)?;
-        read_from_start(&cable);
-        self.cables.push(cable);
+        // The first read may fail: only one after a notice says that the file is gone.
+        let _ = read_from_start(&cable);
+        self.cables.push(Some(cable));
         Ok(())
     }
 
@@ -92,7 +94,7 @@ impl Changes {
         news
     }
 
-    fn take_cables(&self, news: &mut News) {
+    fn take_cables(&mut self, news: &mut News) {
         let mut events = Vec::with_capacity(self.cables.len() + 1);
         let now = Timespec::default();
         if epoll::wait(&self.epoll, spare_capacity(&mut events), Some(&now)).is_err() {
@@ -100,8 +102,14 @@ impl Changes {
         }
         for event in events {
             let number = event.data.u64() as usize;
-            if let Some(cable) = number.checked_sub(1).and_then(|n| self.cables.get(n)) {
-                read_from_start(cable);
+            if let Some(place) = number.checked_sub(1).and_then(|n| self.cables.get_mut(n)) {
+                // Closing it also takes it out of the epoll, or it would end every wait.
+                if place
+                    .as_ref()
+                    .is_some_and(|cable| read_from_start(cable).is_err())
+                {
+                    *place = None;
+                }
                 news.cable = true;
             }
         }
@@ -135,8 +143,8 @@ impl Changes {
 }
 
 /// The kernel reports a `state` again only after it was read from the start.
-fn read_from_start(cable: &OwnedFd) {
-    let _ = rustix::io::pread(cable, &mut [0; 64], 0);
+fn read_from_start(cable: &OwnedFd) -> rustix::io::Result<()> {
+    rustix::io::pread(cable, &mut [0; 64], 0).map(drop)
 }
 
 impl AsFd for Changes {
@@ -148,3 +156,7 @@ impl AsFd for Changes {
 #[cfg(test)]
 #[path = "changes_tests.rs"]
 mod changes_tests;
+
+#[cfg(test)]
+#[path = "changes_gone_tests.rs"]
+mod changes_gone_tests;
