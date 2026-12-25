@@ -3,7 +3,7 @@ use crate::*;
 use reborn_core::copies;
 mod render;
 pub(crate) mod track_art;
-use reborn_platform::party::For;
+use reborn_platform::{changes, party::For};
 use std::ops::ControlFlow;
 use std::sync::mpsc::TryRecvError;
 
@@ -517,7 +517,6 @@ pub(crate) fn run() -> Result<(), String> {
     let observation_pending = None;
     let xrun_bundle = 0.;
     let shutdown_intent = None;
-    let power_poll = Instant::now() - Duration::from_secs(1);
     let player = if headless {
         None
     } else {
@@ -530,7 +529,6 @@ pub(crate) fn run() -> Result<(), String> {
     };
     let player_publish = Instant::now() - Duration::from_secs(1);
     let platform_refresh = Instant::now() - Duration::from_secs(30);
-    let usb_poll = Instant::now();
     // Automatic time zone (Beta 7.1): one lookup per Wi-Fi network, in the
     // background; a failed one is tried again after ten minutes.
     let (zone_tx, zone_rx) = std::sync::mpsc::channel::<(String, Result<String, String>)>();
@@ -578,16 +576,20 @@ pub(crate) fn run() -> Result<(), String> {
         observation_pending,
         xrun_bundle,
         shutdown_intent,
-        power_poll,
         player_publish,
         platform_refresh,
-        usb_poll,
         zone_found_on,
         zone_tried,
         zone_in_flight,
         download_poll,
         last_platform_screen,
         auto_output,
+        live: live::Live::new(
+            changes::FOLDER.into(),
+            changes::CABLES.into(),
+            Instant::now(),
+        ),
+        due: Default::default(),
     };
     while !reborn_platform::stop_requested() {
         if main_loop.pass(&mut rt).is_break() {
@@ -878,21 +880,23 @@ pub(crate) struct MainLoop {
     observation_pending: Option<background::Request>,
     xrun_bundle: f64,
     shutdown_intent: Option<reborn_core::platform::ShutdownIntent>,
-    power_poll: Instant,
     player_publish: Instant,
     platform_refresh: Instant,
-    usb_poll: Instant,
     zone_found_on: Option<String>,
     zone_tried: Option<Instant>,
     zone_in_flight: bool,
     download_poll: Instant,
     last_platform_screen: Screen,
     auto_output: AutoOutput,
+    live: live::Live,
+    /// What this pass has to read (`look`).
+    due: live::Due,
 }
 
 impl MainLoop {
     /// One pass of the main loop; `Break` when the platform asked to shut down.
     fn pass(&mut self, rt: &mut Runtime) -> ControlFlow<()> {
+        self.look(rt);
         self.workers(rt);
         self.usb_and_time_zone(rt);
         self.platform(rt);
@@ -912,6 +916,11 @@ impl MainLoop {
         self.render(rt);
         self.wait(rt);
         ControlFlow::Continue(())
+    }
+
+    /// What this pass has to read: a state's notice, or its time has come.
+    fn look(&mut self, rt: &Runtime) {
+        self.due = self.live.due(Instant::now(), rt.model.screen_off);
     }
 
     /// The control socket's wakeup, the background gate, chapters, the sleep timer and the cover and logo workers.
@@ -1097,12 +1106,9 @@ impl MainLoop {
 
     /// The USB cable and transfer receipt, and the automatic time zone lookup.
     fn usb_and_time_zone(&mut self, rt: &mut Runtime) {
-        // The cable and the transfer receipt, twice a second on every screen
-        // (once a second with the screen off): the computer screen appears
-        // within half a second instead of with the next Settings refresh.
-        let usb_every = Duration::from_millis(if rt.model.screen_off { 1000 } else { 500 });
-        if self.usb_poll.elapsed() >= usb_every {
-            self.usb_poll = Instant::now();
+        // The cable and the transfer receipt, on every screen (`live` says when): the
+        // computer screen appears at once instead of with the next Settings refresh.
+        if self.due.usb {
             let usb = client::usb_now();
             let was = rt.model.platform.snapshot.usb;
             if usb != was && usb != reborn_core::platform::UsbTransfer::Unknown {
@@ -1270,8 +1276,7 @@ impl MainLoop {
                 self.player_publish = Instant::now();
             }
         }
-        if !rt.headless && self.power_poll.elapsed() >= Duration::from_millis(250) {
-            self.power_poll = Instant::now();
+        if !rt.headless && self.due.shutdown {
             self.shutdown_intent = power::shutdown_intent();
             if self.shutdown_intent.is_some() {
                 return ControlFlow::Break(());
@@ -2369,8 +2374,8 @@ impl MainLoop {
             .store(quiet, std::sync::atomic::Ordering::Relaxed);
         if let (true, Some(input)) = (quiet, &self.inputs) {
             // Dark and quiet: the next full pass comes with an event or the
-            // first timer the loop owes (at most `dark::PASS`); in between,
-            // once a second, only what lights the screen or shuts down.
+            // first timer the loop owes (at most `dark::PASS`); in between, not
+            // watched, once a second only what lights the screen or shuts down.
             let now = Instant::now();
             let due = rt
                 .dirty
@@ -2383,35 +2388,38 @@ impl MainLoop {
                     self.periodic + PERIODIC_EVERY + Duration::from_millis(1),
                 );
             let shown = rt.model.platform.snapshot.usb;
-            loop {
-                let slice = until
-                    .saturating_duration_since(Instant::now())
-                    .min(dark::TICK);
+            // Watched, a state's notice ends the wait.
+            let watched = self.live.watched();
+            while !reborn_platform::stop_requested() {
+                let left = until.saturating_duration_since(Instant::now());
+                let slice = dark::slice(watched, left);
                 // Not the jack: the kernel reads its detector only while the
                 // DAC is powered (screen on or playing), never dark and quiet.
-                let others = std::iter::once(self.server.wake_fd());
+                let others = std::iter::once(self.server.wake_fd()).chain(self.live.fd());
                 let ready = input.wait_with(slice, others).unwrap_or_else(|_| {
-                    thread::sleep(slice);
+                    // Not the whole watched wait: input and a stop stay a second away.
+                    thread::sleep(slice.min(dark::TICK));
                     false
                 });
-                if ready || Instant::now() >= until || reborn_platform::stop_requested() {
+                if ready || Instant::now() >= until {
                     break;
                 }
-                if power::shutdown_intent().is_some() || {
-                    let usb = client::usb_now();
-                    usb != shown && usb != reborn_core::platform::UsbTransfer::Unknown
-                } {
+                if !watched
+                    && (power::shutdown_intent().is_some() || {
+                        let usb = client::usb_now();
+                        usb != shown && usb != reborn_core::platform::UsbTransfer::Unknown
+                    })
+                {
                     break;
                 }
             }
-        } else if let Some(input) = &self.inputs {
-            if input
-                .wait_with(interval, std::iter::once(self.server.wake_fd()))
-                .is_err()
-            {
-                thread::sleep(interval);
-            }
-        } else {
+        } else if input::wait_any(
+            self.inputs.as_ref(),
+            interval,
+            std::iter::once(self.server.wake_fd()).chain(self.live.fd()),
+        )
+        .is_err()
+        {
             thread::sleep(interval);
         }
     }
@@ -2451,6 +2459,7 @@ impl MainLoop {
 mod tests {
     use super::*;
     mod guest_tests;
+    mod live_tests;
     mod party_tests;
     mod sleep_page_tests;
     mod station_tests;
@@ -2760,16 +2769,16 @@ mod tests {
                 observation_pending: None,
                 xrun_bundle: 0.,
                 shutdown_intent: None,
-                power_poll: now,
                 player_publish: now,
                 platform_refresh: now,
-                usb_poll: now,
                 zone_found_on: None,
                 zone_tried: None,
                 zone_in_flight: false,
                 download_poll: now,
                 last_platform_screen: Screen::Home,
                 auto_output: AutoOutput::default(),
+                live: live::Live::new(root.join("no-live"), root.join("no-udc"), now),
+                due: Default::default(),
             };
             rt.headphones = Some(true);
             rt.model.replace_queue(songs.clone(), 0).unwrap();
@@ -2791,6 +2800,7 @@ mod tests {
         }
         /// One pass of the main loop, as far as playback goes.
         fn pass(&mut self) {
+            self.main.look(&self.rt);
             self.rt.background_ticks();
             self.main.ui_and_jack(&mut self.rt);
             self.main.playback_events(&mut self.rt);

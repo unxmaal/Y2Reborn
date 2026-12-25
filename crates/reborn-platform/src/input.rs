@@ -270,6 +270,18 @@ struct Pressed {
     resumed: bool,
 }
 
+/// `wait_with`, and the same wait for `others` alone when there is no input.
+pub fn wait_any<'a>(
+    input: Option<&'a InputManager>,
+    timeout: Duration,
+    others: impl IntoIterator<Item = std::os::fd::BorrowedFd<'a>>,
+) -> std::io::Result<bool> {
+    match input {
+        Some(input) => input.wait_with(timeout, others),
+        None => crate::native::wait_readable(others.into_iter(), timeout),
+    }
+}
+
 /// The only layer that knows Linux event types, key codes, and device names.
 /// It converts those events into stable physical events and owns all timing.
 pub struct InputManager {
@@ -1330,6 +1342,10 @@ pub fn map(device: &str, kind: u16, code: u16, value: i32) -> Option<NormalizedI
 /// Compatibility alias for the platform entrypoint; new code should use the
 /// explicit InputManager name.
 pub type Input = InputManager;
+
+#[cfg(test)]
+#[path = "input_wait_tests.rs"]
+mod input_wait_tests;
 
 #[cfg(test)]
 mod tests {
