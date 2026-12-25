@@ -414,6 +414,7 @@ pub(crate) fn run() -> Result<(), String> {
         bt_idle_off: false,
         awake_published: None,
         parties: Default::default(),
+        sound: Default::default(),
     };
     rt.model.library.shelf = books::load_shelf(&root.join("state/books.json"));
     rt.shelf_written = rt.model.library.shelf.clone();
@@ -776,6 +777,7 @@ fn shut_down(
             json!({}),
         );
     }
+    let _ = rt.sound.release();
     rt.model.playback = PlaybackState::Paused;
     rt.pending_reconfiguration = None;
     rt.checkpoint();
@@ -2102,7 +2104,7 @@ impl MainLoop {
                     matches!(
                         rt.model.playback,
                         PlaybackState::Playing | PlaybackState::Buffering
-                    ),
+                    ) || rt.sound.sounding(Instant::now()),
                     rt.crossfade_heavy() || xrun_heavy,
                     false, // The scanner owns its independent scoped lease.
                 ));
@@ -2445,6 +2447,7 @@ impl MainLoop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod guest_tests;
     mod party_tests;
 
     #[test]
@@ -2689,6 +2692,7 @@ mod tests {
                 bt_idle_off: false,
                 awake_published: None,
                 parties: Default::default(),
+                sound: Default::default(),
             };
             let main = MainLoop {
                 log,

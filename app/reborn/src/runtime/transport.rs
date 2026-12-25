@@ -1,5 +1,6 @@
 //! The transport: loading a track, seeking, pause and resume, the next track, the jack and outputs.
 use crate::*;
+use reborn_platform::sound::Quiet;
 
 impl Runtime {
     pub(crate) fn checkpoint(&mut self) {
@@ -43,6 +44,11 @@ impl Runtime {
         }
     }
     pub(crate) fn load(&mut self) -> Result<(), String> {
+        if let Some(refusal) = self.sound.refusal() {
+            // The model goes back to what it was.
+            self.reconfiguration_attempted = true;
+            return Err(refusal);
+        }
         if self.wait_for_lost_peer() {
             return Ok(());
         }
@@ -620,6 +626,7 @@ impl Runtime {
         }
         if lost.gave_up(now) {
             self.lost_peer = None;
+            self.sound.quiet(Quiet::HeadphonesLost);
             self.ui
                 .flash("Bluetooth headphones didn't come back. Press Play to use the player.");
             self.log.emit(
@@ -639,6 +646,9 @@ impl Runtime {
     /// output the jack calls for, else in a headphone or speaker sink the sink thread keeps (or
     /// opens) for clicks. Bluetooth never clicks; neither does an empty jack with the speaker off.
     pub(crate) fn wheel_click(&mut self) {
+        if self.sound.taken() {
+            return;
+        }
         let speaker = self.speaker_route();
         if !matches!(self.model.output, AudioOutput::Wired)
             || !(speaker || self.headphones == Some(true))
@@ -749,6 +759,9 @@ impl Runtime {
             }
             JackMove::Nothing => {}
         }
+        if !plugged {
+            self.guest_unplugged();
+        }
         // Speaker and headphones each have their own equalizer; a held pause on the other route
         // opens anew anyway (`resume_in_place`).
         self.follow_output_eq();
@@ -763,7 +776,8 @@ impl Runtime {
         let waited = self
             .lost_peer
             .take()
-            .is_some_and(|lost| lost.play.is_some() && lost.is(&out));
+            .is_some_and(|lost| lost.play.is_some() && lost.is(&out))
+            && !self.sound.taken();
         let active = matches!(
             self.model.playback,
             PlaybackState::Playing | PlaybackState::Buffering
@@ -785,6 +799,7 @@ impl Runtime {
             // Paused: the next Play opens with the new output's equalizer, as `reload_dsp` does.
             self.release_hold();
         }
+        self.sound.switched();
         self.log.emit(
             Level::Info,
             "audio",

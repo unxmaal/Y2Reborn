@@ -177,17 +177,20 @@ impl Runtime {
         // a boot restores) was already over when the next pause came, and
         // the player slept 60 s after it with the headphones connected
         // (Y2Linux #90, F68).
-        let headset = self.model.playback == PlaybackState::Paused
-            && matches!(&self.model.output, AudioOutput::Bluetooth(address)
-            if self.bt_state.devices.iter().any(|d| {
-                d.connected && d.address.eq_ignore_ascii_case(address)
-            }));
+        let connected = matches!(&self.model.output, AudioOutput::Bluetooth(address)
+        if self.bt_state.devices.iter().any(|d| {
+            d.connected && d.address.eq_ignore_ascii_case(address)
+        }));
+        let headset = self.model.playback == PlaybackState::Paused && connected;
         self.headset_paused = reborn_core::platform::headset_hold_since(
             headset,
             self.headset_paused,
             self.paused_at,
             Instant::now(),
         );
+        // A guest's silence counts as a pause does.
+        let guest = self.sound.last_sounded().filter(|_| connected);
+        self.headset_paused = self.headset_paused.max(guest);
         let now = Instant::now();
         let need = self.awake_need(now);
         let used = need.is_some()
@@ -235,12 +238,14 @@ impl Runtime {
             self.model.platform.battery.cable,
         );
         let music = self.music_active();
+        let guest = self.sound.sounding(now);
         [
             (!self.model.screen_off).then(|| Need::open(AwakeReason::ScreenOn)),
             music.then(|| Need {
                 keep_wifi: self.model.current().is_some_and(Track::is_radio),
                 ..Need::open(AwakeReason::Playing)
             }),
+            guest.then(|| Need::open(AwakeReason::Playing)),
             (self.model.platform.busy.is_some() || self.working())
                 .then(|| Need::open(AwakeReason::Busy)),
             self.headset_paused.map(|since| Need {
@@ -265,7 +270,7 @@ impl Runtime {
     }
 
     /// Reborn's own music plays or is about to.
-    fn music_active(&self) -> bool {
+    pub(crate) fn music_active(&self) -> bool {
         matches!(
             self.model.playback,
             PlaybackState::Playing | PlaybackState::Buffering
@@ -274,12 +279,14 @@ impl Runtime {
 
     /// Sound is heard: the music's or a party's.
     pub(crate) fn audible(&self) -> bool {
-        self.music_active() || self.parties.audible(Instant::now())
+        let now = Instant::now();
+        self.music_active() || self.sound.sounding(now) || self.parties.audible(now)
     }
 
     /// A start, an output change, a scan or a search is in flight.
     fn working(&self) -> bool {
         self.playback.has_pending_start()
+            || self.sound.next().is_some()
             || self.pending_reconfiguration.is_some()
             || self.model.library.scanning
             || self.query.is_some()
@@ -296,7 +303,9 @@ impl Runtime {
 
     /// Sound is heard or about to be: the music's or a party's.
     pub(crate) fn playback_wanted(&self) -> bool {
-        self.music_active() || self.party_needs(AwakeReason::Playing)
+        self.music_active()
+            || self.sound.sounding(Instant::now())
+            || self.party_needs(AwakeReason::Playing)
     }
 
     fn party_needs(&self, why: AwakeReason) -> bool {

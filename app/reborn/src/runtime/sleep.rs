@@ -1,6 +1,7 @@
 //! Sleep and wake, a lost Bluetooth peer, the wired route and the report question.
 use crate::*;
 use reborn_platform::party::For;
+use reborn_platform::sound::Quiet;
 
 impl Runtime {
     /// The selected Bluetooth peer is gone: back to the jack, paused.
@@ -15,6 +16,7 @@ impl Runtime {
             self.model.apply(Event::BluetoothDisconnected(address));
         }
         self.pause();
+        self.sound.quiet(Quiet::HeadphonesLost);
         self.follow_output_eq();
         self.ui.flash("Bluetooth disconnected. Playback paused.");
         self.log.emit(
@@ -75,6 +77,7 @@ impl Runtime {
             self.held_since = None;
             self.seek_until = None;
             self.playback.stop_and_wait(self.model.generation)?;
+            self.release_guest()?;
             self.settle_for_sleep(deadline)?;
             self.effect_inner(Effect::ScreenSleep)?;
             Ok::<(), String>(())

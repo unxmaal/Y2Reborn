@@ -445,6 +445,8 @@ struct Runtime {
     awake_published: Option<(reborn_platform::power::AwakeReason, &'static str)>,
     /// Asked before sleep, power-off and stop; none yet.
     parties: reborn_platform::party::Parties,
+    /// The player has the sound, or one guest; none yet.
+    sound: reborn_platform::sound::Sound,
 }
 
 fn sleep_control_allowed(command: &Command) -> bool {

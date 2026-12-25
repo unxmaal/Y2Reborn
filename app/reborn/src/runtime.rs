@@ -7,6 +7,7 @@ mod audio;
 #[cfg(test)]
 pub(crate) use audio::keep_live_parts;
 mod effects;
+mod guest;
 mod idle;
 mod platform;
 mod queue;
