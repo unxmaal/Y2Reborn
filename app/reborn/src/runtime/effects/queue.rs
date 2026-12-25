@@ -85,7 +85,7 @@ impl Runtime {
     /// `Effect::QueueRemove`.
     pub(crate) fn on_queue_remove(&mut self, index: usize) -> Result<(), String> {
         if index == self.model.queue_position {
-            self.ui.flash("The current track stays in the queue");
+            self.tell("The current track stays in the queue");
         } else if let Some(&id) = self.model.queue_entry_ids.get(index) {
             if self.model.remove_entries(&[id]) > 0 {
                 self.upcoming_changed();
@@ -104,7 +104,7 @@ impl Runtime {
         if removed > 0 {
             self.upcoming_changed();
             self.checkpoint();
-            self.ui.flash(if removed == 1 {
+            self.tell(if removed == 1 {
                 "1 song removed".to_owned()
             } else {
                 format!("{removed} songs removed")
@@ -122,7 +122,7 @@ impl Runtime {
         if moved > 0 {
             self.upcoming_changed();
             self.checkpoint();
-            self.ui.flash(if moved == 1 {
+            self.tell(if moved == 1 {
                 "Plays next".to_owned()
             } else {
                 format!("{moved} songs play next")
@@ -140,7 +140,7 @@ impl Runtime {
         if moved > 0 {
             self.upcoming_changed();
             self.checkpoint();
-            self.ui.flash(if moved == 1 {
+            self.tell(if moved == 1 {
                 "Added to queue".to_owned()
             } else {
                 format!("{moved} songs added to queue")
