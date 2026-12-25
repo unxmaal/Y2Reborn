@@ -1,5 +1,6 @@
 //! Idle work: Wi-Fi idle, automatic sleep, the dark timers, the battery and the status record.
 use crate::*;
+use reborn_core::platform::PowerHistory;
 use reborn_platform::party::Need;
 use reborn_platform::power::AwakeReason;
 
@@ -263,6 +264,29 @@ impl Runtime {
     /// The need that is told: `AwakeReason` lists them in order.
     pub(crate) fn awake_need(&self, now: Instant) -> Option<Need> {
         self.needs(now).min_by_key(|need| need.why as u8)
+    }
+
+    /// What would still hold the player awake with the screen off.
+    fn need_in_the_dark(&self, now: Instant) -> Option<AwakeReason> {
+        if self.model.platform.battery.cable {
+            return Some(AwakeReason::ChargerHold);
+        }
+        let needs = self.needs(now).map(|need| need.why);
+        needs
+            .filter(|why| *why != AwakeReason::ScreenOn)
+            .min_by_key(|why| *why as u8)
+    }
+
+    /// Battery > Sleep: read once per visit, on a frame that is drawn anyway.
+    pub(crate) fn fill_sleep_page(&mut self, read: impl FnOnce() -> PowerHistory) {
+        let open = self.model.screen == Screen::Battery
+            && self.model.navigation.filter == reborn_ui::SLEEP;
+        if !open || self.model.screen_off {
+            self.ui.power_history = None;
+            return;
+        }
+        self.ui.power_history.get_or_insert_with(read);
+        self.ui.kept_awake_by = self.need_in_the_dark(Instant::now()).map(|w| w.as_str());
     }
 
     pub(crate) fn wifi_wanted(&self, now: Instant) -> bool {

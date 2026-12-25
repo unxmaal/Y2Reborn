@@ -45,6 +45,8 @@ mod search_flow;
 mod selects;
 mod settings_help;
 pub mod skin;
+mod sleep_page;
+pub use sleep_page::SLEEP;
 mod storage_use;
 mod text;
 pub mod theme;
@@ -487,6 +489,10 @@ pub struct Ui {
     pub radio: RadioView,
     pub lastfm: LastFmView,
     pub share: ShareView,
+    /// Read while Battery > Sleep is open.
+    pub power_history: Option<reborn_core::platform::PowerHistory>,
+    /// What would keep the player awake with the screen off (the power record's key).
+    pub kept_awake_by: Option<&'static str>,
     pub pairing: Option<String>,
     pub pairing_focus: usize,
     /// The Brightness card follows the wheel until Select or Back.

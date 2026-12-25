@@ -16,6 +16,7 @@ mod native;
 pub mod party;
 pub mod playlists;
 pub mod power;
+pub mod power_history;
 pub mod radio;
 mod radiod;
 pub mod scrobble;

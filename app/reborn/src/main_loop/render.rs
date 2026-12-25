@@ -17,6 +17,7 @@ impl MainLoop {
             {
                 rt.model.platform.audio_facts = audio_facts(&rt.playback.audio_state(), &rt.model);
             }
+            rt.fill_sleep_page(reborn_platform::power_history::read);
             if let Some(g) = &rt.graphics {
                 rt.ui.set_resident_thumbs(g.resident_thumbs());
             }

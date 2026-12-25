@@ -2119,6 +2119,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Select on a setting says.
     case!("51k-battery", at(Screen::Battery, ""));
     case!(
+        "51k2-battery-sleep",
+        at(Screen::Battery, reborn_ui::SLEEP),
+        |ui, _| {
+            use reborn_core::platform::{LastSleep, PowerHistory, PowerRun};
+            let night = PowerRun {
+                asleep: 27_000,
+                screen_on: 1_900,
+                dark_playing: 8_000,
+                dark_idle: 900,
+                held_by: Some("headset_pause".into()),
+                last_sleep: Some(LastSleep {
+                    asleep: 26_940,
+                    awake: 95,
+                    tenths_ma: Some(21),
+                }),
+            };
+            ui.kept_awake_by = Some("playing");
+            ui.power_history = Some(PowerHistory {
+                current: Some(night.clone()),
+                previous: Some(night),
+            });
+        }
+    );
+    case!(
         "51l-sound-quality",
         at(Screen::Bluetooth, "codecs"),
         |ui, _| {

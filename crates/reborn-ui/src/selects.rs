@@ -355,6 +355,10 @@ impl Ui {
                 Self::go(m, Screen::SettingsLibrary, crate::SHARE);
                 Effect::None
             }
+            "sleep_record" => {
+                Self::go(m, Screen::Battery, crate::SLEEP);
+                Effect::None
+            }
             "battery_saver" => {
                 Self::go(m, Screen::SettingsDisplay, crate::BATTERY_SAVER);
                 Effect::None
