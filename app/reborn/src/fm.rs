@@ -209,12 +209,11 @@ impl Runtime {
             }
         }
         let playing = self.model.current().filter(|t| t.is_radio());
-        let Some(khz) = playing.and_then(|t| fm::station_khz(&t.path.to_string_lossy())) else {
+        let khz = playing.and_then(|t| fm::station_khz(&t.path.to_string_lossy()));
+        if khz.is_none() {
             return false;
-        };
-        if self.ui.radio.now.is_none() {
-            self.ui.radio.now = Some(fm::station(khz));
         }
+        self.follow_station();
         if !due && self.radio_live.is_some() {
             return true;
         }
