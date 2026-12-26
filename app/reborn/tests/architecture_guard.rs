@@ -465,12 +465,15 @@ const SOUND_SIDE: [&str; 13] = [
     "runtime/effects/queue.rs",
 ];
 /// What ties code to the screen.
-const SCREEN_NAMES: [&str; 7] = [
+const SCREEN_NAMES: [&str; 10] = [
     ".ui.",
     ".graphics",
     ".thumbs",
     ".art_owner",
     ".art_held",
+    ".art=",
+    ".radio_art",
+    ".resume_art",
     "reborn_ui",
     "reborn_graphics",
 ];

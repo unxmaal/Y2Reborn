@@ -2458,6 +2458,7 @@ impl MainLoop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod cover_tests;
     mod guest_tests;
     mod live_late_tests;
     mod live_tests;
