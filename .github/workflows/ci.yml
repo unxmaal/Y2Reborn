@@ -182,7 +182,7 @@ jobs:
           # No FFmpeg here; libblkid and libmount are linked by Reborn's platform crate (the contract test).
           sudo apt-get install -y -qq --no-install-recommends build-essential pkg-config python3 libdbus-1-dev \
             libblkid-dev libmount-dev uuid-dev dosfstools mtools e2fsprogs \
-            busybox clang python3-pyelftools
+            busybox clang qemu-user python3-pyelftools
       # The start scripts and tools, in the player's own shell; what needs a build is tested by the image build.
       - name: Script tests
         working-directory: Y2Linux
