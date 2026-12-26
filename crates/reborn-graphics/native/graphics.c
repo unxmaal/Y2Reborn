@@ -758,13 +758,15 @@ int rb_graphics_present(RbGraphics *g) {
   }
   int handoff = -1, error;
   if (!g->modeset) {
-    handoff = rb_splash_begin("/run/reborn-splash/control.sock");
+    bool handed;
+    handoff = rb_splash_begin_card("/run/reborn-splash/control.sock", g->fd, &handed);
     if (handoff < -1) {
       gbm_surface_release_buffer(g->surface, bo);
       return handoff + 1;
     }
-    if (drmSetMaster(g->fd) || drmModeSetCrtc(g->fd, g->crtc, f->id, 0, 0, &g->connector, 1,
-                       &g->mode)) {
+    /* A handed display is ours; without root the claim would be refused. */
+    if ((!handed && drmSetMaster(g->fd)) ||
+        drmModeSetCrtc(g->fd, g->crtc, f->id, 0, 0, &g->connector, 1, &g->mode)) {
       int error = errno;
       if (handoff >= 0) close(handoff);
       gbm_surface_release_buffer(g->surface, bo);
