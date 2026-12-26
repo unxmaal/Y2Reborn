@@ -6,21 +6,21 @@ impl Runtime {
     /// Let a guest in once the player's own output is closed, see it out, or tell it the output.
     pub(crate) fn sound_tick(&mut self) {
         if self.sound_due() {
-            let left = (self.sound.next() == Some(Step::End)).then(|| self.end_guest());
+            let left = (self.listening.sound.next() == Some(Step::End)).then(|| self.end_guest());
             if self.sound_due() {
                 self.admit_guest(left.flatten());
             } else if let Some(music) = left.flatten() {
                 self.music_goes_on(music);
             }
             self.dirty.mark_render();
-        } else if self.sound.taken() {
+        } else if self.listening.sound.taken() {
             self.guest_follows_output();
         }
     }
     /// A guest comes or goes in the next pass, which then waits for nothing. Nobody comes while a
     /// sleep is prepared.
     pub(crate) fn sound_due(&self) -> bool {
-        match self.sound.next() {
+        match self.listening.sound.next() {
             Some(Step::Admit) => !self.sleep_prepared,
             Some(Step::End) => true,
             None => false,
@@ -42,10 +42,10 @@ impl Runtime {
             paused_at: self.paused_at,
             speaker: self.speaker_route(),
         });
-        self.sound.admit(closed, music.or(left));
+        self.listening.sound.admit(closed, music.or(left));
     }
     fn end_guest(&mut self) -> Option<Interrupted> {
-        let (released, music) = self.sound.end();
+        let (released, music) = self.listening.sound.end();
         self.tell_guest_error("guest_release_failed", &released);
         self.drop_waiting_play();
         music.filter(|_| !self.sleep_prepared)
@@ -63,18 +63,19 @@ impl Runtime {
     }
     /// A Play that waits for lost headphones was the other one's.
     pub(crate) fn drop_waiting_play(&mut self) {
-        if let Some(lost) = self.lost_peer.as_mut() {
+        if let Some(lost) = self.listening.lost_peer.as_mut() {
             lost.play = None;
         }
     }
     /// The listener ends the wait: a guest's key that waited is dropped, as a Play is.
     pub(crate) fn end_lost_wait(&mut self) {
         if self
+            .listening
             .lost_peer
             .take()
             .is_some_and(|lost| lost.play.is_some())
         {
-            self.sound.quiet(Quiet::HeadphonesLost);
+            self.listening.sound.quiet(Quiet::HeadphonesLost);
         }
     }
     fn guest_follows_output(&mut self) {
@@ -91,9 +92,13 @@ impl Runtime {
             level,
             transport,
         };
-        let waits =
-            self.awaits_lost_peer() && self.lost_peer.as_ref().is_some_and(|l| l.play.is_some());
-        if self.sound.follow(route, waits) {
+        let waits = self.awaits_lost_peer()
+            && self
+                .listening
+                .lost_peer
+                .as_ref()
+                .is_some_and(|l| l.play.is_some());
+        if self.listening.sound.follow(route, waits) {
             self.tell(HEADPHONES_LOST);
             self.dirty.mark_render();
         }
@@ -104,8 +109,8 @@ impl Runtime {
         self.held_since = None;
         self.seek_until = None;
         self.model.invalidate();
-        self.active_transport_generation = None;
-        self.playback.stop_and_wait(self.model.generation)
+        self.listening.active_transport_generation = None;
+        self.listening.playback.stop_and_wait(self.model.generation)
     }
     fn tell_guest_error(&self, event: &'static str, result: &Result<(), String>) {
         if let Err(error) = result {
@@ -115,13 +120,15 @@ impl Runtime {
     }
     /// The headphones left the jack: a guest does not go on from the speaker.
     pub(crate) fn guest_unplugged(&mut self) {
-        if matches!(self.model.output, AudioOutput::Wired) && self.sound.quiet(Quiet::Unplugged) {
+        if matches!(self.model.output, AudioOutput::Wired)
+            && self.listening.sound.quiet(Quiet::Unplugged)
+        {
             self.tell(HEADPHONES_LOST);
         }
     }
     /// The guest's device closed, before a sleep.
     pub(crate) fn release_guest(&mut self) -> Result<(), String> {
-        let released = self.sound.release();
+        let released = self.listening.sound.release();
         self.tell_guest_error("guest_release_failed", &released);
         released
     }

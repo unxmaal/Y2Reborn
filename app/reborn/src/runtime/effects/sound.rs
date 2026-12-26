@@ -41,7 +41,7 @@ impl Runtime {
             }
         }
         self.model.settings.volume = volume;
-        self.playback.set_volume(self.sink_volume());
+        self.listening.playback.set_volume(self.sink_volume());
         self.send_bt_volume();
         self.tell_volume();
         self.dirty.mark_render();
@@ -131,7 +131,7 @@ impl Runtime {
                 // stream at the lower level: the start sets it only
                 // after the old one is released.
                 if s.volume < before {
-                    self.playback.set_volume(self.sink_volume());
+                    self.listening.playback.set_volume(self.sink_volume());
                 }
             }
             None => {}
@@ -210,7 +210,7 @@ impl Runtime {
             PlaybackState::Playing | PlaybackState::Buffering
         ) {
             self.load()?;
-        } else if self.playback.is_held() {
+        } else if self.listening.playback.is_held() {
             self.release_hold();
         }
         self.checkpoint();

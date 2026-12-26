@@ -6,9 +6,9 @@ impl Runtime {
         &mut self,
         action: impl FnOnce(&mut Self) -> Result<(), String>,
     ) -> Result<(), String> {
-        let outermost = self.action_depth == 0;
+        let outermost = self.listening.action_depth == 0;
         if outermost {
-            if self.pending_reconfiguration.is_some() {
+            if self.listening.pending_reconfiguration.is_some() {
                 self.tell("Audio output is still starting");
                 self.dirty.mark_render();
                 return Err("audio reconfiguration is still pending".into());
@@ -19,34 +19,39 @@ impl Runtime {
             let shelf = std::mem::take(&mut self.model.library.shelf);
             let chapters = std::mem::take(&mut self.model.library.chapters);
             let platform = std::mem::take(&mut self.model.platform);
-            self.action_before = Some(self.model.clone());
+            self.listening.action_before = Some(self.model.clone());
             self.model.library.tracks = tracks;
             self.model.library.shelf = shelf;
             self.model.library.chapters = chapters;
             self.model.platform = platform;
-            self.action_dirty_before = Some(self.dirty);
-            self.reconfiguration_attempted = false;
-            self.sink_release_started = false;
-            self.transition_generation = None;
+            self.listening.action_dirty_before = Some(self.dirty);
+            self.listening.reconfiguration_attempted = false;
+            self.listening.sink_release_started = false;
+            self.listening.transition_generation = None;
         }
-        self.action_depth += 1;
+        self.listening.action_depth += 1;
         let result = action(self);
-        self.action_depth -= 1;
+        self.listening.action_depth -= 1;
         if outermost {
-            let before = self.action_before.take().expect("outer action snapshot");
+            let before = self
+                .listening
+                .action_before
+                .take()
+                .expect("outer action snapshot");
             let dirty_before = self
+                .listening
                 .action_dirty_before
                 .take()
                 .expect("outer action dirty snapshot");
-            let attempted = self.reconfiguration_attempted;
-            let release_started = self.sink_release_started;
-            let generation = self.transition_generation;
-            let start_pending = self.playback.has_pending_start();
-            self.reconfiguration_attempted = false;
-            self.sink_release_started = false;
-            self.transition_generation = None;
+            let attempted = self.listening.reconfiguration_attempted;
+            let release_started = self.listening.sink_release_started;
+            let generation = self.listening.transition_generation;
+            let start_pending = self.listening.playback.has_pending_start();
+            self.listening.reconfiguration_attempted = false;
+            self.listening.sink_release_started = false;
+            self.listening.transition_generation = None;
             if result.is_ok() && attempted && start_pending {
-                self.pending_reconfiguration = Some(PendingReconfiguration {
+                self.listening.pending_reconfiguration = Some(PendingReconfiguration {
                     previous: before,
                     dirty_before,
                     generation: generation.unwrap_or(self.model.generation),
@@ -84,8 +89,8 @@ impl Runtime {
             return;
         }
         self.model = failed_reconfiguration_model(previous, error, true, transition_generation);
-        self.playback.stop(self.model.generation);
-        self.active_transport_generation = None;
+        self.listening.playback.stop(self.model.generation);
+        self.listening.active_transport_generation = None;
         self.blank_art();
         self.dirty.mark_both();
         self.log_output_rolled_back(&from, error);
@@ -106,17 +111,17 @@ impl Runtime {
         }
     }
     pub(crate) fn poll_pending_reconfiguration(&mut self) {
-        if self.pending_reconfiguration.is_none() {
+        if self.listening.pending_reconfiguration.is_none() {
             return;
         }
         let epoch_state = transport_epoch_state(
             &self.model.output,
             self.model.playback,
-            self.active_transport_generation,
+            self.listening.active_transport_generation,
             &self.bt_state,
         );
         if epoch_state != TransportEpochState::Current {
-            let mut pending = self.pending_reconfiguration.take().unwrap();
+            let mut pending = self.listening.pending_reconfiguration.take().unwrap();
             let error = match epoch_state {
                 TransportEpochState::Changed => "Bluetooth transport changed during sink open",
                 TransportEpochState::Unavailable => {
@@ -139,10 +144,10 @@ impl Runtime {
             self.dirty.mark_render();
             return;
         }
-        let Some(result) = self.playback.poll_start() else {
+        let Some(result) = self.listening.playback.poll_start() else {
             return;
         };
-        let Some(mut pending) = self.pending_reconfiguration.take() else {
+        let Some(mut pending) = self.listening.pending_reconfiguration.take() else {
             if let Err(error) = result {
                 self.fail("playback", error);
             }
@@ -172,7 +177,7 @@ impl Runtime {
         }
     }
     pub(crate) fn abandon_pending_reconfiguration(&mut self) {
-        if let Some(mut pending) = self.pending_reconfiguration.take() {
+        if let Some(mut pending) = self.listening.pending_reconfiguration.take() {
             let from = self.model.output.clone();
             // The snapshot was taken without the library, book progress, chapter marks and platform
             // facts (`with_model_action`): they stay as they are now. Restoring the snapshot alone
@@ -195,7 +200,7 @@ impl Runtime {
     /// the screen said Playing and nothing played. Returns whether a start
     /// was pending.
     pub(crate) fn cancel_pending_start(&mut self) -> bool {
-        if self.pending_reconfiguration.is_none() {
+        if self.listening.pending_reconfiguration.is_none() {
             return false;
         }
         self.pause();
@@ -204,7 +209,7 @@ impl Runtime {
     /// A rolled-back model keeps the level headphones hold: it is theirs,
     /// set on them already, not part of the change that failed.
     pub(crate) fn keep_held_volume(&self, previous: &mut AppModel) {
-        if self.bt_volume.device.is_some() {
+        if self.listening.bt_volume.device.is_some() {
             let now = &self.model.settings;
             previous.settings.volume = now.volume;
             previous.settings.wired_volume = now.wired_volume;
@@ -214,7 +219,7 @@ impl Runtime {
 
     /// Music plays on the headphone jack (where the safe level applies).
     pub(crate) fn wired_sink(&self) -> bool {
-        matches!(self.model.output, AudioOutput::Wired) && self.bt_volume.device.is_none()
+        matches!(self.model.output, AudioOutput::Wired) && self.listening.bt_volume.device.is_none()
     }
     /// Back on the jack: a volume above the safe level starts at it, since
     /// other headphones may be plugged in now.
@@ -222,7 +227,7 @@ impl Runtime {
         let safe = self.model.settings.hp_level.safe_volume();
         if self.wired_sink() && self.model.settings.volume > safe {
             self.model.settings.volume = safe;
-            self.playback.set_volume(self.sink_volume());
+            self.listening.playback.set_volume(self.sink_volume());
             self.dirty.mark_both();
             self.dirty.mark_persistence();
         }
@@ -235,7 +240,7 @@ impl Runtime {
         let loud = s.loud_ok
             && self.wired_sink()
             && (self.model.playback == PlaybackState::Playing
-                || self.sound.sounding(Instant::now()))
+                || self.listening.sound.sounding(Instant::now()))
             && s.volume > s.hp_level.safe_volume();
         if !loud {
             return;
@@ -266,7 +271,7 @@ impl Runtime {
     }
     /// The software level: full for headphones that hold the volume.
     pub(crate) fn sink_volume(&self) -> u8 {
-        if self.bt_volume.device.is_some() {
+        if self.listening.bt_volume.device.is_some() {
             100
         } else {
             self.model.settings.volume
@@ -284,37 +289,41 @@ impl Runtime {
             .and_then(|d| Some((d.path.clone(), d.volume?)))
     }
     pub(crate) fn send_bt_volume(&mut self) {
-        let (Some(device), Some(service)) = (self.bt_volume.device.clone(), &self.bluetooth) else {
+        let (Some(device), Some(service)) =
+            (self.listening.bt_volume.device.clone(), &self.bluetooth)
+        else {
             return;
         };
         let volume = percent_to_avrcp(self.model.settings.volume);
-        self.bt_volume.unsent = service
+        self.listening.bt_volume.unsent = service
             .commands
             .try_send(bluetooth::Command::Volume { device, volume })
             .is_err();
-        self.bt_volume.sent = Some(Instant::now());
+        self.listening.bt_volume.sent = Some(Instant::now());
     }
     /// Follows headphones that hold their own volume: taking it over when
     /// they become the output, adopting changes made on them, and giving
     /// the wired volume back when they stop being the output.
     pub(crate) fn sync_bt_volume(&mut self) {
         let peer = self.absolute_volume_peer();
-        if self.bt_volume.device.is_some()
-            && peer.as_ref().map(|(device, _)| device) != self.bt_volume.device.as_ref()
+        if self.listening.bt_volume.device.is_some()
+            && peer.as_ref().map(|(device, _)| device) != self.listening.bt_volume.device.as_ref()
         {
             if let Some(wired) = self.model.settings.wired_volume.take() {
                 self.model.settings.volume = wired;
             }
-            self.bt_volume = BtVolume::default();
+            self.listening.bt_volume = BtVolume::default();
             self.cap_wired_volume();
-            self.playback.set_volume(self.model.settings.volume);
+            self.listening
+                .playback
+                .set_volume(self.model.settings.volume);
             self.dirty.mark_both();
             self.dirty.mark_persistence();
         }
         let Some((device, reported)) = peer else {
             return;
         };
-        if self.bt_volume.device.is_none() {
+        if self.listening.bt_volume.device.is_none() {
             let wired = self.model.settings.volume;
             // The loudness so far stays: the software level (before any
             // headphones held the volume) moves into the headphones' level.
@@ -327,13 +336,13 @@ impl Runtime {
             self.model.settings.wired_volume = Some(wired);
             self.model.settings.volume = avrcp_to_percent(level);
             self.model.settings.bluetooth_absolute_volume = true;
-            self.bt_volume = BtVolume {
+            self.listening.bt_volume = BtVolume {
                 device: Some(device),
                 reported: Some(reported),
                 sent: None,
                 unsent: level != reported,
             };
-            self.playback.set_volume(100);
+            self.listening.playback.set_volume(100);
             self.log.emit(
                 Level::Info,
                 "audio",
@@ -344,13 +353,14 @@ impl Runtime {
             );
             self.dirty.mark_both();
             self.dirty.mark_persistence();
-        } else if self.bt_volume.reported != Some(reported) {
-            self.bt_volume.reported = Some(reported);
+        } else if self.listening.bt_volume.reported != Some(reported) {
+            self.listening.bt_volume.reported = Some(reported);
             let echo = self
+                .listening
                 .bt_volume
                 .sent
                 .is_some_and(|sent| sent.elapsed() < BT_VOLUME_ECHO);
-            if !echo && !self.bt_volume.unsent {
+            if !echo && !self.listening.bt_volume.unsent {
                 // Changed on the headphones.
                 self.model.settings.volume = avrcp_to_percent(reported);
                 self.tell_volume();
@@ -358,7 +368,7 @@ impl Runtime {
                 self.dirty.mark_persistence();
             }
         }
-        if self.bt_volume.unsent {
+        if self.listening.bt_volume.unsent {
             self.send_bt_volume();
         }
     }
