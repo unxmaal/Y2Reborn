@@ -292,10 +292,12 @@ fn literals(code: &str) -> Vec<String> {
     scan(code).0
 }
 
-/// The string literals outside comments, and the code without its `//` comments.
-fn scan(code: &str) -> (Vec<String>, String) {
+/// The string literals outside comments, the code without its `//` comments, and the code
+/// without any comment or literal.
+fn scan(code: &str) -> (Vec<String>, String, String) {
     let mut out = vec![];
     let mut kept = String::new();
+    let mut bare = String::new();
     let mut rest = code;
     while let Some(at) = rest.find(['"', '/', '\'', 'r']) {
         let (before, here) = rest.split_at(at);
@@ -306,6 +308,9 @@ fn scan(code: &str) -> (Vec<String>, String) {
         };
         let hashes = here[1..].bytes().take_while(|b| *b == b'#').count();
         let word = before.ends_with(|c: char| c.is_alphanumeric() && c != 'b' || c == '_');
+        let mut chars = here.chars().skip(1);
+        let (letter, quote) = (chars.next(), chars.next());
+        let mut hidden = true;
         let skip = if here.starts_with("//") {
             end("\n", 2)
         } else if here.starts_with("/*") {
@@ -330,9 +335,14 @@ fn scan(code: &str) -> (Vec<String>, String) {
                 .unwrap_or(text.len());
             out.push(text[..stop].to_owned());
             (stop + 2).min(here.len())
+        } else if here.starts_with('\'') && quote == Some('\'') {
+            2 + letter.map_or(0, char::len_utf8)
         } else {
+            hidden = false;
             1
         };
+        bare.push_str(before);
+        bare.push_str(if hidden { " " } else { &here[..skip] });
         kept.push_str(before);
         if !here.starts_with("//") {
             kept.push_str(&here[..skip]);
@@ -340,7 +350,8 @@ fn scan(code: &str) -> (Vec<String>, String) {
         rest = &here[skip..];
     }
     kept.push_str(rest);
-    (out, kept)
+    bare.push_str(rest);
+    (out, kept, bare)
 }
 
 /// The hardware names in one string: the listed ones where a word starts, and SoC register
@@ -595,6 +606,173 @@ fn no_sound_code_flashes() {
         for call in [".flash(", ".show_volume("] {
             if code.contains(call) {
                 wrong.push(format!("{file} holds {call}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The sound side's own steps that `Runtime` forwards to.
+const FORWARDED: [&str; 11] = [
+    "sink_volume",
+    "wired_sink",
+    "speaker_route",
+    "hold_limit",
+    "release_hold_with",
+    "end_lost_wait",
+    "drop_waiting_play",
+    "sleep_fade_near",
+    "book_rewind",
+    "music_active",
+    "progress_tick",
+];
+/// Those only the sound side calls.
+const NOT_FORWARDED: [&str; 5] = [
+    "keep_held_volume",
+    "absolute_volume_peer",
+    "click_spec",
+    "end_sleep_fade",
+    "marks",
+];
+
+/// The production code of every file under `app/reborn/src`, without comments and literals.
+fn app_code() -> Vec<(String, String)> {
+    let mut files = vec![];
+    sources(&root().join("app/reborn/src"), &mut files);
+    files
+        .into_iter()
+        .map(|file| (relative(&file), file))
+        .filter(|(name, _)| !name.ends_with("tests.rs") && !name.contains("/tests/"))
+        .map(|(name, file)| {
+            let text = fs::read_to_string(&file).unwrap_or_else(|e| panic!("{name}: {e}"));
+            (name, scan(&production(&text)).2)
+        })
+        .collect()
+}
+
+/// Where the bracket that `code` starts with closes.
+fn closing(code: &str, open: char, close: char) -> Option<usize> {
+    let mut depth = 0;
+    code.char_indices().find_map(|(at, c)| {
+        depth += i32::from(c == open) - i32::from(c == close);
+        (depth == 0).then_some(at)
+    })
+}
+
+/// The type an `impl` header (what follows `impl`) is for, without path and generics.
+fn self_type(header: &str) -> String {
+    let mut depth = 0;
+    let mut plain = String::new();
+    for c in header.replace("->", "").chars() {
+        depth += i32::from(c == '<') - i32::from(c == '>');
+        if depth == 0 && c != '>' {
+            plain.push(c);
+        }
+    }
+    let words = plain.split_whitespace().take_while(|word| *word != "where");
+    let last = words.last().unwrap_or("");
+    last.rsplit("::").next().unwrap_or("").to_owned()
+}
+
+/// The `impl` blocks for `name` in bare code, each from `impl` to its closing brace.
+fn impls<'a>(code: &'a str, name: &str) -> Vec<&'a str> {
+    let mut out = vec![];
+    for (at, word) in code.match_indices("impl") {
+        let before = code[..at].trim_end();
+        let item = before.is_empty()
+            || before.ends_with(['{', '}', ';', ']'])
+            || before.ends_with("unsafe");
+        let after = &code[at + word.len()..];
+        if !item || !after.starts_with(|c: char| c == '<' || c.is_whitespace()) {
+            continue;
+        }
+        let Some(open) = after.find('{') else {
+            continue;
+        };
+        if self_type(&after[..open]) == name {
+            let end = closing(&after[open..], '{', '}').expect("an impl block that ends");
+            out.push(&code[at..=at + word.len() + open + end]);
+        }
+    }
+    out
+}
+
+/// Name and body of each function of an `impl` block.
+fn functions(block: &str) -> Vec<(String, &str)> {
+    let mut out = vec![];
+    let mut rest = block.split_once('{').map_or("", |(_, inside)| inside);
+    while let Some(open) = rest.find('{') {
+        let end = open + closing(&rest[open..], '{', '}').expect("a body that ends");
+        if let Some((_, signature)) = rest[..open].rsplit_once("fn ") {
+            let name = signature
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            out.push((name, &rest[open + 1..end]));
+        }
+        rest = &rest[end + 1..];
+    }
+    out
+}
+
+/// The body is one call of `self.listening.NAME(..)` and nothing else.
+fn forwards(body: &str, name: &str) -> bool {
+    let body: String = body.split_whitespace().collect();
+    let body = body.strip_suffix(';').unwrap_or(&body);
+    let call = format!("self.listening.{name}");
+    body.strip_prefix(&call).is_some_and(|arguments| {
+        arguments.starts_with('(')
+            && !arguments.contains([';', '{'])
+            && closing(arguments, '(', ')') == Some(arguments.len() - 1)
+    })
+}
+
+#[test]
+fn sound_steps_belong_to_listening() {
+    let code = app_code();
+    let bodies = |of: &str| -> Vec<(String, &str)> {
+        let blocks = code.iter().flat_map(|(_, code)| impls(code, of));
+        blocks.flat_map(functions).collect()
+    };
+    let (listening, runtime) = (bodies("Listening"), bodies("Runtime"));
+    let mut wrong = vec![];
+    for name in FORWARDED.iter().chain(&NOT_FORWARDED) {
+        if !listening.iter().any(|(found, _)| found == name) {
+            wrong.push(format!("{name}: not in an impl Listening"));
+        }
+    }
+    for name in FORWARDED {
+        let found: Vec<_> = runtime.iter().filter(|(found, _)| found == name).collect();
+        if !matches!(found[..], [(_, body)] if forwards(body, name)) {
+            wrong.push(format!(
+                "{name}: Runtime needs one method that is only self.listening.{name}(..)"
+            ));
+        }
+    }
+    for name in NOT_FORWARDED {
+        if runtime.iter().any(|(found, _)| found == name) {
+            wrong.push(format!("{name}: must not be a method of Runtime"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn listening_knows_no_screen() {
+    let mut wrong = vec![];
+    for (file, code) in app_code() {
+        let checked = if file == "app/reborn/src/runtime/listening.rs" {
+            vec![code.as_str()]
+        } else {
+            impls(&code, "Listening")
+        };
+        for text in checked {
+            let mut words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
+            if words.any(|word| word == "Runtime") {
+                wrong.push(format!("{file}: Listening names Runtime"));
+            }
+            for (screen, _) in screen_names(text) {
+                wrong.push(format!("{file}: Listening names {screen}"));
             }
         }
     }

@@ -294,12 +294,8 @@ impl Runtime {
         self.needs(now).any(|need| need.keep_wifi)
     }
 
-    /// Reborn's own music plays or is about to.
     pub(crate) fn music_active(&self) -> bool {
-        matches!(
-            self.model.playback,
-            PlaybackState::Playing | PlaybackState::Buffering
-        )
+        self.listening.music_active(&self.model)
     }
 
     /// Sound is heard: the music's or a party's.
@@ -567,5 +563,15 @@ impl Runtime {
                 Ok(())
             }
         }
+    }
+}
+
+impl Listening {
+    /// Reborn's own music plays or is about to.
+    pub(crate) fn music_active(&self, model: &AppModel) -> bool {
+        matches!(
+            model.playback,
+            PlaybackState::Playing | PlaybackState::Buffering
+        )
     }
 }

@@ -1,10 +1,10 @@
 //! Audiobooks in the player: where every book was left (`state/books.json`,
 //! apart from the session so a library rebuild keeps it) and a background
 //! reader for the chapter marks inside book files.
-use crate::Runtime;
+use crate::{Listening, Runtime};
 use reborn_core::{
     books::{self, Book, ChapterMark, Shelf},
-    copies, BookStart, PlaybackState, Track,
+    copies, AppModel, BookStart, PlaybackState, Track,
 };
 use reborn_media::{Cancel, MediaFile};
 use reborn_observability::Level;
@@ -91,27 +91,13 @@ impl Runtime {
         }
     }
 
-    fn marks(&self, book: &Book) -> Vec<Vec<ChapterMark>> {
-        let library = &self.model.library;
-        book.parts
-            .iter()
-            .map(|&i| {
-                library
-                    .chapters
-                    .get(&library.tracks[i].path)
-                    .cloned()
-                    .unwrap_or_default()
-            })
-            .collect()
-    }
-
     /// Play a book: where it was left, from the beginning or at a chapter.
     /// Shuffle, repeat and crossfade never apply to it; the music settings
     /// stay as they are.
     pub(crate) fn start_book(&mut self, key: &str, start: BookStart) -> Result<(), String> {
         self.save_book();
         let book = self.book_by_key(key).ok_or("This book is not available")?;
-        let marks = self.marks(&book);
+        let marks = self.listening.marks(&self.model, &book);
         let library = &self.model.library;
         let parts: Vec<&Track> = book.parts.iter().map(|&i| &library.tracks[i]).collect();
         let speed = library
@@ -255,25 +241,8 @@ impl Runtime {
         Some(Ok(()))
     }
 
-    /// How far a book goes back when it continues after a pause: `None`
-    /// for no book or a short pause (it continues in place).
     pub(crate) fn book_rewind(&self) -> Option<u64> {
-        let (listening, _) = self.model.book_part()?;
-        let paused = match self.listening.paused_at {
-            Some(at) => at.elapsed(),
-            // After a restart: since the place was saved.
-            None => {
-                let saved = self
-                    .model
-                    .library
-                    .shelf
-                    .books
-                    .get(&listening.key)
-                    .map_or(now(), |p| p.updated);
-                Duration::from_secs(now().saturating_sub(saved).max(0) as u64)
-            }
-        };
-        (paused >= REWIND_AFTER).then(|| books::rewind_ms(paused.as_secs() as i64))
+        self.listening.book_rewind(&self.model)
     }
 
     pub(crate) fn set_book_finished(&mut self, key: &str, finished: bool) -> Result<(), String> {
@@ -293,6 +262,42 @@ impl Runtime {
         self.forget_copies("state/books.json");
         self.write_shelf();
         Ok(())
+    }
+}
+
+impl Listening {
+    fn marks(&self, model: &AppModel, book: &Book) -> Vec<Vec<ChapterMark>> {
+        let library = &model.library;
+        book.parts
+            .iter()
+            .map(|&i| {
+                library
+                    .chapters
+                    .get(&library.tracks[i].path)
+                    .cloned()
+                    .unwrap_or_default()
+            })
+            .collect()
+    }
+
+    /// How far a book goes back when it continues after a pause: `None`
+    /// for no book or a short pause (it continues in place).
+    pub(crate) fn book_rewind(&self, model: &AppModel) -> Option<u64> {
+        let (listening, _) = model.book_part()?;
+        let paused = match self.paused_at {
+            Some(at) => at.elapsed(),
+            // After a restart: since the place was saved.
+            None => {
+                let saved = model
+                    .library
+                    .shelf
+                    .books
+                    .get(&listening.key)
+                    .map_or(now(), |p| p.updated);
+                Duration::from_secs(now().saturating_sub(saved).max(0) as u64)
+            }
+        };
+        (paused >= REWIND_AFTER).then(|| books::rewind_ms(paused.as_secs() as i64))
     }
 }
 

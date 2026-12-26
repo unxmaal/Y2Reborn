@@ -81,7 +81,7 @@ impl Runtime {
     ) {
         let from = self.model.output.clone();
         keep_live_parts(&mut self.model, &mut previous);
-        self.keep_held_volume(&mut previous);
+        self.listening.keep_held_volume(&self.model, &mut previous);
         if !sink_release_started {
             self.model = previous;
             self.dirty = dirty_before;
@@ -184,7 +184,8 @@ impl Runtime {
             // emptied the library and the next checkpoint wrote an empty shelf (Y2Reborn #92).
             keep_live_parts(&mut self.model, &mut pending.previous);
             let timeout_changed = keep_since_open(&mut self.model, &mut pending.previous);
-            self.keep_held_volume(&mut pending.previous);
+            self.listening
+                .keep_held_volume(&self.model, &mut pending.previous);
             self.model = pending.previous;
             self.dirty = pending.dirty_before;
             if timeout_changed {
@@ -206,20 +207,8 @@ impl Runtime {
         self.pause();
         true
     }
-    /// A rolled-back model keeps the level headphones hold: it is theirs,
-    /// set on them already, not part of the change that failed.
-    pub(crate) fn keep_held_volume(&self, previous: &mut AppModel) {
-        if self.listening.bt_volume.device.is_some() {
-            let now = &self.model.settings;
-            previous.settings.volume = now.volume;
-            previous.settings.wired_volume = now.wired_volume;
-            previous.settings.bluetooth_absolute_volume = now.bluetooth_absolute_volume;
-        }
-    }
-
-    /// Music plays on the headphone jack (where the safe level applies).
     pub(crate) fn wired_sink(&self) -> bool {
-        matches!(self.model.output, AudioOutput::Wired) && self.listening.bt_volume.device.is_none()
+        self.listening.wired_sink(&self.model)
     }
     /// Back on the jack: a volume above the safe level starts at it, since
     /// other headphones may be plugged in now.
@@ -269,24 +258,8 @@ impl Runtime {
         self.tell("Volume lowered after 20 hours of loud listening");
         self.checkpoint();
     }
-    /// The software level: full for headphones that hold the volume.
     pub(crate) fn sink_volume(&self) -> u8 {
-        if self.listening.bt_volume.device.is_some() {
-            100
-        } else {
-            self.model.settings.volume
-        }
-    }
-    /// The playing Bluetooth headphones and their level, when they report one.
-    pub(crate) fn absolute_volume_peer(&self) -> Option<(String, u8)> {
-        let AudioOutput::Bluetooth(address) = &self.model.output else {
-            return None;
-        };
-        self.bt_state
-            .devices
-            .iter()
-            .find(|d| d.address.eq_ignore_ascii_case(address) && d.connected)
-            .and_then(|d| Some((d.path.clone(), d.volume?)))
+        self.listening.sink_volume(&self.model)
     }
     pub(crate) fn send_bt_volume(&mut self) {
         let (Some(device), Some(service)) =
@@ -305,7 +278,9 @@ impl Runtime {
     /// they become the output, adopting changes made on them, and giving
     /// the wired volume back when they stop being the output.
     pub(crate) fn sync_bt_volume(&mut self) {
-        let peer = self.absolute_volume_peer();
+        let peer = self
+            .listening
+            .absolute_volume_peer(&self.model, &self.bt_state);
         if self.listening.bt_volume.device.is_some()
             && peer.as_ref().map(|(device, _)| device) != self.listening.bt_volume.device.as_ref()
         {
@@ -381,6 +356,49 @@ impl Runtime {
             .collect();
         self.play_members(index, members, shuffle, "Songs".into(), None)
             .map(|_| ())
+    }
+}
+
+impl Listening {
+    /// A rolled-back model keeps the level headphones hold: it is theirs,
+    /// set on them already, not part of the change that failed.
+    pub(crate) fn keep_held_volume(&self, model: &AppModel, previous: &mut AppModel) {
+        if self.bt_volume.device.is_some() {
+            let now = &model.settings;
+            previous.settings.volume = now.volume;
+            previous.settings.wired_volume = now.wired_volume;
+            previous.settings.bluetooth_absolute_volume = now.bluetooth_absolute_volume;
+        }
+    }
+
+    /// Music plays on the headphone jack (where the safe level applies).
+    pub(crate) fn wired_sink(&self, model: &AppModel) -> bool {
+        matches!(model.output, AudioOutput::Wired) && self.bt_volume.device.is_none()
+    }
+
+    /// The software level: full for headphones that hold the volume.
+    pub(crate) fn sink_volume(&self, model: &AppModel) -> u8 {
+        if self.bt_volume.device.is_some() {
+            100
+        } else {
+            model.settings.volume
+        }
+    }
+
+    /// The playing Bluetooth headphones and their level, when they report one.
+    pub(crate) fn absolute_volume_peer(
+        &self,
+        model: &AppModel,
+        bt_state: &bluetooth::Status,
+    ) -> Option<(String, u8)> {
+        let AudioOutput::Bluetooth(address) = &model.output else {
+            return None;
+        };
+        bt_state
+            .devices
+            .iter()
+            .find(|d| d.address.eq_ignore_ascii_case(address) && d.connected)
+            .and_then(|d| Some((d.path.clone(), d.volume?)))
     }
 }
 
