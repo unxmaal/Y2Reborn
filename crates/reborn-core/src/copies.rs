@@ -270,6 +270,15 @@ pub fn take_restored(root: &Path) -> Vec<Restored> {
     taken
 }
 
+/// Whether `error` says nothing about what the file holds: no rights, too many open files.
+pub fn unreadable(_error: &io::Error) -> bool {
+    false
+}
+/// The files under `root` that could not be read, since the last call.
+pub fn take_unread(_root: &Path) -> Vec<PathBuf> {
+    vec![]
+}
+
 /// What `read` makes of the file at `path`, or of its newest copy when it is damaged.
 pub fn load<T>(path: &Path, read: impl Fn(&[u8]) -> Option<T>) -> Option<T> {
     match bytes_of(path) {

@@ -3298,6 +3298,25 @@ mod tests {
         assert!(open_session(&path, &p.main.log).queue.is_empty());
     }
 
+    #[test]
+    fn a_session_that_cannot_be_opened_is_left_as_it_is() {
+        let p = Player::new("unread-session", &[2, 2], 0, RepeatMode::Off, false);
+        let path = p.root.join("state/session.json");
+        let mut model = p.rt.model.clone();
+        model.settings.volume = 20;
+        model.checkpoint(&path).unwrap();
+        let (good, saved) = (path.with_extension("good"), fs::read(&path).unwrap());
+        // A link to itself fails to open for root too.
+        fs::rename(&path, &good).unwrap();
+        std::os::unix::fs::symlink(&path, &path).unwrap();
+        let back = open_session(&path, &p.main.log);
+        assert_eq!((back.queue.len(), back.settings.volume), (2, 20), "the copy");
+        AppModel::default().checkpoint(&path).unwrap();
+        assert!(fs::symlink_metadata(&path).unwrap().is_symlink());
+        fs::rename(&good, &path).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), saved);
+    }
+
     fn quiet_player(name: &str) -> Player {
         Player::new(name, &[2], 0, RepeatMode::Off, false)
     }
