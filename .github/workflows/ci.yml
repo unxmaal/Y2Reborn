@@ -181,7 +181,16 @@ jobs:
           sudo apt-get update -qq
           # No FFmpeg here; libblkid and libmount are linked by Reborn's platform crate (the contract test).
           sudo apt-get install -y -qq --no-install-recommends build-essential pkg-config python3 libdbus-1-dev \
-            libblkid-dev libmount-dev uuid-dev dosfstools mtools e2fsprogs
+            libblkid-dev libmount-dev uuid-dev dosfstools mtools e2fsprogs \
+            busybox clang qemu-user python3-pyelftools
+      # The start scripts and tools, in the player's own shell; what needs a build is tested by the image build.
+      - name: Script tests
+        working-directory: Y2Linux
+        env:
+          Y2_ALL_TESTS: '1'
+        run: |
+          sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
+          tools/development/script-tests.py
       - name: Rust toolchain
         working-directory: Y2Linux/platform
         run: rustup toolchain install   # 1.99.0 with the armv7 target, rustfmt and clippy
