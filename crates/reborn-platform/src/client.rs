@@ -28,6 +28,7 @@ use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{sync_channel, Receiver, SyncSender},
+        OnceLock,
     },
     thread,
     time::{Duration, Instant},
@@ -72,7 +73,7 @@ impl Client {
             .name("platform-client".into())
             .spawn(move || {
                 while let Ok(task) = rx.recv() {
-                    if reply_tx.send(execute(&PLATFORM, task)).is_err() {
+                    if reply_tx.send(execute(&platform(), task)).is_err() {
                         break;
                     }
                 }
@@ -90,22 +91,56 @@ static ABORT_DOWNLOAD: AtomicBool = AtomicBool::new(false);
 
 /// Stop the update download in progress, if any (Cancel on the update screen).
 pub fn abort_download() {
-    PLATFORM.stop_download();
+    platform().stop_download();
+}
+
+/// Whether the player may still do itself what the platform's services do for it: start its
+/// programs, open the supplicant's sockets, write the radio's switch. Only root can.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OldWays {
+    Open,
+    Closed,
+}
+
+static OLD_WAYS: OnceLock<OldWays> = OnceLock::new();
+
+impl OldWays {
+    /// Settled at the start of the player, once: nobody else asks who runs it.
+    pub fn settle() -> OldWays {
+        *OLD_WAYS.get_or_init(|| {
+            let status = fs::read_to_string("/proc/self/status").unwrap_or_default();
+            // Real, effective, saved: `geteuid` without `unsafe`.
+            let ids = status.lines().find_map(|line| line.strip_prefix("Uid:"));
+            match ids.and_then(|ids| ids.split_whitespace().nth(1)) {
+                Some("0") => OldWays::Open,
+                _ => OldWays::Closed,
+            }
+        })
+    }
+
+    /// What the start settled; closed until then.
+    pub(crate) fn settled() -> OldWays {
+        OLD_WAYS.get().copied().unwrap_or(OldWays::Closed)
+    }
 }
 
 /// Where the platform is asked.
 struct Platform<'a> {
     socket: &'a str,
-    /// Started when nothing takes a connection.
+    /// Started when nothing takes a connection, if the old ways are open.
     program: &'a str,
+    old_ways: OldWays,
     cancelled: &'a AtomicBool,
 }
 
-static PLATFORM: Platform = Platform {
-    socket: request::SOCKET,
-    program: PROGRAM,
-    cancelled: &ABORT_DOWNLOAD,
-};
+fn platform() -> Platform<'static> {
+    Platform {
+        socket: request::SOCKET,
+        program: PROGRAM,
+        old_ways: OldWays::settled(),
+        cancelled: &ABORT_DOWNLOAD,
+    }
+}
 
 /// How long a socket that takes no connection is tried: the platform's service may be restarting.
 const PATIENCE: Duration = Duration::from_secs(3);
@@ -152,6 +187,9 @@ impl Platform<'_> {
 
     /// The program's own way, with the limits it always had.
     fn start(&self, request: &Request) -> Result<Value, String> {
+        if self.old_ways == OldWays::Closed {
+            return Err(STARTING.into());
+        }
         let args = request.command().ok_or(NO_RESPONSE)?;
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let limit = match request {
@@ -416,9 +454,19 @@ fn execute(platform: &Platform, task: PlatformTask) -> Reply {
                     .map_err(|e| update_stage_error(&e)),
             );
         }
-        UpdateApply => call(Request::UpdateApply),
+        UpdateApply | UpdateRollback => {
+            let request = match task {
+                UpdateApply => Request::UpdateApply,
+                _ => Request::UpdateRollback,
+            };
+            return Reply::Operation(
+                task,
+                call(request)
+                    .map(|v| operation(&v))
+                    .map_err(|e| install_error(&e)),
+            );
+        }
         UpdateCancel => call(Request::UpdateCancel),
-        UpdateRollback => call(Request::UpdateRollback),
         Export => call(Request::ExportState),
         DiagnosticsExport => call(Request::ExportDiagnostics),
         LdacQuality(quality) => codec(CodecSetting::LdacQuality(match quality {
@@ -615,7 +663,7 @@ pub fn sd_write_window(open: bool) -> Result<(), String> {
     if !crate::storage::platform_manages_media() {
         return Ok(());
     }
-    PLATFORM
+    platform()
         .call(&Request::MediaWrite { release: !open })
         .map(|_| ())
 }
@@ -727,6 +775,17 @@ pub fn friendly_error(error: &str) -> String {
         "Couldn't complete that. Please try again."
     }
     .into()
+}
+
+/// What an install or a rollback says when nobody knows whether the platform goes on with it.
+pub const INSTALL_UNKNOWN: &str =
+    "The player may still restart for this. Wait a minute, then look again.";
+
+fn install_error(error: &str) -> String {
+    if error == "timeout" || UNREAD.contains(&error) {
+        return INSTALL_UNKNOWN.into();
+    }
+    friendly_error(error)
 }
 
 pub fn update_problem(error: &str) -> UpdateProblem {

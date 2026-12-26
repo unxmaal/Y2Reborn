@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+use crate::client::OldWays;
 use reborn_core::{
     atomic_write,
     platform::{NetworkSecurity, UnsupportedSecurity},
@@ -167,6 +168,7 @@ struct Direct {
 static SEQ: AtomicU64 = AtomicU64::new(1);
 #[derive(Clone)]
 struct Paths {
+    old_ways: OldWays,
     /// Where the platform takes requests for the supplicant.
     socket: PathBuf,
     controls: PathBuf,
@@ -177,6 +179,7 @@ struct Paths {
 impl Default for Paths {
     fn default() -> Self {
         Self {
+            old_ways: OldWays::settled(),
             socket: y2p_contract::wifi::SOCKET.into(),
             controls: "/run/wpa_supplicant".into(),
             clients: "/run/reborn".into(),
@@ -218,6 +221,9 @@ impl Paths {
                 Ok(Message::State(_)) | Err(_) => {}
             }
         }
+        if self.old_ways == OldWays::Closed {
+            return Err(NO_RADIO_SERVICE.into());
+        }
         let mut found = false;
         for e in fs::read_dir(&self.rfkill)
             .map_err(|e| e.to_string())?
@@ -251,6 +257,9 @@ impl Paths {
                 Ok(Message::State(_)) | Err(_) => {}
             }
         }
+        if self.old_ways == OldWays::Closed {
+            return Err(NO_RADIO_SERVICE.into());
+        }
         // Without the radio daemon: a block undone before the driver took wlan0 away is no restart.
         self.radio(false, false)?;
         let gone = Instant::now() + Duration::from_secs(3);
@@ -260,12 +269,16 @@ impl Paths {
         self.radio(true, false)
     }
 }
+/// The switch is the radio daemon's, and it did not take the request.
+pub const NO_RADIO_SERVICE: &str = "Wi-Fi radio service unavailable";
 const NOT_READY: &str = "Wi-Fi interface is not ready";
 const REJECTED: &str = "wpa_supplicant rejected operation";
 const UNREACHABLE: &str = "wpa_supplicant is not reachable";
 const BUSY: &str = "Wi-Fi service is busy";
 /// The request may have been done.
 const LOST: &str = "Wi-Fi service did not answer";
+/// Nobody was asked, and the supplicant's own sockets are root's.
+const ABSENT: &str = "Wi-Fi service is not running";
 /// How long the platform may take: one request may be two commands of 2 s.
 const PATIENCE: Duration = Duration::from_secs(6);
 /// Longer than any line of the platform.
@@ -273,7 +286,7 @@ const LONGEST: usize = 1024 * 1024;
 
 /// Whether the interface, the supplicant or the service is only not there yet.
 fn is_restarting(error: &str) -> bool {
-    [NOT_READY, UNREACHABLE, BUSY, LOST].contains(&error)
+    [NOT_READY, UNREACHABLE, BUSY, LOST, ABSENT].contains(&error)
 }
 
 impl Control {
@@ -293,6 +306,9 @@ impl Control {
         }))
     }
     fn direct(paths: &Paths) -> Result<Self, String> {
+        if paths.old_ways == OldWays::Closed {
+            return Err(ABSENT.into());
+        }
         let remote = paths.interface().ok_or(NOT_READY)?;
         Self::connect_to(&remote, &paths.clients)
     }
@@ -554,7 +570,7 @@ pub fn service_available() -> bool {
 fn service_answers(paths: &Paths) -> bool {
     match Control::platform(paths) {
         Some(platform) => platform.request(&Request::Ping).is_ok(),
-        None => paths.controls.join("global").exists(),
+        None => paths.old_ways == OldWays::Open && paths.controls.join("global").exists(),
     }
 }
 
@@ -582,7 +598,10 @@ pub fn problem(s: &Status) -> Option<reborn_core::platform::WifiProblem> {
     if s.readiness == "Authenticated" && dns {
         return Some(WifiProblem::NoInternetNames);
     }
-    if s.readiness != "Failed" && s.error.is_none() {
+    // A search or the switch that failed says so itself, and no connection did.
+    let told = matches!(&s.scan, RadioScan::Failed { message } if s.error.as_ref() == Some(message))
+        || s.error.as_deref() == Some(NO_RADIO_SERVICE);
+    if s.readiness != "Failed" && (s.error.is_none() || told) {
         return None;
     }
     // Only the platform's password verdict or our own password check names
@@ -991,6 +1010,7 @@ fn status_with_inventory(paths: &Paths, cached: Option<&Status>) -> Status {
     let platform = Control::platform(paths);
     let service = match &platform {
         Some(platform) => platform.request(&Request::Ping),
+        None if paths.old_ways == OldWays::Closed => Err(ABSENT.into()),
         None => Control::connect_to(&paths.controls.join("global"), &paths.clients)
             .and_then(|c| c.request(&Request::Ping)),
     }
@@ -1828,6 +1848,7 @@ mod tests {
                 SEQ.fetch_add(1, Ordering::Relaxed)
             ));
             let paths = Paths {
+                old_ways: OldWays::Open,
                 socket: root.join("none"),
                 controls: root.join("wpa"),
                 clients: root.join("clients"),

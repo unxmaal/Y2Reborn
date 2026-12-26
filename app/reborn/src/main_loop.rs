@@ -130,6 +130,7 @@ pub(crate) fn run() -> Result<(), String> {
         return Ok(());
     }
     let headless = args.iter().any(|s| s == "--headless");
+    let old_ways = client::OldWays::settle();
     if !headless && reborn_platform::contract::maintenance_pending() {
         return Err("owner maintenance is incomplete; resume through y2-platform reset".into());
     }
@@ -155,7 +156,7 @@ pub(crate) fn run() -> Result<(), String> {
     copies::count_starts_by(client::this_start);
     reborn_media::initialize_logging(log.clone());
     reborn_audio::initialize_logging(log.clone());
-    log.emit(Level::Info,"startup","starting","Reborn Baseline 01",None,json!({"version":reborn_core::BUILD_LABEL,"ffmpeg":reborn_media::version(),"headless":headless,"process_setup_ms":process_started.elapsed().as_millis()}));
+    log.emit(Level::Info,"startup","starting","Reborn Baseline 01",None,json!({"version":reborn_core::BUILD_LABEL,"ffmpeg":reborn_media::version(),"headless":headless,"old_ways":format!("{old_ways:?}"),"process_setup_ms":process_started.elapsed().as_millis()}));
     let session_path = root.join("state/session.json");
     let mut model = open_session(&session_path, &log);
     startup_phase(&log, process_started, "model_restored");
@@ -236,7 +237,7 @@ pub(crate) fn run() -> Result<(), String> {
     {
         return Err("internal music must live under Y2DATA or Y2Media".into());
     }
-    fs::create_dir_all(&model.settings.music_directory).map_err(|e| e.to_string())?;
+    make_music_folder(&model.settings.music_directory, &log);
     if !headless && storage::sd_present() && !storage::platform_manages_media() {
         let _ = storage::mount_sd();
     }
@@ -420,6 +421,7 @@ pub(crate) fn run() -> Result<(), String> {
         sleep_refused_for_charger: false,
         sleep_requested_at: None,
         wifi_idle_off: false,
+        request_shutdown: power::request_shutdown,
         wifi_idle_failed: false,
         bt_idle_off: false,
         awake_published: None,
@@ -851,6 +853,47 @@ fn shut_down(
     }
     farewell
 }
+
+impl Runtime {
+    /// The Wi-Fi worker's state, and what the page makes of it.
+    fn wifi_told(&mut self, s: wifi::Status) {
+        let view = wifi_view(&s);
+        if view != self.ui.wifi {
+            self.ui.wifi = view;
+            self.ui.wifi_join_changed();
+            self.dirty.mark_render();
+        }
+        // A failed search is on the page; the switch would only stay as it was.
+        let stuck = |s: &wifi::Status| {
+            s.error.as_deref() == Some(wifi::NO_RADIO_SERVICE)
+                && !matches!(s.scan, reborn_core::RadioScan::Failed { .. })
+        };
+        if stuck(&s) && !stuck(&self.wifi_state) {
+            self.ui.flash(friendly_error(wifi::NO_RADIO_SERVICE));
+            self.dirty.mark_render();
+        }
+        self.wifi_state = s;
+    }
+}
+
+/// The folder for the player's own music.
+fn make_music_folder(folder: &Path, log: &Observer) {
+    let Err(error) = fs::create_dir_all(folder) else {
+        return;
+    };
+    log.emit(
+        Level::Warn,
+        "storage",
+        "music_folder_failed",
+        "The music folder could not be made",
+        None,
+        json!({"error":error.to_string()}),
+    );
+}
+
+/// The image build looks for this text before it gives the player a user of its own.
+#[used]
+static WITHOUT_ROOT: [u8; 21] = *b"reborn-without-root 1";
 
 /// What the main loop keeps from one pass to the next besides the runtime: the devices and
 /// workers only it reads, its channels, timers and flags.
@@ -1740,16 +1783,14 @@ impl MainLoop {
 
     /// Wi-Fi events, playlist and radio replies, the radio, scrobbling and history ticks.
     fn wifi_and_replies(&mut self, rt: &mut Runtime) {
+        let mut told = Vec::new();
         if let Some(service) = &rt.wifi {
             while let Ok(s) = service.events.try_recv() {
-                let view = wifi_view(&s);
-                if view != rt.ui.wifi {
-                    rt.ui.wifi = view;
-                    rt.ui.wifi_join_changed();
-                    rt.dirty.mark_render();
-                }
-                rt.wifi_state = s;
+                told.push(s);
             }
+        }
+        for s in told {
+            rt.wifi_told(s);
         }
         // From the current Wi-Fi view every pass, not only when an event arrives
         // (Beta 4 refused a station right after start while Wi-Fi was up).
@@ -2517,8 +2558,11 @@ mod tests {
     mod party_tests;
     mod remote_tests;
     mod rollback_tests;
+    mod sharing_tests;
+    mod shutdown_request_tests;
     mod sleep_page_tests;
     mod station_tests;
+    mod wifi_switch_tests;
 
     #[test]
     fn a_library_reader_that_ended_without_answering_is_not_waited_for() {
@@ -3656,6 +3700,8 @@ impl Runtime {
             sleep_refused_for_charger: false,
             sleep_requested_at: None,
             wifi_idle_off: false,
+            // No test may turn off the computer it runs on.
+            request_shutdown: |_| Err("no power daemon in a test".into()),
             wifi_idle_failed: false,
             bt_idle_off: false,
             awake_published: None,

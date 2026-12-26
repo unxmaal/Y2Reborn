@@ -447,14 +447,33 @@ impl Runtime {
             }
             Effect::RebuildLibrary => self.on_rebuild_library()?,
             Effect::PowerOff => {
-                power::request_shutdown(false)?;
+                self.turn_off(false)?;
             }
             Effect::Reboot => {
-                power::request_shutdown(true)?;
+                self.turn_off(true)?;
             }
             Effect::Checkpoint => self.checkpoint(),
         };
         Ok(())
+    }
+    /// Only asks: the player ends once the platform says that it turns off.
+    fn turn_off(&mut self, restart: bool) -> Result<(), String> {
+        let Err(error) = (self.request_shutdown)(restart) else {
+            return Ok(());
+        };
+        self.log.emit(
+            Level::Warn,
+            "power",
+            "shutdown_request_failed",
+            "The platform did not take the request to turn off",
+            None,
+            json!({"error":error,"restart":restart}),
+        );
+        // Nobody would see it on a dark screen, and nothing else would light it.
+        let _ = self.on_screen_wake();
+        let text = if restart { NOT_RESTARTED } else { NOT_OFF };
+        self.ui.flash(text);
+        Err(text.into())
     }
     /// Apply typed replies from the platform client.
     /// Play the changed sound settings: restart what plays; a held pause

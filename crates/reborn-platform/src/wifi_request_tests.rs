@@ -84,6 +84,7 @@ impl Fixture {
         let root = std::env::temp_dir().join(format!("reborn-air-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let paths = Paths {
+            old_ways: OldWays::Open,
             socket: root.join("wifi.sock"),
             controls: root.join("wpa"),
             clients: root.join("clients"),
@@ -824,6 +825,10 @@ fn a_connection_the_service_closed_is_opened_again() {
 fn a_dead_socket_leaves_the_supplicant_to_the_player() {
     let fixture = Fixture::new();
     drop(UnixListener::bind(&fixture.paths.socket).unwrap());
+    // A program another test starts holds the listener for a moment.
+    until("nobody listens", || {
+        UnixStream::connect(&fixture.paths.socket).is_err()
+    });
     let start = Instant::now();
     let control = Control::at(&fixture.paths).unwrap();
     // A restart was waited for first.
@@ -859,4 +864,111 @@ fn a_player_nobody_uses_asks_no_more_often_than_before() {
         assert_eq!(times(Request::Status), if on { looks } else { 0 });
         assert_eq!(times(Request::Watch), 0);
     }
+}
+
+/// A player without root, with the supplicant's sockets to be seen all the same.
+fn without_root() -> (Fixture, UnixDatagram) {
+    let mut fixture = Fixture::new();
+    fixture.paths.old_ways = OldWays::Closed;
+    let global = UnixDatagram::bind(fixture.paths.controls.join("global")).unwrap();
+    global.set_nonblocking(true).unwrap();
+    fs::write(&fixture.paths.preference, "0\n").unwrap();
+    (fixture, global)
+}
+
+#[test]
+fn without_root_the_supplicant_and_rfkill_are_never_touched() {
+    let (fixture, global) = without_root();
+    let soft = fixture.paths.rfkill.join("radio/soft");
+    let untouched = || {
+        fixture.supplicant_was_not_asked();
+        assert!(global.recv(&mut [0; 64]).is_err(), "the global socket");
+        assert_eq!(fs::read_to_string(&soft).unwrap(), "0\n");
+        let kept = fs::read_to_string(&fixture.paths.preference);
+        assert_eq!(kept.unwrap(), "0\n");
+        let made = fs::read_dir(&fixture.paths.clients).unwrap().count();
+        assert_eq!(made, 0, "a socket of the player's own");
+    };
+    // The switch, and the restart of a join that found nothing.
+    for result in [
+        fixture.paths.radio(false, true),
+        fixture.paths.radio(true, true),
+        fixture.paths.restart(),
+    ] {
+        untouched();
+        assert!(result.is_err());
+    }
+    assert!(Control::at(&fixture.paths).is_err());
+    untouched();
+    // It reads as a service that is not there yet, and not as a failed network.
+    let status = status_at(&fixture.paths);
+    untouched();
+    assert_eq!((status.available, &*status.state), (false, "unavailable"));
+    assert!(!service_answers(&fixture.paths));
+    let (mut scan, mut state) = (Scan::new(1, Instant::now()), Status::default());
+    scan.step(&fixture.paths, &mut state, Instant::now())
+        .unwrap();
+    assert!(fixture.join(SECRET).is_err());
+    untouched();
+    for (name, command, _) in actions() {
+        let worker = Worker::start(&fixture);
+        worker.commands.send(command).unwrap();
+        worker.tells(name, |s| s.error.is_some());
+        drop(worker);
+        untouched();
+    }
+}
+
+#[test]
+fn without_root_the_service_is_asked_as_with_it() {
+    let (fixture, global) = without_root();
+    fixture.listen();
+    assert_eq!(status_at(&fixture.paths).state, "DISCONNECTED");
+    assert!(service_answers(&fixture.paths));
+    fixture.join(SECRET).unwrap();
+    assert!(fixture.asked().contains(&Request::Select { id: 3 }));
+    fixture.supplicant_was_not_asked();
+    assert!(global.recv(&mut [0; 64]).is_err());
+}
+
+#[test]
+fn as_root_the_old_ways_still_work() {
+    let fixture = Fixture::new();
+    let soft = fixture.paths.rfkill.join("radio/soft");
+    fixture.paths.radio(false, true).unwrap();
+    assert_eq!(fs::read_to_string(&soft).unwrap(), "1");
+    let kept = fs::read_to_string(&fixture.paths.preference).unwrap();
+    assert_eq!(kept, "0\n");
+    fixture.paths.restart().unwrap();
+    assert_eq!(fs::read_to_string(&soft).unwrap(), "0");
+    // The socket itself: without_the_socket_the_supplicant_is_asked_directly.
+    assert!(Control::at(&fixture.paths).is_ok());
+}
+
+#[test]
+fn without_root_and_the_radio_daemon_the_switch_is_left_alone_and_a_scan_says_it_could_not_search()
+{
+    let (fixture, _global) = without_root();
+    // The Wi-Fi service is there: only the radio daemon is missing.
+    fixture.listen();
+    let soft = fixture.paths.rfkill.join("radio/soft");
+    let worker = Worker::start(&fixture);
+    let failed = |s: &Status| s.error.as_deref() == Some(NO_RADIO_SERVICE);
+    worker.commands.send(Command::Scan).unwrap();
+    worker.tells("a failed scan", |s| {
+        matches!(s.scan, RadioScan::Failed { .. }) && failed(s)
+    });
+    worker.commands.send(Command::Power(false)).unwrap();
+    worker.tells("a failed switch", |s| {
+        s.scan == RadioScan::Idle && failed(s)
+    });
+    // Neither is a connection that failed.
+    for status in worker.told.lock().unwrap().iter().filter(|s| failed(s)) {
+        assert_eq!(problem(status), None);
+        let said = format!("{status:?}");
+        assert!(!said.contains("os error"), "{said}");
+    }
+    assert_eq!(fs::read_to_string(&soft).unwrap(), "0\n");
+    let kept = fs::read_to_string(&fixture.paths.preference);
+    assert_eq!(kept.unwrap(), "0\n");
 }
