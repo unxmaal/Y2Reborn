@@ -142,6 +142,7 @@ struct Control {
 static SEQ: AtomicU64 = AtomicU64::new(1);
 #[derive(Clone)]
 struct Paths {
+    socket: PathBuf,
     controls: PathBuf,
     clients: PathBuf,
     rfkill: PathBuf,
@@ -150,6 +151,7 @@ struct Paths {
 impl Default for Paths {
     fn default() -> Self {
         Self {
+            socket: y2p_contract::wifi::SOCKET.into(),
             controls: "/run/wpa_supplicant".into(),
             clients: "/run/reborn".into(),
             rfkill: "/sys/class/rfkill".into(),
@@ -360,7 +362,10 @@ pub fn enabled() -> bool {
 
 /// Whether the supplicant control interface exists (diagnostic probe).
 pub fn service_available() -> bool {
-    Paths::default().controls.join("global").exists()
+    service_answers(&Paths::default())
+}
+fn service_answers(paths: &Paths) -> bool {
+    paths.controls.join("global").exists()
 }
 
 /// The user-facing problem, if the current Wi-Fi observation has one.
@@ -1438,6 +1443,9 @@ pub fn join_test(id: u32, wrong: bool) -> Result<serde_json::Value, String> {
     }))
 }
 #[cfg(test)]
+#[path = "wifi_request_tests.rs"]
+mod request_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1631,6 +1639,7 @@ mod tests {
                 SEQ.fetch_add(1, Ordering::Relaxed)
             ));
             let paths = Paths {
+                socket: root.join("none"),
                 controls: root.join("wpa"),
                 clients: root.join("clients"),
                 rfkill: root.join("rfkill"),
