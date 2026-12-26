@@ -98,7 +98,7 @@ fn call(args: &[&str], seconds: u64) -> Result<Value, String> {
 const STAGE_LIMIT: Duration = Duration::from_secs(4 * 3600);
 
 /// Seconds for `update apply` and `update rollback`.
-const INSTALL_LIMIT: u64 = 30;
+const INSTALL_LIMIT: u64 = 150;
 
 fn run(program: &str, args: &[&str], deadline: Duration, abortable: bool) -> Result<Value, String> {
     let mut child = Command::new(program)
