@@ -173,7 +173,7 @@ pub(crate) fn run() -> Result<(), String> {
                     None,
                     json!({}),
                 );
-                None
+                return Err(format!("screen: {e}"));
             }
         }
     };
@@ -578,6 +578,7 @@ pub(crate) fn run() -> Result<(), String> {
         ..
     } = main_loop;
     let farewell = shut_down(&mut rt, &log, shutdown_intent.as_ref());
+    let screen_lost = rt.graphics_recovery.given_up().map(str::to_owned);
     // Keep the DRM device (and its dark frame) open until the process exits;
     // the platform powers the panel down after the acknowledgement.
     let _keep_scanout = farewell;
@@ -596,7 +597,10 @@ pub(crate) fn run() -> Result<(), String> {
         None,
         json!({}),
     );
-    Ok(())
+    match screen_lost {
+        Some(message) => Err(format!("screen: {message}")),
+        None => Ok(()),
+    }
 }
 
 /// The watchdog thread: the kernel's event history, the battery and media observations the main loop
@@ -870,7 +874,8 @@ pub(crate) struct MainLoop {
 }
 
 impl MainLoop {
-    /// One pass of the main loop; `Break` when the platform asked to shut down.
+    /// One pass of the main loop; `Break` when the platform asked to shut down or no first
+    /// picture could be shown.
     fn pass(&mut self, rt: &mut Runtime) -> ControlFlow<()> {
         self.look(rt);
         self.workers(rt);
@@ -890,6 +895,9 @@ impl MainLoop {
         self.periodic(rt);
         rt.lyrics_tick();
         self.render(rt);
+        if rt.graphics_recovery.given_up().is_some() {
+            return ControlFlow::Break(());
+        }
         self.wait(rt);
         ControlFlow::Continue(())
     }
