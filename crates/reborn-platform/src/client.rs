@@ -117,7 +117,24 @@ const NO_RESPONSE: &str = "No response from the system";
 
 impl Platform<'_> {
     fn call(&self, request: &Request) -> Result<Value, String> {
-        self.start(request)
+        let Some(client) = connect(self.socket) else {
+            return self.start(request);
+        };
+        let stage = matches!(request, Request::UpdateStage { .. });
+        // Pressed while the service was waited for: its `stop_download` may have come too early.
+        if stage && self.cancelled.load(Ordering::SeqCst) {
+            return Err("download_cancelled".into());
+        }
+        // From here on the program is not started as well: the request may be running.
+        let (answer, output) = exchange(client, request)?;
+        match answer.failure.as_deref() {
+            None => reading(&output, answer.exit == Some(0)),
+            Some("busy" | "unavailable") => Err(STARTING.into()),
+            Some("timeout") => Err("timeout".into()),
+            Some("killed") => Err(UNREADABLE.into()),
+            Some("output_limit") => Err(TOO_LARGE.into()),
+            Some(_) => Err(NO_RESPONSE.into()),
+        }
     }
 
     /// The program's own way, with the limits it always had.
@@ -138,7 +155,79 @@ impl Platform<'_> {
     fn stop_download(&self) {
         // For a program this player started.
         self.cancelled.store(true, Ordering::SeqCst);
+        let socket = self.socket.to_owned();
+        let _ = thread::Builder::new()
+            .name("platform-stop".into())
+            .spawn(move || {
+                if let Some(client) = connect(&socket) {
+                    let _ = exchange(client, &Request::StopDownload);
+                }
+            });
     }
+}
+
+/// A connection to the platform. None once it is sure that nobody was asked. On a thread, as a
+/// full queue holds `connect` without an end.
+pub(crate) fn connect(socket: &str) -> Option<UnixStream> {
+    let end = Instant::now() + PATIENCE;
+    let socket = socket.to_owned();
+    let (tx, rx) = sync_channel(1);
+    thread::Builder::new()
+        .name("platform-connect".into())
+        .spawn(move || loop {
+            match UnixStream::connect(&socket) {
+                Ok(client) => {
+                    let _ = tx.send(client);
+                    return;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+                Err(_) if Instant::now() >= end => return,
+                Err(_) => thread::sleep(Duration::from_millis(200)),
+            }
+        })
+        .ok()?;
+    rx.recv_timeout(PATIENCE + Duration::from_millis(500)).ok()
+}
+
+/// Send `request`, and wait for its answer and its command's output.
+pub(crate) fn exchange(
+    mut client: UnixStream,
+    request: &Request,
+) -> Result<(Answer, Vec<u8>), String> {
+    let end = Instant::now() + request.limit() + GRACE;
+    let mut line = serde_json::to_vec(request).map_err(|_| NO_RESPONSE)?;
+    line.push(b'\n');
+    // One that is turned away may be so before it has written: the answer says it.
+    let _ = client.write_all(&line);
+    let mut answer = receive(&mut client, end)?;
+    let split = answer.iter().position(|b| *b == b'\n').ok_or(NO_RESPONSE)?;
+    let output = answer.split_off(split + 1);
+    let answer = serde_json::from_slice(&answer).map_err(|_| UNREADABLE)?;
+    Ok((answer, output))
+}
+
+/// Everything the platform sends before it closes the connection. Sleeps until there is some.
+fn receive(client: &mut UnixStream, end: Instant) -> Result<Vec<u8>, String> {
+    let mut data = Vec::new();
+    let mut part = [0; 16 * 1024];
+    while data.len() <= LIMIT as usize + request::MAX_REQUEST {
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err("timeout".into());
+        }
+        client
+            .set_read_timeout(Some(left))
+            .map_err(|_| NO_RESPONSE)?;
+        match client.read(&mut part) {
+            Ok(0) => return Ok(data),
+            Ok(n) => data.extend_from_slice(&part[..n]),
+            Err(e) => match e.kind() {
+                std::io::ErrorKind::Interrupted | std::io::ErrorKind::WouldBlock => {}
+                _ => return Ok(data),
+            },
+        }
+    }
+    Err(TOO_LARGE.into())
 }
 
 /// `update stage` ends by itself when the download stalls; this only ends one that hangs.
