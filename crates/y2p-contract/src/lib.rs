@@ -16,6 +16,7 @@ pub mod power;
 pub mod radio;
 pub mod radiod;
 pub mod reports;
+pub mod request;
 pub mod sleep;
 pub mod storage;
 pub mod update;

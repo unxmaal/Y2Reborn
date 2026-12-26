@@ -25,3 +25,48 @@ fn a_state_without_the_name_still_reads() {
         Some("Kitchen Y2")
     );
 }
+
+#[test]
+fn a_device_with_any_name_is_one_line_and_reads_back() {
+    let long = "\u{1f3b5}".repeat(62);
+    for name in [
+        "",
+        " ",
+        "Bob's \"5G\" \\ headphones",
+        "two\nlines\r\n\t\0\u{1b}[2J",
+        "\u{202e}right to left\u{2028}\u{85}",
+        "\u{fffd}\u{fffd}",
+        long.as_str(),
+    ] {
+        let mut state = State::default();
+        state.bluetooth.devices.push(Device {
+            name: name.into(),
+            ..Device::default()
+        });
+        let sent = Message::State(Box::new(state));
+        let line = serde_json::to_string(&sent).unwrap_or_default();
+        assert!(!line.is_empty() && !line.contains(['\n', '\r']), "{line}");
+        assert_eq!(serde_json::from_str::<Message>(&line).ok(), Some(sent));
+    }
+}
+
+#[test]
+fn a_line_cut_anywhere_never_reads_as_a_message() {
+    for message in [
+        Message::State(Box::default()),
+        Message::Reply(Reply::refused("busy")),
+    ] {
+        let line = serde_json::to_string(&message).unwrap_or_default();
+        for end in 0..line.len() {
+            assert!(serde_json::from_str::<Message>(&line[..end]).is_err());
+        }
+    }
+}
+
+#[test]
+fn a_volume_outside_a_byte_is_no_request() {
+    for volume in ["-1", "256", "4294967296", "1.5", "\"5\"", "null"] {
+        let line = format!(r#"{{"op":"volume","address":"A","volume":{volume}}}"#);
+        assert!(serde_json::from_str::<Request>(&line).is_err(), "{line}");
+    }
+}
