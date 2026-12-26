@@ -278,12 +278,17 @@ pub fn acknowledge_shutdown(id: &str, ready: bool) -> Result<(), String> {
 pub use y2p_contract::sleep::AwakeReason;
 
 /// Tell the platform's energy accounting why the player is awake and where it plays
-/// (`/run/y2/awake.json`, Y2Linux power plan 2026-12, phase 1a), replacing the file whole.
+/// (`/run/y2/awake.json`, Y2Linux power plan 2026-12, phase 1a), without waiting for it.
 pub fn publish_awake(reason: AwakeReason, output: &str) -> std::io::Result<()> {
-    publish_awake_at(Path::new("/run/y2/awake.json"), reason, output)
+    crate::contract::tell_awake(reason, output)
 }
 
-fn publish_awake_at(path: &Path, reason: AwakeReason, output: &str) -> std::io::Result<()> {
+/// The player's own way, replacing the file whole.
+pub(crate) fn publish_awake_at(
+    path: &Path,
+    reason: AwakeReason,
+    output: &str,
+) -> std::io::Result<()> {
     let record = y2p_contract::sleep::Awake {
         reason: Some(reason),
         output: Some(output.into()),
