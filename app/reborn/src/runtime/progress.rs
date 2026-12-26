@@ -39,8 +39,14 @@ impl Progress {
 
 impl Runtime {
     pub(crate) fn progress_tick(&mut self, now: Instant) {
-        let at = (self.model.generation, self.model.position_ms);
-        let Some(moved) = self.listening.progress.look(self.music_active(), at, now) else {
+        self.listening.progress_tick(&self.model, &self.log, now);
+    }
+}
+
+impl Listening {
+    pub(crate) fn progress_tick(&mut self, model: &AppModel, log: &Observer, now: Instant) {
+        let at = (model.generation, model.position_ms);
+        let Some(moved) = self.progress.look(self.music_active(model), at, now) else {
             return;
         };
         let (level, event, message, seconds) = match moved {
@@ -57,16 +63,16 @@ impl Runtime {
                 s,
             ),
         };
-        self.log.emit(
+        log.emit(
             level,
             "audio",
             event,
             message,
             None,
-            json!({"seconds":seconds,"playback":self.model.playback,"position_ms":at.1,
-                "station":self.model.current().is_some_and(Track::is_radio),
-                "bluetooth":matches!(self.model.output, AudioOutput::Bluetooth(_)),
-                "screen_off":self.model.screen_off}),
+            json!({"seconds":seconds,"playback":model.playback,"position_ms":at.1,
+                "station":model.current().is_some_and(Track::is_radio),
+                "bluetooth":matches!(model.output, AudioOutput::Bluetooth(_)),
+                "screen_off":model.screen_off}),
         );
     }
 }

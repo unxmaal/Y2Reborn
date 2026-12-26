@@ -272,48 +272,15 @@ impl Runtime {
             )
     }
     pub(crate) fn hold_limit(&self) -> Duration {
-        if matches!(self.model.output, AudioOutput::Bluetooth(_)) {
-            BLUETOOTH_HOLD_LIMIT
-        } else {
-            HOLD_LIMIT
-        }
+        self.listening.hold_limit(&self.model)
     }
     /// Give the held pipeline back (after a long pause, before sleep).
     pub(crate) fn release_hold(&mut self) {
         self.release_hold_with(false);
     }
-    /// `wait`: until the sink is closed. An open sink holds the platform's
-    /// activity lease, which refuses sleep before Reborn is asked to prepare
-    /// (Beta 6: Power while paused said "finishing another task").
     pub(crate) fn release_hold_with(&mut self, wait: bool) {
-        self.listening.held_since = None;
-        if !self.listening.playback.is_held() {
-            return;
-        }
-        self.log.emit(
-            Level::Info,
-            "playback",
-            "pause_released",
-            "Paused playback released its sink",
-            None,
-            json!({"position_ms":self.model.position_ms,"for_sleep":wait}),
-        );
-        self.model.invalidate();
-        if wait {
-            if let Err(error) = self.listening.playback.stop_and_wait(self.model.generation) {
-                self.log.emit(
-                    Level::Warn,
-                    "playback",
-                    "pause_release_slow",
-                    "Paused sink did not close in time",
-                    None,
-                    json!({"error":error}),
-                );
-            }
-        } else {
-            self.listening.playback.stop(self.model.generation);
-        }
-        self.listening.active_transport_generation = None;
+        self.listening
+            .release_hold_with(&mut self.model, &self.log, wait);
     }
     /// Continue a pause held in place: no decoder, file or device restart.
     pub(crate) fn resume_in_place(&mut self) -> bool {
@@ -672,42 +639,12 @@ impl Runtime {
         self.listening.playback.set_volume(self.sink_volume());
         if self.listening.playback.is_held() {
             self.listening.playback.click(None);
-        } else if let Some(spec) = self.click_spec(speaker) {
+        } else if let Some(spec) = self.listening.click_spec(&self.log, speaker) {
             self.listening.playback.click(Some(spec));
         }
     }
-    /// The wired sink a click opens: planned once (a probe of the headphone output, as a start
-    /// makes), on the speaker or not.
-    fn click_spec(&mut self, speaker: bool) -> Option<reborn_audio::SinkSpec> {
-        if self.listening.click_spec.is_none() {
-            let id = self.log.correlation();
-            match reborn_audio::AlsaSink::plan(&AudioOutput::Wired, self.log.clone(), id) {
-                Ok((spec, _)) => self.listening.click_spec = Some(spec),
-                Err(e) => {
-                    self.log.emit(
-                        Level::Warn,
-                        "audio",
-                        "click_plan_failed",
-                        &e,
-                        Some(id),
-                        json!({}),
-                    );
-                    return None;
-                }
-            }
-        }
-        self.listening
-            .click_spec
-            .clone()
-            .map(|spec| reborn_audio::SinkSpec { speaker, ..spec })
-    }
-    /// The jack output plays on the internal speaker: wired, Speaker on and
-    /// the kernel has seen the jack empty (unknown counts as headphones; the
-    /// kernel also refuses the speaker while it reads a plug).
     pub(crate) fn speaker_route(&self) -> bool {
-        matches!(self.model.output, AudioOutput::Wired)
-            && self.model.settings.speaker
-            && self.listening.headphones == Some(false)
+        self.listening.speaker_route(&self.model)
     }
     /// The output the equalizer belongs to now (#222): the speaker counts as its own.
     pub(crate) fn eq_output(&self) -> reborn_core::EqOutput {
@@ -827,5 +764,83 @@ impl Runtime {
         self.checkpoint();
         self.dirty.mark_render();
         Ok(())
+    }
+}
+
+impl Listening {
+    pub(crate) fn hold_limit(&self, model: &AppModel) -> Duration {
+        if matches!(model.output, AudioOutput::Bluetooth(_)) {
+            BLUETOOTH_HOLD_LIMIT
+        } else {
+            HOLD_LIMIT
+        }
+    }
+
+    /// `wait`: until the sink is closed. An open sink holds the platform's
+    /// activity lease, which refuses sleep before Reborn is asked to prepare
+    /// (Beta 6: Power while paused said "finishing another task").
+    pub(crate) fn release_hold_with(&mut self, model: &mut AppModel, log: &Observer, wait: bool) {
+        self.held_since = None;
+        if !self.playback.is_held() {
+            return;
+        }
+        log.emit(
+            Level::Info,
+            "playback",
+            "pause_released",
+            "Paused playback released its sink",
+            None,
+            json!({"position_ms":model.position_ms,"for_sleep":wait}),
+        );
+        model.invalidate();
+        if wait {
+            if let Err(error) = self.playback.stop_and_wait(model.generation) {
+                log.emit(
+                    Level::Warn,
+                    "playback",
+                    "pause_release_slow",
+                    "Paused sink did not close in time",
+                    None,
+                    json!({"error":error}),
+                );
+            }
+        } else {
+            self.playback.stop(model.generation);
+        }
+        self.active_transport_generation = None;
+    }
+
+    /// The wired sink a click opens: planned once (a probe of the headphone output, as a start
+    /// makes), on the speaker or not.
+    fn click_spec(&mut self, log: &Observer, speaker: bool) -> Option<reborn_audio::SinkSpec> {
+        if self.click_spec.is_none() {
+            let id = log.correlation();
+            match reborn_audio::AlsaSink::plan(&AudioOutput::Wired, log.clone(), id) {
+                Ok((spec, _)) => self.click_spec = Some(spec),
+                Err(e) => {
+                    log.emit(
+                        Level::Warn,
+                        "audio",
+                        "click_plan_failed",
+                        &e,
+                        Some(id),
+                        json!({}),
+                    );
+                    return None;
+                }
+            }
+        }
+        self.click_spec
+            .clone()
+            .map(|spec| reborn_audio::SinkSpec { speaker, ..spec })
+    }
+
+    /// The jack output plays on the internal speaker: wired, Speaker on and
+    /// the kernel has seen the jack empty (unknown counts as headphones; the
+    /// kernel also refuses the speaker while it reads a plug).
+    pub(crate) fn speaker_route(&self, model: &AppModel) -> bool {
+        matches!(model.output, AudioOutput::Wired)
+            && model.settings.speaker
+            && self.headphones == Some(false)
     }
 }

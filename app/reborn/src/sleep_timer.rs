@@ -1,8 +1,8 @@
 //! The sleep timer: playback pauses after the chosen minutes (the volume
 //! fading out over the last seconds) or when the chapter or song playing ends.
 //! It lives only in memory: a restart ends it.
-use crate::Runtime;
-use reborn_core::{PlaybackState, SleepChoice, SleepItem, SleepTimer};
+use crate::{Listening, Runtime};
+use reborn_core::{AppModel, PlaybackState, SleepChoice, SleepItem, SleepTimer};
 use reborn_observability::Level;
 use reborn_platform::sound::Quiet;
 use serde_json::json;
@@ -27,7 +27,7 @@ fn ended_the_queue(before: SleepItem, now: SleepItem, queue: &[reborn_core::Queu
 
 impl Runtime {
     pub(crate) fn set_sleep_timer(&mut self, choice: SleepChoice) {
-        self.end_sleep_fade();
+        self.listening.end_sleep_fade(&self.model);
         let item = self.model.sleep_item();
         self.model.sleep_timer = match choice {
             SleepChoice::Off => None,
@@ -82,22 +82,8 @@ impl Runtime {
         }
     }
 
-    /// The software level again after a fade (full while headphones hold the volume).
-    fn end_sleep_fade(&mut self) {
-        if std::mem::take(&mut self.listening.sleep_fading) {
-            self.listening.playback.set_volume(self.sink_volume());
-        }
-    }
-
-    /// Whether a timed sleep fades now or within a second: the fade steps with every pass of the
-    /// main loop, so dark playback keeps its quick passes then.
     pub(crate) fn sleep_fade_near(&self) -> bool {
-        self.model
-            .sleep_timer
-            .and_then(|timer| timer.until)
-            .is_some_and(|until| {
-                until.saturating_duration_since(Instant::now()) < FADE + Duration::from_secs(1)
-            })
+        self.listening.sleep_fade_near(&self.model)
     }
 
     /// The song ends and the same one follows (Repeat One, or Repeat All of one song): a timer
@@ -160,7 +146,7 @@ impl Runtime {
                 if self.listening.sound.quiet(Quiet::SleepTimer) || playing {
                     self.tell("Sleep timer paused playback");
                 }
-                self.end_sleep_fade();
+                self.listening.end_sleep_fade(&self.model);
                 self.dirty.mark_both();
             } else if playing && left < FADE {
                 self.listening
@@ -211,6 +197,26 @@ impl Runtime {
         self.tell("Sleep timer paused playback");
         self.dirty.mark_both();
         self.checkpoint();
+    }
+}
+
+impl Listening {
+    /// The software level again after a fade (full while headphones hold the volume).
+    fn end_sleep_fade(&mut self, model: &AppModel) {
+        if std::mem::take(&mut self.sleep_fading) {
+            self.playback.set_volume(self.sink_volume(model));
+        }
+    }
+
+    /// Whether a timed sleep fades now or within a second: the fade steps with every pass of the
+    /// main loop, so dark playback keeps its quick passes then.
+    pub(crate) fn sleep_fade_near(&self, model: &AppModel) -> bool {
+        model
+            .sleep_timer
+            .and_then(|timer| timer.until)
+            .is_some_and(|until| {
+                until.saturating_duration_since(Instant::now()) < FADE + Duration::from_secs(1)
+            })
     }
 }
 
