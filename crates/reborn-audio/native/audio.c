@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <alloca.h>
 #include <alsa/asoundlib.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
 #include <stddef.h>
@@ -402,6 +403,18 @@ void rb_sink_close(RbSink *s) {
     close(s->lease);
   free(s);
 }
+/* The activity lock, held shared: a descriptor, or -errno with none left open. */
+static int activity_lock(const char *path) {
+  int fd = open(path, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+  if (fd < 0)
+    return -errno;
+  if (flock(fd, LOCK_SH | LOCK_NB)) {
+    int error = errno;
+    close(fd);
+    return -error;
+  }
+  return fd;
+}
 /* wired: 0 Bluetooth, 1 the headphone jack, 2 the internal speaker (#28). */
 int rb_sink_open(const char *name, unsigned rate, unsigned format, int wired,
                  RbSink **out, RbParams *params) {
@@ -420,8 +433,8 @@ int rb_sink_open(const char *name, unsigned rate, unsigned format, int wired,
   s->lease = -1;
   s->pin = speaker ? "Speaker" : "Headphone";
   if (access("/run/y2", F_OK) == 0) {
-    s->lease = open("/run/y2/activity.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0600);
-    if (s->lease < 0 || flock(s->lease, LOCK_SH | LOCK_NB)) {
+    s->lease = activity_lock("/run/y2/activity.lock");
+    if (s->lease < 0) {
       r = -EBUSY;
       goto fail;
     }
