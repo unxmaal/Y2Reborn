@@ -51,9 +51,13 @@ def wait_ready(process=None):
     raise RuntimeError('application readiness timeout')
 
 
+# Where the platform's supervisor names the player: now, and before Y2Linux moved it.
+PLAYER_PIDS = ('run/y2/player/process.pid', 'run/reborn/process.pid')
+
+
 def wait_stopped(root=Path('/')):
     end = time.monotonic()+10
-    while (root/'run/reborn/process.pid').exists():
+    while any((root/name).exists() for name in PLAYER_PIDS):
         if time.monotonic() > end:
             raise RuntimeError('production service did not stop')
         time.sleep(.1)
