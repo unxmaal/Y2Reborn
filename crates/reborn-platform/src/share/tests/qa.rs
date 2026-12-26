@@ -473,8 +473,9 @@ fn a_name_from_the_card_can_be_renamed_and_deleted() {
 fn together(client: &Client, name: &str, size: usize) -> Vec<(u8, String)> {
     let start = std::sync::Barrier::new(2);
     std::thread::scope(|scope| {
-        let sent: Vec<_> = [b'A', b'B']
-            .map(|letter| {
+        let sent: Vec<_> = b"AB"
+            .iter()
+            .map(|&letter| {
                 let start = &start;
                 scope.spawn(move || {
                     let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, client.port)).unwrap();
@@ -489,7 +490,6 @@ fn together(client: &Client, name: &str, size: usize) -> Vec<(u8, String)> {
                     (letter, answer(stream))
                 })
             })
-            .into_iter()
             .collect();
         sent.into_iter().map(|s| s.join().unwrap()).collect()
     })
