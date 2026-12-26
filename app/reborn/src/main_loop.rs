@@ -1888,7 +1888,8 @@ impl MainLoop {
                 Command::SleepPrepare => rt.prepare_sleep(),
                 Command::SleepRestore { dark } => rt.restore_sleep(dark),
                 Command::Audio => Ok(
-                    json!({"audio":rt.listening.playback.audio_state(),"ffmpeg":reborn_media::runtime_components_if_loaded()}),
+                    json!({"audio":rt.listening.playback.audio_state(),
+                        "ffmpeg":reborn_media::runtime_components_if_loaded()}),
                 ),
                 Command::Health => Ok(self.log.health()),
                 Command::Metrics => Ok(self.log.metrics()),
@@ -1963,7 +1964,8 @@ impl MainLoop {
                         rt.listening.jack_pending = plugged;
                     }
                     Ok(
-                        json!({"headphones":rt.listening.headphones,"pending":rt.listening.jack_pending,
+                        json!({"headphones":rt.listening.headphones,
+                            "pending":rt.listening.jack_pending,
                             "speaker_active":rt.model.speaker_active,"speaker":rt.model.settings.speaker,
                             "playback":rt.model.playback,"output":rt.model.output}),
                     )
