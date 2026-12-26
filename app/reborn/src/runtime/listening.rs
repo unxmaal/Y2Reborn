@@ -28,6 +28,31 @@ pub(crate) struct Listening {
     pub(crate) headphones: Option<bool>,
     /// The player has the sound, or one guest; none yet.
     pub(crate) sound: reborn_platform::sound::Sound,
+    /// Paused in place since (the open pipeline is held, see `Playback::hold`).
+    pub(crate) held_since: Option<Instant>,
+    /// Playback restarts once at the model's song and place at this moment
+    /// (and only when no start is in progress): seeking with held
+    /// Previous/Next, skipping while a song is still starting.
+    pub(crate) seek_until: Option<Instant>,
+    /// First and latest step of the current held seek (`seek_step`).
+    pub(crate) seek_run: Option<(Instant, Instant)>,
+    /// The entry the player went on to by itself, and how many before it could not be opened.
+    pub(crate) went_on_to: Option<(QueueEntryId, usize)>,
+    /// When playback was last paused (a book rewinds after a long pause).
+    pub(crate) paused_at: Option<Instant>,
+    /// When the current pause with Bluetooth headphones connected began.
+    pub(crate) headset_paused: Option<Instant>,
+    pub(crate) progress: runtime::progress::Progress,
+    /// Reads chapter marks of audiobook files in the background.
+    pub(crate) chapter_reader: Option<books::ChapterReader>,
+    /// Book files whose chapter marks were asked for (each once).
+    pub(crate) chapters_asked: HashSet<PathBuf>,
+    /// The audiobook shelf as last written to `state/books.json`.
+    pub(crate) shelf_written: reborn_core::books::Shelf,
+    /// The sleep timer has lowered the playback volume.
+    pub(crate) sleep_fading: bool,
+    /// The sleep timer's minutes left as last drawn (they change on screen).
+    pub(crate) sleep_minutes_shown: Option<u64>,
 }
 
 impl Listening {
@@ -50,6 +75,18 @@ impl Listening {
             jack_pending: None,
             headphones: None,
             sound: Default::default(),
+            held_since: None,
+            seek_until: None,
+            seek_run: None,
+            went_on_to: None,
+            paused_at: None,
+            headset_paused: None,
+            progress: Default::default(),
+            chapter_reader: None,
+            chapters_asked: HashSet::new(),
+            shelf_written: Default::default(),
+            sleep_fading: false,
+            sleep_minutes_shown: None,
         }
     }
 }

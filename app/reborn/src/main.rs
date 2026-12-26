@@ -277,23 +277,11 @@ struct Runtime {
     update_idle_since: Option<Instant>,
     /// Look the time zone up again (Automatic was just turned on).
     zone_lookup_again: bool,
-    /// Reads chapter marks of audiobook files in the background.
-    chapter_reader: Option<books::ChapterReader>,
-    /// Book files whose chapter marks were asked for (each once).
-    chapters_asked: HashSet<PathBuf>,
-    /// The audiobook shelf as last written to `state/books.json`.
-    shelf_written: reborn_core::books::Shelf,
-    /// When playback was last paused (a book rewinds after a long pause).
-    paused_at: Option<Instant>,
     /// A library scan the owner asked for (Scan or Rebuild in Settings) is
     /// running: its result is announced. The scans a start, a changed
     /// source or a USB transfer begin are not (the empty-library screen and
     /// the song count say the same).
     scan_asked: bool,
-    /// The sleep timer has lowered the playback volume.
-    sleep_fading: bool,
-    /// The sleep timer's minutes left as last drawn (they change on screen).
-    sleep_minutes_shown: Option<u64>,
     /// The listener switched Bluetooth off (Settings, the Quick Menu, a button or rebornctl), until
     /// they switch it on: headphones dropping then are no loss to wait for (#136).
     bluetooth_off_by_user: bool,
@@ -381,16 +369,6 @@ struct Runtime {
     headless: bool,
     last_activity: Instant,
     query: Option<Receiver<Result<Vec<Track>, String>>>,
-    /// Paused in place since (the open pipeline is held, see `Playback::hold`).
-    held_since: Option<Instant>,
-    /// Playback restarts once at the model's song and place at this moment
-    /// (and only when no start is in progress): seeking with held
-    /// Previous/Next, skipping while a song is still starting.
-    seek_until: Option<Instant>,
-    /// First and latest step of the current held seek (`seek_step`).
-    seek_run: Option<(Instant, Instant)>,
-    /// The entry the player went on to by itself, and how many before it could not be opened.
-    went_on_to: Option<(QueueEntryId, usize)>,
     input_resume: bool,
     sleep_prepared: bool,
     sleep_prepared_since: Option<Instant>,
@@ -413,8 +391,6 @@ struct Runtime {
     /// Power asked to sleep (the screen went dark at once); a wake before the
     /// platform prepares means the person changed their mind (F48).
     sleep_requested_at: Option<Instant>,
-    /// When the current pause with Bluetooth headphones connected began.
-    headset_paused: Option<Instant>,
     /// Wi-Fi was blocked at runtime by that policy and must be restored on wake.
     wifi_idle_off: bool,
     wifi_idle_failed: bool,
@@ -422,7 +398,6 @@ struct Runtime {
     bt_idle_off: bool,
     /// The reason and output last written to `/run/y2/awake.json`.
     awake_published: Option<(reborn_platform::power::AwakeReason, &'static str)>,
-    progress: runtime::progress::Progress,
     /// Asked before sleep, power-off and stop; none yet.
     parties: reborn_platform::party::Parties,
 }

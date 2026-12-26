@@ -294,14 +294,9 @@ pub(crate) fn run() -> Result<(), String> {
         queued_platform: None,
         update_idle_since: None,
         zone_lookup_again: false,
-        chapter_reader: chapter_reader(headless),
-        chapters_asked: HashSet::new(),
-        shelf_written: Default::default(),
-        paused_at: None,
         scan_asked: false,
-        sleep_fading: false,
-        sleep_minutes_shown: None,
         listening: Listening {
+            chapter_reader: chapter_reader(headless),
             lost_peer: LostPeer::at_start(
                 model.last_headphones.take(),
                 !headless && bluetooth::enabled(),
@@ -380,10 +375,6 @@ pub(crate) fn run() -> Result<(), String> {
         headless,
         last_activity: Instant::now(),
         query: Some(initial_catalog),
-        held_since: None,
-        seek_until: None,
-        seek_run: None,
-        went_on_to: None,
         input_resume: false,
         sleep_prepared: false,
         sleep_prepared_since: None,
@@ -396,16 +387,14 @@ pub(crate) fn run() -> Result<(), String> {
         unused: Default::default(),
         sleep_refused_for_charger: false,
         sleep_requested_at: None,
-        headset_paused: None,
         wifi_idle_off: false,
         wifi_idle_failed: false,
         bt_idle_off: false,
         awake_published: None,
-        progress: Default::default(),
         parties: Default::default(),
     };
     rt.model.library.shelf = books::load_shelf(&root.join("state/books.json"));
-    rt.shelf_written = rt.model.library.shelf.clone();
+    rt.listening.shelf_written = rt.model.library.shelf.clone();
     rt.ui.radio.favorites = rt
         .radio_favorites
         .iter()
@@ -1298,6 +1287,7 @@ impl MainLoop {
         rt.poll_pending_reconfiguration();
         rt.apply_seek();
         if rt
+            .listening
             .held_since
             .is_some_and(|since| since.elapsed() >= rt.hold_limit())
         {
@@ -1365,7 +1355,7 @@ impl MainLoop {
                 ));
                 input.set_letter_gate(rt.model.settings.fast_scroll.gate());
                 let lit = !rt.model.screen_off;
-                let seek_run = rt.seek_run;
+                let seek_run = rt.listening.seek_run;
                 let actions = self.action_router.route(&event, !rt.model.screen_off);
                 for &action in &actions {
                     let action_started = Instant::now();
@@ -1403,7 +1393,7 @@ impl MainLoop {
                 // would be a buzz, as the rejected wheel ticks were). The
                 // setting is read after the action, so choosing a strength
                 // ticks at it.
-                let seeked = rt.seek_run != seek_run
+                let seeked = rt.listening.seek_run != seek_run
                     && self
                         .seek_ticked
                         .is_none_or(|at| at.elapsed() >= SEEK_TICK_GAP);
@@ -1470,7 +1460,7 @@ impl MainLoop {
                         // A pending seek's target is the position: a late
                         // report of the held stream would undo it (Previous
                         // after 3 s kept playing on, 8.30 device test).
-                        if rt.seek_until.is_some() {
+                        if rt.listening.seek_until.is_some() {
                             continue;
                         }
                         if generation == rt.model.generation && ms != rt.model.position_ms {
@@ -1508,7 +1498,7 @@ impl MainLoop {
                     }
                     if matches!(&event, Event::TrackStarted { generation } if *generation == rt.model.generation)
                     {
-                        rt.went_on_to = None;
+                        rt.listening.went_on_to = None;
                     }
                     let paused = rt.model.playback == PlaybackState::Paused;
                     let next = match &event {
@@ -1535,7 +1525,7 @@ impl MainLoop {
                     if error {
                         // The output stays open for the song after one passed over.
                         if !rt.passes_over() {
-                            rt.went_on_to = None;
+                            rt.listening.went_on_to = None;
                             rt.model.invalidate();
                             rt.listening.playback.stop(rt.model.generation);
                         }
@@ -2851,7 +2841,7 @@ mod tests {
         assert!(p.rt.listening.playback.is_held(), "nothing sounds");
         let held = p.rt.model.playback;
         // The held pause runs out: only a paused player may sleep.
-        p.rt.held_since = Instant::now().checked_sub(HOLD_LIMIT);
+        p.rt.listening.held_since = Instant::now().checked_sub(HOLD_LIMIT);
         p.run(Duration::from_millis(200));
         assert_eq!(
             (held, p.rt.model.playback),
@@ -3021,12 +3011,12 @@ mod tests {
         };
         p.rt.model.library.tracks = vec![part];
         let book = reborn_core::books::books(&p.rt.model.library.tracks).remove(0);
-        p.rt.chapter_reader = Some(books::ChapterReader::spawn().unwrap());
+        p.rt.listening.chapter_reader = Some(books::ChapterReader::spawn().unwrap());
         let answered = |p: &mut Player| {
             for _ in 0..500 {
                 p.rt.receive_chapters();
                 let marks = p.rt.model.library.chapters.get(&path).map(Vec::len);
-                if marks.is_some() || p.rt.chapters_asked.is_empty() {
+                if marks.is_some() || p.rt.listening.chapters_asked.is_empty() {
                     return marks;
                 }
                 thread::sleep(Duration::from_millis(10));
@@ -3062,7 +3052,7 @@ mod tests {
             fs::copy(fixture("tone.flac"), &part.path).unwrap();
             reader.want(vec![part.path.clone()]);
         }
-        p.rt.chapter_reader = Some(reader);
+        p.rt.listening.chapter_reader = Some(reader);
         for _ in 0..20 {
             thread::sleep(Duration::from_millis(10));
             let before = p.rt.model.library.chapters.len();
@@ -3495,13 +3485,7 @@ impl Runtime {
             queued_platform: None,
             update_idle_since: None,
             zone_lookup_again: false,
-            chapter_reader: None,
-            chapters_asked: HashSet::new(),
-            shelf_written: Default::default(),
-            paused_at: None,
             scan_asked: false,
-            sleep_fading: false,
-            sleep_minutes_shown: None,
             listening: Listening::new(playback),
             bluetooth_off_by_user: false,
             interaction_hints: reborn_platform::workload::Hints::default(),
@@ -3564,10 +3548,6 @@ impl Runtime {
             headless: true,
             last_activity: Instant::now(),
             query: None,
-            held_since: None,
-            seek_until: None,
-            seek_run: None,
-            went_on_to: None,
             input_resume: false,
             sleep_prepared: false,
             sleep_prepared_since: None,
@@ -3580,12 +3560,10 @@ impl Runtime {
             unused: Default::default(),
             sleep_refused_for_charger: false,
             sleep_requested_at: None,
-            headset_paused: None,
             wifi_idle_off: false,
             wifi_idle_failed: false,
             bt_idle_off: false,
             awake_published: None,
-            progress: Default::default(),
             parties: Default::default(),
         }
     }

@@ -40,7 +40,7 @@ impl Progress {
 impl Runtime {
     pub(crate) fn progress_tick(&mut self, now: Instant) {
         let at = (self.model.generation, self.model.position_ms);
-        let Some(moved) = self.progress.look(self.music_active(), at, now) else {
+        let Some(moved) = self.listening.progress.look(self.music_active(), at, now) else {
             return;
         };
         let (level, event, message, seconds) = match moved {

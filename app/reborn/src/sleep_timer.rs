@@ -84,7 +84,7 @@ impl Runtime {
 
     /// The software level again after a fade (full while headphones hold the volume).
     fn end_sleep_fade(&mut self) {
-        if std::mem::take(&mut self.sleep_fading) {
+        if std::mem::take(&mut self.listening.sleep_fading) {
             self.listening.playback.set_volume(self.sink_volume());
         }
     }
@@ -120,7 +120,7 @@ impl Runtime {
         };
         self.model.sleep_timer = None;
         self.log_sleep_timer("paused", timer.choice);
-        self.paused_at = Some(Instant::now());
+        self.listening.paused_at = Some(Instant::now());
         self.tell("Sleep timer paused playback");
         self.dirty.mark_both();
         true
@@ -129,7 +129,7 @@ impl Runtime {
     /// Every pass of the main loop: fade, pause when due.
     pub(crate) fn sleep_timer_tick(&mut self) {
         let Some(timer) = self.model.sleep_timer else {
-            self.sleep_minutes_shown = None;
+            self.listening.sleep_minutes_shown = None;
             return;
         };
         // Now Playing shows the minutes left: draw again when they change,
@@ -140,8 +140,8 @@ impl Runtime {
                 .as_secs()
                 .div_ceil(60)
         });
-        if minutes != self.sleep_minutes_shown {
-            self.sleep_minutes_shown = minutes;
+        if minutes != self.listening.sleep_minutes_shown {
+            self.listening.sleep_minutes_shown = minutes;
             self.dirty.mark_render();
         }
         let playing = matches!(
@@ -166,7 +166,7 @@ impl Runtime {
                 self.listening
                     .playback
                     .set_volume(faded(self.sink_volume(), left));
-                self.sleep_fading = true;
+                self.listening.sleep_fading = true;
             }
             return;
         }

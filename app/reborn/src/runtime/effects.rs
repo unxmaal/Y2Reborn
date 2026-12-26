@@ -32,11 +32,11 @@ impl Runtime {
                 .map(|t| t.duration_ms)
             {
                 let now = Instant::now();
-                let start = match self.seek_run {
+                let start = match self.listening.seek_run {
                     Some((start, last)) if now.duration_since(last) < SEEK_SETTLE => start,
                     _ => now,
                 };
-                self.seek_run = Some((start, now));
+                self.listening.seek_run = Some((start, now));
                 let held = now.duration_since(start);
                 let step = if self.model.book_part().is_some() {
                     books::seek_step(held)
@@ -69,7 +69,7 @@ impl Runtime {
                     if file && (0..self.model.queue.len() as i64).contains(&target) {
                         self.model.step(delta as i32);
                         self.listening.playback.hold(true);
-                        self.seek_until = Some(Instant::now());
+                        self.listening.seek_until = Some(Instant::now());
                         self.dirty.mark_both();
                     }
                     return Ok(());
