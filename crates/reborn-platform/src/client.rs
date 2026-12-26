@@ -97,6 +97,9 @@ fn call(args: &[&str], seconds: u64) -> Result<Value, String> {
 /// `update stage` ends by itself when the download stalls; this only ends one that hangs.
 const STAGE_LIMIT: Duration = Duration::from_secs(4 * 3600);
 
+/// Seconds for `update apply` and `update rollback`.
+const INSTALL_LIMIT: u64 = 30;
+
 fn run(program: &str, args: &[&str], deadline: Duration, abortable: bool) -> Result<Value, String> {
     let mut child = Command::new(program)
         .args(args)
@@ -242,9 +245,9 @@ fn execute(task: PlatformTask) -> Reply {
                     .map_err(|e| update_stage_error(&e)),
             );
         }
-        UpdateApply => call(&["update", "apply"], 30),
+        UpdateApply => call(&["update", "apply"], INSTALL_LIMIT),
         UpdateCancel => call(&["update", "cancel"], 30),
-        UpdateRollback => call(&["update", "rollback"], 30),
+        UpdateRollback => call(&["update", "rollback"], INSTALL_LIMIT),
         Export => call(&["export-state", "--include-database"], 120),
         DiagnosticsExport => call(&["export-diagnostics"], 120),
         LdacQuality(quality) => call(
@@ -2212,6 +2215,12 @@ mod tests {
         assert!(!ABORT_DOWNLOAD.load(Ordering::SeqCst));
     }
 
+    #[test]
+    fn an_install_is_given_the_time_the_platform_gives_it() {
+        // Y2Linux service/update/apply.rs: going back 15 s, preparing 120 s, then the restart request.
+        let platform = 15 + 120;
+        assert!(INSTALL_LIMIT > platform + 10, "{INSTALL_LIMIT}");
+    }
     #[test]
     fn a_slow_download_is_given_the_time_the_platform_gives_it() {
         // 120 s for each MiB of a 57 MiB release (Y2Linux, update/staging.rs).
