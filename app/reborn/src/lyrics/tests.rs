@@ -124,7 +124,10 @@ fn track_change_and_storage_loss_clear_the_previous_document() {
     assert!(matches!(view.state, State::Ready(_)));
     model.queue[0].path = fixture.root.join("Absent.mp3");
     controller.tick(&model, &mut view);
-    assert!(matches!(view.state, State::Loading));
+    // Loading, or what a quick reader has answered within this tick.
+    assert!(!matches!(view.state, State::Ready(_)), "{:?}", view.state);
+    let key = Key::new(&model.queue[0], &model.sources);
+    assert!(view.key.as_ref() == Some(&key), "the old song's key");
     assert_eq!(view.active(&model), None);
     model.queue[0].online = false;
     controller.tick(&model, &mut view);
