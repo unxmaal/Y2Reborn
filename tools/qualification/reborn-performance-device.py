@@ -51,6 +51,18 @@ def wait_ready(process=None):
     raise RuntimeError('application readiness timeout')
 
 
+# Where the platform's supervisor names the player: now, and before Y2Linux moved it.
+PLAYER_PIDS = ('run/y2/player/process.pid', 'run/reborn/process.pid')
+
+
+def wait_stopped(root=Path('/')):
+    end = time.monotonic()+10
+    while any((root/name).exists() for name in PLAYER_PIDS):
+        if time.monotonic() > end:
+            raise RuntimeError('production service did not stop')
+        time.sleep(.1)
+
+
 def counters(pid):
     tasks = {}
     for p in Path(f'/proc/{pid}/task').iterdir():
@@ -107,11 +119,7 @@ def main():
     try:
         subprocess.run(['/etc/init.d/S90reborn', 'stop'], check=True)
         stopped = True
-        end = time.monotonic()+10
-        while Path('/run/reborn/process.pid').exists():
-            if time.monotonic() > end:
-                raise RuntimeError('production service did not stop')
-            time.sleep(.1)
+        wait_stopped()
         # Only fresh scratch data is mutated by the SQLite/10k-track fixture.
         if not args.play_pause_only:
             with tempfile.TemporaryDirectory(prefix='library-', dir=scratch) as directory:
