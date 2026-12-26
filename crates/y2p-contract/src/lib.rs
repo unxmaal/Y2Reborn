@@ -21,6 +21,7 @@ pub mod sleep;
 pub mod storage;
 pub mod update;
 pub mod usb;
+pub mod wifi;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};

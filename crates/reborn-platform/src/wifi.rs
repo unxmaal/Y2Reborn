@@ -8,8 +8,13 @@ use reborn_observability::{HealthState, Level, Observer};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
-    fs, io,
-    os::unix::{fs::FileTypeExt, net::UnixDatagram},
+    cell::RefCell,
+    fs,
+    io::{self, Read, Write},
+    os::unix::{
+        fs::FileTypeExt,
+        net::{UnixDatagram, UnixStream},
+    },
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -18,7 +23,10 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use y2p_contract::network::Published;
+use y2p_contract::{
+    network::Published,
+    wifi::{Answer, Event, Name, Password, Request},
+};
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Network {
     pub ssid: String,
@@ -134,7 +142,24 @@ pub struct Wifi {
     pub commands: SyncSender<Command>,
     pub events: Receiver<Status>,
 }
-struct Control {
+/// The way to the supplicant.
+enum Control {
+    /// The platform's fixed list.
+    Platform(Platform),
+    /// The supplicant's own socket, where the platform has no list.
+    Direct(Direct),
+}
+struct Platform {
+    socket: String,
+    /// None once it ended: the next request opens another.
+    lines: RefCell<Option<Lines>>,
+}
+struct Lines {
+    stream: UnixStream,
+    /// Received and not read yet.
+    rest: Vec<u8>,
+}
+struct Direct {
     socket: UnixDatagram,
     path: PathBuf,
     attached: bool,
@@ -142,6 +167,8 @@ struct Control {
 static SEQ: AtomicU64 = AtomicU64::new(1);
 #[derive(Clone)]
 struct Paths {
+    /// Where the platform takes requests for the supplicant.
+    socket: PathBuf,
     controls: PathBuf,
     clients: PathBuf,
     rfkill: PathBuf,
@@ -150,6 +177,7 @@ struct Paths {
 impl Default for Paths {
     fn default() -> Self {
         Self {
+            socket: y2p_contract::wifi::SOCKET.into(),
             controls: "/run/wpa_supplicant".into(),
             clients: "/run/reborn".into(),
             rfkill: "/sys/class/rfkill".into(),
@@ -232,12 +260,40 @@ impl Paths {
         self.radio(true, false)
     }
 }
+const NOT_READY: &str = "Wi-Fi interface is not ready";
+const REJECTED: &str = "wpa_supplicant rejected operation";
+const UNREACHABLE: &str = "wpa_supplicant is not reachable";
+const BUSY: &str = "Wi-Fi service is busy";
+/// The request may have been done.
+const LOST: &str = "Wi-Fi service did not answer";
+/// How long the platform may take: one request may be two commands of 2 s.
+const PATIENCE: Duration = Duration::from_secs(6);
+/// Longer than any line of the platform.
+const LONGEST: usize = 1024 * 1024;
+
+/// Whether the interface, the supplicant or the service is only not there yet.
+fn is_restarting(error: &str) -> bool {
+    [NOT_READY, UNREACHABLE, BUSY, LOST].contains(&error)
+}
+
 impl Control {
     fn open() -> Result<Self, String> {
         Self::at(&Paths::default())
     }
     fn at(paths: &Paths) -> Result<Self, String> {
-        let remote = paths.interface().ok_or("Wi-Fi interface is not ready")?;
+        Self::platform(paths).map_or_else(|| Self::direct(paths), Ok)
+    }
+    /// None without the platform's socket, or when nobody listened there for 3 s.
+    fn platform(paths: &Paths) -> Option<Self> {
+        let socket = paths.socket.to_str().filter(|_| paths.socket.exists())?;
+        let lines = Lines::connect(socket)?;
+        Some(Self::Platform(Platform {
+            socket: socket.to_owned(),
+            lines: RefCell::new(Some(lines)),
+        }))
+    }
+    fn direct(paths: &Paths) -> Result<Self, String> {
+        let remote = paths.interface().ok_or(NOT_READY)?;
         Self::connect_to(&remote, &paths.clients)
     }
     fn connect_to(remote: &Path, clients: &Path) -> Result<Self, String> {
@@ -248,51 +304,184 @@ impl Control {
         ));
         let socket = UnixDatagram::bind(&path).map_err(|e| e.to_string())?;
         // Own the pathname before any fallible setup so failures also unlink it.
-        let c = Self {
+        let c = Direct {
             socket,
             path,
             attached: false,
         };
         c.socket
-            .set_read_timeout(Some(Duration::from_secs(2)))
-            .map_err(|e| e.to_string())?;
-        c.socket
             .set_write_timeout(Some(Duration::from_secs(2)))
             .map_err(|e| e.to_string())?;
         c.socket.connect(remote).map_err(|e| e.to_string())?;
-        Ok(c)
+        Ok(Self::Direct(c))
     }
-    fn request(&self, cmd: &str) -> Result<String, String> {
-        if cmd.len() > 4096 || cmd.contains('\n') || cmd.contains('\r') {
-            return Err("invalid control request".into());
+    /// A connection for events only, on which nothing more is asked.
+    fn watch(paths: &Paths) -> Result<Self, String> {
+        let mut control = Self::at(paths)?;
+        control.request(&Request::Watch)?;
+        match &mut control {
+            Self::Platform(platform) => match platform.lines.get_mut() {
+                Some(lines) => lines.stream.set_nonblocking(true),
+                None => return Err(LOST.into()),
+            },
+            Self::Direct(direct) => {
+                direct.attached = true;
+                direct.socket.set_nonblocking(true)
+            }
         }
-        // STATUS may queue behind a ~2.1 s vendor station-statistics query.
-        // Keep mutations at their existing bound; do not turn that delay into
-        // a false ERROR observation.
+        .map_err(|e| e.to_string())?;
+        Ok(control)
+    }
+    fn request(&self, request: &Request) -> Result<String, String> {
+        match self {
+            Self::Platform(platform) => platform.request(request),
+            Self::Direct(direct) => direct.request(request),
+        }
+    }
+    /// The next event of a watch, if there is one. An error is its end.
+    fn event(&mut self) -> io::Result<Option<String>> {
+        let text = match self {
+            Self::Platform(platform) => match platform.lines.get_mut() {
+                Some(lines) => lines.event()?,
+                None => return Err(io::ErrorKind::UnexpectedEof.into()),
+            },
+            Self::Direct(direct) => direct.event()?,
+        };
+        Ok(text.map(|text| {
+            let event = text.split_once('>').map_or(&*text, |(_, event)| event);
+            event.trim().to_owned()
+        }))
+    }
+}
+impl Platform {
+    fn request(&self, request: &Request) -> Result<String, String> {
+        let mut lines = self.lines.borrow_mut();
+        // The platform closes one on which nothing was asked for 10 s.
+        if !lines.as_mut().is_some_and(Lines::is_open) {
+            *lines = Lines::connect(&self.socket);
+        }
+        let answer = lines.as_mut().and_then(|lines| lines.ask(request));
+        // It also closes one on which the supplicant did not answer.
+        if !answer.as_ref().is_some_and(|answer| answer.ok) {
+            *lines = None;
+        }
+        let answer = answer.ok_or(LOST)?;
+        if answer.ok {
+            return Ok(without_end(&answer.text.unwrap_or_default()));
+        }
+        // Never in its own words, which may have the password in them.
+        Err(match answer.reason.as_deref() {
+            Some("no_interface") => NOT_READY,
+            Some("unavailable") => UNREACHABLE,
+            Some("busy") => BUSY,
+            Some("timeout") => "wpa_supplicant did not answer in time",
+            Some("too_many_networks") => "too many saved networks",
+            Some("invalid_request") => "invalid control request",
+            _ => REJECTED,
+        }
+        .into())
+    }
+}
+impl Lines {
+    fn connect(socket: &str) -> Option<Self> {
+        let stream = crate::client::connect(socket)?;
+        let rest = Vec::new();
+        Some(Self { stream, rest })
+    }
+    fn is_open(&mut self) -> bool {
+        self.stream.set_nonblocking(true).is_ok()
+            && matches!(self.receive(), Err(e) if e.kind() == io::ErrorKind::WouldBlock)
+            && self.stream.set_nonblocking(false).is_ok()
+    }
+    /// None without an answer that can be read.
+    fn ask(&mut self, request: &Request) -> Option<Answer> {
+        let end = Instant::now() + PATIENCE;
+        let mut line = serde_json::to_vec(request).ok()?;
+        line.push(b'\n');
+        // One that is turned away may be so before it has written: the answer says it.
+        let _ = self.stream.write_all(&line);
+        loop {
+            if let Some(line) = self.next() {
+                return serde_json::from_slice(&line).ok();
+            }
+            let left = end.saturating_duration_since(Instant::now());
+            self.stream.set_read_timeout(Some(left)).ok()?;
+            match self.receive().map_err(|e| e.kind()) {
+                Ok(()) | Err(io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock) => {}
+                Err(_) => return None,
+            }
+        }
+    }
+    fn event(&mut self) -> io::Result<Option<String>> {
+        loop {
+            if let Some(line) = self.next() {
+                let event = serde_json::from_slice::<Event>(&line);
+                return Ok(Some(event.map_or_else(|_| String::new(), |e| e.event)));
+            }
+            match self.receive() {
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(None),
+                Err(e) if e.kind() != io::ErrorKind::Interrupted => return Err(e),
+                _ => {}
+            }
+        }
+    }
+    fn next(&mut self) -> Option<Vec<u8>> {
+        let end = self.rest.iter().position(|b| *b == b'\n')?;
+        let rest = self.rest.split_off(end + 1);
+        Some(std::mem::replace(&mut self.rest, rest))
+    }
+    fn receive(&mut self) -> io::Result<()> {
+        let mut part = [0; 16 * 1024];
+        let n = self.stream.read(&mut part)?;
+        if n == 0 || self.rest.len() > LONGEST {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        self.rest.extend_from_slice(&part[..n]);
+        Ok(())
+    }
+}
+impl Direct {
+    fn request(&self, request: &Request) -> Result<String, String> {
+        // Saving is allowed first only when it was refused.
+        if *request == Request::Save {
+            if let Ok(text) = self.send("SAVE_CONFIG", request.limit()) {
+                return Ok(text);
+            }
+        }
+        let mut text = String::new();
+        for command in request.commands() {
+            text = self.send(&command, request.limit())?;
+        }
+        Ok(text)
+    }
+    fn send(&self, command: &str, limit: Duration) -> Result<String, String> {
         self.socket
-            .set_read_timeout(Some(Duration::from_secs(
-                if matches!(cmd, "PING" | "STATUS") {
-                    3
-                } else {
-                    2
-                },
-            )))
+            .set_read_timeout(Some(limit))
             .map_err(|e| e.to_string())?;
         self.socket
-            .send(cmd.as_bytes())
+            .send(command.as_bytes())
             .map_err(|e| e.to_string())?;
         let mut buf = [0; 32768];
         let n = self.socket.recv(&mut buf).map_err(|e| e.to_string())?;
-        let s = String::from_utf8_lossy(&buf[..n])
-            .trim_end_matches(['\n', '\r'])
-            .to_owned();
+        let s = without_end(&String::from_utf8_lossy(&buf[..n]));
         if s.starts_with("FAIL") {
-            return Err("wpa_supplicant rejected operation".into());
+            return Err(REJECTED.into());
         }
         Ok(s)
     }
+    fn event(&self) -> io::Result<Option<String>> {
+        let mut bytes = [0; 4096];
+        match self.socket.recv(&mut bytes) {
+            Ok(n) => Ok(Some(String::from_utf8_lossy(&bytes[..n]).into_owned())),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
 }
-impl Drop for Control {
+fn without_end(answer: &str) -> String {
+    answer.trim_end_matches(['\n', '\r']).to_owned()
+}
+impl Drop for Direct {
     fn drop(&mut self) {
         if self.attached {
             let _ = self.socket.send(b"DETACH");
@@ -360,7 +549,13 @@ pub fn enabled() -> bool {
 
 /// Whether the supplicant control interface exists (diagnostic probe).
 pub fn service_available() -> bool {
-    Paths::default().controls.join("global").exists()
+    service_answers(&Paths::default())
+}
+fn service_answers(paths: &Paths) -> bool {
+    match Control::platform(paths) {
+        Some(platform) => platform.request(&Request::Ping).is_ok(),
+        None => paths.controls.join("global").exists(),
+    }
 }
 
 /// The user-facing problem, if the current Wi-Fi observation has one.
@@ -424,28 +619,31 @@ fn add_network(c: &Control, ssid: &str, password: &str, hidden: bool) -> Result<
     {
         return Err("WPA2 requires SSID 1..32 bytes and password 8..63 bytes".into());
     }
-    let ssid = hex_ssid(ssid);
-    let psk = quote(password)?;
+    let name = Name::try_from(ssid.as_bytes().to_vec())?;
+    // Its text for a control character, before `Password` says it otherwise.
+    quote(password)?;
+    let set = match password {
+        "" => None,
+        _ => Some(Password::try_from(password.to_owned())?),
+    };
     let id = c
-        .request("ADD_NETWORK")?
+        .request(&Request::AddNetwork)?
         .parse::<u32>()
         .map_err(|_| "invalid network id")?;
     let result = (|| {
-        c.request(&format!("SET_NETWORK {id} ssid {ssid}"))?;
+        c.request(&Request::SetName { id, name })?;
         // A hidden network answers only a probe that names it (Y2Reborn #61).
         if hidden {
-            c.request(&format!("SET_NETWORK {id} scan_ssid 1"))?;
+            c.request(&Request::SetHidden { id })?;
         }
-        if password.is_empty() {
-            c.request(&format!("SET_NETWORK {id} key_mgmt NONE"))?;
-        } else {
-            c.request(&format!("SET_NETWORK {id} psk {psk}"))?;
-            c.request(&format!("SET_NETWORK {id} key_mgmt WPA-PSK"))?;
-        }
+        c.request(&match set {
+            Some(password) => Request::SetPassword { id, password },
+            None => Request::SetOpen { id },
+        })?;
         Ok(id)
     })();
     if result.is_err() {
-        let _ = c.request(&format!("REMOVE_NETWORK {id}"));
+        let _ = c.request(&Request::Remove { id });
     }
     result
 }
@@ -519,20 +717,14 @@ impl PendingJoin {
     ) -> Result<Self, String> {
         let c = Control::at(paths)?;
         // Attach before selecting: no event of this join may be missed.
-        let mut monitor = Control::at(paths)?;
-        monitor.request("ATTACH")?;
-        monitor.attached = true;
-        monitor
-            .socket
-            .set_nonblocking(true)
-            .map_err(|e| e.to_string())?;
+        let monitor = Control::watch(paths)?;
         let (id, added) = match saved {
             Some(id) => (id, false),
             None => (add_network(&c, ssid, password.unwrap_or(""), hidden)?, true),
         };
-        if let Err(e) = c.request(&format!("SELECT_NETWORK {id}")) {
+        if let Err(e) = c.request(&Request::Select { id }) {
             if added {
-                let _ = c.request(&format!("REMOVE_NETWORK {id}"));
+                let _ = c.request(&Request::Remove { id });
             }
             return Err(e);
         }
@@ -612,7 +804,7 @@ impl PendingJoin {
         let Ok(c) = Control::at(paths) else {
             return true;
         };
-        let joining = c.request("STATUS").is_ok_and(|text| {
+        let joining = c.request(&Request::Status).is_ok_and(|text| {
             text.lines().any(|l| {
                 matches!(
                     l.strip_prefix("wpa_state="),
@@ -627,7 +819,7 @@ impl PendingJoin {
             })
         });
         let seen = || {
-            c.request("SCAN_RESULTS")
+            c.request(&Request::ScanResults)
                 .and_then(|text| networks(&text))
                 .is_ok_and(|found| found.iter().any(|n| n.ssid == self.ssid))
         };
@@ -637,15 +829,11 @@ impl PendingJoin {
     /// The supplicant's own verdict on this join, once there is one.
     fn listen(&mut self, paths: &Paths, now: Instant) -> Option<JoinOutcome> {
         for _ in 0..32 {
-            let mut bytes = [0; 4096];
-            let n = match self.monitor.socket.recv(&mut bytes) {
-                Ok(n) => n,
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
-                Err(_) => break,
+            // After its end the supplicant's own state decides (below).
+            let Ok(Some(event)) = self.monitor.event() else {
+                break;
             };
-            let text = String::from_utf8_lossy(&bytes[..n]);
-            let event = text.split_once('>').map(|(_, s)| s).unwrap_or(&text).trim();
-            let ours = event_network(event) == Some(self.id);
+            let ours = event_network(&event) == Some(self.id);
             if event.starts_with("CTRL-EVENT-CONNECTED") && ours {
                 return Some(JoinOutcome::Joined);
             }
@@ -682,7 +870,7 @@ impl PendingJoin {
         // A missed event: the supplicant's own state, once a second.
         if now.duration_since(self.status_at) >= Duration::from_secs(1) {
             self.status_at = now;
-            if let Ok(text) = Control::at(paths).and_then(|c| c.request("STATUS")) {
+            if let Ok(text) = Control::at(paths).and_then(|c| c.request(&Request::Status)) {
                 let field = |k: &str| {
                     text.lines()
                         .find_map(|l| l.strip_prefix(k)?.strip_prefix('='))
@@ -718,27 +906,27 @@ impl PendingJoin {
         if outcome == JoinOutcome::Joined {
             if self.added {
                 let name = hex_ssid(&self.ssid);
-                let list = c.request("LIST_NETWORKS")?;
+                let list = c.request(&Request::ListNetworks)?;
                 for other in list
                     .lines()
                     .skip(1)
                     .filter_map(|l| l.split('\t').next()?.parse::<u32>().ok())
                     .filter(|other| *other != self.id)
                 {
-                    if c.request(&format!("GET_NETWORK {other} ssid"))
+                    if c.request(&Request::NetworkName { id: other })
                         .is_ok_and(|v| ssid_hex(&v) == name)
                     {
-                        c.request(&format!("REMOVE_NETWORK {other}"))?;
+                        c.request(&Request::Remove { id: other })?;
                     }
                 }
             }
-            c.request("ENABLE_NETWORK all")?;
+            c.request(&Request::EnableAll)?;
             save(&c)?;
         } else {
             if self.added {
-                c.request(&format!("REMOVE_NETWORK {}", self.id))?;
+                c.request(&Request::Remove { id: self.id })?;
             }
-            c.request("ENABLE_NETWORK all")?;
+            c.request(&Request::EnableAll)?;
         }
         Ok(())
     }
@@ -746,24 +934,20 @@ impl PendingJoin {
 /// Write the networks to the settings file. A file that was empty at the start does not allow it
 /// (`update_config` is off then), so a refusal is tried once more with it on.
 fn save(c: &Control) -> Result<(), String> {
-    c.request("SAVE_CONFIG")
-        .or_else(|_| {
-            c.request("SET update_config 1")?;
-            c.request("SAVE_CONFIG")
-        })
+    c.request(&Request::Save)
         .map(|_| ())
         .map_err(|e| format!("Couldn't save the Wi-Fi networks: {e}"))
 }
 /// The saved network of this name (its number may change when the supplicant starts again).
 fn saved_network(c: &Control, ssid: &str) -> Option<u32> {
     let name = hex_ssid(ssid);
-    c.request("LIST_NETWORKS")
+    c.request(&Request::ListNetworks)
         .ok()?
         .lines()
         .skip(1)
         .filter_map(|l| l.split('\t').next()?.parse::<u32>().ok())
-        .find(|id| {
-            c.request(&format!("GET_NETWORK {id} ssid"))
+        .find(|&id| {
+            c.request(&Request::NetworkName { id })
                 .is_ok_and(|v| ssid_hex(&v) == name)
         })
 }
@@ -804,35 +988,44 @@ fn status_with_inventory(paths: &Paths, cached: Option<&Status>) -> Status {
         enabled: paths.power().unwrap_or(false),
         ..Default::default()
     };
-    let service = Control::connect_to(&paths.controls.join("global"), &paths.clients)
-        .and_then(|c| c.request("PING"))
-        .is_ok_and(|s| s == "PONG");
-    s.available = paths.power().is_some() && service;
-    if !s.available {
-        s.state = "unavailable".into();
-        s.error = Some(
-            if service {
-                "Wi-Fi radio unavailable"
-            } else {
-                "Wi-Fi service unavailable"
-            }
-            .into(),
-        );
-        return s;
+    let platform = Control::platform(paths);
+    let service = match &platform {
+        Some(platform) => platform.request(&Request::Ping),
+        None => Control::connect_to(&paths.controls.join("global"), &paths.clients)
+            .and_then(|c| c.request(&Request::Ping)),
     }
+    .is_ok_and(|s| s == "PONG");
+    let unavailable = |s: Status, why: &str| Status {
+        available: false,
+        state: "unavailable".into(),
+        error: Some(why.into()),
+        ..s
+    };
+    if !service {
+        return unavailable(s, "Wi-Fi service unavailable");
+    }
+    if paths.power().is_none() {
+        return unavailable(s, "Wi-Fi radio unavailable");
+    }
+    s.available = true;
     if !s.enabled {
         s.state = "OFF".into();
         return s;
     }
-    match Control::at(paths) {
-        Err(_) if paths.interface().is_none() => {
+    match platform.map_or_else(|| Control::direct(paths), Ok) {
+        Err(e) if e == NOT_READY => {
             s.state = "STARTING".into();
         }
         Err(e) => {
             s.state = "ERROR".into();
             s.error = Some(e);
         }
-        Ok(c) => match c.request("STATUS") {
+        Ok(c) => match c.request(&Request::Status) {
+            Err(e) if e == NOT_READY => s.state = "STARTING".into(),
+            // Nobody looked at the network.
+            Err(e) if [BUSY, LOST].contains(&&*e) => {
+                return unavailable(s, "Wi-Fi service unavailable");
+            }
             Err(e) => {
                 s.state = "ERROR".into();
                 s.error = Some(e);
@@ -860,10 +1053,10 @@ fn status_with_inventory(paths: &Paths, cached: Option<&Status>) -> Status {
                     s.networks = old.networks.clone();
                     s.saved = old.saved.clone();
                 } else {
-                    if let Ok(found) = c.request("SCAN_RESULTS").and_then(|s| networks(&s)) {
+                    if let Ok(found) = c.request(&Request::ScanResults).and_then(|s| networks(&s)) {
                         s.networks = found;
                     }
-                    if let Ok(text) = c.request("LIST_NETWORKS") {
+                    if let Ok(text) = c.request(&Request::ListNetworks) {
                         s.saved = text
                             .lines()
                             .skip(1)
@@ -966,6 +1159,8 @@ struct Scan {
     id: u64,
     deadline: Instant,
     monitor: Option<Control>,
+    /// The watch ended once and the scan was asked for again.
+    again: bool,
 }
 impl Scan {
     fn new(id: u64, now: Instant) -> Self {
@@ -973,6 +1168,7 @@ impl Scan {
             id,
             deadline: now + Duration::from_secs(15),
             monitor: None,
+            again: false,
         }
     }
     fn step(&mut self, paths: &Paths, state: &mut Status, now: Instant) -> Result<(), String> {
@@ -988,39 +1184,37 @@ impl Scan {
             return Err("Wi-Fi was turned off".into());
         }
         if self.monitor.is_none() {
-            if paths.interface().is_none() {
-                return Ok(());
-            }
             // Monitor events on a separate socket: replies and unsolicited events
             // must never be mistaken for each other. Attach before starting scan.
-            let mut monitor = Control::at(paths)?;
-            monitor.request("ATTACH")?;
-            monitor.attached = true;
-            monitor
-                .socket
-                .set_nonblocking(true)
-                .map_err(|e| e.to_string())?;
-            Control::at(paths)?.request("SCAN")?;
+            let begun = Control::watch(paths).and_then(|monitor| {
+                Control::at(paths)?.request(&Request::Scan)?;
+                Ok(monitor)
+            });
+            let monitor = match begun {
+                Err(e) if is_restarting(&e) => return Ok(()),
+                begun => begun?,
+            };
             self.monitor = Some(monitor);
             self.deadline = now + Duration::from_secs(15);
             state.scan = RadioScan::Scanning;
             return Ok(());
         }
-        let monitor = self.monitor.as_ref().unwrap();
         for _ in 0..32 {
-            let mut bytes = [0; 4096];
-            let n = match monitor.socket.recv(&mut bytes) {
-                Ok(n) => n,
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
-                Err(e) => return Err(e.to_string()),
+            let event = match self.monitor.as_mut().map(Control::event) {
+                Some(Ok(Some(event))) => event,
+                // The service or the supplicant started again: its scan is gone too.
+                Some(Err(_)) if !self.again => {
+                    self.again = true;
+                    self.monitor = None;
+                    break;
+                }
+                _ => break,
             };
-            let text = String::from_utf8_lossy(&bytes[..n]);
-            let event = text.split_once('>').map(|(_, s)| s).unwrap_or(&text).trim();
             if event.starts_with("CTRL-EVENT-SCAN-FAILED") {
                 return Err("Wi-Fi scan failed; try again".into());
             }
             if event == "CTRL-EVENT-SCAN-RESULTS" {
-                state.networks = networks(&Control::at(paths)?.request("SCAN_RESULTS")?)?;
+                state.networks = networks(&Control::at(paths)?.request(&Request::ScanResults)?)?;
                 state.scan = RadioScan::Complete {
                     found: state.networks.len(),
                 };
@@ -1169,7 +1363,7 @@ fn run(log: Observer, rx: Receiver<Command>, et: SyncSender<Status>, paths: Path
                 )
             }
             Command::Disconnect => {
-                Control::at(&paths).and_then(|c| c.request("DISCONNECT").map(|_| ()))
+                Control::at(&paths).and_then(|c| c.request(&Request::Disconnect).map(|_| ()))
             }
             Command::Saved(network) => {
                 let ssid = current
@@ -1192,7 +1386,7 @@ fn run(log: Observer, rx: Receiver<Command>, et: SyncSender<Status>, paths: Path
                 )
             }
             Command::Forget(id) => Control::at(&paths).and_then(|c| {
-                c.request(&format!("REMOVE_NETWORK {id}"))?;
+                c.request(&Request::Remove { id })?;
                 save(&c)
             }),
         };
@@ -1365,7 +1559,7 @@ pub fn scan_test() -> Result<serde_json::Value, String> {
 }
 pub fn saved_test(id: u32) -> Result<serde_json::Value, String> {
     let c = Control::open()?;
-    let saved = c.request("LIST_NETWORKS")?;
+    let saved = c.request(&Request::ListNetworks)?;
     if !saved
         .lines()
         .skip(1)
@@ -1373,7 +1567,7 @@ pub fn saved_test(id: u32) -> Result<serde_json::Value, String> {
     {
         return Err("saved network id not configured".into());
     }
-    c.request(&format!("SELECT_NETWORK {id}"))?;
+    c.request(&Request::Select { id })?;
     let until = Instant::now() + Duration::from_secs(20);
     loop {
         let s = status();
@@ -1395,10 +1589,10 @@ pub fn join_test(id: u32, wrong: bool) -> Result<serde_json::Value, String> {
     let paths = Paths::default();
     let c = Control::at(&paths)?;
     let count = |c: &Control| -> Result<usize, String> {
-        Ok(c.request("LIST_NETWORKS")?.lines().skip(1).count())
+        Ok(c.request(&Request::ListNetworks)?.lines().skip(1).count())
     };
     let before = count(&c)?;
-    let raw = c.request(&format!("GET_NETWORK {id} ssid"))?;
+    let raw = c.request(&Request::NetworkName { id })?;
     let ssid = match raw.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
         Some(name) => name.to_owned(),
         None => {
@@ -1437,6 +1631,9 @@ pub fn join_test(id: u32, wrong: bool) -> Result<serde_json::Value, String> {
         "networks_after": count(&Control::at(&paths)?)?,
     }))
 }
+#[cfg(test)]
+#[path = "wifi_request_tests.rs"]
+mod request_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1631,6 +1828,7 @@ mod tests {
                 SEQ.fetch_add(1, Ordering::Relaxed)
             ));
             let paths = Paths {
+                socket: root.join("none"),
                 controls: root.join("wpa"),
                 clients: root.join("clients"),
                 rfkill: root.join("rfkill"),

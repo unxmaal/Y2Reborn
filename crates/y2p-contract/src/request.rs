@@ -229,7 +229,7 @@ impl<'de> Deserialize<'de> for Request {
 }
 
 /// A request without fields: serde would ignore any it is sent with.
-fn no_fields<'de, D: Deserializer<'de>>(from: D) -> Result<(), D::Error> {
+pub(crate) fn no_fields<'de, D: Deserializer<'de>>(from: D) -> Result<(), D::Error> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Nothing {}
