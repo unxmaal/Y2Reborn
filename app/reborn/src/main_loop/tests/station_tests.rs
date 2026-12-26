@@ -104,7 +104,7 @@ fn a_station_starts_by_the_wifi_state_not_the_page() {
     let mut p = Player::new("wifi-state", &[2], 0, RepeatMode::Off, false);
     p.rt.wifi_state = at_home();
     p.rt.ui.wifi.status = WifiStatus::Disconnected;
-    let played = p.rt.play_radio(station("", 1));
+    let played = p.rt.play_radio(station("", 1), vec![]);
     assert_ne!(played, Err(NO_WIFI.to_string()));
     assert_eq!(playing(&p), station("", 1).url);
 }
@@ -115,7 +115,153 @@ fn no_wifi_state_refuses_a_station() {
     p.rt.wifi_state = wifi::Status::default();
     p.rt.ui.wifi.status = WifiStatus::Connected("Home".into());
     let before = playing(&p);
-    let played = p.rt.play_radio(station("", 1));
+    let played = p.rt.play_radio(station("", 1), vec![]);
     assert_eq!(played, Err(NO_WIFI.to_string()));
     assert_eq!(playing(&p), before);
+}
+
+use reborn_core::{RadioRequest, RadioStation};
+
+/// At home, with headphones nobody knows: a station is queued and its start fails at once.
+fn unheard(name: &str) -> Player {
+    let mut p = Player::new(name, &[2], 0, RepeatMode::Off, false);
+    p.rt.wifi_state = at_home();
+    p.rt.model.output = AudioOutput::Bluetooth("AA:BB".into());
+    p
+}
+fn queue_station(p: &mut Player, station: &RadioStation) {
+    p.rt.model
+        .replace_queue(vec![Track::radio(station)], 0)
+        .unwrap();
+}
+fn with_logo(port: u16) -> RadioStation {
+    RadioStation {
+        favicon: format!("http://127.0.0.1:{port}/logo.png"),
+        ..station("", port)
+    }
+}
+
+#[test]
+fn a_failed_switch_still_names_the_old_station() {
+    let (a, b) = (station("", 1), station("", 2));
+    let mut p = unheard("name-switch");
+    queue_station(&mut p, &a);
+    p.rt.radio_current = Some(a.clone());
+    p.rt.ui.radio.now = Some(a.clone());
+    let played =
+        p.rt.effect(Effect::Radio(RadioRequest::PlayStation(Box::new(b))));
+    assert!(played.is_err());
+    assert_ne!(played, Err(NO_WIFI.to_string()));
+    p.rt.radio_tick();
+    assert_eq!(p.rt.ui.radio.now, Some(a));
+}
+
+#[test]
+fn a_failed_open_still_names_the_old_station() {
+    let (a, b) = (with_logo(1), with_logo(2));
+    let mut p = unheard("name-open");
+    queue_station(&mut p, &a);
+    let previous = p.rt.model.clone();
+    assert!(p.rt.play_radio(b.clone(), vec![]).is_err());
+    assert_eq!(playing(&p), b.url);
+    p.rt.pending_reconfiguration = Some(PendingReconfiguration {
+        previous,
+        dirty_before: p.rt.dirty,
+        generation: p.rt.model.generation,
+    });
+    p.rt.radio_list = vec![a.clone()];
+    p.rt.radio_current = Some(b.clone());
+    // What the passes showed while B was opening.
+    p.rt.ui.radio.now = Some(b.clone());
+    p.rt.ui.radio.set_song(Some("Artist - Song"));
+    p.rt.art = true;
+    p.rt.radio_art = b.logo_key();
+    p.rt.radio_art_pending = b.logo_key();
+    p.rt.abandon_pending_reconfiguration();
+    p.rt.radio_tick();
+    assert_eq!(p.rt.ui.radio.now, Some(a));
+    assert_eq!(p.rt.ui.radio.song, None);
+    assert!(!p.rt.art);
+    assert_eq!(p.rt.radio_art, None);
+    assert_eq!(p.rt.radio_art_pending, None);
+}
+
+#[test]
+fn a_station_after_a_restart_is_named_without_a_page() {
+    let favorite = with_logo(1);
+    let mut p = restored_station("name-restart", &favorite);
+    p.rt.radio_favorites = vec![favorite.clone()];
+    p.rt.radio_tick();
+    assert_eq!(p.rt.ui.radio.now, Some(favorite));
+}
+
+#[test]
+fn a_station_in_no_list_is_named_from_the_queue() {
+    let lost = station("u-1", 1);
+    let mut p = restored_station("name-none", &lost);
+    p.rt.radio_tick();
+    let now = p.rt.ui.radio.now.clone().expect("no name");
+    assert_eq!(now.name, lost.name);
+    assert_eq!(now.key(), lost.key());
+
+    // The same station goes on, playing or paused: it is not looked up again.
+    p.rt.radio_current = Some(RadioStation {
+        name: "Looked up again".into(),
+        ..lost.clone()
+    });
+    p.rt.art = true;
+    p.rt.radio_art_pending = Some(1);
+    p.rt.dirty = DirtyState::default();
+    for playback in [PlaybackState::Playing, PlaybackState::Paused] {
+        p.rt.model.playback = playback;
+        p.rt.radio_tick();
+    }
+    assert_eq!(p.rt.ui.radio.now, Some(now));
+    assert!(p.rt.art);
+    assert_eq!(p.rt.radio_art_pending, Some(1));
+    assert!(!p.rt.dirty.render);
+}
+
+#[test]
+fn next_stays_in_the_list_it_was_started_from() {
+    let [one, two, three] = [1, 2, 3].map(|port| station("", port));
+    let mut p = unheard("name-zap");
+    p.rt.ui.radio.stations = vec![one.clone(), two.clone(), three.clone()];
+    assert!(p.rt.radio(RadioRequest::Play(0)).is_err());
+    assert_eq!(playing(&p), one.url);
+    p.rt.ui.radio.stations = vec![one, three.clone(), two];
+    // Neither step can start here; the queue shows where each went.
+    assert!(p.rt.zap(1).is_err());
+    assert!(p.rt.zap(1).is_err());
+    assert_eq!(playing(&p), three.url);
+}
+
+#[test]
+fn an_fm_station_is_named_after_a_switch() {
+    let fm = reborn_platform::fm::station(98_100);
+    let mut p = restored_station("name-fm", &fm);
+    p.rt.ui.radio.now = Some(station("", 1));
+    assert!(p.rt.fm_tick());
+    assert_eq!(p.rt.ui.radio.now, Some(fm.clone()));
+
+    // The same station goes on: nothing of it is dropped, and nothing is drawn.
+    p.rt.ui.radio.set_song(Some("Artist - Song"));
+    let song = p.rt.ui.radio.song.clone();
+    p.rt.art = true;
+    p.rt.dirty = DirtyState::default();
+    p.rt.radio_tick();
+    assert_eq!(p.rt.ui.radio.now, Some(fm));
+    assert_eq!(p.rt.ui.radio.song, song);
+    assert!(p.rt.art);
+    assert!(!p.rt.dirty.render);
+}
+
+#[test]
+fn a_song_after_a_station_clears_the_name() {
+    let mut p = restored_station("name-song", &station("", 1));
+    p.rt.radio_tick();
+    let songs = p.rt.model.library.tracks.clone();
+    p.rt.model.replace_queue(songs, 0).unwrap();
+    p.rt.radio_tick();
+    assert_eq!(p.rt.ui.radio.now, None);
 }
