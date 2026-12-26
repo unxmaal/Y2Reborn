@@ -150,16 +150,24 @@ impl Runtime {
                     stations,
                 };
                 if let Err(e) = fm::save(&self.fm_file(), &saved) {
-                    self.ui.flash(format!("Couldn't save FM stations: {e}"));
+                    self.log.emit(
+                        Level::Warn,
+                        "radio",
+                        "fm_save_failed",
+                        "FM stations could not be saved",
+                        None,
+                        json!({"error": e.to_string()}),
+                    );
+                    self.ui.flash("Couldn't save the FM stations.");
                 }
                 FM.with_borrow_mut(|state| state.saved = Some(saved));
             }
             Err(error) => {
-                let error = match error.raw_os_error() {
-                    Some(125) => "Search stopped".to_owned(), // ECANCELED
-                    _ => format!("FM search failed: {error}"),
+                let text = match error.raw_os_error() {
+                    Some(125) => "Search stopped", // ECANCELED
+                    _ => "FM search failed. Try again.",
                 };
-                let fields = json!({"error": error});
+                let fields = json!({"error": error.to_string()});
                 self.log.emit(
                     Level::Warn,
                     "radio",
@@ -168,7 +176,7 @@ impl Runtime {
                     None,
                     fields,
                 );
-                self.ui.flash(error);
+                self.ui.flash(text);
             }
         }
         self.ui.radio.fm = self.fm_view();
