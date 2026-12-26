@@ -16,6 +16,7 @@ use reborn_core::{
     },
     PlatformTask,
 };
+use rustix::event::{poll as poll_for, PollFd, PollFlags, Timespec};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -108,16 +109,23 @@ static PLATFORM: Platform = Platform {
 
 /// How long a socket that takes no connection is tried: the platform's service may be restarting.
 const PATIENCE: Duration = Duration::from_secs(3);
+/// By then the platform has taken a request that was sent.
+const TAKEN: Timespec = Timespec {
+    tv_sec: 1,
+    tv_nsec: 0,
+};
 /// What the platform gets beyond a request's own limit, to answer that it ran out.
 const GRACE: Duration = Duration::from_secs(5);
 const STARTING: &str = "System service is starting. Try again in a moment.";
 const UNREADABLE: &str = "The system response was unreadable";
 const TOO_LARGE: &str = "The system response was too large";
 const NO_RESPONSE: &str = "No response from the system";
+/// What was asked for may have been done, or may still go on.
+const UNREAD: [&str; 3] = [NO_RESPONSE, UNREADABLE, TOO_LARGE];
 
 impl Platform<'_> {
     fn call(&self, request: &Request) -> Result<Value, String> {
-        let Some(client) = connect(self.socket) else {
+        let Some(mut client) = connect(self.socket) else {
             return self.start(request);
         };
         let stage = matches!(request, Request::UpdateStage { .. });
@@ -126,7 +134,12 @@ impl Platform<'_> {
             return Err("download_cancelled".into());
         }
         // From here on the program is not started as well: the request may be running.
-        let (answer, output) = exchange(client, request)?;
+        send(&mut client, request)?;
+        // One look, once the service knows the download: a Cancel before that has stopped nothing.
+        if stage && !answers_within(&client, TAKEN) && self.cancelled.load(Ordering::SeqCst) {
+            self.stop_download();
+        }
+        let (answer, output) = receive(client, request)?;
         match answer.failure.as_deref() {
             None => reading(&output, answer.exit == Some(0)),
             Some("busy" | "unavailable") => Err(STARTING.into()),
@@ -194,12 +207,26 @@ pub(crate) fn exchange(
     mut client: UnixStream,
     request: &Request,
 ) -> Result<(Answer, Vec<u8>), String> {
-    let end = Instant::now() + request.limit() + GRACE;
+    send(&mut client, request)?;
+    receive(client, request)
+}
+
+fn send(client: &mut UnixStream, request: &Request) -> Result<(), String> {
     let mut line = serde_json::to_vec(request).map_err(|_| NO_RESPONSE)?;
     line.push(b'\n');
     // One that is turned away may be so before it has written: the answer says it.
     let _ = client.write_all(&line);
-    let mut answer = receive(&mut client, end)?;
+    Ok(())
+}
+
+fn answers_within(client: &UnixStream, time: Timespec) -> bool {
+    let mut entry = [PollFd::new(client, PollFlags::IN)];
+    poll_for(&mut entry, Some(&time)).is_ok_and(|ready| ready > 0)
+}
+
+fn receive(mut client: UnixStream, request: &Request) -> Result<(Answer, Vec<u8>), String> {
+    let end = Instant::now() + request.limit() + GRACE;
+    let mut answer = receive_all(&mut client, end)?;
     let split = answer.iter().position(|b| *b == b'\n').ok_or(NO_RESPONSE)?;
     let output = answer.split_off(split + 1);
     let answer = serde_json::from_slice(&answer).map_err(|_| UNREADABLE)?;
@@ -207,7 +234,7 @@ pub(crate) fn exchange(
 }
 
 /// Everything the platform sends before it closes the connection. Sleeps until there is some.
-fn receive(client: &mut UnixStream, end: Instant) -> Result<Vec<u8>, String> {
+fn receive_all(client: &mut UnixStream, end: Instant) -> Result<Vec<u8>, String> {
     let mut data = Vec::new();
     let mut part = [0; 16 * 1024];
     while data.len() <= LIMIT as usize + request::MAX_REQUEST {
@@ -552,7 +579,12 @@ fn sd_repair_result(v: &Value) -> OperationResult {
 
 /// `y2-platform media repair` refusals in the owner's words.
 fn sd_repair_error(error: &str) -> String {
-    if error.contains("charger_or_battery") {
+    if error == STARTING {
+        return friendly_error(error);
+    }
+    if error == "timeout" || UNREAD.contains(&error) {
+        "The repair may still be running. Look again in a few minutes."
+    } else if error.contains("charger_or_battery") {
         "Connect a charger first, or charge to at least 30 %."
     } else if error.contains("usb") {
         "Unplug the player from the computer first."
@@ -607,6 +639,10 @@ fn clock_error(error: &str) -> String {
 /// The first match decides, so the specific codes come before the broad ones (`network_not_online`
 /// and `clock_or_entropy_not_ready_for_TLS` also contain "network" and "tls").
 pub fn update_check_error(error: &str) -> String {
+    // Nobody asked the server, or nobody knows what it said.
+    if error == STARTING || UNREAD.contains(&error) {
+        return friendly_error(error);
+    }
     let e = error.to_ascii_lowercase();
     if e.contains("clock") || e.contains("entropy") {
         "Waiting for the internet time. Try again in a minute."
