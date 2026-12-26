@@ -69,6 +69,27 @@ fn catalog_answer<T>(rx: &Receiver<Result<T, String>>) -> Option<Result<T, Strin
     }
 }
 
+/// The scan at the start; internal storage waits in it while its songs are not all the player's.
+fn first_scan(
+    folder: PathBuf,
+    scanner: &Scanner,
+    sources: &[Source],
+) -> Result<live::Owner, String> {
+    let owner = live::Owner::new(folder);
+    scanner.hold(owner.holds(uptime()));
+    if owner.known() {
+        // A player before this one may have met songs that were not its own yet.
+        scanner.owe();
+    }
+    scanner.scan(sources.to_vec())?;
+    Ok(owner)
+}
+
+/// Seconds since the start of the system, sleep included.
+fn uptime() -> f64 {
+    reborn_platform::scrobble::boottime_ms() as f64 / 1000.
+}
+
 /// What a finished library scan tells the owner. A scan the owner asked for
 /// is always answered; one the player started itself (at the start, when a
 /// card appears, after a USB transfer) speaks only to say that new songs
@@ -246,7 +267,7 @@ pub(crate) fn run() -> Result<(), String> {
     let initial_catalog = db.catalog()?;
     let helpers = reborn_library::tag_helper::Helpers::this_player();
     let scanner = Scanner::spawn_with(db.clone(), log.clone(), helpers)?;
-    scanner.scan(model.sources.clone())?;
+    let owner = first_scan(changes::FOLDER.into(), &scanner, &model.sources)?;
     startup_phase(&log, process_started, "library_workers_ready");
     let inputs = if headless {
         None
@@ -576,6 +597,7 @@ pub(crate) fn run() -> Result<(), String> {
             changes::CABLES.into(),
             Instant::now(),
         ),
+        owner,
         due: Default::default(),
     };
     while !reborn_platform::stop_requested() {
@@ -880,6 +902,7 @@ pub(crate) struct MainLoop {
     last_platform_screen: Screen,
     auto_output: AutoOutput,
     live: live::Live,
+    owner: live::Owner,
     /// What this pass has to read (`look`).
     due: live::Due,
 }
@@ -1575,9 +1598,11 @@ impl MainLoop {
 
     /// The library scanner's results.
     fn scan_results(&mut self, rt: &mut Runtime) {
+        let idle = rt.scanner.idle();
         if let Ok(result) = rt.scanner.results.try_recv() {
-            // Whichever way this scan ends, the next one starts unasked.
-            let asked = std::mem::take(&mut rt.scan_asked);
+            // Whichever way this scan ends, the next one starts unasked; one
+            // that still waits for internal storage gives the answer.
+            let asked = !rt.scanner.owes() && std::mem::take(&mut rt.scan_asked);
             // A no-op scan must not rematerialize the resident catalog or
             // invalidate its cached navigation rows. Deletions alone count.
             let refresh_catalog = match &result {
@@ -1633,6 +1658,32 @@ impl MainLoop {
             } else {
                 rt.look_for_covers_again();
             }
+            rt.dirty.mark_render();
+        } else if idle && rt.model.library.scanning && rt.scanner.owes() {
+            // Nothing runs: all of it waits.
+            rt.model.library.scanning = false;
+            rt.dirty.mark_render();
+        }
+        self.follow_owner(rt);
+    }
+
+    /// Internal storage is scanned when its songs are the player's.
+    fn follow_owner(&mut self, rt: &mut Runtime) {
+        let now = uptime();
+        self.owner.begun(rt.scanner.internal_scans(), now);
+        if self.live.take_owner() {
+            self.owner.read();
+        }
+        let holds = self.owner.holds(now);
+        rt.scanner.hold(holds);
+        let internal = |s: &Source| s.kind == reborn_core::MediaSource::Internal;
+        if self.owner.asks(now) && rt.model.sources.iter().any(internal) {
+            rt.scanner.owe();
+        }
+        let free = rt.scanner.idle() && !rt.sleep_prepared;
+        if !holds && free && rt.scanner.owes() && rt.scanner.scan(rt.model.sources.clone()).is_ok()
+        {
+            rt.model.apply(Event::LibraryScanStarted);
             rt.dirty.mark_render();
         }
     }
@@ -2461,6 +2512,7 @@ mod tests {
     mod guest_tests;
     mod live_late_tests;
     mod live_tests;
+    mod music_owner_tests;
     mod notices_tests;
     mod party_tests;
     mod remote_tests;
@@ -2676,6 +2728,7 @@ mod tests {
                 last_platform_screen: Screen::Home,
                 auto_output: AutoOutput::default(),
                 live: live::Live::new(root.join("no-live"), root.join("no-udc"), now),
+                owner: live::Owner::new(root.join("no-live")),
                 due: Default::default(),
             };
             rt.listening.headphones = Some(true);
