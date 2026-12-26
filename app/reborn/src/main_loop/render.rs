@@ -1,5 +1,6 @@
 //! Presenting the existing UI frame and completing the boot handoff.
 use super::*;
+use crate::graphics_recovery::ends_start;
 
 impl MainLoop {
     /// Drawing and presenting a frame.
@@ -52,7 +53,7 @@ impl MainLoop {
                 if let Err(e) = g.render(&draw) {
                     if !rt.retry_after_wake(&e) {
                         presentation_failed = true;
-                        rt.fail("graphics", e);
+                        rt.fail("graphics", e.clone());
                         rt.graphics = None;
                         // One bounded recreation attempt. Further attempts wait for an explicit wake.
                         if rt.graphics_recovery.failed() {
@@ -63,6 +64,10 @@ impl MainLoop {
                         let _ =
                             self.log
                                 .diagnostic(&rt.root.join("diagnostics"), rt.snapshot(), true);
+                        let shown = self.first_frame_presented;
+                        if ends_start(rt.headless, shown, rt.graphics.is_some()) {
+                            rt.graphics_recovery.give_up(e);
+                        }
                     }
                 } else {
                     rt.graphics_recovery.presented();

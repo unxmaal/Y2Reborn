@@ -1002,7 +1002,11 @@ fn haptic_tick(
 
 /// The last line `main` writes when the player ends with an error.
 fn fatal_record(error: &str) -> Value {
-    todo!()
+    let (reason, message) = match error.strip_prefix("screen: ") {
+        Some(message) => ("screen", message),
+        None => ("other", error),
+    };
+    json!({"event":"fatal","level":"ERROR","message":message,"reason":reason,"subsystem":"startup"})
 }
 
 fn main() {
@@ -1010,8 +1014,7 @@ fn main() {
         return;
     }
     if let Err(error) = run() {
-        let record = json!({"level":"ERROR","subsystem":"startup","event":"fatal","message":error});
-        let _ = serde_json::to_writer(std::io::stderr(), &record);
+        let _ = serde_json::to_writer(std::io::stderr(), &fatal_record(&error));
         let _ = std::io::stderr().write_all(b"\n");
         std::process::exit(1)
     }
