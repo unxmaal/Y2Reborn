@@ -202,7 +202,7 @@ fn list() -> Vec<(Request, Value, Option<&'static str>, u64)> {
             MediaRepair,
             json!({"op": "media_repair"}),
             Some("media repair"),
-            1900,
+            2400,
         ),
         (
             MediaWrite { release: false },
