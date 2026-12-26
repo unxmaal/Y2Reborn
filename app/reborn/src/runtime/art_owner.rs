@@ -44,6 +44,17 @@ impl Runtime {
         }
     }
 
+    /// Now Playing has no picture.
+    pub(crate) fn blank_art(&mut self) {
+        self.art = false;
+    }
+
+    /// The station's logo, shown or asked for, is forgotten.
+    pub(crate) fn forget_logo(&mut self) {
+        self.radio_art = None;
+        self.radio_art_pending = None;
+    }
+
     /// The song `owner` has no picture: a cover held for it goes.
     pub(crate) fn no_art(&mut self, owner: ArtOwner) {
         self.art_held = None;

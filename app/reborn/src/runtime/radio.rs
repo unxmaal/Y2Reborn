@@ -153,9 +153,8 @@ impl Runtime {
             self.radio_list.clear();
         }
         self.ui.radio.set_song(None);
-        self.radio_art = None;
-        self.radio_art_pending = None;
-        self.art = false;
+        self.forget_logo();
+        self.blank_art();
         self.load()?;
         if !station.uuid.is_empty() {
             // The directory counts plays for its popularity lists; best effort.
@@ -280,9 +279,8 @@ impl Runtime {
         }
         self.ui.radio.now = self.playing_station();
         self.ui.radio.set_song(None);
-        self.art = false;
-        self.radio_art = None;
-        self.radio_art_pending = None;
+        self.blank_art();
+        self.forget_logo();
         self.dirty.mark_render();
     }
     /// Previous/Next while a station plays: the neighbouring station of the
