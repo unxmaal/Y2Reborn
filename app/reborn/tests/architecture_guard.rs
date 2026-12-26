@@ -129,7 +129,11 @@ fn y2_specific_access_stays_behind_the_platform_client() {
     let mut violations = vec![];
     for file in files {
         let name = relative(&file);
-        if name.starts_with("crates/reborn-platform/") || name.starts_with("app/reborn/tests/") {
+        if name.starts_with("crates/reborn-platform/")
+            // Names the platform's places and does no I/O.
+            || name.starts_with("crates/y2p-contract/")
+            || name.starts_with("app/reborn/tests/")
+        {
             continue;
         }
         let text = fs::read_to_string(&file).unwrap();
