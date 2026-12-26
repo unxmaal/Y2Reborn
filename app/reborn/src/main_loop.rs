@@ -3045,6 +3045,35 @@ mod tests {
         );
     }
 
+    /// The end of the song while the main loop looks at nothing: in the dark it passes twice a
+    /// second, so the last position and the end of the song come in one pass.
+    fn end_unseen(p: &mut Player) {
+        let limit = Instant::now() + Duration::from_secs(20);
+        while p.rt.listening.playback.audio_state()["state"] != "stopped" {
+            assert!(Instant::now() < limit, "the song never ended");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn play_after_a_last_song_that_ended_between_two_passes_starts_it_over() {
+        let mut p = Player::new("replay-dark", &[2], 0, RepeatMode::Off, false);
+        p.until(1, 100);
+        end_unseen(&mut p);
+        p.pass();
+        p.pass();
+        assert_eq!(p.rt.model.playback, PlaybackState::Stopped);
+        let (at, written) = (p.rt.model.position_ms, p.written());
+        p.rt.effect(Effect::TogglePlayback).unwrap();
+        p.run(Duration::from_millis(1_000));
+        let ms = (p.written() - written) * 1000 / 44_100;
+        assert!(
+            ms > 500,
+            "stopped at {at} ms; Play gave {ms} ms of sound, then {:?}",
+            p.rt.model.playback
+        );
+    }
+
     #[test]
     fn a_seek_in_a_song_of_unknown_length_does_not_go_to_its_start() {
         let mut p = Player::new("seek-unknown", &[8], 0, RepeatMode::Off, false);
