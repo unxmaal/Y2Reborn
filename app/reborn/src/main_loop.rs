@@ -26,6 +26,17 @@ fn open_session(path: &Path, log: &Observer) -> AppModel {
         copies::forget(path);
         return AppModel::default();
     }
+    if copies::unreadable(&error) {
+        log.emit(
+            Level::Warn,
+            "core",
+            "session_unread",
+            "Saved session could not be opened; it is left as it is",
+            None,
+            json!({"path":path,"error":error.to_string()}),
+        );
+        return copies::unread(path, |b| AppModel::read(b).ok()).unwrap_or_default();
+    }
     // Keep the refused file (a newer Reborn may read it again after the
     // update is installed once more) and every setting this one knows.
     let (copy, kept) = copies::restore(path, |b| AppModel::read(b).ok());
@@ -3296,6 +3307,29 @@ mod tests {
         assert!(open_session(&path, &p.main.log).queue.is_empty());
         fs::write(&path, "{").unwrap();
         assert!(open_session(&path, &p.main.log).queue.is_empty());
+    }
+
+    #[test]
+    fn a_session_that_cannot_be_opened_is_left_as_it_is() {
+        let p = Player::new("unread-session", &[2, 2], 0, RepeatMode::Off, false);
+        let path = p.root.join("state/session.json");
+        let mut model = p.rt.model.clone();
+        model.settings.volume = 20;
+        model.checkpoint(&path).unwrap();
+        let (good, saved) = (path.with_extension("good"), fs::read(&path).unwrap());
+        // A link to itself fails to open for root too.
+        fs::rename(&path, &good).unwrap();
+        std::os::unix::fs::symlink(&path, &path).unwrap();
+        let back = open_session(&path, &p.main.log);
+        assert_eq!(
+            (back.queue.len(), back.settings.volume),
+            (2, 20),
+            "the copy"
+        );
+        AppModel::default().checkpoint(&path).unwrap();
+        assert!(fs::symlink_metadata(&path).unwrap().is_symlink());
+        fs::rename(&good, &path).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), saved);
     }
 
     fn quiet_player(name: &str) -> Player {
