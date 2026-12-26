@@ -24,6 +24,9 @@ const WRONG_CODES: u32 = 5;
 const LOCKED: Duration = Duration::from_secs(30);
 /// An SD write window lasts 60 s (`client::sd_write_window`): renewed well before.
 const RENEW: Duration = Duration::from_secs(20);
+const RENEW_AGAIN: Duration = Duration::from_secs(1);
+/// Browsers that stay let in; the oldest has to enter the code again.
+const SESSIONS: usize = 32;
 
 /// One storage as the page shows it.
 #[derive(Clone)]
@@ -69,6 +72,9 @@ struct Shared {
     /// Wrong codes in a row, and until when the code is refused.
     wrong: Mutex<(u32, Option<Instant>)>,
     stop: AtomicBool,
+    /// Held while something is put in place, renamed or deleted: names are looked at and taken in one
+    /// go, and a stop waits for it.
+    changing: Mutex<()>,
     busy: AtomicUsize,
     /// Requests of someone who entered the code: how many run now, and when the last one ended.
     active: AtomicUsize,
@@ -124,6 +130,7 @@ impl Share {
             sessions: Mutex::new(vec![]),
             wrong: Mutex::new((0, None)),
             stop: AtomicBool::new(false),
+            changing: Mutex::new(()),
             busy: AtomicUsize::new(0),
             active: AtomicUsize::new(0),
             used: Mutex::new(Instant::now()),
@@ -148,7 +155,8 @@ impl Share {
     }
     /// End running transfers and take no new ones. Nothing changes on a storage after this.
     pub fn stop(&self) {
-        self.shared.stop.store(true, Ordering::Relaxed);
+        self.shared.stop.store(true, Ordering::SeqCst);
+        drop(self.shared.changing.lock());
     }
     /// How often something on a storage changed since the start.
     pub fn changes(&self) -> u64 {
@@ -175,6 +183,17 @@ impl Share {
 impl Drop for Share {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+impl Shared {
+    /// Change a storage, one change at a time and none after the stop.
+    fn change(&self, act: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+        let _changing = self.changing.lock().unwrap_or_else(|e| e.into_inner());
+        if self.stop.load(Ordering::SeqCst) {
+            return Err(io::ErrorKind::ConnectionAborted.into());
+        }
+        act()
     }
 }
 
@@ -296,11 +315,12 @@ fn enter(out: &mut TcpStream, request: &Request, shared: &Shared) {
         return text(out, "500 Internal Server Error", "Couldn't start a session");
     };
     let cookie = format!("Set-Cookie: {COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/");
-    shared
-        .sessions
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .push(token);
+    let mut sessions = shared.sessions.lock().unwrap_or_else(|e| e.into_inner());
+    if sessions.len() >= SESSIONS {
+        sessions.remove(0);
+    }
+    sessions.push(token);
+    drop(sessions);
     http::answer(out, "200 OK", "text/plain; charset=utf-8", b"ok", &[cookie]);
 }
 
@@ -308,7 +328,7 @@ fn enter(out: &mut TcpStream, request: &Request, shared: &Shared) {
 struct Window<'a> {
     shared: &'a Shared,
     held: bool,
-    renewed: Instant,
+    renew_at: Instant,
 }
 
 impl<'a> Window<'a> {
@@ -321,13 +341,15 @@ impl<'a> Window<'a> {
         Ok(Self {
             shared,
             held: storage.guarded,
-            renewed: Instant::now(),
+            renew_at: Instant::now() + RENEW,
         })
     }
     fn renew(&mut self) {
-        if self.held && self.renewed.elapsed() >= RENEW {
-            let _ = (self.shared.window)(true);
-            self.renewed = Instant::now();
+        let now = Instant::now();
+        if self.held && now >= self.renew_at {
+            // Refused: soon again, while the last one still holds.
+            let renewed = (self.shared.window)(true).is_ok();
+            self.renew_at = now + if renewed { RENEW } else { RENEW_AGAIN };
         }
     }
 }
@@ -397,7 +419,7 @@ fn route(
         }
         ("POST", "/api/folder") => {
             let _window = Window::open(shared, storage)?;
-            fs::create_dir(&path)?;
+            shared.change(|| fs::create_dir(&path))?;
             done(out)
         }
         ("POST", "/api/rename") => {
@@ -408,12 +430,12 @@ fn route(
             };
             let target = parent.join(to);
             let _window = Window::open(shared, storage)?;
-            files::rename(&path, &target)?;
+            shared.change(|| files::rename(&path, &target))?;
             done(out)
         }
         ("POST", "/api/delete") if path != storage.root => {
             let _window = Window::open(shared, storage)?;
-            files::delete(&path)?;
+            shared.change(|| files::delete(&path, &shared.stop))?;
             done(out)
         }
         _ => Err(io::ErrorKind::NotFound.into()),
@@ -533,7 +555,9 @@ fn upload(input: &mut Body, path: &Path, request: &Request, window: &mut Window)
     let number = PARTS.fetch_add(1, Ordering::Relaxed);
     let part = parent.join(format!(".share-{number}.part"));
     let result = (|| {
-        let mut file = File::create(&part)?;
+        // Left by a run that was cut off, or a link: never written through.
+        let _ = fs::remove_file(&part);
+        let mut file = File::create_new(&part)?;
         let mut left = request.length;
         let mut buffer = vec![0u8; 256 * 1024];
         while left > 0 {
@@ -546,13 +570,12 @@ fn upload(input: &mut Body, path: &Path, request: &Request, window: &mut Window)
             window.renew();
         }
         file.sync_all()?;
-        if input.stopped() {
-            return Err(io::ErrorKind::ConnectionAborted.into());
-        }
-        if taken(path, request) {
-            return Err(io::ErrorKind::AlreadyExists.into());
-        }
-        fs::rename(&part, path)
+        window.shared.change(|| {
+            if taken(path, request) {
+                return Err(io::ErrorKind::AlreadyExists.into());
+            }
+            fs::rename(&part, path)
+        })
     })();
     if result.is_err() {
         let _ = fs::remove_file(&part);
