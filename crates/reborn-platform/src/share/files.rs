@@ -5,6 +5,7 @@ use std::fs;
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Entry {
@@ -122,14 +123,18 @@ pub fn rename(path: &Path, target: &Path) -> io::Result<()> {
     })
 }
 
-/// Delete a file, or a folder with everything in it. Links are removed, never followed.
-pub fn delete(path: &Path) -> io::Result<()> {
-    let info = path.symlink_metadata()?;
-    if info.is_dir() {
-        fs::remove_dir_all(path)
-    } else {
-        fs::remove_file(path)
+/// Delete a file, or a folder with everything in it, until `stop`. Links are removed, never followed.
+pub fn delete(path: &Path, stop: &AtomicBool) -> io::Result<()> {
+    if stop.load(Ordering::Relaxed) {
+        return Err(io::ErrorKind::ConnectionAborted.into());
     }
+    if !path.symlink_metadata()?.is_dir() {
+        return fs::remove_file(path);
+    }
+    for entry in fs::read_dir(path)? {
+        delete(&entry?.path(), stop)?;
+    }
+    fs::remove_dir(path)
 }
 
 #[cfg(test)]
@@ -167,7 +172,7 @@ mod tests {
         assert_eq!(inside.len(), 1);
         assert!(inside[0].folder && inside[0].size == 0);
         assert!(space(&root).1 > 0);
-        delete(&root.join("Albums")).unwrap();
+        delete(&root.join("Albums"), &AtomicBool::new(false)).unwrap();
         assert!(fs::metadata("/etc").is_ok() && !root.join("Albums").exists());
         fs::remove_dir_all(&root).unwrap();
     }

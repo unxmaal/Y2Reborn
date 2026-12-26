@@ -468,3 +468,190 @@ fn a_name_from_the_card_can_be_renamed_and_deleted() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+/// Sends two uploads of one name at the same moment and tells what each was answered.
+fn together(client: &Client, name: &str, size: usize) -> Vec<(u8, String)> {
+    let start = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        let sent: Vec<_> = [b'A', b'B']
+            .map(|letter| {
+                let start = &start;
+                scope.spawn(move || {
+                    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, client.port)).unwrap();
+                    let head = format!(
+                        "PUT /api/file?root=internal&path=/{name} HTTP/1.1\r\nCookie: {}\r\nContent-Length: {size}\r\n\r\n",
+                        client.cookie
+                    );
+                    stream.write_all(head.as_bytes()).unwrap();
+                    stream.write_all(&vec![letter; size - 1]).unwrap();
+                    start.wait();
+                    stream.write_all(&[letter]).unwrap();
+                    (letter, answer(stream))
+                })
+            })
+            .into_iter()
+            .collect();
+        sent.into_iter().map(|s| s.join().unwrap()).collect()
+    })
+}
+
+#[test]
+fn of_two_uploads_of_one_name_only_one_is_told_it_worked() {
+    let (share, mut client, root) = started("pair", false);
+    entered(&share, &mut client);
+    let mut wrong = vec![];
+    for round in 0..150 {
+        let name = format!("{round}.mp3");
+        let got = together(&client, &name, 2000);
+        let kept = fs::read(root.join(&name)).unwrap()[0];
+        let told: Vec<u8> = got
+            .iter()
+            .filter(|(_, a)| a.contains("200"))
+            .map(|(l, _)| *l)
+            .collect();
+        if told != [kept] {
+            wrong.push(format!("{round}: {got:?}, kept {}", kept as char));
+        }
+    }
+    let left = fs::read_dir(&root).unwrap().filter(|e| {
+        e.as_ref()
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .ends_with(".part")
+    });
+    let left = left.count();
+    fs::remove_dir_all(root).unwrap();
+    assert!(wrong.is_empty(), "{} of 150: {}", wrong.len(), wrong[0]);
+    assert_eq!(left, 0, "part files");
+}
+
+#[test]
+fn an_upload_does_not_write_through_a_link_that_waits_for_it() {
+    let (share, mut client, root) = started("planted", false);
+    entered(&share, &mut client);
+    let outside = root.with_extension("outside");
+    fs::write(&outside, b"mine").unwrap();
+    for n in 0..2000 {
+        let link = root.join(format!(".share-{n}.part"));
+        std::os::unix::fs::symlink(&outside, link).unwrap();
+    }
+    let got = answer(put(&client, "new.mp3", 5, b"theirs"));
+    let (kept, song) = (fs::read(&outside).unwrap(), root.join("new.mp3"));
+    let plain = song.symlink_metadata().map(|m| m.is_file());
+    fs::remove_file(&outside).unwrap();
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(kept, b"mine", "{got}");
+    assert!(got.contains("200") && plain.unwrap_or(false), "{got}");
+}
+
+/// A write window that takes its time, as the card's does.
+fn slow_window(_: bool) -> Result<(), String> {
+    std::thread::sleep(Duration::from_millis(500));
+    Ok(())
+}
+
+#[test]
+fn nothing_is_made_renamed_or_deleted_after_the_stop() {
+    let root = std::env::temp_dir().join(format!("share-late-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+    for name in ["old.mp3", "gone.mp3"] {
+        fs::write(root.join(name), b"song").unwrap();
+    }
+    let (share, client) = at(root.clone(), slow_window);
+    let client = &client;
+    let answers: Vec<u16> = std::thread::scope(|scope| {
+        let asked: Vec<_> = [
+            "/api/folder?root=internal&path=/New",
+            "/api/rename?root=internal&path=/old.mp3&to=new.mp3",
+            "/api/delete?root=internal&path=/gone.mp3",
+        ]
+        .map(|path| scope.spawn(move || client.call("POST", path, b"").0))
+        .into_iter()
+        .collect();
+        std::thread::sleep(Duration::from_millis(200));
+        share.stop();
+        asked.into_iter().map(|a| a.join().unwrap()).collect()
+    });
+    let mut names: Vec<_> = fs::read_dir(&root)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    names.sort();
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(names, ["gone.mp3", "old.mp3"], "answered {answers:?}");
+    assert!(answers.iter().all(|a| *a != 200), "{answers:?}");
+}
+
+#[test]
+fn a_big_delete_ends_with_the_stop() {
+    let (share, mut client, root) = started("bigdelete", false);
+    entered(&share, &mut client);
+    let album = root.join("Album");
+    fs::create_dir(&album).unwrap();
+    for n in 0..20_000 {
+        fs::write(album.join(format!("{n}")), b"").unwrap();
+    }
+    let count = || fs::read_dir(&album).map_or(0, |d| d.count());
+    let (at_stop, waited) = std::thread::scope(|scope| {
+        scope.spawn(|| client.call("POST", "/api/delete?root=internal&path=/Album", b""));
+        while count() == 20_000 {
+            std::thread::yield_now();
+        }
+        let began = Instant::now();
+        share.stop();
+        (count(), began.elapsed())
+    });
+    let later = count();
+    fs::remove_dir_all(root).unwrap();
+    assert!(at_stop > 0, "all gone before the stop: this shows nothing");
+    assert_eq!(later, at_stop, "files went after the stop");
+    assert!(
+        waited < Duration::from_millis(300),
+        "the stop took {waited:?}"
+    );
+}
+
+#[test]
+fn only_so_many_browsers_stay_let_in() {
+    let (share, mut client, root) = started("sessions", false);
+    entered(&share, &mut client);
+    let first = client.cookie.clone();
+    for _ in 0..SESSIONS {
+        entered(&share, &mut client);
+    }
+    let kept = share.shared.sessions.lock().unwrap().len();
+    let newest = client.status("GET", "/api/list");
+    client.cookie = first;
+    let oldest = client.status("GET", "/api/list");
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!((kept, newest, oldest), (SESSIONS, 200, 401));
+}
+
+#[test]
+fn a_refused_renewal_is_tried_again_soon() {
+    static ASKED: AtomicUsize = AtomicUsize::new(0);
+    fn refusing(open: bool) -> Result<(), String> {
+        let before = ASKED.fetch_add(usize::from(open), Ordering::SeqCst);
+        if open && before == 1 {
+            Err("busy".into())
+        } else {
+            Ok(())
+        }
+    }
+    let (share, _client) = at(std::env::temp_dir(), refusing);
+    let mut window = Window::open(&share.shared, &share.shared.storages[0]).unwrap();
+    window.renew_at = Instant::now();
+    window.renew();
+    assert_eq!(ASKED.load(Ordering::SeqCst), 2);
+    let wait = window.renew_at.saturating_duration_since(Instant::now());
+    assert!(wait <= RENEW_AGAIN, "tried again only in {wait:?}");
+    window.renew_at = Instant::now();
+    window.renew();
+    let wait = window.renew_at.saturating_duration_since(Instant::now());
+    assert!(
+        ASKED.load(Ordering::SeqCst) == 3 && wait > RENEW_AGAIN,
+        "{wait:?}"
+    );
+}

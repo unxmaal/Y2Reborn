@@ -150,7 +150,7 @@ impl<'a> Body<'a> {
         stream.get_ref().set_read_timeout(Some(look))?;
         Ok(Self { stream, left, stop })
     }
-    pub fn stopped(&self) -> bool {
+    fn stopped(&self) -> bool {
         self.stop.load(Ordering::Relaxed)
     }
     fn next(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
