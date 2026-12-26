@@ -10,6 +10,7 @@ use crate::*;
 use reborn_platform::fm::{self, Availability};
 use reborn_ui::FmView;
 use std::cell::RefCell;
+use std::io;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
 /// How often the tuner is asked (its signal line is a command to the chip).
@@ -21,7 +22,7 @@ struct State {
     /// The last search's stations (`state/fm.json`), read when first needed.
     saved: Option<fm::Saved>,
     /// A search running in its worker, and where its answer arrives.
-    search: Option<Receiver<Result<Vec<u32>, String>>>,
+    search: Option<Receiver<io::Result<Vec<u32>>>>,
     checked: Option<Instant>,
 }
 
@@ -112,11 +113,7 @@ impl Runtime {
         std::thread::Builder::new()
             .name("fm-search".into())
             .spawn(move || {
-                let result = paths.scan().map_err(|e| match e.raw_os_error() {
-                    Some(125) => "Search stopped".to_owned(), // ECANCELED
-                    _ => format!("FM search failed: {e}"),
-                });
-                let _ = answer.send(result);
+                let _ = answer.send(paths.scan());
             })
             .map_err(|e| e.to_string())?;
         FM.with_borrow_mut(|state| state.search = Some(done));
@@ -133,7 +130,7 @@ impl Runtime {
         Ok(())
     }
 
-    fn fm_search_done(&mut self, result: Result<Vec<u32>, String>) {
+    pub(crate) fn fm_search_done(&mut self, result: io::Result<Vec<u32>>) {
         match result {
             Ok(stations) => {
                 let fields = json!({"stations": stations.len()});
@@ -158,6 +155,10 @@ impl Runtime {
                 FM.with_borrow_mut(|state| state.saved = Some(saved));
             }
             Err(error) => {
+                let error = match error.raw_os_error() {
+                    Some(125) => "Search stopped".to_owned(), // ECANCELED
+                    _ => format!("FM search failed: {error}"),
+                };
                 let fields = json!({"error": error});
                 self.log.emit(
                     Level::Warn,
@@ -186,7 +187,7 @@ impl Runtime {
             let answer = state.search.as_ref().map(Receiver::try_recv);
             match answer {
                 Some(Ok(result)) => Some(result),
-                Some(Err(TryRecvError::Disconnected)) => Some(Err("FM search failed".into())),
+                Some(Err(TryRecvError::Disconnected)) => Some(Err(io::Error::other("no answer"))),
                 _ => None,
             }
         });
