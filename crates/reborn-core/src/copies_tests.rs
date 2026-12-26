@@ -386,3 +386,67 @@ fn an_empty_shelf_is_still_a_shelf() {
     assert_eq!(Shelf::read(&bytes), Some(Shelf::default()));
     assert_eq!(Shelf::read(b"{}"), None, "JSON of another shape");
 }
+
+/// Opening `path` fails as for a file without rights, also for root: the good file is behind it.
+fn block(path: &Path) {
+    fs::rename(path, path.with_extension("good")).unwrap();
+    std::os::unix::fs::symlink(path, path).unwrap();
+}
+fn unblock(path: &Path) {
+    fs::remove_file(path).unwrap();
+    fs::rename(path.with_extension("good"), path).unwrap();
+}
+
+#[test]
+fn a_file_that_cannot_be_opened_is_not_taken_for_damaged() {
+    let folder = Folder::new("unread");
+    on_day(&mut Keeper::default(), &folder, 0, &[1, 2, 3]);
+    block(&folder.file());
+    assert_eq!(folder.load(), Some(vec![1, 2, 3]), "its copy is read");
+    assert!(folder.rejected().is_empty() && take_restored(&folder.0).is_empty());
+    assert!(fs::symlink_metadata(folder.file()).unwrap().is_symlink());
+    save(&folder.file(), b"[]", check).unwrap();
+    unblock(&folder.file());
+    assert_eq!(fs::read(folder.file()).unwrap(), b"[1,2,3]", "not replaced");
+    assert_eq!(take_unread(&folder.0), [folder.file()]);
+    assert!(take_unread(&folder.0).is_empty(), "told once");
+}
+
+#[test]
+fn a_file_that_opens_again_is_saved_again() {
+    let folder = Folder::new("again");
+    fs::write(folder.file(), "[1]").unwrap();
+    block(&folder.file());
+    assert_eq!(folder.load(), None, "there is no copy");
+    unblock(&folder.file());
+    save(&folder.file(), b"[]", check).unwrap();
+    assert_eq!(folder.load(), Some(vec![1]));
+    save(&folder.file(), b"[2]", check).unwrap();
+    assert_eq!(folder.load(), Some(vec![2]));
+}
+
+#[test]
+fn a_cleared_file_is_saved_again() {
+    let folder = Folder::new("cleared");
+    fs::write(folder.file(), "[1]").unwrap();
+    block(&folder.file());
+    folder.load();
+    fs::remove_file(folder.file()).unwrap();
+    forget(&folder.file());
+    save(&folder.file(), b"[3]", check).unwrap();
+    assert_eq!(folder.load(), Some(vec![3]));
+}
+
+#[test]
+fn only_a_failing_disk_or_wrong_content_is_damage() {
+    // Input/output error, is a folder.
+    for code in [5, 21] {
+        assert!(!unreadable(&io::Error::from_raw_os_error(code)), "{code}");
+    }
+    assert!(!unreadable(&io::ErrorKind::InvalidData.into()));
+    // Not permitted, no memory, no rights, too many open files (all, own).
+    for code in [1, 12, 13, 23, 24] {
+        assert!(unreadable(&io::Error::from_raw_os_error(code)), "{code}");
+    }
+    assert!(!unreadable(&io::ErrorKind::NotFound.into()));
+}
