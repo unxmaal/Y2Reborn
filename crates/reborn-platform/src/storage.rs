@@ -414,8 +414,8 @@ pub fn sources(music: &Path) -> Vec<Source> {
             let observed_mount = mountinfo
                 .iter()
                 .find_map(|(id, path)| (path == Path::new(mount_path)).then_some(*id));
-            let mut uuid = mounted_uuid(&m.device, observed_mount)
-                .unwrap_or_else(|| format!("device:{}", m.device));
+            let probed = mounted_uuid(&m.device, observed_mount);
+            let mut uuid = volume(probed.clone(), None, None, &m.device);
             let mut sd_identity = None;
             if !internal && Path::new("/etc/y2linux/capabilities.json").exists() {
                 let claim = fs::read_to_string("/run/y2/media-mount.json")
@@ -423,11 +423,8 @@ pub fn sources(music: &Path) -> Vec<Source> {
                     .and_then(|s| serde_json::from_str::<MediaRecord>(&s).ok());
                 let boot =
                     fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default();
-                if uuid.starts_with("device:") {
-                    if let Some(identity) = claim.as_ref().and_then(media_claim_identity) {
-                        uuid = identity;
-                    }
-                }
+                sd_identity = claim.as_ref().and_then(media_claim_identity);
+                uuid = volume(probed, claim.as_ref(), sd_identity.clone(), &m.device);
                 let instance = claim.as_ref().and_then(|v| {
                     let device = v.device_id.as_deref()?;
                     if device.len() > 24 || !device.bytes().all(|b| b.is_ascii_digit() || b == b':')
@@ -445,7 +442,6 @@ pub fn sources(music: &Path) -> Vec<Source> {
                 ) {
                     continue;
                 }
-                sd_identity = claim.as_ref().and_then(media_claim_identity);
                 if sd_identity.is_none() {
                     continue;
                 }
@@ -499,6 +495,19 @@ fn block_instance(entry: &Path) -> Option<String> {
         return None;
     }
     Some(format!("block:{dev}:diskseq:{seq}"))
+}
+/// What names the filesystem of a mounted card. Only root may read the device itself; root wrote
+/// into its claim what it read there.
+fn volume(
+    probed: Option<String>,
+    claim: Option<&MediaRecord>,
+    identity: Option<String>,
+    device: &str,
+) -> String {
+    probed
+        .or_else(|| claim.and_then(|claim| claim.uuid.clone()))
+        .or(identity)
+        .unwrap_or_else(|| format!("device:{device}"))
 }
 fn sd_claim_matches(
     claim: Option<&MediaRecord>,
@@ -999,6 +1008,38 @@ mod tests {
         fs::write(root.join("device/cid"), "card-two").unwrap();
         assert!(media_claim_identity_at(&claim, &root).is_none());
         fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn a_card_keeps_its_library_when_only_root_may_read_its_device() {
+        let hash = "a".repeat(64);
+        let claim = |uuid: Option<&str>| -> MediaRecord {
+            serde_json::from_value(serde_json::json!({"schema":1,"state":"Ready","uuid":uuid,
+                "boot_id":"boot-one","mount_id":42,"source_instance":"block:179:8:diskseq:17",
+                "identity":{"id":hash,"cid":"card-one","filesystem":"exfat","uuid":uuid,
+                    "geometry":{"partition":"1","start":"2048","size":"1000000"}}}))
+            .unwrap()
+        };
+        let identity = Some(format!("cid:{hash}"));
+        let source = |probed: Option<&str>, claim: &MediaRecord| {
+            let probed = probed.map(str::to_owned);
+            let uuid = volume(probed, Some(claim), identity.clone(), "/dev/mmcblk1p1");
+            sd_claim_matches(
+                Some(claim),
+                &uuid,
+                Some(42),
+                "boot-one",
+                Some("block:179:8:diskseq:17"),
+            )
+            .then(|| sd_source_id(&uuid, identity.as_deref()))
+        };
+        let named = claim(Some("0CDF-1366"));
+        let as_root = source(Some("0CDF-1366"), &named);
+        assert_eq!(as_root, Some(format!("uuid:0CDF-1366:cid:{hash}")));
+        assert_eq!(source(None, &named), as_root);
+        // The device says something else than the claim: another card.
+        assert_eq!(source(Some("FFFF-0000"), &named), None);
+        // A card without a UUID.
+        assert_eq!(source(None, &claim(None)), Some(format!("uuid:cid:{hash}")));
     }
     #[test]
     fn duplicate_uuid_cards_have_distinct_library_sources() {
