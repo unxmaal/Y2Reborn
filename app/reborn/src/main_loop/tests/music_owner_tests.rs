@@ -9,8 +9,9 @@ fn set_mode(path: &Path, mode: u32) {
 
 /// A repair that began `ago` seconds before now.
 fn say(p: &Player, state: &str, ago: u64, changed: u64) {
-    let began = reborn_platform::scrobble::boottime_ms() / 1000 - ago;
-    let text = json!({"state": state, "boottime_s": began as f64, "changed": changed});
+    // Below zero on a computer that started less than `ago` seconds before.
+    let began = (reborn_platform::scrobble::boottime_ms() / 1000) as f64 - ago as f64;
+    let text = json!({"state": state, "boottime_s": began, "changed": changed});
     publish(p, &text.to_string());
 }
 
