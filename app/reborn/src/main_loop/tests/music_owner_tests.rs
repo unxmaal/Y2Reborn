@@ -40,11 +40,11 @@ fn player_with(name: &str, songs: &[u32]) -> Player {
     p
 }
 
-fn player(name: &str) -> Player {
+pub(super) fn player(name: &str) -> Player {
     player_with(name, &[2])
 }
 
-fn card(p: &Player) -> Source {
+pub(super) fn card(p: &Player) -> Source {
     let root = p.root.join("card");
     fs::create_dir_all(&root).unwrap();
     fs::copy(p.root.join("music/1.wav"), root.join("card.wav")).unwrap();
@@ -59,13 +59,13 @@ fn card(p: &Player) -> Source {
 }
 
 /// As the program starts.
-fn start(p: &mut Player) {
+pub(super) fn start(p: &mut Player) {
     let folder = p.root.join("live");
     p.main.owner = first_scan(folder, &p.rt.scanner, &p.rt.model.sources).unwrap();
 }
 
 /// Passes until nothing runs, and some more.
-fn settle(p: &mut Player) {
+pub(super) fn settle(p: &mut Player) {
     let limit = Instant::now() + Duration::from_secs(60);
     let mut calm = 0;
     while calm < 20 {
@@ -85,7 +85,7 @@ fn scans(p: &mut Player) -> u64 {
     p.rt.scanner.internal_scans()
 }
 
-fn library(p: &Player) -> Vec<String> {
+pub(super) fn library(p: &Player) -> Vec<String> {
     let tracks = &p.rt.model.library.tracks;
     let mut names: Vec<_> = tracks.iter().map(|t| t.filename.clone()).collect();
     names.sort();
