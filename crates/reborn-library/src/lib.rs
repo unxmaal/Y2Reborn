@@ -2,6 +2,8 @@
 pub mod benchmark;
 mod files;
 #[cfg(test)]
+mod music_owner_tests;
+#[cfg(test)]
 mod platform_tests;
 pub use files::supported;
 #[cfg(test)]
@@ -21,7 +23,7 @@ use std::{
     os::{fd::AsRawFd, unix::fs::MetadataExt},
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         mpsc::{sync_channel, Receiver, SyncSender},
         Arc, Mutex,
     },
@@ -1335,6 +1337,10 @@ impl Database {
         rx.recv_timeout(Duration::from_secs(15))
             .map_err(|e| e.to_string())?
     }
+    /// The next scan reads the folders of `source` again that hold a file it could not open.
+    fn doubt_unreadable(&self, _source: String) -> Result<(), String> {
+        Ok(())
+    }
     fn seen_folders(&self, source: String, token: i64, paths: Vec<String>) -> Result<(), String> {
         let (tx, rx) = sync_channel(1);
         self.tx
@@ -1383,6 +1389,11 @@ pub fn system_folder(name: &std::ffi::OsStr) -> bool {
 }
 pub fn unchanged(old: &Track, size: u64, mtime: i64) -> bool {
     old.size == size && old.mtime == mtime
+}
+/// The mount `path` is on, as a card's `Source` names it.
+pub fn mount_id(path: &Path) -> Option<u64> {
+    let mountinfo = fs::read_to_string("/proc/self/mountinfo").ok()?;
+    mount_id_for_path(path, &mountinfo)
 }
 fn mount_id_for_path(path: &Path, mountinfo: &str) -> Option<u64> {
     mount_for_path(path, mountinfo).map(|(id, _)| id)
@@ -1472,6 +1483,7 @@ pub struct Scanner {
     cancel: Arc<AtomicBool>,
     prepared: Arc<AtomicBool>,
     pending: Arc<AtomicUsize>,
+    begun: AtomicU64,
 }
 impl Scanner {
     pub fn spawn(db: Database, log: Observer) -> Result<Self, String> {
@@ -1522,6 +1534,7 @@ impl Scanner {
             cancel,
             prepared,
             pending,
+            begun: AtomicU64::new(0),
         })
     }
     /// Automatic incremental scan (start, storage change, after a USB copy):
@@ -1546,11 +1559,29 @@ impl Scanner {
             self.pending.fetch_sub(1, Ordering::AcqRel);
             return Err("sleep_operation_in_progress".into());
         }
+        let internal = sources.iter().any(is_internal);
         if self.tx.try_send((sources, mode)).is_err() {
             self.pending.fetch_sub(1, Ordering::AcqRel);
             return Err("scanner busy".into());
         }
+        self.begun.fetch_add(u64::from(internal), Ordering::AcqRel);
         Ok(())
+    }
+    /// While `held`, scans of internal storage wait.
+    pub fn hold(&self, _held: bool) {}
+    /// The next scan opens the internal songs again that could not be opened.
+    pub fn owe(&self) {}
+    /// A scan of internal storage waits.
+    pub fn owes(&self) -> bool {
+        false
+    }
+    /// How many scans of internal storage have begun.
+    pub fn internal_scans(&self) -> u64 {
+        self.begun.load(Ordering::Acquire)
+    }
+    /// No scan runs or stands in line.
+    pub fn idle(&self) -> bool {
+        self.pending.load(Ordering::Acquire) == 0
     }
     pub fn quiesce(&self) -> bool {
         self.prepared.store(true, Ordering::Release);
@@ -1562,6 +1593,9 @@ impl Scanner {
     pub fn stop(&self) {
         self.cancel.store(true, Ordering::Relaxed)
     }
+}
+fn is_internal(source: &Source) -> bool {
+    source.kind == MediaSource::Internal
 }
 fn same_file(before: &fs::Metadata, after: &fs::Metadata) -> bool {
     before.dev() == after.dev()

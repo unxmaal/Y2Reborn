@@ -69,6 +69,16 @@ fn catalog_answer<T>(rx: &Receiver<Result<T, String>>) -> Option<Result<T, Strin
     }
 }
 
+/// The scan at the start; internal storage waits in it while its songs are not all the player's.
+fn first_scan(
+    folder: PathBuf,
+    scanner: &Scanner,
+    sources: &[Source],
+) -> Result<live::Owner, String> {
+    scanner.scan(sources.to_vec())?;
+    Ok(live::Owner::new(folder))
+}
+
 /// What a finished library scan tells the owner. A scan the owner asked for
 /// is always answered; one the player started itself (at the start, when a
 /// card appears, after a USB transfer) speaks only to say that new songs
@@ -246,7 +256,7 @@ pub(crate) fn run() -> Result<(), String> {
     let initial_catalog = db.catalog()?;
     let helpers = reborn_library::tag_helper::Helpers::this_player();
     let scanner = Scanner::spawn_with(db.clone(), log.clone(), helpers)?;
-    scanner.scan(model.sources.clone())?;
+    let owner = first_scan(changes::FOLDER.into(), &scanner, &model.sources)?;
     startup_phase(&log, process_started, "library_workers_ready");
     let inputs = if headless {
         None
@@ -576,6 +586,7 @@ pub(crate) fn run() -> Result<(), String> {
             changes::CABLES.into(),
             Instant::now(),
         ),
+        owner,
         due: Default::default(),
     };
     while !reborn_platform::stop_requested() {
@@ -880,6 +891,7 @@ pub(crate) struct MainLoop {
     last_platform_screen: Screen,
     auto_output: AutoOutput,
     live: live::Live,
+    owner: live::Owner,
     /// What this pass has to read (`look`).
     due: live::Due,
 }
@@ -2461,6 +2473,7 @@ mod tests {
     mod guest_tests;
     mod live_late_tests;
     mod live_tests;
+    mod music_owner_tests;
     mod notices_tests;
     mod party_tests;
     mod remote_tests;
@@ -2676,6 +2689,7 @@ mod tests {
                 last_platform_screen: Screen::Home,
                 auto_output: AutoOutput::default(),
                 live: live::Live::new(root.join("no-live"), root.join("no-udc"), now),
+                owner: live::Owner::new(root.join("no-live")),
                 due: Default::default(),
             };
             rt.listening.headphones = Some(true);

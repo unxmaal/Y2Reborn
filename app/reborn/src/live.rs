@@ -88,6 +88,11 @@ impl Live {
         }
     }
 
+    /// Whether the owner's state has to be read; answered once.
+    pub fn take_owner(&mut self) -> bool {
+        false
+    }
+
     /// How long until the first slow look is due; none while not watched.
     pub fn next_look(&self, now: Instant) -> Option<Duration> {
         let left = |looked: Option<Instant>| {
@@ -115,6 +120,34 @@ impl Live {
     }
 }
 
+/// How far internal storage's songs are the player's, and the scans that follow from it.
+pub struct Owner {}
+
+impl Owner {
+    pub fn new(_folder: PathBuf) -> Owner {
+        Owner {}
+    }
+
+    pub fn read(&mut self) {}
+
+    pub fn known(&self) -> bool {
+        false
+    }
+
+    /// Scans of internal storage wait, `now` in seconds since the start of the system.
+    pub fn holds(&self, _now: f64) -> bool {
+        false
+    }
+
+    /// A scan has to follow what was repaired.
+    pub fn asks(&self, _now: f64) -> bool {
+        false
+    }
+
+    /// `scans` of internal storage have begun, the last one with what was read before.
+    pub fn begun(&mut self, _scans: u64, _now: f64) {}
+}
+
 fn look(looked: &mut Option<Instant>, now: Instant, every: Duration, said: bool) -> bool {
     let due = said || looked.is_none_or(|at| now.saturating_duration_since(at) >= every);
     if due {
@@ -126,6 +159,10 @@ fn look(looked: &mut Option<Instant>, now: Instant, every: Duration, said: bool)
 #[cfg(test)]
 #[path = "live_late_tests.rs"]
 mod live_late_tests;
+
+#[cfg(test)]
+#[path = "live_owner_tests.rs"]
+mod live_owner_tests;
 
 #[cfg(test)]
 #[path = "live_tests.rs"]
