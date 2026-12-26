@@ -382,10 +382,17 @@ pub fn available() -> bool {
     font(FallbackFont::Cjk).is_some()
 }
 
-/// Whether `which` is installed and readable (tests skip without it).
+/// Whether `which` is installed and readable: without it a test says so and does nothing, or fails
+/// where all must run (`REBORN_ALL_TESTS`, set in CI).
 #[cfg(test)]
 pub fn has_font(which: FallbackFont) -> bool {
-    font(which).is_some()
+    let there = font(which).is_some();
+    let all = std::env::var_os("REBORN_ALL_TESTS").is_some();
+    assert!(there || !all, "{which:?}: no such font");
+    if !there {
+        eprintln!("{which:?}: no such font, did not run");
+    }
+    there
 }
 
 fn order(emoji: bool) -> &'static [FallbackFont; 4] {
@@ -943,10 +950,10 @@ mod tests {
     /// (e.g. Y2Linux `.cache/buildroot-dl/y2-font-noto-cjk/`).
     #[test]
     fn real_font_glyphs_rasterise_into_the_shared_page() {
-        let Some(g) = lookup('音', 15) else {
-            eprintln!("CJK font not available; skipped");
+        if !has_font(FallbackFont::Cjk) {
             return;
-        };
+        }
+        let g = lookup('音', 15).expect("in the font");
         assert!((g.advance - 15.).abs() < 0.01, "{}", g.advance);
         let placed = place(g).expect("placed");
         let [x, y, w, h] = placed.src.map(usize::from);

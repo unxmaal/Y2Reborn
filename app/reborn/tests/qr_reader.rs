@@ -8,7 +8,11 @@ fn a_real_reader_decodes_every_version() {
         .arg("--version")
         .output()
     else {
-        eprintln!("zbarimg not installed; skipped");
+        assert!(
+            std::env::var_os("REBORN_ALL_TESTS").is_none(),
+            "zbarimg not installed"
+        );
+        eprintln!("zbarimg not installed, did not run");
         return;
     };
     if !zbar.status.success() {
