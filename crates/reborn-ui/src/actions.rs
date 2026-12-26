@@ -56,6 +56,23 @@ impl Ui {
         effect
     }
 
+    /// A headphone's button: what `action` does for it, whatever page is open. The caller
+    /// refuses it during an update or a shutdown.
+    pub fn remote_pressed(&mut self, m: &mut AppModel, action: Action) -> Effect {
+        self.scrub = None;
+        if m.screen == Screen::NowPlaying && m.current().is_some_and(Track::is_video) {
+            self.show_video_controls();
+        }
+        // Only follows the song again: it answers none of these three.
+        self.lyrics_action(m, action);
+        match action {
+            Action::PlayPause => Effect::TogglePlayback,
+            Action::NextTrack => Effect::NextTrack,
+            Action::PreviousTrack => Effect::PreviousTrack,
+            _ => Effect::None,
+        }
+    }
+
     pub(crate) fn action_inner(
         &mut self,
         m: &mut AppModel,

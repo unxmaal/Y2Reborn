@@ -1265,8 +1265,7 @@ impl MainLoop {
         if let Some(player) = &self.player {
             for request in player.actions.try_iter().take(8) {
                 if let Some(action) = request.semantic(&rt.model) {
-                    let effect = rt.ui.model_action(&mut rt.model, action);
-                    if let Err(error) = rt.effect(effect) {
+                    if let Err(error) = rt.remote(action) {
                         rt.fail("avrcp", error);
                     }
                 }
@@ -2464,6 +2463,7 @@ mod tests {
     mod live_tests;
     mod notices_tests;
     mod party_tests;
+    mod remote_tests;
     mod rollback_tests;
     mod sleep_page_tests;
     mod station_tests;
