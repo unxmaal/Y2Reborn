@@ -8,7 +8,9 @@ impl Runtime {
         self.save_book();
         self.write_shelf();
         self.dirty.mark_persistence();
-        if self.playback.has_pending_start() || self.pending_reconfiguration.is_some() {
+        if self.listening.playback.has_pending_start()
+            || self.listening.pending_reconfiguration.is_some()
+        {
             return;
         }
         if let Err(e) = self.model.checkpoint(&self.root.join("state/session.json")) {
@@ -34,7 +36,9 @@ impl Runtime {
     pub(crate) fn checkpoint_position(&mut self) {
         self.save_book();
         self.write_shelf();
-        if self.playback.has_pending_start() || self.pending_reconfiguration.is_some() {
+        if self.listening.playback.has_pending_start()
+            || self.listening.pending_reconfiguration.is_some()
+        {
             return;
         }
         let session = self.root.join("state/session.json");
@@ -44,9 +48,9 @@ impl Runtime {
         }
     }
     pub(crate) fn load(&mut self) -> Result<(), String> {
-        if let Some(refusal) = self.sound.refusal() {
+        if let Some(refusal) = self.listening.sound.refusal() {
             // The model goes back to what it was.
-            self.reconfiguration_attempted = true;
+            self.listening.reconfiguration_attempted = true;
             return Err(refusal);
         }
         if self.wait_for_lost_peer() {
@@ -54,15 +58,18 @@ impl Runtime {
         }
         // The output may just have become headphones with their own volume.
         self.sync_bt_volume();
-        self.playback.set_balance(self.model.settings.balance);
+        self.listening
+            .playback
+            .set_balance(self.model.settings.balance);
         // Restore coordinator-owned cores before decoder/device startup.
-        self.playback_hints
+        self.listening
+            .playback_hints
             .publish(reborn_platform::workload::playback_class(
                 true,
                 self.model.settings.playback_heavy(),
                 false,
             ));
-        self.reconfiguration_attempted = true;
+        self.listening.reconfiguration_attempted = true;
         let track = self.model.current().cloned().ok_or("queue is empty")?;
         let radio = track.is_radio();
         if !radio && !track.path.is_file() {
@@ -91,7 +98,7 @@ impl Runtime {
             AudioOutput::Wired => None,
         };
         let generation = self.model.generation.wrapping_add(1);
-        self.transition_generation = Some(generation);
+        self.listening.transition_generation = Some(generation);
         let entry_id = self
             .model
             .current_entry_id()
@@ -102,7 +109,7 @@ impl Runtime {
         let (queue, queue_entry_ids) = self.model.upcoming(UPCOMING);
         let eq = self.model.settings.active_eq();
         let loaded = (self.model.settings.replay_gain, eq.clone());
-        let fade_in = dsp_rise_fades(self.loaded_dsp.as_ref(), &loaded);
+        let fade_in = dsp_rise_fades(self.listening.loaded_dsp.as_ref(), &loaded);
         let dsp = reborn_media::DspConfig {
             volume: self.sink_volume(),
             replay_gain: self.model.settings.replay_gain,
@@ -133,8 +140,8 @@ impl Runtime {
         let log = self.log.clone();
         let correlation = self.log.correlation();
         let plan_output = output.clone();
-        self.sink_release_started = true;
-        let playback = &mut self.playback;
+        self.listening.sink_release_started = true;
+        let playback = &mut self.listening.playback;
         run_sink_reconfiguration(
             playback,
             generation,
@@ -189,11 +196,11 @@ impl Runtime {
                 })
             },
         )?;
-        self.loaded_dsp = Some(loaded);
+        self.listening.loaded_dsp = Some(loaded);
         self.model.generation = generation;
         self.model.playback = PlaybackState::Buffering;
         self.model.reopening = false;
-        self.active_transport_generation =
+        self.listening.active_transport_generation =
             bluetooth_pcm.as_ref().map(|pcm| pcm.transport_generation);
         // The same song opened again (a seek, a resume) keeps its cover on screen; another song
         // shows the last one's until its own comes.
@@ -221,9 +228,9 @@ impl Runtime {
             self.model.playback,
             PlaybackState::Playing | PlaybackState::Buffering
         ) {
-            self.playback.hold(true);
+            self.listening.playback.hold(true);
             self.seek_until = Some(Instant::now() + SEEK_SETTLE);
-        } else if self.playback.is_held() {
+        } else if self.listening.playback.is_held() {
             // A held pause would continue from the old place.
             self.release_hold();
         }
@@ -232,10 +239,9 @@ impl Runtime {
     /// The collected seek: restart at the target once the steps stopped and
     /// no restart is in progress.
     pub(crate) fn apply_seek(&mut self) {
-        if self
-            .seek_until
-            .is_none_or(|until| Instant::now() < until || self.pending_reconfiguration.is_some())
-        {
+        if self.seek_until.is_none_or(|until| {
+            Instant::now() < until || self.listening.pending_reconfiguration.is_some()
+        }) {
             return;
         }
         self.seek_until = None;
@@ -281,7 +287,7 @@ impl Runtime {
     /// (Beta 6: Power while paused said "finishing another task").
     pub(crate) fn release_hold_with(&mut self, wait: bool) {
         self.held_since = None;
-        if !self.playback.is_held() {
+        if !self.listening.playback.is_held() {
             return;
         }
         self.log.emit(
@@ -294,7 +300,7 @@ impl Runtime {
         );
         self.model.invalidate();
         if wait {
-            if let Err(error) = self.playback.stop_and_wait(self.model.generation) {
+            if let Err(error) = self.listening.playback.stop_and_wait(self.model.generation) {
                 self.log.emit(
                     Level::Warn,
                     "playback",
@@ -305,29 +311,30 @@ impl Runtime {
                 );
             }
         } else {
-            self.playback.stop(self.model.generation);
+            self.listening.playback.stop(self.model.generation);
         }
-        self.active_transport_generation = None;
+        self.listening.active_transport_generation = None;
     }
     /// Continue a pause held in place: no decoder, file or device restart.
     pub(crate) fn resume_in_place(&mut self) -> bool {
         // A held stream on the other route (headphones went in or out while
         // paused; the kernel turned a held speaker off) opens anew instead.
         if self.model.playback != PlaybackState::Paused
-            || !self.playback.is_held()
-            || self.pending_reconfiguration.is_some()
+            || !self.listening.playback.is_held()
+            || self.listening.pending_reconfiguration.is_some()
             || self.model.speaker_active != self.speaker_route()
             || self.awaits_lost_peer()
         {
             return false;
         }
-        self.playback_hints
+        self.listening
+            .playback_hints
             .publish(reborn_platform::workload::playback_class(
                 true,
                 self.model.settings.playback_heavy(),
                 false,
             ));
-        self.playback.hold(false);
+        self.listening.playback.hold(false);
         self.held_since = None;
         self.model.playback = PlaybackState::Playing;
         self.log.emit(
@@ -344,7 +351,7 @@ impl Runtime {
     }
     pub(crate) fn pause(&mut self) {
         self.paused_at = Some(Instant::now());
-        self.playback_hints.clear();
+        self.listening.playback_hints.clear();
         // A file paused while it plays holds in place: resume is instant. A
         // station (live), a start in progress or a pending seek release.
         // Bluetooth holds too, as a phone does: the stream stays started and
@@ -352,11 +359,11 @@ impl Runtime {
         // prepared again inside BlueALSA, which left AirPods silent, F43), and
         // `hold_limit` later releases the sink, the headphones' Suspend.
         if self.model.playback == PlaybackState::Playing
-            && self.pending_reconfiguration.is_none()
+            && self.listening.pending_reconfiguration.is_none()
             && self.seek_until.is_none()
             && self.model.current().is_some_and(|t| !t.is_radio())
         {
-            self.playback.hold(true);
+            self.listening.playback.hold(true);
             self.held_since = Some(Instant::now());
             self.model.playback = PlaybackState::Paused;
             self.log.emit(
@@ -383,8 +390,8 @@ impl Runtime {
             json!({"position_ms":self.model.position_ms}),
         );
         self.model.invalidate();
-        self.playback.stop(self.model.generation);
-        self.active_transport_generation = None;
+        self.listening.playback.stop(self.model.generation);
+        self.listening.active_transport_generation = None;
         self.model.playback = PlaybackState::Paused;
         self.dirty.mark_both();
         self.checkpoint();
@@ -392,8 +399,8 @@ impl Runtime {
     pub(crate) fn fail_active_transport(&mut self, error: &str) {
         self.abandon_pending_reconfiguration();
         self.model.invalidate();
-        self.playback.stop(self.model.generation);
-        self.active_transport_generation = None;
+        self.listening.playback.stop(self.model.generation);
+        self.listening.active_transport_generation = None;
         self.model.playback = PlaybackState::Error;
         self.model.last_error = Some(error.to_owned());
         self.blank_art();
@@ -440,8 +447,8 @@ impl Runtime {
         }
         self.release_hold();
         self.model.invalidate();
-        self.playback.stop(self.model.generation);
-        self.active_transport_generation = None;
+        self.listening.playback.stop(self.model.generation);
+        self.listening.active_transport_generation = None;
         self.model.playback = PlaybackState::Paused;
         self.dirty.mark_both();
         self.checkpoint();
@@ -523,7 +530,7 @@ impl Runtime {
         };
         let follows = self.model.queue_position + 1 < self.model.queue.len();
         self.model.current_entry_id() == Some(id)
-            && self.playback.unopened().contains(&id)
+            && self.listening.playback.unopened().contains(&id)
             && passed + 1 < self.model.queue.len()
             && match self.model.settings.repeat {
                 reborn_core::RepeatMode::Track => false,
@@ -535,7 +542,7 @@ impl Runtime {
         // The output may still be opening for it.
         if self.went_on_to.is_none()
             || self.model.playback != PlaybackState::Error
-            || self.pending_reconfiguration.is_some()
+            || self.listening.pending_reconfiguration.is_some()
             || !self.passes_over()
         {
             return Ok(());
@@ -552,8 +559,12 @@ impl Runtime {
     /// them instead; the output follows them when they are back.
     pub(crate) fn awaits_lost_peer(&self) -> bool {
         !self.bluetooth_off_by_user
-            && self.lost_peer.as_ref().is_some_and(|lost| {
-                lost.applies(&self.model.output, self.headphones, Instant::now())
+            && self.listening.lost_peer.as_ref().is_some_and(|lost| {
+                lost.applies(
+                    &self.model.output,
+                    self.listening.headphones,
+                    Instant::now(),
+                )
             })
     }
     /// A start on the jack (or the speaker) while Bluetooth headphones are connected: music on the
@@ -575,8 +586,8 @@ impl Runtime {
                     "address":device.address,
                     "settling":device.settling,
                     "not_ready":self.bt_state.playback_rate(&device.address).err(),
-                    "lost_peer":self.lost_peer.is_some(),
-                    "pending_reconfiguration":self.pending_reconfiguration.is_some(),
+                    "lost_peer":self.listening.lost_peer.is_some(),
+                    "pending_reconfiguration":self.listening.pending_reconfiguration.is_some(),
                 }),
             );
         }
@@ -585,7 +596,7 @@ impl Runtime {
         if !self.awaits_lost_peer() {
             return false;
         }
-        let Some(lost) = self.lost_peer.as_mut() else {
+        let Some(lost) = self.listening.lost_peer.as_mut() else {
             return false;
         };
         lost.play.get_or_insert_with(Instant::now);
@@ -618,15 +629,15 @@ impl Runtime {
     /// speaker) plays again like before.
     pub(crate) fn lost_peer_tick(&mut self) {
         let now = Instant::now();
-        let Some(lost) = self.lost_peer.as_mut() else {
+        let Some(lost) = self.listening.lost_peer.as_mut() else {
             return;
         };
         if self.bt_state.available || self.bt_state.service == "failed" {
             lost.radio.get_or_insert(now);
         }
         if lost.gave_up(now) {
-            self.lost_peer = None;
-            self.sound.quiet(Quiet::HeadphonesLost);
+            self.listening.lost_peer = None;
+            self.listening.sound.quiet(Quiet::HeadphonesLost);
             self.tell("Bluetooth headphones didn't come back. Press Play to use the player.");
             self.log.emit(
                 Level::Info,
@@ -638,40 +649,40 @@ impl Runtime {
             );
             self.dirty.mark_render();
         } else if lost.expired(now) {
-            self.lost_peer = None;
+            self.listening.lost_peer = None;
         }
     }
     /// A wheel click while no music plays (#67, #77): in the paused stream when it is on the
     /// output the jack calls for, else in a headphone or speaker sink the sink thread keeps (or
     /// opens) for clicks. Bluetooth never clicks; neither does an empty jack with the speaker off.
     pub(crate) fn wheel_click(&mut self) {
-        if self.sound.taken() {
+        if self.listening.sound.taken() {
             return;
         }
         let speaker = self.speaker_route();
         if !matches!(self.model.output, AudioOutput::Wired)
-            || !(speaker || self.headphones == Some(true))
+            || !(speaker || self.listening.headphones == Some(true))
         {
             return;
         }
-        if self.playback.is_held() && self.model.speaker_active != speaker {
+        if self.listening.playback.is_held() && self.model.speaker_active != speaker {
             // Paused on the other output: Play opens anew anyway.
             self.release_hold();
         }
-        self.playback.set_volume(self.sink_volume());
-        if self.playback.is_held() {
-            self.playback.click(None);
+        self.listening.playback.set_volume(self.sink_volume());
+        if self.listening.playback.is_held() {
+            self.listening.playback.click(None);
         } else if let Some(spec) = self.click_spec(speaker) {
-            self.playback.click(Some(spec));
+            self.listening.playback.click(Some(spec));
         }
     }
     /// The wired sink a click opens: planned once (a probe of the headphone output, as a start
     /// makes), on the speaker or not.
     fn click_spec(&mut self, speaker: bool) -> Option<reborn_audio::SinkSpec> {
-        if self.click_spec.is_none() {
+        if self.listening.click_spec.is_none() {
             let id = self.log.correlation();
             match reborn_audio::AlsaSink::plan(&AudioOutput::Wired, self.log.clone(), id) {
-                Ok((spec, _)) => self.click_spec = Some(spec),
+                Ok((spec, _)) => self.listening.click_spec = Some(spec),
                 Err(e) => {
                     self.log.emit(
                         Level::Warn,
@@ -685,7 +696,8 @@ impl Runtime {
                 }
             }
         }
-        self.click_spec
+        self.listening
+            .click_spec
             .clone()
             .map(|spec| reborn_audio::SinkSpec { speaker, ..spec })
     }
@@ -695,7 +707,7 @@ impl Runtime {
     pub(crate) fn speaker_route(&self) -> bool {
         matches!(self.model.output, AudioOutput::Wired)
             && self.model.settings.speaker
-            && self.headphones == Some(false)
+            && self.listening.headphones == Some(false)
     }
     /// The output the equalizer belongs to now (#222): the speaker counts as its own.
     pub(crate) fn eq_output(&self) -> reborn_core::EqOutput {
@@ -725,7 +737,7 @@ impl Runtime {
     /// The jack changed (#28). As stock: headphones in move a playing
     /// speaker to them; headphones out pause what played in them.
     pub(crate) fn jack_changed(&mut self, plugged: bool) -> Result<(), String> {
-        let before = self.headphones.replace(plugged);
+        let before = self.listening.headphones.replace(plugged);
         if before == Some(plugged) {
             return Ok(());
         }
@@ -777,16 +789,17 @@ impl Runtime {
         }
         // The headphones a Play waited for are back: it plays there now.
         let waited = self
+            .listening
             .lost_peer
             .take()
             .is_some_and(|lost| lost.play.is_some() && lost.is(&out))
-            && !self.sound.taken();
+            && !self.listening.sound.taken();
         let active = matches!(
             self.model.playback,
             PlaybackState::Playing | PlaybackState::Buffering
         );
         if !active {
-            self.active_transport_generation = None;
+            self.listening.active_transport_generation = None;
         }
         let to_jack =
             matches!(out, AudioOutput::Wired) && !matches!(self.model.output, AudioOutput::Wired);
@@ -802,7 +815,7 @@ impl Runtime {
             // Paused: the next Play opens with the new output's equalizer, as `reload_dsp` does.
             self.release_hold();
         }
-        self.sound.switched();
+        self.listening.sound.switched();
         self.log.emit(
             Level::Info,
             "audio",

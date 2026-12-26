@@ -84,7 +84,7 @@ impl Runtime {
         }
         let state = &self.bt_state;
         let in_use = matches!(self.model.output, AudioOutput::Bluetooth(_))
-            || self.lost_peer.is_some()
+            || self.listening.lost_peer.is_some()
             || state.devices.iter().any(|d| d.connected);
         let busy = self.model.platform.busy.is_some()
             || state.pending.is_some()
@@ -191,7 +191,7 @@ impl Runtime {
             Instant::now(),
         );
         // A guest's silence counts as a pause does.
-        let guest = self.sound.last_sounded().filter(|_| connected);
+        let guest = self.listening.sound.last_sounded().filter(|_| connected);
         self.headset_paused = self.headset_paused.max(guest);
         let now = Instant::now();
         let need = self.awake_need(now);
@@ -240,7 +240,7 @@ impl Runtime {
             self.model.platform.battery.cable,
         );
         let music = self.music_active();
-        let guest = self.sound.sounding(now);
+        let guest = self.listening.sound.sounding(now);
         [
             (!self.model.screen_off).then(|| Need::open(AwakeReason::ScreenOn)),
             music.then(|| Need {
@@ -305,14 +305,14 @@ impl Runtime {
     /// Sound is heard: the music's or a party's.
     pub(crate) fn audible(&self) -> bool {
         let now = Instant::now();
-        self.music_active() || self.sound.sounding(now) || self.parties.audible(now)
+        self.music_active() || self.listening.sound.sounding(now) || self.parties.audible(now)
     }
 
     /// A start, an output change, a scan or a search is in flight.
     fn working(&self) -> bool {
-        self.playback.has_pending_start()
-            || self.sound.next().is_some()
-            || self.pending_reconfiguration.is_some()
+        self.listening.playback.has_pending_start()
+            || self.listening.sound.next().is_some()
+            || self.listening.pending_reconfiguration.is_some()
             || self.model.library.scanning
             || self.query.is_some()
     }
@@ -329,7 +329,7 @@ impl Runtime {
     /// Sound is heard or about to be: the music's or a party's.
     pub(crate) fn playback_wanted(&self) -> bool {
         self.music_active()
-            || self.sound.sounding(Instant::now())
+            || self.listening.sound.sounding(Instant::now())
             || self.party_needs(AwakeReason::Playing)
     }
 
@@ -418,8 +418,8 @@ impl Runtime {
             && !self.working()
             && self.model.platform.busy.is_none()
             && self.queued_platform.is_none()
-            && self.lost_peer.is_none()
-            && self.jack_pending.is_none()
+            && self.listening.lost_peer.is_none()
+            && self.listening.jack_pending.is_none()
             && self.seek_until.is_none()
             && self.boot_fade == 0
     }
@@ -482,7 +482,7 @@ impl Runtime {
             self.log.uptime(),
             &self.log.health(),
         );
-        json!({"healthy":healthy,"health_reasons":reasons,"version":reborn_core::BUILD_LABEL,"build_id":option_env!("REBORN_BUILD_ID").unwrap_or("development"),"session":self.log.session(),"uptime_seconds":self.log.uptime(),"current_screen":self.model.screen,"screen_off":self.model.screen_off,"playback":{"state":self.model.playback,"track_id":self.model.current().map(|t|t.id),"position_ms":self.model.position_ms,"duration_ms":self.model.current().map(|t|t.duration_ms),"queue_length":self.model.queue.len(),"queue_position":self.model.queue_position,"generation":self.model.generation},"output":self.model.output,"audio":self.playback.audio_state(),"library":{"tracks_loaded":self.model.library.tracks.len(),"schema":reborn_library::SCHEMA_VERSION,"scanning":self.model.library.scanning,"last_scan":self.model.library.last_scan,"error":self.model.library.error},"wifi":self.wifi_state,"bluetooth":self.bt_state,"storage":self.model.sources,"power":self.power,"graphics":{"available":self.graphics.is_some(),"renderer":self.graphics.as_ref().map(|g|&g.info),"headless":self.headless},"decoder":{"ffmpeg":reborn_media::version(),"runtime":reborn_media::runtime_components_if_loaded()},"buffers":{"frames":self.log.metric("audio_buffer_frames"),"milliseconds":self.log.metric("audio_buffer_ms")}})
+        json!({"healthy":healthy,"health_reasons":reasons,"version":reborn_core::BUILD_LABEL,"build_id":option_env!("REBORN_BUILD_ID").unwrap_or("development"),"session":self.log.session(),"uptime_seconds":self.log.uptime(),"current_screen":self.model.screen,"screen_off":self.model.screen_off,"playback":{"state":self.model.playback,"track_id":self.model.current().map(|t|t.id),"position_ms":self.model.position_ms,"duration_ms":self.model.current().map(|t|t.duration_ms),"queue_length":self.model.queue.len(),"queue_position":self.model.queue_position,"generation":self.model.generation},"output":self.model.output,"audio":self.listening.playback.audio_state(),"library":{"tracks_loaded":self.model.library.tracks.len(),"schema":reborn_library::SCHEMA_VERSION,"scanning":self.model.library.scanning,"last_scan":self.model.library.last_scan,"error":self.model.library.error},"wifi":self.wifi_state,"bluetooth":self.bt_state,"storage":self.model.sources,"power":self.power,"graphics":{"available":self.graphics.is_some(),"renderer":self.graphics.as_ref().map(|g|&g.info),"headless":self.headless},"decoder":{"ffmpeg":reborn_media::version(),"runtime":reborn_media::runtime_components_if_loaded()},"buffers":{"frames":self.log.metric("audio_buffer_frames"),"milliseconds":self.log.metric("audio_buffer_ms")}})
     }
     pub(crate) fn snapshot(&self) -> Value {
         self.snapshot_with(self.status())
@@ -524,7 +524,7 @@ impl Runtime {
                 // is still starting".
                 self.abandon_pending_reconfiguration();
                 self.model.invalidate();
-                self.playback.stop(self.model.generation);
+                self.listening.playback.stop(self.model.generation);
                 self.model.playback = PlaybackState::Stopped;
                 self.model.position_ms = 0;
                 self.dirty.mark_both();
@@ -559,7 +559,7 @@ impl Runtime {
                 };
                 self.model.settings.volume = v.min(limit.max(self.model.settings.volume)).min(100);
                 self.dirty.mark_both();
-                self.playback.set_volume(self.sink_volume());
+                self.listening.playback.set_volume(self.sink_volume());
                 self.send_bt_volume();
                 Ok(())
             }

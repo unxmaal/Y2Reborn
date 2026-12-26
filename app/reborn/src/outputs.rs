@@ -205,7 +205,10 @@ impl AutoOutput {
     /// The log of the automatic output: a switch that did not hold, and why a connected peer is
     /// not the output (each once, when it changes).
     pub(crate) fn log_output(&mut self, log: &Observer, rt: &Runtime) {
-        for (address, held) in self.settle(&rt.model.output, rt.pending_reconfiguration.is_some()) {
+        for (address, held) in self.settle(
+            &rt.model.output,
+            rt.listening.pending_reconfiguration.is_some(),
+        ) {
             if !held {
                 // The start was rolled back after the switch was accepted: tried again.
                 log.emit(
@@ -229,8 +232,8 @@ impl AutoOutput {
                     "address":address,
                     "reason":reason,
                     "output":rt.model.output,
-                    "pending_reconfiguration":rt.pending_reconfiguration.is_some(),
-                    "lost_peer":rt.lost_peer.is_some(),
+                    "pending_reconfiguration":rt.listening.pending_reconfiguration.is_some(),
+                    "lost_peer":rt.listening.lost_peer.is_some(),
                 }),
             );
         }

@@ -15,7 +15,8 @@ impl MainLoop {
             rt.model.library.tracks = tracks;
             if rt.model.screen == Screen::DiagnosticSection && rt.model.navigation.filter == "audio"
             {
-                rt.model.platform.audio_facts = audio_facts(&rt.playback.audio_state(), &rt.model);
+                rt.model.platform.audio_facts =
+                    audio_facts(&rt.listening.playback.audio_state(), &rt.model);
             }
             rt.fill_sleep_page(reborn_platform::power_history::read);
             if let Some(g) = &rt.graphics {
@@ -23,7 +24,7 @@ impl MainLoop {
             }
             // The playing wave moves with what is heard (Beta 8.38).
             let heard = (rt.model.playback == PlaybackState::Playing)
-                .then(|| rt.playback.heard())
+                .then(|| rt.listening.playback.heard())
                 .flatten();
             rt.ui.set_heard(heard);
             let mut draw = rt.ui.draw(&rt.model, &rt.model.library.tracks, rt.art);

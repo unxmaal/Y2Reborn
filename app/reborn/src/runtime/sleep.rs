@@ -7,7 +7,7 @@ impl Runtime {
     /// The selected Bluetooth peer is gone: back to the jack, paused.
     pub(crate) fn bluetooth_peer_lost(&mut self, recovery: &str) {
         self.abandon_pending_reconfiguration();
-        self.lost_peer = LostPeer::after_loss(
+        self.listening.lost_peer = LostPeer::after_loss(
             &self.model.output,
             self.bluetooth_off_by_user,
             Instant::now(),
@@ -16,7 +16,7 @@ impl Runtime {
             self.model.apply(Event::BluetoothDisconnected(address));
         }
         self.pause();
-        self.sound.quiet(Quiet::HeadphonesLost);
+        self.listening.sound.quiet(Quiet::HeadphonesLost);
         self.follow_output_eq();
         self.tell("Bluetooth disconnected. Playback paused.");
         self.log.emit(
@@ -76,7 +76,9 @@ impl Runtime {
             self.checkpoint();
             self.held_since = None;
             self.seek_until = None;
-            self.playback.stop_and_wait(self.model.generation)?;
+            self.listening
+                .playback
+                .stop_and_wait(self.model.generation)?;
             self.release_guest()?;
             self.settle_for_sleep(deadline)?;
             self.effect_inner(Effect::ScreenSleep)?;
@@ -163,7 +165,7 @@ impl Runtime {
         } else if !self.headless {
             return Err("display_restoration_failed".into());
         }
-        self.playback_hints.clear();
+        self.listening.playback_hints.clear();
         self.last_activity = Instant::now();
         self.dirty.mark_render();
         Ok(json!({"sleep_ready":true,"screen_off":self.model.screen_off}))

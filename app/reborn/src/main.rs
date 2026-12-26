@@ -39,6 +39,7 @@ use reborn_observability::{HealthState, Level, Observer};
 use reborn_platform::client;
 use reborn_platform::{avrcp, bluetooth, input, kernel_events, power, storage, wifi};
 use reborn_ui::{BluetoothDeviceView, BluetoothView, NetworkView, Ui, WifiStatus, WifiView};
+use runtime::Listening;
 use serde_json::{json, Value};
 use std::{
     collections::HashSet,
@@ -293,20 +294,9 @@ struct Runtime {
     sleep_fading: bool,
     /// The sleep timer's minutes left as last drawn (they change on screen).
     sleep_minutes_shown: Option<u64>,
-    /// Headphones in the jack, as the kernel last reported (#28 speaker);
-    /// None until it has read the detector.
-    headphones: Option<bool>,
-    /// The wired output's plan for wheel clicks (#77), made at the first click.
-    click_spec: Option<reborn_audio::SinkSpec>,
-    /// A jack change still to act on: it waits while an output start is
-    /// pending (a reconfiguration takes one change at a time).
-    jack_pending: Option<bool>,
-    /// The Bluetooth headphones just lost; they usually return (F51).
-    lost_peer: Option<LostPeer>,
     /// The listener switched Bluetooth off (Settings, the Quick Menu, a button or rebornctl), until
     /// they switch it on: headphones dropping then are no loss to wait for (#136).
     bluetooth_off_by_user: bool,
-    playback_hints: reborn_platform::workload::Hints,
     interaction_hints: reborn_platform::workload::Hints,
     model: AppModel,
     ui: Ui,
@@ -323,7 +313,7 @@ struct Runtime {
     /// Remaining frames of the first-frame fade from the boot mark into the UI.
     boot_fade: u8,
     thumbs: Option<artwork::Worker>,
-    playback: playback::Playback,
+    listening: Listening,
     log: Observer,
     db: Database,
     scanner: Scanner,
@@ -331,7 +321,6 @@ struct Runtime {
     bluetooth: Option<bluetooth::Bluetooth>,
     wifi_state: wifi::Status,
     bt_state: bluetooth::Status,
-    bt_volume: BtVolume,
     graphics: Option<Renderer>,
     graphics_recovery: graphics_recovery::Recovery,
     /// The last screen wake, until its first frame was presented or retried.
@@ -392,15 +381,8 @@ struct Runtime {
     headless: bool,
     last_activity: Instant,
     query: Option<Receiver<Result<Vec<Track>, String>>>,
-    action_depth: usize,
-    action_before: Option<AppModel>,
-    action_dirty_before: Option<DirtyState>,
-    pending_reconfiguration: Option<PendingReconfiguration>,
     /// Paused in place since (the open pipeline is held, see `Playback::hold`).
     held_since: Option<Instant>,
-    /// The gain-relevant sound settings of the last load: a load that plays
-    /// louder than it (`dsp_rise_fades`) fades in.
-    loaded_dsp: Option<LoadedDsp>,
     /// Playback restarts once at the model's song and place at this moment
     /// (and only when no start is in progress): seeking with held
     /// Previous/Next, skipping while a song is still starting.
@@ -409,10 +391,6 @@ struct Runtime {
     seek_run: Option<(Instant, Instant)>,
     /// The entry the player went on to by itself, and how many before it could not be opened.
     went_on_to: Option<(QueueEntryId, usize)>,
-    reconfiguration_attempted: bool,
-    sink_release_started: bool,
-    transition_generation: Option<u64>,
-    active_transport_generation: Option<u64>,
     input_resume: bool,
     sleep_prepared: bool,
     sleep_prepared_since: Option<Instant>,
@@ -447,8 +425,6 @@ struct Runtime {
     progress: runtime::progress::Progress,
     /// Asked before sleep, power-off and stop; none yet.
     parties: reborn_platform::party::Parties,
-    /// The player has the sound, or one guest; none yet.
-    sound: reborn_platform::sound::Sound,
 }
 
 fn sleep_control_allowed(command: &Command) -> bool {

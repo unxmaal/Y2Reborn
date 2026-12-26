@@ -53,7 +53,7 @@ impl Runtime {
             self.load()?
         } else {
             self.model.invalidate();
-            self.playback.stop(self.model.generation);
+            self.listening.playback.stop(self.model.generation);
         }
         Ok(())
     }

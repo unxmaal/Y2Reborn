@@ -164,7 +164,7 @@ fn a_failed_open_still_names_the_old_station() {
     let previous = p.rt.model.clone();
     assert!(p.rt.play_radio(b.clone(), vec![]).is_err());
     assert_eq!(playing(&p), b.url);
-    p.rt.pending_reconfiguration = Some(PendingReconfiguration {
+    p.rt.listening.pending_reconfiguration = Some(PendingReconfiguration {
         previous,
         dirty_before: p.rt.dirty,
         generation: p.rt.model.generation,

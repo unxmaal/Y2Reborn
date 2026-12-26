@@ -85,7 +85,7 @@ impl Runtime {
     /// The software level again after a fade (full while headphones hold the volume).
     fn end_sleep_fade(&mut self) {
         if std::mem::take(&mut self.sleep_fading) {
-            self.playback.set_volume(self.sink_volume());
+            self.listening.playback.set_volume(self.sink_volume());
         }
     }
 
@@ -157,13 +157,15 @@ impl Runtime {
                     self.pause();
                 }
                 // A silent guest hears of it too.
-                if self.sound.quiet(Quiet::SleepTimer) || playing {
+                if self.listening.sound.quiet(Quiet::SleepTimer) || playing {
                     self.tell("Sleep timer paused playback");
                 }
                 self.end_sleep_fade();
                 self.dirty.mark_both();
             } else if playing && left < FADE {
-                self.playback.set_volume(faded(self.sink_volume(), left));
+                self.listening
+                    .playback
+                    .set_volume(faded(self.sink_volume(), left));
                 self.sleep_fading = true;
             }
             return;

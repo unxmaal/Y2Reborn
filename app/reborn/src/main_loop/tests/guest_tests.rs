@@ -56,22 +56,22 @@ fn with_guest(name: &str) -> (Player, Stand) {
     let mut p = Player::new(name, &[20, 20], 0, RepeatMode::Off, false);
     p.until(1, 200);
     let guest = Stand::default();
-    p.rt.sound.enter(Box::new(guest.clone())).unwrap();
+    p.rt.listening.sound.enter(Box::new(guest.clone())).unwrap();
     p.pass();
     assert_eq!(guest.see().admitted, [Ok(())]);
     (p, guest)
 }
 fn leave(p: &mut Player) {
-    p.rt.sound.leave(true);
+    p.rt.listening.sound.leave(true);
     p.pass();
-    assert!(!p.rt.sound.taken());
+    assert!(!p.rt.listening.sound.taken());
 }
 
 #[test]
 fn a_guest_gets_a_closed_output_and_music_is_refused_until_it_leaves() {
     let (mut p, guest) = with_guest("guest-in");
     assert_eq!(p.rt.model.playback, PlaybackState::Paused);
-    assert!(!p.rt.playback.is_held(), "closed, not held");
+    assert!(!p.rt.listening.playback.is_held(), "closed, not held");
     let (written, at) = (p.written(), p.rt.model.position_ms);
     for effect in [Effect::TogglePlayback, Effect::Play(1)] {
         let error = p.rt.effect(effect).unwrap_err();
@@ -81,7 +81,7 @@ fn a_guest_gets_a_closed_output_and_music_is_refused_until_it_leaves() {
         assert_eq!((p.playing(), p.rt.model.position_ms), (1, at), "as it was");
         assert_eq!(p.rt.model.playback, PlaybackState::Paused);
     }
-    p.rt.click_spec = Some(real_time_spec(false));
+    p.rt.listening.click_spec = Some(real_time_spec(false));
     p.rt.wheel_click();
     p.run(Duration::from_millis(200));
     assert_eq!(p.written(), written, "no music, no click");
@@ -98,12 +98,15 @@ fn a_song_that_still_starts_is_the_one_kept() {
     // The equalizer's output is noted once; its first note would count as a changed setting.
     p.rt.follow_output_eq();
     p.rt.effect(Effect::NextTrack).unwrap();
-    assert!(p.rt.pending_reconfiguration.is_some(), "still starting");
+    assert!(
+        p.rt.listening.pending_reconfiguration.is_some(),
+        "still starting"
+    );
     let guest = Stand::default();
-    p.rt.sound.enter(Box::new(guest.clone())).unwrap();
+    p.rt.listening.sound.enter(Box::new(guest.clone())).unwrap();
     p.pass();
     assert_eq!(guest.see().admitted, [Ok(())]);
-    assert!(p.rt.pending_reconfiguration.is_none());
+    assert!(p.rt.listening.pending_reconfiguration.is_none());
     assert_eq!(
         (p.playing(), p.rt.model.playback),
         (2, PlaybackState::Paused)
@@ -125,7 +128,7 @@ fn music_goes_on_after_a_silent_guest_only_as_it_was_left() {
             "speaker",
             |p| {
                 p.rt.model.settings.speaker = true;
-                p.rt.headphones = Some(false);
+                p.rt.listening.headphones = Some(false);
             },
             false,
         ),
@@ -149,9 +152,15 @@ fn a_paused_player_stays_paused_after_a_guest() {
     let mut p = Player::new("guest-paused", &[20], 0, RepeatMode::Off, false);
     p.until(1, 200);
     p.rt.effect(Effect::TogglePlayback).unwrap();
-    p.rt.sound.enter(Box::new(Stand::default())).unwrap();
+    p.rt.listening
+        .sound
+        .enter(Box::new(Stand::default()))
+        .unwrap();
     p.pass();
-    assert!(!p.rt.playback.is_held(), "the held pause is closed too");
+    assert!(
+        !p.rt.listening.playback.is_held(),
+        "the held pause is closed too"
+    );
     leave(&mut p);
     assert!(!went_on(&p));
 }
@@ -185,8 +194,8 @@ fn a_new_output_reaches_a_guest_and_a_loss_silences_it() {
     p.rt.bluetooth_peer_lost("test");
     assert_eq!(guest.see().quiet, [Quiet::HeadphonesLost]);
     // Its key waits for them; then the wait is given up.
-    p.rt.headphones = Some(false);
-    let lost = p.rt.lost_peer.as_mut().unwrap();
+    p.rt.listening.headphones = Some(false);
+    let lost = p.rt.listening.lost_peer.as_mut().unwrap();
     let long_ago = Instant::now().checked_sub(Duration::from_secs(120));
     (lost.play, lost.radio) = (long_ago, long_ago);
     p.rt.lost_peer_tick();
@@ -225,9 +234,9 @@ fn a_guests_key_that_waits_is_dropped_when_the_listener_ends_the_wait() {
             let (mut p, guest) = with_guest(&format!("guest-wait-ended-{name}-{waiting}"));
             p.rt.model.output = AudioOutput::Bluetooth("AA:BB".into());
             p.rt.bluetooth_peer_lost("test");
-            p.rt.lost_peer.as_mut().unwrap().play = waiting.then(Instant::now);
+            p.rt.listening.lost_peer.as_mut().unwrap().play = waiting.then(Instant::now);
             end(&mut p);
-            assert!(p.rt.lost_peer.is_none(), "{name}");
+            assert!(p.rt.listening.lost_peer.is_none(), "{name}");
             assert_eq!(
                 guest.see().quiet,
                 vec![Quiet::HeadphonesLost; told],
@@ -239,7 +248,7 @@ fn a_guests_key_that_waits_is_dropped_when_the_listener_ends_the_wait() {
 
 /// Bluetooth headphones lost, a key or Play waits for them, then a plug goes in.
 fn plugged_while_waiting(p: &mut Player) {
-    p.rt.headphones = Some(false);
+    p.rt.listening.headphones = Some(false);
     p.rt.model.output = AudioOutput::Bluetooth("AA:BB".into());
     p.rt.bluetooth_peer_lost("test");
     p.pass();
@@ -258,7 +267,7 @@ fn a_guest_whose_key_waited_goes_on_in_headphones_plugged_in_meanwhile() {
     p.rt.jack_changed(true).unwrap();
     p.pass();
     assert_eq!(guest.see().outputs, outputs + 1, "it opens there");
-    let lost = p.rt.lost_peer.as_mut().unwrap();
+    let lost = p.rt.listening.lost_peer.as_mut().unwrap();
     let long_ago = Instant::now()
         .checked_sub(Duration::from_secs(120))
         .unwrap();
@@ -270,7 +279,7 @@ fn a_guest_whose_key_waited_goes_on_in_headphones_plugged_in_meanwhile() {
     p.rt.lost_peer_tick();
     assert_eq!(guest.see().quiet, before, "silenced in use");
     assert_eq!(p.rt.ui.notice, "");
-    assert!(p.rt.lost_peer.is_none());
+    assert!(p.rt.listening.lost_peer.is_none());
 }
 
 #[test]
@@ -278,17 +287,17 @@ fn headphones_that_return_after_a_plug_start_no_paused_music() {
     let mut p = Player::new("wait-plug-return", &[5], 0, RepeatMode::Off, true);
     plugged_while_waiting(&mut p);
     p.rt.jack_changed(true).unwrap();
-    assert!(p.rt.lost_peer.as_ref().unwrap().play.is_none());
+    assert!(p.rt.listening.lost_peer.as_ref().unwrap().play.is_none());
 }
 
 #[test]
 fn headphones_that_return_start_no_music_for_a_guest() {
     let (mut p, _guest) = with_guest("guest-return");
-    p.rt.lost_peer = LostPeer::at_start(Some("AA:BB".into()), true, Instant::now());
-    p.rt.lost_peer.as_mut().unwrap().play = Some(Instant::now());
+    p.rt.listening.lost_peer = LostPeer::at_start(Some("AA:BB".into()), true, Instant::now());
+    p.rt.listening.lost_peer.as_mut().unwrap().play = Some(Instant::now());
     leave(&mut p);
     assert!(
-        p.rt.lost_peer.as_ref().unwrap().play.is_none(),
+        p.rt.listening.lost_peer.as_ref().unwrap().play.is_none(),
         "its Play is gone"
     );
 }
@@ -341,13 +350,16 @@ fn a_guest_waiting_to_come_or_go_keeps_the_loop_quick() {
     p.rt.model.screen_off = true;
     p.rt.headless = false;
     assert!(p.rt.dark_and_quiet());
-    p.rt.sound.enter(Box::new(Stand::default())).unwrap();
+    p.rt.listening
+        .sound
+        .enter(Box::new(Stand::default()))
+        .unwrap();
     assert!(!p.rt.dark_and_quiet());
     p.rt.headless = true;
     p.pass();
     p.rt.headless = false;
     assert!(p.rt.dark_and_quiet());
-    p.rt.sound.leave(true);
+    p.rt.listening.sound.leave(true);
     assert!(!p.rt.dark_and_quiet());
 }
 
@@ -375,9 +387,12 @@ fn a_stop_closes_a_guest() {
 fn a_guest_after_another_keeps_the_music_waiting() {
     for (name, sounded) in [("silent", false), ("heard", true)] {
         let (mut p, first) = with_guest(&format!("guest-two-{name}"));
-        p.rt.sound.leave(true);
+        p.rt.listening.sound.leave(true);
         let second = Stand::default();
-        p.rt.sound.enter(Box::new(second.clone())).unwrap();
+        p.rt.listening
+            .sound
+            .enter(Box::new(second.clone()))
+            .unwrap();
         p.pass();
         assert_eq!(first.see().released, 1);
         assert_eq!(second.see().admitted, [Ok(())], "in the same pass");
@@ -393,8 +408,8 @@ fn a_guest_that_leaves_before_it_was_let_in_changes_nothing() {
     let mut p = Player::new("guest-brief", &[20], 0, RepeatMode::Off, false);
     p.until(1, 200);
     let guest = Stand::default();
-    p.rt.sound.enter(Box::new(guest.clone())).unwrap();
-    p.rt.sound.leave(true);
+    p.rt.listening.sound.enter(Box::new(guest.clone())).unwrap();
+    p.rt.listening.sound.leave(true);
     p.pass();
     assert!(guest.see().admitted.is_empty());
     assert_eq!(p.rt.model.playback, PlaybackState::Playing);
@@ -406,7 +421,7 @@ fn nobody_comes_while_a_sleep_is_prepared() {
     p.rt.pause();
     p.rt.sleep_prepared = true;
     let guest = Stand::default();
-    p.rt.sound.enter(Box::new(guest.clone())).unwrap();
+    p.rt.listening.sound.enter(Box::new(guest.clone())).unwrap();
     p.pass();
     assert!(guest.see().admitted.is_empty());
     assert!(!p.rt.sound_due(), "the loop does not spin on it");
@@ -415,7 +430,7 @@ fn nobody_comes_while_a_sleep_is_prepared() {
     p.pass();
     assert_eq!(guest.see().admitted, [Ok(())]);
     p.rt.sleep_prepared = true;
-    p.rt.sound.leave(true);
+    p.rt.listening.sound.leave(true);
     assert!(p.rt.sound_due(), "one that goes is not kept");
 }
 
@@ -425,9 +440,10 @@ fn a_switch_moves_a_guest_and_starts_no_music() {
     let headphones = AudioOutput::Bluetooth("01:02:03:04:05:06".into());
     p.rt.bt_state = crate::bluetooth_epoch_tests::status(10);
     p.rt.model.settings.speaker = true;
-    p.rt.headphones = Some(false);
-    p.rt.lost_peer = LostPeer::at_start(Some("01:02:03:04:05:06".into()), true, Instant::now());
-    p.rt.lost_peer.as_mut().unwrap().play = Some(Instant::now());
+    p.rt.listening.headphones = Some(false);
+    p.rt.listening.lost_peer =
+        LostPeer::at_start(Some("01:02:03:04:05:06".into()), true, Instant::now());
+    p.rt.listening.lost_peer.as_mut().unwrap().play = Some(Instant::now());
     p.rt.sound_tick();
     p.rt.switch(headphones).unwrap();
     assert_eq!(p.rt.model.playback, PlaybackState::Paused);
@@ -455,12 +471,15 @@ fn the_pass_that_lets_a_guest_in_or_out_comes_at_once() {
     while p.rt.ui.prewarm(&p.rt.model, &p.rt.model.library.tracks) {}
     const LONG: Duration = Duration::from_millis(400);
     assert!(wait(&mut p) >= LONG, "nothing to do");
-    p.rt.sound.enter(Box::new(Stand::default())).unwrap();
+    p.rt.listening
+        .sound
+        .enter(Box::new(Stand::default()))
+        .unwrap();
     assert!(wait(&mut p) < LONG, "one comes");
     p.pass();
     p.rt.dirty.render = false;
     assert!(wait(&mut p) >= LONG, "it is in");
-    p.rt.sound.leave(true);
+    p.rt.listening.sound.leave(true);
     assert!(wait(&mut p) < LONG, "it goes");
 }
 
@@ -495,19 +514,19 @@ fn a_book_goes_on_a_little_before_where_a_guest_stopped_it() {
         chapters: Vec::new(),
         speed: 1.0,
     });
-    p.rt.sound.leave(false);
+    p.rt.listening.sound.leave(false);
     p.pass();
     assert!(!went_on(&p));
     p.rt.model.position_ms = 12_000;
     let paused_at = Instant::now().checked_sub(Duration::from_secs(31));
     p.rt.paused_at = paused_at;
     // A start that fails would put the position back; one that waits for headphones does not.
-    p.rt.headphones = Some(false);
-    p.rt.lost_peer = LostPeer::at_start(Some("AA:BB".into()), true, Instant::now());
+    p.rt.listening.headphones = Some(false);
+    p.rt.listening.lost_peer = LostPeer::at_start(Some("AA:BB".into()), true, Instant::now());
     p.rt.music_goes_on(Interrupted {
         paused_at,
         speaker: false,
     });
-    assert!(p.rt.lost_peer.as_ref().unwrap().play.is_some());
+    assert!(p.rt.listening.lost_peer.as_ref().unwrap().play.is_some());
     assert_eq!(p.rt.model.position_ms, 7_000);
 }

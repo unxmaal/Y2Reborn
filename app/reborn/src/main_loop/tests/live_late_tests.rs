@@ -7,7 +7,7 @@ fn the_quiet_wait_ends_when_a_look_is_due() {
     let mut p = quiet_player("late-quiet");
     p.rt.pause();
     let generation = p.rt.model.generation;
-    p.rt.playback.stop_and_wait(generation).unwrap();
+    p.rt.listening.playback.stop_and_wait(generation).unwrap();
     p.rt.model.screen_off = true;
     p.rt.ui.playlists.loaded = true;
     while p.rt.ui.prewarm(&p.rt.model, &p.rt.model.library.tracks) {}
