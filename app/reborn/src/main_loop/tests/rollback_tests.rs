@@ -23,8 +23,8 @@ fn change(rt: &mut Runtime) {
 /// A change that got as far as the output, and failed.
 fn failed_change(p: &mut Player, release_started: bool) {
     let result = p.rt.with_model_action(|rt| {
-        rt.reconfiguration_attempted = true;
-        rt.sink_release_started = release_started;
+        rt.listening.reconfiguration_attempted = true;
+        rt.listening.sink_release_started = release_started;
         change(rt);
         rt.model.library.scanning = true;
         rt.model.library.tracks.pop();
@@ -91,7 +91,7 @@ fn a_change_after_the_release_stops_playback() {
     assert_eq!(now.playback, PlaybackState::Error);
     assert_eq!(now.last_error.as_deref(), Some(FAILED));
     assert_ne!(now.generation, generation);
-    assert_eq!(p.rt.active_transport_generation, None);
+    assert_eq!(p.rt.listening.active_transport_generation, None);
 }
 
 const PEER: &str = "AA:BB";
@@ -107,7 +107,7 @@ fn on_headphones(name: &str) -> Player {
 /// A start that waits for its output, without one behind it.
 fn waiting(name: &str) -> Player {
     let mut p = on_headphones(name);
-    p.rt.pending_reconfiguration = Some(PendingReconfiguration {
+    p.rt.listening.pending_reconfiguration = Some(PendingReconfiguration {
         previous: p.rt.model.clone(),
         dirty_before: p.rt.dirty,
         generation: p.rt.model.generation,
@@ -121,7 +121,7 @@ fn waiting(name: &str) -> Player {
 /// The same with a start behind it, whose output can't be opened.
 fn opening(name: &str) -> Player {
     let mut p = waiting(name);
-    p.rt.playback = playback::Playback::with_sink(
+    p.rt.listening.playback = playback::Playback::with_sink(
         p.rt.log.clone(),
         p.root.join("cache"),
         Box::new(|_, _, _| Err(FAILED.into())),
@@ -142,7 +142,10 @@ fn opening(name: &str) -> Player {
         id: 1,
         fade_in: false,
     };
-    p.rt.playback.begin_start_with_gapless(start).unwrap();
+    p.rt.listening
+        .playback
+        .begin_start_with_gapless(start)
+        .unwrap();
     p
 }
 
@@ -186,13 +189,13 @@ fn assert_kept(p: &Player, volume: u8) {
     assert_eq!(m.output, AudioOutput::Bluetooth(PEER.into()));
     assert_eq!(m.queue_position, 0);
     assert_eq!(m.settings.volume, volume);
-    assert!(p.rt.pending_reconfiguration.is_none());
+    assert!(p.rt.listening.pending_reconfiguration.is_none());
 }
 
 /// Looks at the start until it has failed.
 fn let_it_fail(p: &mut Player) {
     let end = Instant::now() + Duration::from_secs(5);
-    while p.rt.pending_reconfiguration.is_some() {
+    while p.rt.listening.pending_reconfiguration.is_some() {
         assert!(Instant::now() < end, "the start does not end");
         p.rt.poll_pending_reconfiguration();
         thread::sleep(Duration::from_millis(5));
@@ -203,12 +206,12 @@ fn let_it_fail(p: &mut Player) {
 fn lose_the_transport(p: &mut Player) {
     p.rt.model.output = AudioOutput::Bluetooth("CC:DD".into());
     p.rt.model.playback = PlaybackState::Playing;
-    p.rt.active_transport_generation = Some(4);
+    p.rt.listening.active_transport_generation = Some(4);
     p.rt.poll_pending_reconfiguration();
 }
 
 fn volume_before(p: &Player) -> u8 {
-    let pending = p.rt.pending_reconfiguration.as_ref().unwrap();
+    let pending = p.rt.listening.pending_reconfiguration.as_ref().unwrap();
     pending.previous.settings.volume
 }
 

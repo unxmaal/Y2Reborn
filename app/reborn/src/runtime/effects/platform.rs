@@ -40,7 +40,7 @@ impl Runtime {
                     self.pause();
                 }
                 self.release_hold_with(true);
-                self.playback.stop(self.model.generation);
+                self.listening.playback.stop(self.model.generation);
             }
         }
         if task == reborn_core::PlatformTask::SleepRequest {
@@ -60,7 +60,7 @@ impl Runtime {
             // check passes (Play then restarts at the same place).
             self.release_hold_with(true);
             // So does a sink kept after a song or for wheel clicks (#77).
-            if let Err(error) = self.playback.stop_and_wait(self.model.generation) {
+            if let Err(error) = self.listening.playback.stop_and_wait(self.model.generation) {
                 self.log.emit(
                     Level::Warn,
                     "playback",

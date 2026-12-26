@@ -51,7 +51,7 @@ fn dark_player(name: &str, answers: &[Answer]) -> (Player, Vec<Guest>) {
     let mut p = quiet_player(name);
     p.rt.play_control(PlaybackAction::Stop).unwrap();
     let generation = p.rt.model.generation;
-    p.rt.playback.stop_and_wait(generation).unwrap();
+    p.rt.listening.playback.stop_and_wait(generation).unwrap();
     p.rt.model.screen_off = true;
     let order = Arc::new(Mutex::new(vec![]));
     let guests: Vec<Guest> = ["a", "b", "c"]

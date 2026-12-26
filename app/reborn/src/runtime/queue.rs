@@ -206,7 +206,8 @@ impl Runtime {
     /// songs to come without the song starting over.
     pub(crate) fn upcoming_changed(&mut self) {
         let (tracks, ids) = self.model.upcoming(UPCOMING);
-        self.playback
+        self.listening
+            .playback
             .set_upcoming(self.model.generation, tracks, ids);
     }
 
@@ -254,7 +255,7 @@ impl Runtime {
     pub(crate) fn fail(&mut self, sub: &str, error: String) {
         let peer_gone = selected_peer_gone(&self.model.output, &self.bt_state, &error);
         self.ui
-            .flash(if self.sound.refusal().as_ref() == Some(&error) {
+            .flash(if self.listening.sound.refusal().as_ref() == Some(&error) {
                 error.clone()
             } else {
                 refused_card_error(&error, self.model.platform.snapshot.storage.sd)

@@ -51,7 +51,7 @@ impl Runtime {
         // Previous/Next move on at once and the restart follows when the
         // start in progress ends; Play/Pause pauses. Beta 6 refused these
         // ("Couldn't complete that").
-        if self.pending_reconfiguration.is_some() {
+        if self.listening.pending_reconfiguration.is_some() {
             match e {
                 // A book keeps its place while it starts: the whole-file step
                 // below would send it to a part's 0:00 (Y2Linux #103).
@@ -68,7 +68,7 @@ impl Runtime {
                     let file = !self.model.current().is_some_and(Track::is_radio);
                     if file && (0..self.model.queue.len() as i64).contains(&target) {
                         self.model.step(delta as i32);
-                        self.playback.hold(true);
+                        self.listening.playback.hold(true);
                         self.seek_until = Some(Instant::now());
                         self.dirty.mark_both();
                     }
@@ -77,13 +77,17 @@ impl Runtime {
                 Effect::TogglePlayback => {
                     // A song change keeps the chosen song, paused; an output
                     // or codec change still goes back to what worked.
-                    let song_change = self.pending_reconfiguration.as_ref().is_some_and(|p| {
-                        p.previous.output == self.model.output
-                            && serde_json::to_value(&p.previous.settings).ok()
-                                == serde_json::to_value(&self.model.settings).ok()
-                    });
+                    let song_change =
+                        self.listening
+                            .pending_reconfiguration
+                            .as_ref()
+                            .is_some_and(|p| {
+                                p.previous.output == self.model.output
+                                    && serde_json::to_value(&p.previous.settings).ok()
+                                        == serde_json::to_value(&self.model.settings).ok()
+                            });
                     if song_change {
-                        self.pending_reconfiguration = None;
+                        self.listening.pending_reconfiguration = None;
                     }
                     self.pause();
                     return Ok(());
@@ -292,7 +296,9 @@ impl Runtime {
             Effect::SetBalance(balance) => {
                 self.model.settings.balance =
                     balance.clamp(-reborn_core::MAX_BALANCE, reborn_core::MAX_BALANCE);
-                self.playback.set_balance(self.model.settings.balance);
+                self.listening
+                    .playback
+                    .set_balance(self.model.settings.balance);
                 self.dirty.mark_both();
                 self.checkpoint();
             }
@@ -459,7 +465,7 @@ impl Runtime {
             PlaybackState::Playing | PlaybackState::Buffering
         ) {
             self.load()?;
-        } else if self.playback.is_held() {
+        } else if self.listening.playback.is_held() {
             self.release_hold();
         }
         self.checkpoint();

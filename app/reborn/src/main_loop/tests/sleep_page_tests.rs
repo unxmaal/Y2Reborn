@@ -45,7 +45,7 @@ fn it_names_what_would_hold_the_player_with_the_screen_off() {
     let mut p = Player::new("sleep-page-reason", &[2], 0, RepeatMode::Off, false);
     p.rt.play_control(PlaybackAction::Stop).unwrap();
     let generation = p.rt.model.generation;
-    p.rt.playback.stop_and_wait(generation).unwrap();
+    p.rt.listening.playback.stop_and_wait(generation).unwrap();
     open(&mut p);
     let told = |p: &mut Player| {
         p.rt.fill_sleep_page(PowerHistory::default);

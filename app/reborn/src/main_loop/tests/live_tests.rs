@@ -7,7 +7,7 @@ fn dark_player(name: &str) -> Player {
     let mut p = quiet_player(name);
     p.rt.pause();
     let generation = p.rt.model.generation;
-    p.rt.playback.stop_and_wait(generation).unwrap();
+    p.rt.listening.playback.stop_and_wait(generation).unwrap();
     p.rt.model.screen_off = true;
     p.rt.ui.playlists.loaded = true;
     while p.rt.ui.prewarm(&p.rt.model, &p.rt.model.library.tracks) {}

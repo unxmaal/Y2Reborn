@@ -301,16 +301,15 @@ pub(crate) fn run() -> Result<(), String> {
         scan_asked: false,
         sleep_fading: false,
         sleep_minutes_shown: None,
-        headphones: None,
-        click_spec: None,
-        jack_pending: None,
-        lost_peer: LostPeer::at_start(
-            model.last_headphones.take(),
-            !headless && bluetooth::enabled(),
-            Instant::now(),
-        ),
+        listening: Listening {
+            lost_peer: LostPeer::at_start(
+                model.last_headphones.take(),
+                !headless && bluetooth::enabled(),
+                Instant::now(),
+            ),
+            ..Listening::new(playback)
+        },
         bluetooth_off_by_user: false,
-        playback_hints: reborn_platform::workload::Hints::default(),
         interaction_hints: reborn_platform::workload::Hints::default(),
         model,
         ui,
@@ -329,7 +328,6 @@ pub(crate) fn run() -> Result<(), String> {
         } else {
             Some(artwork::Worker::spawn().map_err(|e| e.to_string())?)
         },
-        playback,
         log: log.clone(),
         db,
         scanner,
@@ -337,7 +335,6 @@ pub(crate) fn run() -> Result<(), String> {
         bluetooth,
         wifi_state: Default::default(),
         bt_state: Default::default(),
-        bt_volume: BtVolume::default(),
         graphics,
         graphics_recovery: graphics_recovery::Recovery::default(),
         woke_at: None,
@@ -383,19 +380,10 @@ pub(crate) fn run() -> Result<(), String> {
         headless,
         last_activity: Instant::now(),
         query: Some(initial_catalog),
-        action_depth: 0,
-        action_before: None,
-        action_dirty_before: None,
-        pending_reconfiguration: None,
         held_since: None,
-        loaded_dsp: None,
         seek_until: None,
         seek_run: None,
         went_on_to: None,
-        reconfiguration_attempted: false,
-        sink_release_started: false,
-        transition_generation: None,
-        active_transport_generation: None,
         input_resume: false,
         sleep_prepared: false,
         sleep_prepared_since: None,
@@ -415,7 +403,6 @@ pub(crate) fn run() -> Result<(), String> {
         awake_published: None,
         progress: Default::default(),
         parties: Default::default(),
-        sound: Default::default(),
     };
     rt.model.library.shelf = books::load_shelf(&root.join("state/books.json"));
     rt.shelf_written = rt.model.library.shelf.clone();
@@ -473,7 +460,7 @@ pub(crate) fn run() -> Result<(), String> {
         reborn_platform::jack::Jack::open().ok()
     };
     if let Some(j) = &jack {
-        rt.headphones = j.current();
+        rt.listening.headphones = j.current();
         rt.model.speaker_active = rt.speaker_route();
     }
     // The start is always on the jack output: its equalizer, or the speaker's (#222).
@@ -769,7 +756,7 @@ fn shut_down(
     }
     rt.model.invalidate();
     let mut shutdown_ready = true;
-    if let Err(e) = rt.playback.shutdown(rt.model.generation) {
+    if let Err(e) = rt.listening.playback.shutdown(rt.model.generation) {
         shutdown_ready = false;
         log.emit(
             Level::Error,
@@ -780,9 +767,9 @@ fn shut_down(
             json!({}),
         );
     }
-    let _ = rt.sound.release();
+    let _ = rt.listening.sound.release();
     rt.model.playback = PlaybackState::Paused;
-    rt.pending_reconfiguration = None;
+    rt.listening.pending_reconfiguration = None;
     rt.checkpoint();
     shutdown_ready &= !rt.dirty.persistence;
     rt.scanner.stop();
@@ -1330,13 +1317,13 @@ impl MainLoop {
             .as_mut()
             .and_then(reborn_platform::jack::Jack::poll)
         {
-            rt.jack_pending = Some(plugged);
+            rt.listening.jack_pending = Some(plugged);
         }
         // As a user action: the reconfiguration it starts is polled to its
         // end (a bare load() left the new output prepared and never fed:
         // "Starting" for good after headphones went in, test build 157).
-        if rt.pending_reconfiguration.is_none() {
-            if let Some(plugged) = rt.jack_pending.take() {
+        if rt.listening.pending_reconfiguration.is_none() {
+            if let Some(plugged) = rt.listening.jack_pending.take() {
                 if let Err(e) = rt.with_model_action(|runtime| runtime.jack_changed(plugged)) {
                     rt.fail("audio", e);
                 }
@@ -1462,7 +1449,7 @@ impl MainLoop {
     /// What the playback worker reports.
     fn playback_events(&mut self, rt: &mut Runtime) {
         rt.expire_held_art(Instant::now());
-        for e in rt.playback.take_events() {
+        for e in rt.listening.playback.take_events() {
             match e {
                 playback::PlaybackEvent::Artwork {
                     generation,
@@ -1530,7 +1517,7 @@ impl MainLoop {
                     };
                     let again = next.is_some() && next == rt.model.current_entry_id();
                     if let Some(id) = next {
-                        rt.model.bring_next(id, &rt.playback.unopened());
+                        rt.model.bring_next(id, &rt.listening.playback.unopened());
                     }
                     rt.model.apply(event);
                     // Taken out of the queue after the decoder had begun it.
@@ -1550,7 +1537,7 @@ impl MainLoop {
                         if !rt.passes_over() {
                             rt.went_on_to = None;
                             rt.model.invalidate();
-                            rt.playback.stop(rt.model.generation);
+                            rt.listening.playback.stop(rt.model.generation);
                         }
                         let _ =
                             self.log
@@ -1566,7 +1553,7 @@ impl MainLoop {
                         }
                         if removed && rt.model.playback == PlaybackState::Stopped {
                             rt.model.invalidate();
-                            rt.playback.stop(rt.model.generation);
+                            rt.listening.playback.stop(rt.model.generation);
                         }
                     }
                 }
@@ -1810,7 +1797,7 @@ impl MainLoop {
         }
         rt.sync_bt_volume();
         self.auto_output.log_output(&self.log, rt);
-        if rt.pending_reconfiguration.is_none() {
+        if rt.listening.pending_reconfiguration.is_none() {
             if let Some(address) = self.auto_output.next(&rt.bt_state, &rt.model.output) {
                 let name = rt
                     .bt_name(&address)
@@ -1857,12 +1844,12 @@ impl MainLoop {
         match transport_epoch_state(
             &rt.model.output,
             rt.model.playback,
-            rt.active_transport_generation,
+            rt.listening.active_transport_generation,
             &rt.bt_state,
         ) {
             TransportEpochState::Current => {}
             TransportEpochState::Changed => {
-                if rt.pending_reconfiguration.is_some() {
+                if rt.listening.pending_reconfiguration.is_some() {
                     rt.fail_active_transport(
                         "Bluetooth transport changed while a new sink was opening",
                     );
@@ -1901,7 +1888,7 @@ impl MainLoop {
                 Command::SleepPrepare => rt.prepare_sleep(),
                 Command::SleepRestore { dark } => rt.restore_sleep(dark),
                 Command::Audio => Ok(
-                    json!({"audio":rt.playback.audio_state(),"ffmpeg":reborn_media::runtime_components_if_loaded()}),
+                    json!({"audio":rt.listening.playback.audio_state(),"ffmpeg":reborn_media::runtime_components_if_loaded()}),
                 ),
                 Command::Health => Ok(self.log.health()),
                 Command::Metrics => Ok(self.log.metrics()),
@@ -1973,11 +1960,13 @@ impl MainLoop {
                 Command::Jack { plugged } => {
                     // Taken where a kernel report is: the next loop acts on it.
                     if plugged.is_some() {
-                        rt.jack_pending = plugged;
+                        rt.listening.jack_pending = plugged;
                     }
-                    Ok(json!({"headphones":rt.headphones,"pending":rt.jack_pending,
+                    Ok(
+                        json!({"headphones":rt.listening.headphones,"pending":rt.listening.jack_pending,
                             "speaker_active":rt.model.speaker_active,"speaker":rt.model.settings.speaker,
-                            "playback":rt.model.playback,"output":rt.model.output}))
+                            "playback":rt.model.playback,"output":rt.model.output}),
+                    )
                 }
                 Command::Action { action } => {
                     // As the router would hand it over (device tests).
@@ -2104,7 +2093,8 @@ impl MainLoop {
                 self.log.metric("playback_tracks_started"),
                 Instant::now(),
             );
-            rt.playback_hints
+            rt.listening
+                .playback_hints
                 .publish(reborn_platform::workload::playback_class(
                     rt.audible(),
                     rt.crossfade_heavy() || xrun_heavy,
@@ -2211,7 +2201,7 @@ impl MainLoop {
                     }
                     track_art::sources_changed(&mut rt.resume_art);
                     if g != rt.model.generation {
-                        rt.playback.stop(rt.model.generation)
+                        rt.listening.playback.stop(rt.model.generation)
                     }
                     let _ = rt.db.sources(sources);
                     // Publish cached metadata with the new online flags now;
@@ -2569,7 +2559,7 @@ mod tests {
     }
     impl Drop for Player {
         fn drop(&mut self) {
-            let _ = self.rt.playback.shutdown(u64::MAX);
+            let _ = self.rt.listening.playback.shutdown(u64::MAX);
             let _ = fs::remove_dir_all(&self.root);
         }
     }
@@ -2681,14 +2671,15 @@ mod tests {
                 live: live::Live::new(root.join("no-live"), root.join("no-udc"), now),
                 due: Default::default(),
             };
-            rt.headphones = Some(true);
+            rt.listening.headphones = Some(true);
             rt.model.replace_queue(songs.clone(), 0).unwrap();
             let (upcoming, _) = rt.model.upcoming(UPCOMING);
             let spec = real_time_spec(speaker);
             let mut dsp = reborn_media::DspConfig::with_volume(80);
             dsp.crossfade_ms = crossfade_ms;
             let generation = rt.model.generation;
-            rt.playback
+            rt.listening
+                .playback
                 .load(songs[0].clone(), upcoming, 0, spec, generation, dsp, 1)
                 .unwrap();
             rt.model.playback = PlaybackState::Buffering;
@@ -2780,10 +2771,10 @@ mod tests {
         let mut p = Player::new("jack-end", &[2, 3], 0, RepeatMode::Track, true);
         p.until(1, 1_750);
         thread::sleep(DARK_GAP);
-        p.rt.jack_pending = Some(false);
+        p.rt.listening.jack_pending = Some(false);
         let written = p.written();
         p.run(Duration::from_millis(1_000));
-        assert_eq!(p.rt.headphones, Some(false));
+        assert_eq!(p.rt.listening.headphones, Some(false));
         assert_eq!(
             (
                 p.rt.model.playback,
@@ -2802,8 +2793,8 @@ mod tests {
         p.rt.pause();
         p.rt.release_hold_with(true);
         p.rt.model.settings.speaker = true;
-        p.rt.headphones = headphones;
-        p.rt.lost_peer = LostPeer::at_start(Some("AA:BB".into()), true, Instant::now());
+        p.rt.listening.headphones = headphones;
+        p.rt.listening.lost_peer = LostPeer::at_start(Some("AA:BB".into()), true, Instant::now());
         p
     }
 
@@ -2818,14 +2809,19 @@ mod tests {
             (PlaybackState::Paused, 0),
             "playback, and the frames the speaker played"
         );
-        assert!(p.rt.lost_peer.as_ref().is_some_and(|l| l.play.is_some()));
+        assert!(p
+            .rt
+            .listening
+            .lost_peer
+            .as_ref()
+            .is_some_and(|l| l.play.is_some()));
     }
 
     #[test]
     fn a_start_notes_once_when_bluetooth_is_up_or_has_failed() {
         for (available, service) in [(true, "ready"), (false, "failed")] {
             let mut p = play_at_start("start-radio", Some(false));
-            let radio = |p: &Player| p.rt.lost_peer.as_ref().unwrap().radio;
+            let radio = |p: &Player| p.rt.listening.lost_peer.as_ref().unwrap().radio;
             p.rt.bt_state.available = false;
             p.rt.bt_state.service = "starting".into();
             p.rt.lost_peer_tick();
@@ -2854,7 +2850,7 @@ mod tests {
         p.rt.effect(Effect::TogglePlayback).unwrap();
         assert_eq!(p.rt.model.playback, PlaybackState::Paused);
         p.run(Duration::from_millis(1_000));
-        assert!(p.rt.playback.is_held(), "nothing sounds");
+        assert!(p.rt.listening.playback.is_held(), "nothing sounds");
         let held = p.rt.model.playback;
         // The held pause runs out: only a paused player may sleep.
         p.rt.held_since = Instant::now().checked_sub(HOLD_LIMIT);
@@ -2957,7 +2953,8 @@ mod tests {
     fn a_missing_song_is_passed_over_without_gapless() {
         let mut p = Player::new("missing", &[2, 2, 3], 0, RepeatMode::Off, false);
         p.rt.model.settings.gapless_enabled = false;
-        p.rt.playback
+        p.rt.listening
+            .playback
             .set_upcoming(p.rt.model.generation, vec![], vec![]);
         fs::remove_file(p.root.join("music/2.wav")).unwrap();
         p.until(1, 1_500);
@@ -2969,7 +2966,8 @@ mod tests {
         for (name, repeat) in [("bad", RepeatMode::Off), ("bad-all", RepeatMode::All)] {
             let mut p = Player::new(name, &[2, 2, 3], 0, repeat, false);
             p.rt.model.settings.gapless_enabled = false;
-            p.rt.playback
+            p.rt.listening
+                .playback
                 .set_upcoming(p.rt.model.generation, vec![], vec![]);
             fs::write(p.root.join("music/2.wav"), b"not a song").unwrap();
             p.until(1, 1_500);
@@ -3506,12 +3504,8 @@ impl Runtime {
             scan_asked: false,
             sleep_fading: false,
             sleep_minutes_shown: None,
-            headphones: None,
-            click_spec: None,
-            jack_pending: None,
-            lost_peer: None,
+            listening: Listening::new(playback),
             bluetooth_off_by_user: false,
-            playback_hints: reborn_platform::workload::Hints::default(),
             interaction_hints: reborn_platform::workload::Hints::default(),
             model,
             ui: Ui::default(),
@@ -3522,7 +3516,6 @@ impl Runtime {
             asked_reports: false,
             boot_fade: 0,
             thumbs: None,
-            playback,
             log,
             db,
             scanner,
@@ -3530,7 +3523,6 @@ impl Runtime {
             bluetooth: None,
             wifi_state: Default::default(),
             bt_state: Default::default(),
-            bt_volume: BtVolume::default(),
             graphics: None,
             graphics_recovery: graphics_recovery::Recovery::default(),
             woke_at: None,
@@ -3574,19 +3566,10 @@ impl Runtime {
             headless: true,
             last_activity: Instant::now(),
             query: None,
-            action_depth: 0,
-            action_before: None,
-            action_dirty_before: None,
-            pending_reconfiguration: None,
             held_since: None,
-            loaded_dsp: None,
             seek_until: None,
             seek_run: None,
             went_on_to: None,
-            reconfiguration_attempted: false,
-            sink_release_started: false,
-            transition_generation: None,
-            active_transport_generation: None,
             input_resume: false,
             sleep_prepared: false,
             sleep_prepared_since: None,
@@ -3606,7 +3589,6 @@ impl Runtime {
             awake_published: None,
             progress: Default::default(),
             parties: Default::default(),
-            sound: Default::default(),
         }
     }
 }

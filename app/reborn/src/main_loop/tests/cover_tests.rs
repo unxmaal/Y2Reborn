@@ -21,8 +21,8 @@ fn a_lost_transport_blanks_the_cover() {
 fn a_change_after_the_release_blanks_the_cover() {
     let mut p = covered("cover-released");
     let result = p.rt.with_model_action(|rt| {
-        rt.reconfiguration_attempted = true;
-        rt.sink_release_started = true;
+        rt.listening.reconfiguration_attempted = true;
+        rt.listening.sink_release_started = true;
         Err("no such sink".into())
     });
     assert!(result.is_err());

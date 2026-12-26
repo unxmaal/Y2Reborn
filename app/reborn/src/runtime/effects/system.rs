@@ -99,7 +99,7 @@ impl Runtime {
         }
         self.woke_at = Some(Instant::now());
         // Sleep turned Bluetooth off; the headphones return after the wake.
-        if let Some(lost) = self.lost_peer.as_mut() {
+        if let Some(lost) = self.listening.lost_peer.as_mut() {
             lost.since = Instant::now();
         }
         // Awake again: a sleep still waiting for its turn is dropped.
