@@ -269,12 +269,15 @@ impl Runtime {
                 })
             })
     }
-    /// Names the station in the queue when it is another than the one shown.
+    /// Names the station in the queue when it is another than the one shown, or was started
+    /// with more known about it.
     pub(crate) fn follow_station(&mut self) {
         let Some(key) = self.playing_station_key() else {
             return;
         };
-        if self.ui.radio.now.as_ref().is_some_and(|s| s.key() == key) {
+        let shown = self.ui.radio.now.as_ref().filter(|s| s.key() == key);
+        let started = self.radio_current.as_ref().filter(|s| s.key() == key);
+        if shown.is_some() && (started.is_none() || started == shown) {
             return;
         }
         self.ui.radio.now = self.playing_station();
