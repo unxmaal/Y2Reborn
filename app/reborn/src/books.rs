@@ -72,14 +72,14 @@ impl Runtime {
 
     /// Write `state/books.json` when the shelf changed.
     pub(crate) fn write_shelf(&mut self) {
-        if self.model.library.shelf == self.shelf_written {
+        if self.model.library.shelf == self.listening.shelf_written {
             return;
         }
         match save_shelf(
             &self.root.join("state/books.json"),
             &self.model.library.shelf,
         ) {
-            Ok(()) => self.shelf_written = self.model.library.shelf.clone(),
+            Ok(()) => self.listening.shelf_written = self.model.library.shelf.clone(),
             Err(error) => self.log.emit(
                 Level::Warn,
                 "books",
@@ -133,7 +133,7 @@ impl Runtime {
         self.model.set_source(book.title.clone(), None);
         self.model.position_ms = position;
         self.model.book = Some(listening);
-        self.paused_at = None;
+        self.listening.paused_at = None;
         self.request_chapters(&book);
         self.load()
     }
@@ -146,9 +146,9 @@ impl Runtime {
             .iter()
             .map(|&i| library.tracks[i].path.clone())
             .filter(|p| !library.chapters.contains_key(p))
-            .filter(|p| self.chapters_asked.insert(p.clone()))
+            .filter(|p| self.listening.chapters_asked.insert(p.clone()))
             .collect();
-        if let Some(reader) = &self.chapter_reader {
+        if let Some(reader) = &self.listening.chapter_reader {
             reader.want(paths);
         }
     }
@@ -156,7 +156,7 @@ impl Runtime {
     /// Take the chapter marks read meanwhile; the playing book's chapters
     /// follow them.
     pub(crate) fn receive_chapters(&mut self) {
-        let Some(reader) = &self.chapter_reader else {
+        let Some(reader) = &self.listening.chapter_reader else {
             return;
         };
         let mut got = false;
@@ -166,7 +166,7 @@ impl Runtime {
                 got = true;
             } else {
                 // Asked again when the book is opened next.
-                self.chapters_asked.remove(&path);
+                self.listening.chapters_asked.remove(&path);
             }
         }
         if !got {
@@ -219,7 +219,7 @@ impl Runtime {
         self.model.queue_position = index;
         self.model.position_ms = ms;
         self.model.invalidate();
-        self.paused_at = None;
+        self.listening.paused_at = None;
         Some(self.load())
     }
 
@@ -259,7 +259,7 @@ impl Runtime {
     /// for no book or a short pause (it continues in place).
     pub(crate) fn book_rewind(&self) -> Option<u64> {
         let (listening, _) = self.model.book_part()?;
-        let paused = match self.paused_at {
+        let paused = match self.listening.paused_at {
             Some(at) => at.elapsed(),
             // After a restart: since the place was saved.
             None => {

@@ -258,7 +258,7 @@ fn the_players_own_reasons_keep_their_order_and_ends() {
     p.rt.sleep_refused_for_charger = true;
     p.rt.model.platform.battery.cable = true;
     assert_eq!(why(&p, now), Some(AwakeReason::ChargerHold));
-    p.rt.headset_paused = Some(now);
+    p.rt.listening.headset_paused = Some(now);
     let last = now + hold - Duration::from_millis(1);
     assert_eq!(why(&p, last), Some(AwakeReason::HeadsetPause));
     assert_eq!(why(&p, now + hold), Some(AwakeReason::ChargerHold));

@@ -184,15 +184,15 @@ impl Runtime {
             d.connected && d.address.eq_ignore_ascii_case(address)
         }));
         let headset = self.model.playback == PlaybackState::Paused && connected;
-        self.headset_paused = reborn_core::platform::headset_hold_since(
+        self.listening.headset_paused = reborn_core::platform::headset_hold_since(
             headset,
-            self.headset_paused,
-            self.paused_at,
+            self.listening.headset_paused,
+            self.listening.paused_at,
             Instant::now(),
         );
         // A guest's silence counts as a pause does.
         let guest = self.listening.sound.last_sounded().filter(|_| connected);
-        self.headset_paused = self.headset_paused.max(guest);
+        self.listening.headset_paused = self.listening.headset_paused.max(guest);
         let now = Instant::now();
         let need = self.awake_need(now);
         let used = need.is_some()
@@ -250,7 +250,7 @@ impl Runtime {
             guest.then(|| Need::open(AwakeReason::Playing)),
             (self.model.platform.busy.is_some() || self.working())
                 .then(|| Need::open(AwakeReason::Busy)),
-            self.headset_paused.map(|since| Need {
+            self.listening.headset_paused.map(|since| Need {
                 until: Some(since + hold),
                 ..Need::open(AwakeReason::HeadsetPause)
             }),
@@ -420,7 +420,7 @@ impl Runtime {
             && self.queued_platform.is_none()
             && self.listening.lost_peer.is_none()
             && self.listening.jack_pending.is_none()
-            && self.seek_until.is_none()
+            && self.listening.seek_until.is_none()
             && self.boot_fade == 0
     }
 
@@ -434,7 +434,7 @@ impl Runtime {
                 self.last_activity,
                 self.sleep_attempt,
                 self.sleep_refusals,
-                self.headset_paused,
+                self.listening.headset_paused,
             );
             self.parties.put_off(at, now, |_| true)
         });
@@ -449,7 +449,10 @@ impl Runtime {
             })
             .map(|dark| dark + Duration::from_secs(reborn_core::platform::WIFI_IDLE_OFF_SECS))
             .and_then(|at| self.parties.put_off(at, now, |need| need.keep_wifi));
-        let hold = self.held_since.map(|since| since + self.hold_limit());
+        let hold = self
+            .listening
+            .held_since
+            .map(|since| since + self.hold_limit());
         let timer = self.model.sleep_timer.and_then(|timer| timer.until);
         [sleep, wifi, hold, timer].into_iter().flatten()
     }

@@ -39,7 +39,7 @@ impl Runtime {
         let closed = self.close_output();
         self.tell_guest_error("guest_refused", &closed);
         let music = playing.then(|| Interrupted {
-            paused_at: self.paused_at,
+            paused_at: self.listening.paused_at,
             speaker: self.speaker_route(),
         });
         self.listening.sound.admit(closed, music.or(left));
@@ -53,7 +53,7 @@ impl Runtime {
     /// The music a silent guest interrupted, if it still is as it was left.
     pub(crate) fn music_goes_on(&mut self, music: Interrupted) {
         let goes_on = self.model.playback == PlaybackState::Paused
-            && self.paused_at == music.paused_at
+            && self.listening.paused_at == music.paused_at
             && (music.speaker || !self.speaker_route());
         if goes_on {
             if let Err(error) = self.with_model_action(|runtime| runtime.toggle()) {
@@ -106,8 +106,8 @@ impl Runtime {
     /// Close what a pause holds and what is kept open for clicks.
     fn close_output(&mut self) -> Result<(), String> {
         self.abandon_pending_reconfiguration();
-        self.held_since = None;
-        self.seek_until = None;
+        self.listening.held_since = None;
+        self.listening.seek_until = None;
         self.model.invalidate();
         self.listening.active_transport_generation = None;
         self.listening.playback.stop_and_wait(self.model.generation)
