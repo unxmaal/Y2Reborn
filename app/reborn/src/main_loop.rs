@@ -1877,10 +1877,8 @@ impl MainLoop {
                 Command::Status => Ok(rt.status()),
                 Command::SleepPrepare => rt.prepare_sleep(),
                 Command::SleepRestore { dark } => rt.restore_sleep(dark),
-                Command::Audio => Ok(
-                    json!({"audio":rt.listening.playback.audio_state(),
-                        "ffmpeg":reborn_media::runtime_components_if_loaded()}),
-                ),
+                Command::Audio => Ok(json!({"audio":rt.listening.playback.audio_state(),
+                        "ffmpeg":reborn_media::runtime_components_if_loaded()})),
                 Command::Health => Ok(self.log.health()),
                 Command::Metrics => Ok(self.log.metrics()),
                 Command::Snapshot => Ok(rt.snapshot()),
@@ -1953,12 +1951,10 @@ impl MainLoop {
                     if plugged.is_some() {
                         rt.listening.jack_pending = plugged;
                     }
-                    Ok(
-                        json!({"headphones":rt.listening.headphones,
+                    Ok(json!({"headphones":rt.listening.headphones,
                             "pending":rt.listening.jack_pending,
                             "speaker_active":rt.model.speaker_active,"speaker":rt.model.settings.speaker,
-                            "playback":rt.model.playback,"output":rt.model.output}),
-                    )
+                            "playback":rt.model.playback,"output":rt.model.output}))
                 }
                 Command::Action { action } => {
                     // As the router would hand it over (device tests).
