@@ -29,7 +29,7 @@ impl Runtime {
                     .get(index)
                     .cloned()
                     .ok_or("station not found")?;
-                self.play_radio(station)?;
+                self.play_radio(station, self.ui.radio.stations.clone())?;
             }
             RadioRequest::ToggleFavorite(index) => {
                 let station = self
@@ -45,7 +45,9 @@ impl Runtime {
                 let station = self.playing_station().ok_or("no station is playing")?;
                 self.toggle_favorite(station)?;
             }
-            RadioRequest::PlayStation(station) => self.play_radio(*station)?,
+            RadioRequest::PlayStation(station) => {
+                self.play_radio(*station, self.ui.radio.stations.clone())?
+            }
             RadioRequest::ToggleFavoriteStation(station) => self.toggle_favorite(*station)?,
             network => {
                 self.radio_sequence += 1;
@@ -132,7 +134,11 @@ impl Runtime {
         self.ui.radio.error = error;
         self.dirty.mark_render();
     }
-    pub(crate) fn play_radio(&mut self, station: reborn_core::RadioStation) -> Result<(), String> {
+    pub(crate) fn play_radio(
+        &mut self,
+        station: reborn_core::RadioStation,
+        list: Vec<reborn_core::RadioStation>,
+    ) -> Result<(), String> {
         if !station.is_fm() && self.wifi_down() {
             return Err("Connect to Wi-Fi to listen to radio".into());
         }
@@ -141,18 +147,11 @@ impl Runtime {
         self.model.set_source("Radio", None);
         self.radio_live = None;
         // Previous/Next move through the list the station was chosen from.
-        if self
-            .ui
-            .radio
-            .stations
-            .iter()
-            .any(|s| s.key() == station.key())
-        {
-            self.radio_list = self.ui.radio.stations.clone();
+        if list.iter().any(|s| s.key() == station.key()) {
+            self.radio_list = list;
         } else if !self.radio_list.iter().any(|s| s.key() == station.key()) {
             self.radio_list.clear();
         }
-        self.ui.radio.now = Some(station.clone());
         self.ui.radio.set_song(None);
         self.radio_art = None;
         self.radio_art_pending = None;
@@ -256,15 +255,35 @@ impl Runtime {
     }
     fn playing_station(&self) -> Option<reborn_core::RadioStation> {
         let key = self.playing_station_key()?;
-        self.radio_current
-            .iter()
-            .chain(&self.ui.radio.now)
-            .find(|s| s.key() == key)
-            .cloned()
+        let find =
+            |list: &[reborn_core::RadioStation]| list.iter().find(|s| s.key() == key).cloned();
+        find(self.radio_current.as_slice())
+            .or_else(|| find(&self.radio_list))
+            .or_else(|| find(&self.list_with_station(&key)))
             .or_else(|| {
-                let list = self.list_with_station(&key);
-                list.into_iter().find(|s| s.key() == key)
+                let track = self.model.current()?;
+                Some(reborn_core::RadioStation {
+                    uuid: track.filename.clone(),
+                    url: track.path.to_string_lossy().into_owned(),
+                    name: track.title.clone(),
+                    ..Default::default()
+                })
             })
+    }
+    /// Names the station in the queue when it is another than the one shown.
+    pub(crate) fn follow_station(&mut self) {
+        let Some(key) = self.playing_station_key() else {
+            return;
+        };
+        if self.ui.radio.now.as_ref().is_some_and(|s| s.key() == key) {
+            return;
+        }
+        self.ui.radio.now = self.playing_station();
+        self.ui.radio.set_song(None);
+        self.art = false;
+        self.radio_art = None;
+        self.radio_art_pending = None;
+        self.dirty.mark_render();
     }
     /// Previous/Next while a station plays: the neighbouring station of the
     /// list it was started from.
@@ -284,7 +303,7 @@ impl Runtime {
             return Ok(false);
         }
         let next = self.radio_list[(at as isize + delta as isize).rem_euclid(n) as usize].clone();
-        self.play_radio(next)?;
+        self.play_radio(next, self.radio_list.clone())?;
         Ok(true)
     }
     /// The live line under a playing station: its announced song, or how the
@@ -302,6 +321,7 @@ impl Runtime {
             }
             return;
         }
+        self.follow_station();
         use reborn_platform::radio::StreamState;
         let song = match reborn_platform::radio::live() {
             Some((StreamState::Playing, Some(title))) => Some(title),
