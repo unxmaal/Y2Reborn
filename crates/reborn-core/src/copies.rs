@@ -5,7 +5,7 @@
 //! to the saved file must not reach them. A missing file was cleared, and its copies go with it.
 use crate::{atomic_write, SESSION_MAX_BYTES};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::{self, Read},
     os::unix::fs::DirBuilderExt,
@@ -163,10 +163,16 @@ struct Keeper {
     quiet: BTreeMap<PathBuf, u64>,
     /// The disk was full: no copies until then.
     full: u64,
+    /// Could not be read, so what they hold is not known: not written over.
+    unread: BTreeSet<PathBuf>,
+    /// Those of them not told yet.
+    untold: Vec<PathBuf>,
 }
 static KEEPER: Mutex<Keeper> = Mutex::new(Keeper {
     quiet: BTreeMap::new(),
     full: 0,
+    unread: BTreeSet::new(),
+    untold: Vec::new(),
 });
 fn locked<T>(mutex: &'static Mutex<T>) -> MutexGuard<'static, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
@@ -180,6 +186,9 @@ impl Keeper {
         bytes: &[u8],
         check: impl FnOnce(&[u8]) -> Option<bool>,
     ) -> io::Result<()> {
+        if self.unread.contains(path) {
+            return Ok(());
+        }
         let mut result = atomic_write(path, bytes);
         for keep in [1, 0] {
             let full = matches!(&result, Err(e) if e.kind() == io::ErrorKind::StorageFull);
@@ -230,12 +239,14 @@ impl Keeper {
     }
     fn forget(&mut self, path: &Path) {
         self.quiet.remove(path);
+        self.unread.remove(path);
         delete(path, |_| false);
     }
 }
 
 /// Save `bytes` at `path` and, once a day, a copy. `check` reads them as a start would: none if
-/// they do not read, else whether they hold anything. Only the save itself can fail.
+/// they do not read, else whether they hold anything. Only the save itself can fail. A file that
+/// `unread` left alone is not written, without an error: the listener is told once.
 pub fn save(
     path: &Path,
     bytes: &[u8],
@@ -257,6 +268,7 @@ pub struct Restored {
     pub copy: PathBuf,
 }
 static ANY: AtomicBool = AtomicBool::new(false);
+static UNTOLD: AtomicBool = AtomicBool::new(false);
 static RESTORED: Mutex<Vec<Restored>> = Mutex::new(Vec::new());
 /// The files under `root` restored since the last call.
 pub fn take_restored(root: &Path) -> Vec<Restored> {
@@ -270,16 +282,56 @@ pub fn take_restored(root: &Path) -> Vec<Restored> {
     taken
 }
 
+/// Whether `error` says nothing about what the file holds: no rights, too many open files.
+pub fn unreadable(error: &io::Error) -> bool {
+    // Input/output error, is a folder, and Linux's bad message and damaged file system.
+    const DAMAGE: [i32; 4] = [5, 21, 74, 117];
+    let code = error.raw_os_error();
+    error.kind() != io::ErrorKind::NotFound && code.is_some_and(|code| !DAMAGE.contains(&code))
+}
+/// What the newest copy of `path` holds. The file itself is left alone until it reads again.
+pub fn unread<T>(path: &Path, read: impl Fn(&[u8]) -> Option<T>) -> Option<T> {
+    let mut keeper = locked(&KEEPER);
+    if keeper.unread.insert(path.to_owned()) {
+        keeper.untold.push(path.to_owned());
+        UNTOLD.store(true, Relaxed);
+    }
+    drop(keeper);
+    newest(path, read).map(|(value, ..)| value)
+}
+/// The files under `root` that could not be read, since the last call.
+pub fn take_unread(root: &Path) -> Vec<PathBuf> {
+    // Asked at every tick, and a save holds the lock for as long as the disk takes.
+    if !UNTOLD.load(Relaxed) {
+        return vec![];
+    }
+    let mut keeper = locked(&KEEPER);
+    let (taken, left) = keeper.untold.drain(..).partition(|p| p.starts_with(root));
+    keeper.untold = left;
+    UNTOLD.store(!keeper.untold.is_empty(), Relaxed);
+    taken
+}
+
 /// What `read` makes of the file at `path`, or of its newest copy when it is damaged.
 pub fn load<T>(path: &Path, read: impl Fn(&[u8]) -> Option<T>) -> Option<T> {
     match bytes_of(path) {
-        Ok(bytes) => read(&bytes).or_else(|| restore(path, read).0),
+        Ok(bytes) => {
+            locked(&KEEPER).unread.remove(path);
+            read(&bytes).or_else(|| restore(path, read).0)
+        }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             forget(path);
             None
         }
+        Err(e) if unreadable(&e) => unread(path, read),
         Err(_) => restore(path, read).0,
     }
+}
+fn newest<T>(path: &Path, read: impl Fn(&[u8]) -> Option<T>) -> Option<(T, Vec<u8>, PathBuf)> {
+    copies(path).into_iter().find_map(|copy| {
+        let bytes = bytes_of(&copy.path).ok()?;
+        Some((read(&bytes)?, bytes, copy.path))
+    })
 }
 fn bytes_of(path: &Path) -> io::Result<Vec<u8>> {
     let mut bytes = vec![];
@@ -290,11 +342,7 @@ fn bytes_of(path: &Path) -> io::Result<Vec<u8>> {
 /// Set the damaged file at `path` aside and put its newest copy that reads in its place: what
 /// that holds, and where the damaged file went.
 pub fn restore<T>(path: &Path, read: impl Fn(&[u8]) -> Option<T>) -> (Option<T>, Option<PathBuf>) {
-    let found = copies(path).into_iter().find_map(|copy| {
-        let bytes = bytes_of(&copy.path).ok()?;
-        Some((read(&bytes)?, bytes, copy.path))
-    });
-    let Some((value, bytes, copy)) = found else {
+    let Some((value, bytes, copy)) = newest(path, read) else {
         return (None, crate::keep_rejected(path));
     };
     // Linked, not moved: a power cut before the copy is in place must not look like a clear.
