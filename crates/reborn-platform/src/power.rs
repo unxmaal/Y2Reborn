@@ -225,6 +225,9 @@ impl TurnOff<'_> {
             let request = json!({"action":action,"reason":"user"});
             return platform_request(self.socket, request).map(|_| ());
         }
+        if self.old_ways == OldWays::Closed {
+            return Err("no power daemon on this player".into());
+        }
         let program = if reboot { self.reboot } else { self.poweroff };
         let status = Command::new(program)
             .status()

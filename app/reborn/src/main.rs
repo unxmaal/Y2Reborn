@@ -747,7 +747,14 @@ fn refused_card_error(error: &str, sd: reborn_core::platform::SdCard) -> Option<
     }
 }
 
+/// The platform may only be slow: neither says that it will not happen.
+const NOT_OFF: &str = "Couldn't turn off yet. Try again in a moment.";
+const NOT_RESTARTED: &str = "Couldn't restart yet. Try again in a moment.";
+
 fn friendly_error(error: &str) -> String {
+    if [NOT_OFF, NOT_RESTARTED].contains(&error) {
+        return error.to_owned();
+    }
     let lower = error.to_ascii_lowercase();
     if lower.contains("a2dp peer required") {
         return "Bluetooth headphones aren't connected. Connect them or choose the headphone jack."
@@ -821,6 +828,9 @@ fn startup_phase(log: &Observer, started: Instant, phase: &str) {
 /// Why the platform did not turn off to install, in the owner's words.
 fn install_refusal(error: &str) -> String {
     use reborn_core::platform::UpdateProblem;
+    if error == client::INSTALL_UNKNOWN {
+        return error.to_owned();
+    }
     match client::update_problem(error) {
         UpdateProblem::NeedsCharge => "Connect the charger or charge to half first".into(),
         UpdateProblem::NeedsComputer => "This player needs a computer to update".into(),

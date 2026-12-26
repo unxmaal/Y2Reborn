@@ -187,6 +187,9 @@ impl Platform<'_> {
 
     /// The program's own way, with the limits it always had.
     fn start(&self, request: &Request) -> Result<Value, String> {
+        if self.old_ways == OldWays::Closed {
+            return Err(STARTING.into());
+        }
         let args = request.command().ok_or(NO_RESPONSE)?;
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let limit = match request {
@@ -451,9 +454,19 @@ fn execute(platform: &Platform, task: PlatformTask) -> Reply {
                     .map_err(|e| update_stage_error(&e)),
             );
         }
-        UpdateApply => call(Request::UpdateApply),
+        UpdateApply | UpdateRollback => {
+            let request = match task {
+                UpdateApply => Request::UpdateApply,
+                _ => Request::UpdateRollback,
+            };
+            return Reply::Operation(
+                task,
+                call(request)
+                    .map(|v| operation(&v))
+                    .map_err(|e| install_error(&e)),
+            );
+        }
         UpdateCancel => call(Request::UpdateCancel),
-        UpdateRollback => call(Request::UpdateRollback),
         Export => call(Request::ExportState),
         DiagnosticsExport => call(Request::ExportDiagnostics),
         LdacQuality(quality) => codec(CodecSetting::LdacQuality(match quality {
@@ -767,6 +780,13 @@ pub fn friendly_error(error: &str) -> String {
 /// What an install or a rollback says when nobody knows whether the platform goes on with it.
 pub const INSTALL_UNKNOWN: &str =
     "The player may still restart for this. Wait a minute, then look again.";
+
+fn install_error(error: &str) -> String {
+    if error == "timeout" || UNREAD.contains(&error) {
+        return INSTALL_UNKNOWN.into();
+    }
+    friendly_error(error)
+}
 
 pub fn update_problem(error: &str) -> UpdateProblem {
     let e = error.to_ascii_lowercase();
