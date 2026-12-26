@@ -496,14 +496,16 @@ fn block_instance(entry: &Path) -> Option<String> {
     }
     Some(format!("block:{dev}:diskseq:{seq}"))
 }
-/// What names the filesystem of a mounted card.
+/// What names the filesystem of a mounted card. Only root may read the device itself; root wrote
+/// into its claim what it read there.
 fn volume(
     probed: Option<String>,
-    _claim: Option<&MediaRecord>,
+    claim: Option<&MediaRecord>,
     identity: Option<String>,
     device: &str,
 ) -> String {
     probed
+        .or_else(|| claim.and_then(|claim| claim.uuid.clone()))
         .or(identity)
         .unwrap_or_else(|| format!("device:{device}"))
 }
