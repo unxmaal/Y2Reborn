@@ -1,7 +1,7 @@
 //! The one Reborn client of the Y2Linux platform service contract.
 //!
-//! A single worker thread runs bounded `y2-platform` operations with a fixed
-//! argv (no shell). Records are validated against their `/v1` schema and
+//! A single worker thread asks for bounded operations from a fixed list, over the platform's
+//! request socket; where nothing listens it starts `y2-platform` itself (no shell). Records are validated against their `/v1` schema and
 //! projected into `reborn_core::platform` types here; the UI never receives
 //! platform JSON. Observation is on demand: the application asks for a
 //! refresh only while a platform-backed screen is visible and never while the
@@ -16,11 +16,13 @@ use reborn_core::{
     },
     PlatformTask,
 };
+use rustix::event::{poll as poll_for, PollFd, PollFlags, Timespec};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     fs,
-    io::Read,
+    io::{Read, Write},
+    os::unix::net::UnixStream,
     path::Path,
     process::{Command, Stdio},
     sync::{
@@ -36,6 +38,7 @@ const PROGRAM: &str = "/usr/sbin/y2-platform";
 use y2p_contract::lenient;
 use y2p_contract::radio::FirmwareStatus;
 use y2p_contract::reports::{ReportPhase, ReportProgress};
+use y2p_contract::request::{self, Answer, CodecSetting, OnOff, Request, SaveTo};
 use y2p_contract::schema as schemas;
 pub use y2p_contract::schema::{
     CAPABILITIES as CAPABILITIES_SCHEMA, HEALTH as HEALTH_SCHEMA, STATUS as STATUS_SCHEMA,
@@ -69,7 +72,7 @@ impl Client {
             .name("platform-client".into())
             .spawn(move || {
                 while let Ok(task) = rx.recv() {
-                    if reply_tx.send(execute(task)).is_err() {
+                    if reply_tx.send(execute(&PLATFORM, task)).is_err() {
                         break;
                     }
                 }
@@ -87,11 +90,171 @@ static ABORT_DOWNLOAD: AtomicBool = AtomicBool::new(false);
 
 /// Stop the update download in progress, if any (Cancel on the update screen).
 pub fn abort_download() {
-    ABORT_DOWNLOAD.store(true, Ordering::SeqCst);
+    PLATFORM.stop_download();
 }
 
-fn call(args: &[&str], seconds: u64) -> Result<Value, String> {
-    run(PROGRAM, args, Duration::from_secs(seconds), false)
+/// Where the platform is asked.
+struct Platform<'a> {
+    socket: &'a str,
+    /// Started when nothing takes a connection.
+    program: &'a str,
+    cancelled: &'a AtomicBool,
+}
+
+static PLATFORM: Platform = Platform {
+    socket: request::SOCKET,
+    program: PROGRAM,
+    cancelled: &ABORT_DOWNLOAD,
+};
+
+/// How long a socket that takes no connection is tried: the platform's service may be restarting.
+const PATIENCE: Duration = Duration::from_secs(3);
+/// By then the platform has taken a request that was sent.
+const TAKEN: Timespec = Timespec {
+    tv_sec: 1,
+    tv_nsec: 0,
+};
+/// What the platform gets beyond a request's own limit, to answer that it ran out.
+const GRACE: Duration = Duration::from_secs(5);
+const STARTING: &str = "System service is starting. Try again in a moment.";
+const UNREADABLE: &str = "The system response was unreadable";
+const TOO_LARGE: &str = "The system response was too large";
+const NO_RESPONSE: &str = "No response from the system";
+/// What was asked for may have been done, or may still go on.
+const UNREAD: [&str; 3] = [NO_RESPONSE, UNREADABLE, TOO_LARGE];
+
+impl Platform<'_> {
+    fn call(&self, request: &Request) -> Result<Value, String> {
+        let Some(mut client) = connect(self.socket) else {
+            return self.start(request);
+        };
+        let stage = matches!(request, Request::UpdateStage { .. });
+        // Pressed while the service was waited for: its `stop_download` may have come too early.
+        if stage && self.cancelled.load(Ordering::SeqCst) {
+            return Err("download_cancelled".into());
+        }
+        // From here on the program is not started as well: the request may be running.
+        send(&mut client, request)?;
+        // One look, once the service knows the download: a Cancel before that has stopped nothing.
+        if stage && !answers_within(&client, TAKEN) && self.cancelled.load(Ordering::SeqCst) {
+            self.stop_download();
+        }
+        let (answer, output) = receive(client, request)?;
+        match answer.failure.as_deref() {
+            None => reading(&output, answer.exit == Some(0)),
+            Some("busy" | "unavailable") => Err(STARTING.into()),
+            Some("timeout") => Err("timeout".into()),
+            Some("killed") => Err(UNREADABLE.into()),
+            Some("output_limit") => Err(TOO_LARGE.into()),
+            Some(_) => Err(NO_RESPONSE.into()),
+        }
+    }
+
+    /// The program's own way, with the limits it always had.
+    fn start(&self, request: &Request) -> Result<Value, String> {
+        let args = request.command().ok_or(NO_RESPONSE)?;
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let limit = match request {
+            Request::UpdateStage { .. } => STAGE_LIMIT,
+            Request::UpdateApply | Request::UpdateRollback => Duration::from_secs(INSTALL_LIMIT),
+            Request::UpdateCancel => Duration::from_secs(30),
+            _ => request.limit(),
+        };
+        let stage = matches!(request, Request::UpdateStage { .. });
+        run(self.program, &args, limit, stage)
+    }
+
+    /// For the drawing thread: the request goes from a thread of its own.
+    fn stop_download(&self) {
+        // For a program this player started.
+        self.cancelled.store(true, Ordering::SeqCst);
+        let socket = self.socket.to_owned();
+        let _ = thread::Builder::new()
+            .name("platform-stop".into())
+            .spawn(move || {
+                if let Some(client) = connect(&socket) {
+                    let _ = exchange(client, &Request::StopDownload);
+                }
+            });
+    }
+}
+
+/// A connection to the platform. None once it is sure that nobody was asked. On a thread, as a
+/// full queue holds `connect` without an end.
+pub(crate) fn connect(socket: &str) -> Option<UnixStream> {
+    let end = Instant::now() + PATIENCE;
+    let socket = socket.to_owned();
+    let (tx, rx) = sync_channel(1);
+    thread::Builder::new()
+        .name("platform-connect".into())
+        .spawn(move || loop {
+            match UnixStream::connect(&socket) {
+                Ok(client) => {
+                    let _ = tx.send(client);
+                    return;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+                Err(_) if Instant::now() >= end => return,
+                Err(_) => thread::sleep(Duration::from_millis(200)),
+            }
+        })
+        .ok()?;
+    rx.recv_timeout(PATIENCE + Duration::from_millis(500)).ok()
+}
+
+/// Send `request`, and wait for its answer and its command's output.
+pub(crate) fn exchange(
+    mut client: UnixStream,
+    request: &Request,
+) -> Result<(Answer, Vec<u8>), String> {
+    send(&mut client, request)?;
+    receive(client, request)
+}
+
+fn send(client: &mut UnixStream, request: &Request) -> Result<(), String> {
+    let mut line = serde_json::to_vec(request).map_err(|_| NO_RESPONSE)?;
+    line.push(b'\n');
+    // One that is turned away may be so before it has written: the answer says it.
+    let _ = client.write_all(&line);
+    Ok(())
+}
+
+fn answers_within(client: &UnixStream, time: Timespec) -> bool {
+    let mut entry = [PollFd::new(client, PollFlags::IN)];
+    poll_for(&mut entry, Some(&time)).is_ok_and(|ready| ready > 0)
+}
+
+fn receive(mut client: UnixStream, request: &Request) -> Result<(Answer, Vec<u8>), String> {
+    let end = Instant::now() + request.limit() + GRACE;
+    let mut answer = receive_all(&mut client, end)?;
+    let split = answer.iter().position(|b| *b == b'\n').ok_or(NO_RESPONSE)?;
+    let output = answer.split_off(split + 1);
+    let answer = serde_json::from_slice(&answer).map_err(|_| UNREADABLE)?;
+    Ok((answer, output))
+}
+
+/// Everything the platform sends before it closes the connection. Sleeps until there is some.
+fn receive_all(client: &mut UnixStream, end: Instant) -> Result<Vec<u8>, String> {
+    let mut data = Vec::new();
+    let mut part = [0; 16 * 1024];
+    while data.len() <= LIMIT as usize + request::MAX_REQUEST {
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err("timeout".into());
+        }
+        client
+            .set_read_timeout(Some(left))
+            .map_err(|_| NO_RESPONSE)?;
+        match client.read(&mut part) {
+            Ok(0) => return Ok(data),
+            Ok(n) => data.extend_from_slice(&part[..n]),
+            Err(e) => match e.kind() {
+                std::io::ErrorKind::Interrupted | std::io::ErrorKind::WouldBlock => {}
+                _ => return Ok(data),
+            },
+        }
+    }
+    Err(TOO_LARGE.into())
 }
 
 /// `update stage` ends by itself when the download stalls; this only ends one that hangs.
@@ -107,8 +270,8 @@ fn run(program: &str, args: &[&str], deadline: Duration, abortable: bool) -> Res
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|_| "System service is starting. Try again in a moment.".to_owned())?;
-    let stdout = child.stdout.take().ok_or("No response from the system")?;
+        .map_err(|_| STARTING.to_owned())?;
+    let stdout = child.stdout.take().ok_or(NO_RESPONSE)?;
     let (tx, rx) = sync_channel(1);
     thread::spawn(move || {
         let mut data = Vec::new();
@@ -126,7 +289,7 @@ fn run(program: &str, args: &[&str], deadline: Duration, abortable: bool) -> Res
         if bytes.as_ref().is_some_and(|b| b.len() > LIMIT as usize) {
             let _ = child.kill();
             let _ = child.wait();
-            return Err("The system response was too large".into());
+            return Err(TOO_LARGE.into());
         }
         if let Some(status) = child
             .try_wait()
@@ -139,22 +302,7 @@ fn run(program: &str, args: &[&str], deadline: Duration, abortable: bool) -> Res
                     .map_err(|_| "The system did not answer in time")?
                     .map_err(|_| "Could not read the system response")?,
             };
-            if raw.len() > LIMIT as usize {
-                return Err("The system response was too large".into());
-            }
-            let value: Value =
-                serde_json::from_slice(&raw).map_err(|_| "The system response was unreadable")?;
-            if !value.is_object() {
-                return Err("The system response has an unsupported shape".into());
-            }
-            // Health exit 1 is valid evidence, not a transport failure.
-            if !status.success() && value["schema"] != HEALTH_SCHEMA {
-                return Err(value["failure"]
-                    .as_str()
-                    .unwrap_or("operation_failed")
-                    .to_owned());
-            }
-            return Ok(value);
+            return reading(&raw, status.success());
         }
         if started.elapsed() > deadline {
             let _ = child.kill();
@@ -175,6 +323,25 @@ fn run(program: &str, args: &[&str], deadline: Duration, abortable: bool) -> Res
     }
 }
 
+/// What a command printed, as its answer.
+fn reading(raw: &[u8], success: bool) -> Result<Value, String> {
+    if raw.len() > LIMIT as usize {
+        return Err(TOO_LARGE.into());
+    }
+    let value: Value = serde_json::from_slice(raw).map_err(|_| UNREADABLE)?;
+    if !value.is_object() {
+        return Err("The system response has an unsupported shape".into());
+    }
+    // Health exit 1 is valid evidence, not a transport failure.
+    if !success && value["schema"] != HEALTH_SCHEMA {
+        return Err(value["failure"]
+            .as_str()
+            .unwrap_or("operation_failed")
+            .to_owned());
+    }
+    Ok(value)
+}
+
 /// How long to sleep between looks at a running command: a long one must not keep the CPU busy.
 fn poll(elapsed: Duration) -> Duration {
     Duration::from_millis(if elapsed < Duration::from_secs(5) {
@@ -192,19 +359,28 @@ fn schema(value: Value, expected: &str) -> Result<Value, String> {
     }
 }
 
-fn execute(task: PlatformTask) -> Reply {
+fn on_off(on: bool) -> OnOff {
+    if on {
+        OnOff::On
+    } else {
+        OnOff::Off
+    }
+}
+
+fn execute(platform: &Platform, task: PlatformTask) -> Reply {
     use PlatformTask::*;
+    let call = |request| platform.call(&request);
+    let codec = |setting| platform.call(&Request::Codec { setting });
     let result = match task {
         Refresh => {
-            let status =
-                call(&["status", "--reborn", "--pss"], 25).and_then(|v| schema(v, STATUS_SCHEMA));
+            let status = call(Request::Status).and_then(|v| schema(v, STATUS_SCHEMA));
             let capabilities =
-                call(&["capabilities"], 10).and_then(|v| schema(v, CAPABILITIES_SCHEMA));
+                call(Request::Capabilities).and_then(|v| schema(v, CAPABILITIES_SCHEMA));
             return match (status, capabilities) {
                 (Ok(status), Ok(capabilities)) => {
                     let mut snapshot = snapshot(&status, &capabilities);
                     // An older platform without error reports answers an error.
-                    snapshot.reports = call(&["report", "status"], 10)
+                    snapshot.reports = call(Request::ReportStatus)
                         .ok()
                         .and_then(|v| report_state(&v));
                     Reply::Snapshot(Box::new(snapshot))
@@ -213,7 +389,7 @@ fn execute(task: PlatformTask) -> Reply {
             };
         }
         Health => {
-            return match call(&["health"], 30).and_then(|v| schema(v, HEALTH_SCHEMA)) {
+            return match call(Request::Health).and_then(|v| schema(v, HEALTH_SCHEMA)) {
                 Ok(value) => {
                     let (level, section) = health(&value);
                     Reply::Health(level, section)
@@ -224,103 +400,69 @@ fn execute(task: PlatformTask) -> Reply {
         UpdateCheck => {
             return Reply::Operation(
                 task,
-                call(&["update", "check"], 100)
+                call(Request::UpdateCheck)
                     .map(|v| operation(&v))
                     .map_err(|e| update_check_error(&e)),
             )
         }
         UpdateStage(sequence) => {
             // A Cancel left over from an earlier download must not stop this one.
-            ABORT_DOWNLOAD.store(false, Ordering::SeqCst);
+            platform.cancelled.store(false, Ordering::SeqCst);
             // Only the release the page offered: another one is offered again, not downloaded.
-            let sequence = sequence.map(|n| n.to_string());
-            let mut args = vec!["update", "stage"];
-            if let Some(n) = &sequence {
-                args.extend(["--sequence", n]);
-            }
             return Reply::Operation(
                 task,
-                run(PROGRAM, &args, STAGE_LIMIT, true)
+                call(Request::UpdateStage { sequence })
                     .map(|v| operation(&v))
                     .map_err(|e| update_stage_error(&e)),
             );
         }
-        UpdateApply => call(&["update", "apply"], INSTALL_LIMIT),
-        UpdateCancel => call(&["update", "cancel"], 30),
-        UpdateRollback => call(&["update", "rollback"], INSTALL_LIMIT),
-        Export => call(&["export-state", "--include-database"], 120),
-        DiagnosticsExport => call(&["export-diagnostics"], 120),
-        LdacQuality(quality) => call(
-            &["codec-settings", "--ldac-quality", quality.argument()],
-            10,
-        ),
-        SbcAbr(on) => call(
-            &["codec-settings", "--sbc-abr", if on { "on" } else { "off" }],
-            10,
-        ),
-        AacQuality(quality) => call(&["codec-settings", "--aac-quality", quality.argument()], 10),
-        AacAbr(enabled) => call(
-            &[
-                "codec-settings",
-                "--aac-abr",
-                if enabled { "on" } else { "off" },
-            ],
-            10,
-        ),
-        LdacAbr(enabled) => call(
-            &[
-                "codec-settings",
-                "--ldac-abr",
-                if enabled { "on" } else { "off" },
-            ],
-            10,
-        ),
+        UpdateApply => call(Request::UpdateApply),
+        UpdateCancel => call(Request::UpdateCancel),
+        UpdateRollback => call(Request::UpdateRollback),
+        Export => call(Request::ExportState),
+        DiagnosticsExport => call(Request::ExportDiagnostics),
+        LdacQuality(quality) => codec(CodecSetting::LdacQuality(match quality {
+            reborn_core::platform::LdacQuality::Mobile => request::LdacQuality::Mobile,
+            reborn_core::platform::LdacQuality::Standard => request::LdacQuality::Standard,
+            reborn_core::platform::LdacQuality::High => request::LdacQuality::High,
+        })),
+        AacQuality(quality) => codec(CodecSetting::AacQuality(match quality {
+            reborn_core::platform::AacQuality::Standard => request::AacQuality::Standard,
+            reborn_core::platform::AacQuality::High => request::AacQuality::High,
+        })),
+        SbcAbr(on) => codec(CodecSetting::SbcAbr(on_off(on))),
+        AacAbr(on) => codec(CodecSetting::AacAbr(on_off(on))),
+        LdacAbr(on) => codec(CodecSetting::LdacAbr(on_off(on))),
         SleepRequest => {
             return Reply::Sleep(
-                call(&["sleep", "request"], 30)
+                call(Request::Sleep)
                     .and_then(|v| schema(v, schemas::SLEEP))
                     .map(|v| sleep(&v))
                     .map_err(|e| friendly_error(&e)),
             );
         }
-        InternalStorageSetup => call(&["internal-media", "setup", "--confirm-shown"], 300),
+        InternalStorageSetup => call(Request::InternalMediaSetup),
         // A large card can take minutes; the platform bounds it at 30.
         SdRepair => {
             return Reply::Operation(
                 task,
-                call(&["media", "repair"], 1900)
+                call(Request::MediaRepair)
                     .map(|v| sd_repair_result(&v))
                     .map_err(|e| sd_repair_error(&e)),
             )
         }
-        SdDisk(on) => call(&["usb-sd-disk", if on { "on" } else { "off" }], 10),
-        StorageBenchmark => call(
-            &[
-                "bench-storage",
-                "--volume",
-                "/data",
-                "--size-mib",
-                "16",
-                "--operations",
-                "64",
-                "--seconds",
-                "60",
-            ],
-            90,
-        ),
-        LibraryBenchmark => call(
-            &["bench-library", "--volume", "/data", "--tracks", "1000"],
-            120,
-        ),
+        SdDisk(on) => call(Request::UsbSdDisk { on }),
+        StorageBenchmark => call(Request::BenchStorage),
+        LibraryBenchmark => call(Request::BenchLibrary),
         // Passive IP/route/DNS readiness only; never pings an external host.
-        NetworkCheck => call(&["status", "wifi"], 25).and_then(|v| schema(v, STATUS_SCHEMA)),
+        NetworkCheck => call(Request::StatusWifi).and_then(|v| schema(v, STATUS_SCHEMA)),
         ReportEnable(_) | ReportNewId | ReportSend | ReportSave(..) => {
-            return Reply::Reports(task, reports(task))
+            return Reply::Reports(task, reports(platform, task))
         }
         SetClock(epoch) => {
             return Reply::Operation(
                 task,
-                call(&["time-set", &epoch.to_string()], 10)
+                call(Request::TimeSet { epoch })
                     .map(|v| operation(&v))
                     .map_err(|e| clock_error(&e)),
             )
@@ -335,16 +477,22 @@ fn execute(task: PlatformTask) -> Reply {
 }
 
 /// Run an error report task, then read the state it left.
-fn reports(task: PlatformTask) -> Result<ReportState, String> {
+fn reports(platform: &Platform, task: PlatformTask) -> Result<ReportState, String> {
     use PlatformTask::*;
+    let call = |request| platform.call(&request);
     let answer = match task {
-        ReportEnable(true) => call(&["report", "enable"], 30)?,
-        ReportEnable(false) => call(&["report", "disable"], 30)?,
-        ReportNewId => call(&["report", "new-id"], 10)?,
+        ReportEnable(true) => call(Request::ReportEnable)?,
+        ReportEnable(false) => call(Request::ReportDisable)?,
+        ReportNewId => call(Request::ReportNewId)?,
         // Building a report reads every log (about 10 s on the Y2), then it is
         // sent at once when Wi-Fi allows (30 s timeout per queued report).
-        ReportSend => call(&["report", "send"], 240)?,
-        ReportSave(to) => call(&["report", "save", "--to", to.argument()], 180)?,
+        ReportSend => call(Request::ReportSend)?,
+        ReportSave(to) => call(Request::ReportSave {
+            to: match to {
+                ReportDestination::Internal => SaveTo::Internal,
+                ReportDestination::Sd => SaveTo::Sd,
+            },
+        })?,
         _ => return Err("not_a_report_task".into()),
     };
     if answer["saved"] == false {
@@ -364,7 +512,7 @@ fn reports(task: PlatformTask) -> Result<ReportState, String> {
         .into());
     }
     let status = if matches!(task, ReportSend | ReportSave(..)) {
-        call(&["report", "status"], 10)?
+        call(Request::ReportStatus)?
     } else {
         answer
     };
@@ -431,7 +579,12 @@ fn sd_repair_result(v: &Value) -> OperationResult {
 
 /// `y2-platform media repair` refusals in the owner's words.
 fn sd_repair_error(error: &str) -> String {
-    if error.contains("charger_or_battery") {
+    if error == STARTING {
+        return friendly_error(error);
+    }
+    if error == "timeout" || UNREAD.contains(&error) {
+        "The repair may still be running. Look again in a few minutes."
+    } else if error.contains("charger_or_battery") {
         "Connect a charger first, or charge to at least 30 %."
     } else if error.contains("usb") {
         "Unplug the player from the computer first."
@@ -462,11 +615,9 @@ pub fn sd_write_window(open: bool) -> Result<(), String> {
     if !crate::storage::platform_manages_media() {
         return Ok(());
     }
-    let mut args = vec!["media", "write", "--holder", "reborn", "--seconds", "60"];
-    if !open {
-        args.push("--release");
-    }
-    call(&args, 15).map(|_| ())
+    PLATFORM
+        .call(&Request::MediaWrite { release: !open })
+        .map(|_| ())
 }
 
 /// User-language text for a platform failure code. Raw service text is never
@@ -488,6 +639,10 @@ fn clock_error(error: &str) -> String {
 /// The first match decides, so the specific codes come before the broad ones (`network_not_online`
 /// and `clock_or_entropy_not_ready_for_TLS` also contain "network" and "tls").
 pub fn update_check_error(error: &str) -> String {
+    // Nobody asked the server, or nobody knows what it said.
+    if error == STARTING || UNREAD.contains(&error) {
+        return friendly_error(error);
+    }
     let e = error.to_ascii_lowercase();
     if e.contains("clock") || e.contains("entropy") {
         "Waiting for the internet time. Try again in a minute."
@@ -1660,6 +1815,10 @@ pub fn unobserved() -> PlatformSnapshot {
 #[cfg(test)]
 #[path = "contract_tests.rs"]
 mod contract_tests;
+
+#[cfg(test)]
+#[path = "client_request_tests.rs"]
+mod request_tests;
 
 #[cfg(test)]
 mod tests {
