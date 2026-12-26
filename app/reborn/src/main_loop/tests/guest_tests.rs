@@ -487,17 +487,17 @@ fn the_pass_that_lets_a_guest_in_or_out_comes_at_once() {
 fn a_guest_gone_silent_holds_the_headset_awake_as_a_pause_does() {
     let (mut p, guest) = with_guest("guest-headset");
     p.rt.headless = false;
-    let paused = p.rt.paused_at.unwrap();
+    let paused = p.rt.listening.paused_at.unwrap();
     p.rt.automatic_sleep_tick();
-    assert_eq!(p.rt.headset_paused, None, "on the jack");
+    assert_eq!(p.rt.listening.headset_paused, None, "on the jack");
     p.rt.bt_state = crate::bluetooth_epoch_tests::status(10);
     p.rt.model.output = AudioOutput::Bluetooth("01:02:03:04:05:06".into());
     p.rt.automatic_sleep_tick();
-    assert_eq!(p.rt.headset_paused, Some(paused));
+    assert_eq!(p.rt.listening.headset_paused, Some(paused));
     let last = paused + Duration::from_millis(1);
     guest.see().last = Some(last);
     p.rt.automatic_sleep_tick();
-    assert_eq!(p.rt.headset_paused, Some(last));
+    assert_eq!(p.rt.listening.headset_paused, Some(last));
 }
 
 #[test]
@@ -519,7 +519,7 @@ fn a_book_goes_on_a_little_before_where_a_guest_stopped_it() {
     assert!(!went_on(&p));
     p.rt.model.position_ms = 12_000;
     let paused_at = Instant::now().checked_sub(Duration::from_secs(31));
-    p.rt.paused_at = paused_at;
+    p.rt.listening.paused_at = paused_at;
     // A start that fails would put the position back; one that waits for headphones does not.
     p.rt.listening.headphones = Some(false);
     p.rt.listening.lost_peer = LostPeer::at_start(Some("AA:BB".into()), true, Instant::now());

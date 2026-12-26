@@ -87,14 +87,14 @@ fn a_station_that_never_starts_is_told_in_the_log() {
     let mut p = restored_station("still", &station("", 1));
     p.rt.model.playback = PlaybackState::Buffering;
     p.rt.automatic_sleep_tick();
-    assert!(!p.rt.progress.told);
-    p.rt.progress.since = Instant::now().checked_sub(Duration::from_secs(121));
+    assert!(!p.rt.listening.progress.told);
+    p.rt.listening.progress.since = Instant::now().checked_sub(Duration::from_secs(121));
     p.rt.automatic_sleep_tick();
-    assert!(p.rt.progress.told);
+    assert!(p.rt.listening.progress.told);
     assert_eq!(p.rt.model.playback, PlaybackState::Buffering, "only told");
     p.rt.model.playback = PlaybackState::Paused;
     p.rt.automatic_sleep_tick();
-    assert!(!p.rt.progress.told);
+    assert!(!p.rt.listening.progress.told);
 }
 
 const NO_WIFI: &str = "Connect to Wi-Fi to listen to radio";

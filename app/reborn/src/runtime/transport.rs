@@ -229,7 +229,7 @@ impl Runtime {
             PlaybackState::Playing | PlaybackState::Buffering
         ) {
             self.listening.playback.hold(true);
-            self.seek_until = Some(Instant::now() + SEEK_SETTLE);
+            self.listening.seek_until = Some(Instant::now() + SEEK_SETTLE);
         } else if self.listening.playback.is_held() {
             // A held pause would continue from the old place.
             self.release_hold();
@@ -239,12 +239,12 @@ impl Runtime {
     /// The collected seek: restart at the target once the steps stopped and
     /// no restart is in progress.
     pub(crate) fn apply_seek(&mut self) {
-        if self.seek_until.is_none_or(|until| {
+        if self.listening.seek_until.is_none_or(|until| {
             Instant::now() < until || self.listening.pending_reconfiguration.is_some()
         }) {
             return;
         }
-        self.seek_until = None;
+        self.listening.seek_until = None;
         if !matches!(
             self.model.playback,
             PlaybackState::Playing | PlaybackState::Buffering
@@ -286,7 +286,7 @@ impl Runtime {
     /// activity lease, which refuses sleep before Reborn is asked to prepare
     /// (Beta 6: Power while paused said "finishing another task").
     pub(crate) fn release_hold_with(&mut self, wait: bool) {
-        self.held_since = None;
+        self.listening.held_since = None;
         if !self.listening.playback.is_held() {
             return;
         }
@@ -335,7 +335,7 @@ impl Runtime {
                 false,
             ));
         self.listening.playback.hold(false);
-        self.held_since = None;
+        self.listening.held_since = None;
         self.model.playback = PlaybackState::Playing;
         self.log.emit(
             Level::Info,
@@ -350,7 +350,7 @@ impl Runtime {
         true
     }
     pub(crate) fn pause(&mut self) {
-        self.paused_at = Some(Instant::now());
+        self.listening.paused_at = Some(Instant::now());
         self.listening.playback_hints.clear();
         // A file paused while it plays holds in place: resume is instant. A
         // station (live), a start in progress or a pending seek release.
@@ -360,11 +360,11 @@ impl Runtime {
         // `hold_limit` later releases the sink, the headphones' Suspend.
         if self.model.playback == PlaybackState::Playing
             && self.listening.pending_reconfiguration.is_none()
-            && self.seek_until.is_none()
+            && self.listening.seek_until.is_none()
             && self.model.current().is_some_and(|t| !t.is_radio())
         {
             self.listening.playback.hold(true);
-            self.held_since = Some(Instant::now());
+            self.listening.held_since = Some(Instant::now());
             self.model.playback = PlaybackState::Paused;
             self.log.emit(
                 Level::Info,
@@ -378,8 +378,8 @@ impl Runtime {
             self.checkpoint();
             return;
         }
-        self.seek_until = None;
-        self.held_since = None;
+        self.listening.seek_until = None;
+        self.listening.held_since = None;
         self.abandon_pending_reconfiguration();
         self.log.emit(
             Level::Info,
@@ -426,7 +426,7 @@ impl Runtime {
             // A book continues a little before where it was left.
             self.release_hold();
             self.model.position_ms = self.model.position_ms.saturating_sub(back);
-            self.paused_at = None;
+            self.listening.paused_at = None;
             self.load()
         } else if self.resume_in_place() {
             Ok(())
@@ -502,7 +502,7 @@ impl Runtime {
     }
     /// Move on to the next song whose file is there; with none, to the last one tried.
     fn next_present(&mut self, wrap: bool) {
-        let passed = self.went_on_to.take().map_or(0, |(_, n)| n);
+        let passed = self.listening.went_on_to.take().map_or(0, |(_, n)| n);
         for _ in 0..self.model.queue.len() {
             if self.model.queue_position + 1 < self.model.queue.len() {
                 self.model.step(1);
@@ -520,12 +520,12 @@ impl Runtime {
                 break;
             }
         }
-        self.went_on_to = self.model.current_entry_id().map(|id| (id, passed));
+        self.listening.went_on_to = self.model.current_entry_id().map(|id| (id, passed));
     }
     /// The song the player went on to by itself cannot be opened, and another one follows: pass
     /// over it, as the decoder does with songs it opens ahead.
     pub(crate) fn passes_over(&self) -> bool {
-        let Some((id, passed)) = self.went_on_to else {
+        let Some((id, passed)) = self.listening.went_on_to else {
             return false;
         };
         let follows = self.model.queue_position + 1 < self.model.queue.len();
@@ -540,14 +540,14 @@ impl Runtime {
     }
     pub(crate) fn pass_over_unopened(&mut self) -> Result<(), String> {
         // The output may still be opening for it.
-        if self.went_on_to.is_none()
+        if self.listening.went_on_to.is_none()
             || self.model.playback != PlaybackState::Error
             || self.listening.pending_reconfiguration.is_some()
             || !self.passes_over()
         {
             return Ok(());
         }
-        if let Some((_, passed)) = &mut self.went_on_to {
+        if let Some((_, passed)) = &mut self.listening.went_on_to {
             *passed += 1;
         }
         self.finish_track(false)
