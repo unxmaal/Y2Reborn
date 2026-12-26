@@ -26,6 +26,17 @@ fn open_session(path: &Path, log: &Observer) -> AppModel {
         copies::forget(path);
         return AppModel::default();
     }
+    if copies::unreadable(&error) {
+        log.emit(
+            Level::Warn,
+            "core",
+            "session_unread",
+            "Saved session could not be opened; it is left as it is",
+            None,
+            json!({"path":path,"error":error.to_string()}),
+        );
+        return copies::unread(path, |b| AppModel::read(b).ok()).unwrap_or_default();
+    }
     // Keep the refused file (a newer Reborn may read it again after the
     // update is installed once more) and every setting this one knows.
     let (copy, kept) = copies::restore(path, |b| AppModel::read(b).ok());
@@ -3310,7 +3321,11 @@ mod tests {
         fs::rename(&path, &good).unwrap();
         std::os::unix::fs::symlink(&path, &path).unwrap();
         let back = open_session(&path, &p.main.log);
-        assert_eq!((back.queue.len(), back.settings.volume), (2, 20), "the copy");
+        assert_eq!(
+            (back.queue.len(), back.settings.volume),
+            (2, 20),
+            "the copy"
+        );
         AppModel::default().checkpoint(&path).unwrap();
         assert!(fs::symlink_metadata(&path).unwrap().is_symlink());
         fs::rename(&good, &path).unwrap();

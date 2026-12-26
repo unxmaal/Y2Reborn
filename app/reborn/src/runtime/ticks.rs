@@ -20,10 +20,24 @@ impl Runtime {
         self.tell_restored();
     }
 
-    /// Say once that a damaged file was replaced by a copy, when the screen can show it.
+    /// Say once that a file was replaced by a copy or could not be opened, when the screen can show it.
     fn tell_restored(&mut self) {
         if self.boot_fade > 0 || self.model.screen_off {
             return;
+        }
+        let unread = copies::take_unread(&self.root);
+        if !unread.is_empty() {
+            self.log.emit(
+                Level::Warn,
+                "core",
+                "saved_data_unread",
+                "A saved file could not be opened and is not written over",
+                None,
+                json!({"paths":unread}),
+            );
+            self.ui
+                .flash("Saved data couldn't be opened. Changes won't be kept.");
+            self.ui.notice_until = Some(Instant::now() + RESTORED_SHOWN);
         }
         let restored = copies::take_restored(&self.root);
         for file in &restored {
