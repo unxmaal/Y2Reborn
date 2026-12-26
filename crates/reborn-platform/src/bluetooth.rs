@@ -222,13 +222,22 @@ impl Status {
     }
 }
 
-/// Whether the owner has Bluetooth on (known before the radio daemon runs).
+/// The owner's switch as it was when the player started, and the switch itself.
+const SWITCHES: [&str; 2] = ["run/y2/bluetooth-enabled", "data/bluetooth/enabled"];
+
+/// Whether the owner has Bluetooth on (known before the radio daemon runs). Asked at the start
+/// only: later the first of the two may be old.
 pub fn enabled() -> bool {
     enabled_under(Path::new("/"))
 }
 
 fn enabled_under(root: &Path) -> bool {
-    std::fs::read_to_string(root.join("data/bluetooth/enabled")).is_ok_and(|on| on.trim() == "1")
+    let switch = |path| match std::fs::read_to_string(root.join(path)).ok()?.trim() {
+        "1" => Some(true),
+        "0" => Some(false),
+        _ => None,
+    };
+    SWITCHES.into_iter().find_map(switch).unwrap_or(false)
 }
 
 #[derive(Clone, Serialize, Deserialize)]

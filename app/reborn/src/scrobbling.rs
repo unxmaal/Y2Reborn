@@ -65,7 +65,7 @@ pub struct LastFm {
 }
 impl LastFm {
     pub fn load(root: &Path) -> Self {
-        let client = lastfm::credentials(Path::new(lastfm::CREDENTIALS)).map(lastfm::Client::new);
+        let client = lastfm::app_credentials().map(lastfm::Client::new);
         let session_path = lastfm::session_path(root);
         Self {
             session: lastfm::load_session(&session_path),
