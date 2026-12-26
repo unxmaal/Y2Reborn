@@ -3,6 +3,8 @@
 #[derive(Default)]
 pub struct Recovery {
     attempted: bool,
+    /// Why the player ends: no first picture could be shown.
+    lost: Option<String>,
 }
 
 impl Recovery {
@@ -17,7 +19,24 @@ impl Recovery {
     pub fn wake(&mut self) {
         self.attempted = false;
     }
+
+    pub fn give_up(&mut self, message: String) {
+        self.lost = Some(message);
+    }
+
+    pub fn given_up(&self) -> Option<&str> {
+        self.lost.as_deref()
+    }
 }
+
+/// Whether a player that has never shown a picture, and cannot, is to end.
+pub fn ends_start(headless: bool, first_frame_presented: bool, has_graphics: bool) -> bool {
+    !headless && !first_frame_presented && !has_graphics
+}
+
+#[cfg(test)]
+#[path = "graphics_recovery_tests.rs"]
+mod start_tests;
 
 #[cfg(test)]
 mod tests {
