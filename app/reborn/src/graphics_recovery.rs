@@ -19,6 +19,15 @@ impl Recovery {
     }
 }
 
+/// Whether a player that has never shown a picture, and cannot, is to end.
+pub fn ends_start(headless: bool, first_frame_presented: bool, has_graphics: bool) -> bool {
+    todo!()
+}
+
+#[cfg(test)]
+#[path = "graphics_recovery_tests.rs"]
+mod start_tests;
+
 #[cfg(test)]
 mod tests {
     use super::Recovery;

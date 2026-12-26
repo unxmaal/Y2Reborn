@@ -1000,6 +1000,11 @@ fn haptic_tick(
     }
 }
 
+/// The last line `main` writes when the player ends with an error.
+fn fatal_record(error: &str) -> Value {
+    todo!()
+}
+
 fn main() {
     if reborn_library::tag_helper::serve_if_asked() {
         return;
@@ -1078,3 +1083,7 @@ mod scan_toast_tests;
 #[cfg(test)]
 #[path = "main_tests/ticks_tests.rs"]
 mod ticks_tests;
+
+#[cfg(test)]
+#[path = "main_tests/fatal_record_tests.rs"]
+mod fatal_record_tests;
