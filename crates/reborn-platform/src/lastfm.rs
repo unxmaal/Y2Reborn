@@ -107,6 +107,9 @@ impl std::fmt::Debug for Credentials {
         f.write_str("Credentials { .. }")
     }
 }
+fn app_credentials_under(root: &Path) -> Option<Credentials> {
+    credentials(&root.join(CREDENTIALS.trim_start_matches('/')))
+}
 /// The app's Last.fm key, when this build carries one.
 pub fn credentials(path: &Path) -> Option<Credentials> {
     let c: Credentials = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
@@ -532,6 +535,10 @@ fn random_u32() -> u32 {
 pub fn session_path(root: &Path) -> PathBuf {
     root.join("state/lastfm.json")
 }
+
+#[cfg(test)]
+#[path = "lastfm_copy_tests.rs"]
+mod copy_tests;
 
 #[cfg(test)]
 mod tests {

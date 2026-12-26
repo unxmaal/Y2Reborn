@@ -10,7 +10,7 @@ use serde_json::json;
 use std::{
     io::{BufRead, BufReader, Read, Write},
     os::{fd::AsRawFd, unix::net::UnixStream},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         mpsc::{sync_channel, Receiver, SendError, SyncSender, TryRecvError, TrySendError},
         Arc,
@@ -224,7 +224,11 @@ impl Status {
 
 /// Whether the owner has Bluetooth on (known before the radio daemon runs).
 pub fn enabled() -> bool {
-    std::fs::read_to_string("/data/bluetooth/enabled").is_ok_and(|on| on.trim() == "1")
+    enabled_under(Path::new("/"))
+}
+
+fn enabled_under(root: &Path) -> bool {
+    std::fs::read_to_string(root.join("data/bluetooth/enabled")).is_ok_and(|on| on.trim() == "1")
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -726,6 +730,10 @@ pub fn scan_test(seconds: u64) -> Result<serde_json::Value, String> {
     let _ = ask(&Request::Scan { on: false });
     Ok(json!({"passed":true,"count":state?.devices.len()}))
 }
+
+#[cfg(test)]
+#[path = "bluetooth_copy_tests.rs"]
+mod copy_tests;
 
 #[cfg(test)]
 #[path = "bluetooth_tests.rs"]
