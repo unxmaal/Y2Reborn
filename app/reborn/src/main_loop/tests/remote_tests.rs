@@ -1,0 +1,113 @@
+//! Headphone buttons act on playback, whatever page is open.
+use super::*;
+use reborn_core::{buttons::Command, lyrics, Action, Effect, PlatformTask};
+use reborn_ui::lyrics::{Prepared, State};
+
+const BUTTONS: [Action; 3] = [Action::PlayPause, Action::NextTrack, Action::PreviousTrack];
+
+#[test]
+fn next_acts_on_the_button_page() {
+    let mut p = Player::new("remote-face", &[20, 20], 0, RepeatMode::Off, false);
+    p.until(1, 200);
+    p.rt.model.screen = Screen::Customize;
+    p.rt.model.navigation.filter = "buttons:now_playing".into();
+    p.rt.model.navigation.focus = 0;
+    p.rt.remote(Action::NextTrack).unwrap();
+    assert_eq!((p.playing(), p.rt.model.navigation.focus), (2, 0));
+}
+
+type Set = fn(&mut Runtime);
+
+#[test]
+fn an_update_takes_no_headphone_button() {
+    let mut p = Player::new("remote-update", &[20, 20, 20], 0, RepeatMode::Off, false);
+    p.until(1, 200);
+    p.rt.effect(Effect::NextTrack).unwrap();
+    p.until(2, 200);
+    let cases: [(&str, Set); 4] = [
+        ("update run", |rt| rt.ui.update_run = true),
+        ("update", |rt| {
+            rt.model.platform.busy = Some(PlatformTask::UpdateApply)
+        }),
+        ("rollback", |rt| {
+            rt.model.platform.busy = Some(PlatformTask::UpdateRollback)
+        }),
+        ("shutdown", |rt| {
+            rt.model.platform.shutting_down = Some(reborn_core::platform::ShutdownIntent {
+                id: "test".into(),
+                restart: false,
+                low_battery: false,
+            })
+        }),
+    ];
+    for (name, set) in cases {
+        p.rt.ui.update_run = false;
+        p.rt.model.platform.busy = None;
+        p.rt.model.platform.shutting_down = None;
+        set(&mut p.rt);
+        for action in BUTTONS {
+            let before = (p.rt.model.queue_position, p.rt.model.playback);
+            p.rt.remote(action).unwrap();
+            let after = (p.rt.model.queue_position, p.rt.model.playback);
+            assert_eq!(after, before, "{name}: {action:?}");
+        }
+    }
+}
+
+#[test]
+fn next_on_the_lyrics_page_follows_the_song_again() {
+    for action in [Action::NextTrack, Action::PreviousTrack] {
+        let mut p = Player::new("remote-lyrics", &[20, 20], 0, RepeatMode::Off, false);
+        p.until(1, 200);
+        let text = (0..20)
+            .map(|n| format!("[00:{n:02}]line {n}\n"))
+            .collect::<String>();
+        let document = lyrics::parse(text.as_bytes()).unwrap();
+        let key = lyrics::Key::new(p.rt.model.current().unwrap(), &p.rt.model.sources);
+        let prepared = Arc::new(Prepared::new(document));
+        p.rt.ui.lyrics.publish(Some(key), State::Ready(prepared));
+        p.rt.model.screen = Screen::Lyrics;
+        p.rt.ui
+            .model_action(&mut p.rt.model, Action::WheelClockwise(1));
+        assert!(p.rt.ui.lyrics.browsing());
+        p.rt.remote(action).unwrap();
+        assert!(!p.rt.ui.lyrics.browsing(), "{action:?}");
+    }
+}
+
+#[test]
+fn a_button_during_a_film_shows_its_controls() {
+    let mut p = Player::new("remote-film", &[20], 0, RepeatMode::Off, false);
+    p.until(1, 200);
+    p.rt.model.queue[0].codec = "h264/aac".into();
+    p.rt.model.screen = Screen::NowPlaying;
+    for action in BUTTONS {
+        p.rt.ui = Ui::default();
+        assert!(!p.rt.ui.video_controls_shown());
+        // The stand-in film is a sound file: what playback makes of it does not matter here.
+        let _ = p.rt.remote(action);
+        assert!(p.rt.ui.video_controls_shown(), "{action:?}");
+    }
+}
+
+#[test]
+fn a_button_closes_the_seek_screen() {
+    for action in BUTTONS {
+        let mut p = Player::new("remote-seek", &[20, 20], 0, RepeatMode::Off, false);
+        p.until(1, 200);
+        p.rt.model.screen = Screen::NowPlaying;
+        p.rt.ui
+            .model_action(&mut p.rt.model, Action::Command(Command::Scrub));
+        let entry = (p.rt.model.queue_position, p.rt.model.generation);
+        let wheel = Action::WheelClockwise(1);
+        assert_eq!(p.rt.ui.model_action(&mut p.rt.model, wheel), Effect::None);
+        p.rt.remote(action).unwrap();
+        // Back on the same entry, a seek screen left behind would take the wheel again.
+        (p.rt.model.queue_position, p.rt.model.generation) = entry;
+        let effect = p.rt.ui.model_action(&mut p.rt.model, wheel);
+        assert!(
+            matches!(effect, Effect::AdjustVolume(_)),
+            "{action:?}: {effect:?}"
+        );
+    }
+}
