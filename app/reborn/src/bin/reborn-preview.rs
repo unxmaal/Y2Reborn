@@ -556,6 +556,63 @@ fn storage_player(m: &mut AppModel) {
     m.navigation.focus = 0;
 }
 
+/// Everything the early splash needs to draw the same screens: the phase
+/// table, the layout and the rendered wordmark and status lines. Consumed by
+/// Y2Linux `tools/graphics/make-splash-mark.py`.
+fn boot_layout() -> serde_json::Result<Vec<u8>> {
+    let mut texts = reborn_ui::BOOT_PHASES
+        .iter()
+        .map(|p| (p.label, reborn_ui::LABEL_Y))
+        .collect::<Vec<_>>();
+    for (i, line) in reborn_ui::BOOT_FAILURE_LABELS.iter().enumerate() {
+        texts.push((*line, reborn_ui::failure_line_y(i)));
+    }
+    let mut seen = vec![];
+    texts.retain(|t| {
+        let fresh = !seen.contains(&(t.0, t.1.to_bits()));
+        seen.push((t.0, t.1.to_bits()));
+        fresh
+    });
+    serde_json::to_vec_pretty(&json!({
+        "schema": "org.reborn.boot-layout/v1",
+        "width": 480, "height": 360,
+        "background": 0x06070Au32,
+        "bar": {"x": reborn_ui::BAR_X, "y": reborn_ui::BAR_Y, "w": reborn_ui::BAR_W,
+                "h": reborn_ui::BAR_H, "track": reborn_ui::BAR_TRACK >> 8,
+                "fill": reborn_ui::BAR_FILL >> 8},
+        "phases": reborn_ui::BOOT_PHASES.iter().map(|p| json!({
+            "token": p.token, "label": p.label, "fill_permille": p.fill_permille,
+        })).collect::<Vec<_>>(),
+        "failure_tokens": reborn_ui::BOOT_FAILURE_TOKENS,
+        "failure_lines": reborn_ui::BOOT_FAILURE_LABELS.iter().enumerate().map(|(i, text)| json!({
+            "text": text,
+            "y": reborn_ui::failure_line_y(i),
+        })).collect::<Vec<_>>(),
+        "mark": reborn_ui::boot_mark_frame(),
+        "labels": texts.iter().map(|(text, y)| json!({
+            "text": text, "y": y, "quads": reborn_ui::boot_label_frame(text, *y),
+        })).collect::<Vec<_>>(),
+    }))
+}
+
+/// The charging screen drawn by the rescue charger: base image, text lines
+/// and the ring geometry. Consumed by Y2Linux `tools/graphics/make-charge-art.py`.
+fn charge_layout() -> serde_json::Result<Vec<u8>> {
+    serde_json::to_vec_pretty(&json!({
+        "schema": "org.reborn.charge-layout/v1",
+        "width": 480, "height": 360,
+        "background": reborn_ui::charge::CHARGE_BG,
+        "ring": {"cx": reborn_ui::charge::CHARGE_CX, "cy": reborn_ui::charge::CHARGE_CY,
+                 "outer": reborn_ui::charge::CHARGE_RING_OUTER, "inner": reborn_ui::charge::CHARGE_RING_INNER,
+                 "track": reborn_ui::charge::CHARGE_TRACK, "lit": reborn_ui::charge::CHARGE_LIT},
+        "base": reborn_ui::charge::charge_base_frame(),
+        "titles": reborn_ui::charge::CHARGE_TITLES.iter().map(|t| json!({
+            "text": t, "quads": reborn_ui::charge::charge_label_frame(t, reborn_ui::charge::CHARGE_TITLE_Y)})).collect::<Vec<_>>(),
+        "hints": reborn_ui::charge::CHARGE_HINTS.iter().map(|t| json!({
+            "text": t, "quads": reborn_ui::charge::charge_label_frame(t, reborn_ui::charge::CHARGE_HINT_Y)})).collect::<Vec<_>>(),
+    }))
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Each state is drawn once: rasterise every CJK glyph it needs at once.
     reborn_ui::set_glyph_budget(None);
@@ -2592,63 +2649,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ] {
         manifest.push(name.into());
     }
-    // Everything the early splash needs to draw the same screens: the phase
-    // table, the layout and the rendered wordmark and status lines. Consumed by
-    // Y2Linux `tools/graphics/make-splash-mark.py`.
-    let mut texts = reborn_ui::BOOT_PHASES
-        .iter()
-        .map(|p| (p.label, reborn_ui::LABEL_Y))
-        .collect::<Vec<_>>();
-    for (i, line) in reborn_ui::BOOT_FAILURE_LABELS.iter().enumerate() {
-        texts.push((*line, reborn_ui::failure_line_y(i)));
-    }
-    let mut seen = vec![];
-    texts.retain(|t| {
-        let fresh = !seen.contains(&(t.0, t.1.to_bits()));
-        seen.push((t.0, t.1.to_bits()));
-        fresh
-    });
-    fs::write(
-        output.join("boot-layout.json"),
-        serde_json::to_vec_pretty(&json!({
-            "schema": "org.reborn.boot-layout/v1",
-            "width": 480, "height": 360,
-            "background": 0x06070Au32,
-            "bar": {"x": reborn_ui::BAR_X, "y": reborn_ui::BAR_Y, "w": reborn_ui::BAR_W,
-                    "h": reborn_ui::BAR_H, "track": reborn_ui::BAR_TRACK >> 8,
-                    "fill": reborn_ui::BAR_FILL >> 8},
-            "phases": reborn_ui::BOOT_PHASES.iter().map(|p| json!({
-                "token": p.token, "label": p.label, "fill_permille": p.fill_permille,
-            })).collect::<Vec<_>>(),
-            "failure_tokens": reborn_ui::BOOT_FAILURE_TOKENS,
-            "failure_lines": reborn_ui::BOOT_FAILURE_LABELS.iter().enumerate().map(|(i, text)| json!({
-                "text": text,
-                "y": reborn_ui::failure_line_y(i),
-            })).collect::<Vec<_>>(),
-            "mark": reborn_ui::boot_mark_frame(),
-            "labels": texts.iter().map(|(text, y)| json!({
-                "text": text, "y": y, "quads": reborn_ui::boot_label_frame(text, *y),
-            })).collect::<Vec<_>>(),
-        }))?,
-    )?;
-    // The charging screen drawn by the rescue charger: base image, text lines
-    // and the ring geometry. Consumed by Y2Linux `tools/graphics/make-charge-art.py`.
-    fs::write(
-        output.join("charge-layout.json"),
-        serde_json::to_vec_pretty(&json!({
-            "schema": "org.reborn.charge-layout/v1",
-            "width": 480, "height": 360,
-            "background": reborn_ui::charge::CHARGE_BG,
-            "ring": {"cx": reborn_ui::charge::CHARGE_CX, "cy": reborn_ui::charge::CHARGE_CY,
-                     "outer": reborn_ui::charge::CHARGE_RING_OUTER, "inner": reborn_ui::charge::CHARGE_RING_INNER,
-                     "track": reborn_ui::charge::CHARGE_TRACK, "lit": reborn_ui::charge::CHARGE_LIT},
-            "base": reborn_ui::charge::charge_base_frame(),
-            "titles": reborn_ui::charge::CHARGE_TITLES.iter().map(|t| json!({
-                "text": t, "quads": reborn_ui::charge::charge_label_frame(t, reborn_ui::charge::CHARGE_TITLE_Y)})).collect::<Vec<_>>(),
-            "hints": reborn_ui::charge::CHARGE_HINTS.iter().map(|t| json!({
-                "text": t, "quads": reborn_ui::charge::charge_label_frame(t, reborn_ui::charge::CHARGE_HINT_Y)})).collect::<Vec<_>>(),
-        }))?,
-    )?;
+    fs::write(output.join("boot-layout.json"), boot_layout()?)?;
+    fs::write(output.join("charge-layout.json"), charge_layout()?)?;
     // The runtime glyph page the CJK states drew from (tools/preview).
     {
         let page = reborn_graphics::glyph_page();
@@ -2666,4 +2668,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         manifest.len()
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    /// They hold coordinates into the font images: new fonts need them written again, or Y2Linux
+    /// draws scrambled letters on the boot and charging screens.
+    fn is_todays(name: &str, today: Vec<u8>) {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/ui/previews/v3");
+        let file = std::fs::read(std::path::Path::new(dir).join(name)).unwrap();
+        assert!(
+            file.trim_ascii_end() == today,
+            "{name} is stale: copy the one `reborn-preview DIR` writes"
+        );
+    }
+
+    #[test]
+    fn the_boot_layout_in_the_repository_is_todays() {
+        is_todays("boot-layout.json", super::boot_layout().unwrap());
+    }
+
+    #[test]
+    fn the_charge_layout_in_the_repository_is_todays() {
+        is_todays("charge-layout.json", super::charge_layout().unwrap());
+    }
 }
