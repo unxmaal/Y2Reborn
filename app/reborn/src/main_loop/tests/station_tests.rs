@@ -205,10 +205,10 @@ fn a_station_in_no_list_is_named_from_the_queue() {
     assert_eq!(now.key(), lost.key());
 
     // The same station goes on, playing or paused: it is not looked up again.
-    p.rt.radio_current = Some(RadioStation {
+    p.rt.radio_list = vec![RadioStation {
         name: "Looked up again".into(),
         ..lost.clone()
-    });
+    }];
     p.rt.art = true;
     p.rt.radio_art_pending = Some(1);
     p.rt.dirty = DirtyState::default();
@@ -220,6 +220,21 @@ fn a_station_in_no_list_is_named_from_the_queue() {
     assert!(p.rt.art);
     assert_eq!(p.rt.radio_art_pending, Some(1));
     assert!(!p.rt.dirty.render);
+}
+
+#[test]
+fn a_station_chosen_again_brings_its_logo() {
+    let full = RadioStation {
+        uuid: "u-1".into(),
+        ..with_logo(1)
+    };
+    let mut p = restored_station("name-full", &full);
+    p.rt.radio_tick();
+    let bare = p.rt.ui.radio.now.clone().expect("no name");
+    assert_eq!((bare.key(), bare.favicon.as_str()), (full.key(), ""));
+    assert_eq!(p.rt.play_radio(full.clone(), vec![]), Ok(()));
+    p.rt.radio_tick();
+    assert_eq!(p.rt.ui.radio.now, Some(full));
 }
 
 #[test]
