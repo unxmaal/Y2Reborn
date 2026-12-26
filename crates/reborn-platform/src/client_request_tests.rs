@@ -19,6 +19,12 @@ fn until(what: &str, mut holds: impl FnMut() -> bool) {
     }
 }
 
+/// A socket whose listener is gone. A program another test starts holds it for a moment.
+fn nobody_listens(path: &str) {
+    drop(UnixListener::bind(path).unwrap());
+    until("nobody listens", || UnixStream::connect(path).is_err());
+}
+
 /// What the service does with a request.
 enum Does {
     /// The command's exit code and output.
@@ -34,6 +40,7 @@ struct Fixture {
     dir: PathBuf,
     socket: String,
     program: String,
+    old_ways: OldWays,
     cancelled: AtomicBool,
     asked: Arc<Mutex<Vec<Value>>>,
 }
@@ -71,6 +78,7 @@ impl Fixture {
             dir,
             socket,
             program,
+            old_ways: OldWays::Open,
             cancelled: AtomicBool::new(false),
             asked: Arc::default(),
         };
@@ -131,6 +139,7 @@ impl Fixture {
         Platform {
             socket: &self.socket,
             program: &self.program,
+            old_ways: self.old_ways,
             cancelled: &self.cancelled,
         }
     }
@@ -462,7 +471,7 @@ fn cancel_does_not_wait_for_a_service_that_never_answers() {
 #[test]
 fn a_cancel_while_the_service_is_waited_for_sends_no_download() {
     let fixture = Fixture::new();
-    drop(UnixListener::bind(&fixture.socket).unwrap());
+    nobody_listens(&fixture.socket);
     thread::scope(|scope| {
         let download = scope.spawn(|| fixture.execute(PlatformTask::UpdateStage(None)));
         thread::sleep(Duration::from_millis(500));
@@ -543,8 +552,8 @@ fn a_failure_of_the_service_has_its_words_and_is_never_run_again() {
         let fixture = Fixture::new().serves(move |_| Does::Fails(failure));
         let reply = fixture.platform().call(&Request::UpdateApply);
         assert_eq!(reply, Err(error.into()), "{failure}");
-        let reply = fixture.execute(PlatformTask::UpdateApply);
-        assert_eq!(reply, format!("UpdateApply Err({page:?})"), "{failure}");
+        let reply = fixture.execute(PlatformTask::SleepRequest);
+        assert_eq!(reply, format!("Err({page:?})"), "{failure}");
         assert_eq!(fixture.started(), [""; 0], "{failure}: run twice");
         assert_eq!(fixture.asked().len(), 2, "{failure}: asked again");
     }
@@ -619,7 +628,7 @@ fn without_a_socket_the_program_is_started_as_before() {
 fn a_socket_that_refuses_is_tried_for_3_seconds_and_then_the_program_is_started() {
     let fixture = Fixture::new();
     // Its listener is gone.
-    drop(UnixListener::bind(&fixture.socket).unwrap());
+    nobody_listens(&fixture.socket);
     let started = Instant::now();
     let answer = fixture.platform().call(&Request::Capabilities);
     assert_eq!(answer, Ok(json!({"from": "program"})));
@@ -632,7 +641,7 @@ fn a_socket_that_refuses_is_tried_for_3_seconds_and_then_the_program_is_started(
 #[test]
 fn a_service_back_within_3_seconds_is_asked() {
     let fixture = Fixture::new();
-    drop(UnixListener::bind(&fixture.socket).unwrap());
+    nobody_listens(&fixture.socket);
     thread::scope(|scope| {
         let answer = scope.spawn(|| fixture.platform().call(&Request::Capabilities));
         thread::sleep(Duration::from_millis(500));
@@ -844,5 +853,79 @@ fn passed_on(client: UnixStream, socket: &str) {
             let _ = std::io::copy(&mut from, &mut to);
             let _ = to.shutdown(std::net::Shutdown::Write);
         });
+    }
+}
+
+#[test]
+fn without_root_the_program_is_never_started() {
+    // No socket, and one on which nobody listens any more.
+    for dead in [false, true] {
+        let mut fixture = Fixture::new();
+        fixture.old_ways = OldWays::Closed;
+        if dead {
+            nobody_listens(&fixture.socket);
+        }
+        // Waiting 3 s for each of them would show nothing more.
+        let tasks = if dead { tasks().split_off(34) } else { tasks() };
+        for task in tasks {
+            let reply = fixture.execute(task);
+            assert_eq!(fixture.started(), [""; 0], "{task:?}");
+            assert!(!reply.contains("from"), "{task:?}: {reply}");
+        }
+        let answer = fixture
+            .platform()
+            .call(&Request::MediaWrite { release: false });
+        assert_eq!(answer, Err(STARTING.into()));
+        assert_eq!(fixture.started(), [""; 0]);
+    }
+}
+
+#[test]
+fn as_root_the_old_ways_still_work() {
+    let mut fixture = Fixture::new();
+    for (old_ways, started) in [(OldWays::Closed, 0), (OldWays::Open, 1)] {
+        fixture.old_ways = old_ways;
+        let _ = fixture.platform().call(&Request::Capabilities);
+        assert_eq!(fixture.started().len(), started, "{old_ways:?}");
+    }
+}
+
+#[test]
+fn the_start_settles_once_whether_the_old_ways_are_open() {
+    let id = Command::new("id").arg("-u").output().unwrap();
+    let expected = match String::from_utf8(id.stdout).unwrap().trim() {
+        "0" => OldWays::Open,
+        _ => OldWays::Closed,
+    };
+    assert_eq!(OldWays::settle(), expected);
+    assert_eq!(OldWays::settled(), expected);
+    assert_eq!(platform().old_ways, expected);
+}
+
+#[test]
+fn an_install_whose_answer_was_lost_is_not_called_undone() {
+    use PlatformTask::{UpdateApply, UpdateRollback};
+    let ready = "Not ready yet. Try again in a moment.";
+    let texts = [
+        ready,
+        INSTALL_UNKNOWN,
+        INSTALL_UNKNOWN,
+        INSTALL_UNKNOWN,
+        INSTALL_UNKNOWN,
+    ];
+    for task in [UpdateApply, UpdateRollback] {
+        for ((word, does), text) in no_answer().into_iter().zip(texts) {
+            let fixture = Fixture::new().serves(move |_| does());
+            let reply = fixture.execute(task);
+            assert!(reply.contains(&format!("{text:?}")), "{word}: {reply}");
+        }
+        // One the platform gave a reason for has it as before.
+        let fixture = Fixture::new()
+            .serves(|_| Does::Ends(1, "{\"failure\":\"update_signature_invalid\"}".into()));
+        let reply = fixture.execute(task);
+        assert!(
+            reply.contains("The update couldn't be verified."),
+            "{reply}"
+        );
     }
 }

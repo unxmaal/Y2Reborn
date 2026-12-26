@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+use crate::client::OldWays;
 use reborn_core::platform::{BatteryState, ChargingState, LowBattery, ShutdownIntent};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -192,30 +193,52 @@ fn brightness_value(max: u32, percent: u8) -> u32 {
     (max * percent).div_ceil(100).clamp(1, max.max(1))
 }
 
+const POWER_SOCKET: &str = "/run/y2/power.sock";
+
+/// The ways to turn the player off.
+struct TurnOff<'a> {
+    /// There where the platform does it.
+    contract: &'a Path,
+    socket: &'a Path,
+    poweroff: &'a str,
+    reboot: &'a str,
+    old_ways: OldWays,
+}
+
 /// Request a platform power transition through the initramfs-provided command.
 /// UI code never shells out directly; this is the platform service boundary.
 pub fn request_shutdown(reboot: bool) -> Result<(), String> {
-    if std::path::Path::new("/etc/y2linux/platform-contract").exists() {
-        platform_request(json!({"action":if reboot {"reboot"} else {"poweroff"},"reason":"user"}))?;
-        return Ok(());
+    TurnOff {
+        contract: Path::new("/etc/y2linux/platform-contract"),
+        socket: Path::new(POWER_SOCKET),
+        poweroff: "/sbin/poweroff",
+        reboot: "/sbin/reboot",
+        old_ways: OldWays::settled(),
     }
-    let program = if reboot {
-        "/sbin/reboot"
-    } else {
-        "/sbin/poweroff"
-    };
-    let status = Command::new(program)
-        .status()
-        .map_err(|e| format!("{} unavailable: {}", program, e))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("{} returned {}", program, status))
+    .request(reboot)
+}
+
+impl TurnOff<'_> {
+    fn request(&self, reboot: bool) -> Result<(), String> {
+        if self.contract.exists() {
+            let action = if reboot { "reboot" } else { "poweroff" };
+            let request = json!({"action":action,"reason":"user"});
+            return platform_request(self.socket, request).map(|_| ());
+        }
+        let program = if reboot { self.reboot } else { self.poweroff };
+        let status = Command::new(program)
+            .status()
+            .map_err(|e| format!("{} unavailable: {}", program, e))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("{} returned {}", program, status))
+        }
     }
 }
 
-fn platform_request(request: Value) -> Result<Value, String> {
-    let mut client = UnixStream::connect("/run/y2/power.sock").map_err(|e| e.to_string())?;
+fn platform_request(socket: &Path, request: Value) -> Result<Value, String> {
+    let mut client = UnixStream::connect(socket).map_err(|e| e.to_string())?;
     client
         .set_read_timeout(Some(Duration::from_millis(500)))
         .map_err(|e| e.to_string())?;
@@ -270,6 +293,7 @@ fn intent(value: &Intent, boot: &str) -> Option<ShutdownIntent> {
 
 pub fn acknowledge_shutdown(id: &str, ready: bool) -> Result<(), String> {
     platform_request(
+        Path::new(POWER_SOCKET),
         json!({"operation":"ack","id":id,"outcome":if ready {"Ready"} else {"Failed"}}),
     )?;
     Ok(())
@@ -301,6 +325,9 @@ pub(crate) fn publish_awake_at(
     fs::rename(&next, path)
 }
 
+#[cfg(test)]
+#[path = "power_request_tests.rs"]
+mod request_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

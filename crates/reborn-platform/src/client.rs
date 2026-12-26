@@ -28,6 +28,7 @@ use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{sync_channel, Receiver, SyncSender},
+        OnceLock,
     },
     thread,
     time::{Duration, Instant},
@@ -72,7 +73,7 @@ impl Client {
             .name("platform-client".into())
             .spawn(move || {
                 while let Ok(task) = rx.recv() {
-                    if reply_tx.send(execute(&PLATFORM, task)).is_err() {
+                    if reply_tx.send(execute(&platform(), task)).is_err() {
                         break;
                     }
                 }
@@ -90,22 +91,56 @@ static ABORT_DOWNLOAD: AtomicBool = AtomicBool::new(false);
 
 /// Stop the update download in progress, if any (Cancel on the update screen).
 pub fn abort_download() {
-    PLATFORM.stop_download();
+    platform().stop_download();
+}
+
+/// Whether the player may still do itself what the platform's services do for it: start its
+/// programs, open the supplicant's sockets, write the radio's switch. Only root can.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OldWays {
+    Open,
+    Closed,
+}
+
+static OLD_WAYS: OnceLock<OldWays> = OnceLock::new();
+
+impl OldWays {
+    /// Settled at the start of the player, once: nobody else asks who runs it.
+    pub fn settle() -> OldWays {
+        *OLD_WAYS.get_or_init(|| {
+            let status = fs::read_to_string("/proc/self/status").unwrap_or_default();
+            // Real, effective, saved: `geteuid` without `unsafe`.
+            let ids = status.lines().find_map(|line| line.strip_prefix("Uid:"));
+            match ids.and_then(|ids| ids.split_whitespace().nth(1)) {
+                Some("0") => OldWays::Open,
+                _ => OldWays::Closed,
+            }
+        })
+    }
+
+    /// What the start settled; closed until then.
+    pub(crate) fn settled() -> OldWays {
+        OLD_WAYS.get().copied().unwrap_or(OldWays::Closed)
+    }
 }
 
 /// Where the platform is asked.
 struct Platform<'a> {
     socket: &'a str,
-    /// Started when nothing takes a connection.
+    /// Started when nothing takes a connection, if the old ways are open.
     program: &'a str,
+    old_ways: OldWays,
     cancelled: &'a AtomicBool,
 }
 
-static PLATFORM: Platform = Platform {
-    socket: request::SOCKET,
-    program: PROGRAM,
-    cancelled: &ABORT_DOWNLOAD,
-};
+fn platform() -> Platform<'static> {
+    Platform {
+        socket: request::SOCKET,
+        program: PROGRAM,
+        old_ways: OldWays::settled(),
+        cancelled: &ABORT_DOWNLOAD,
+    }
+}
 
 /// How long a socket that takes no connection is tried: the platform's service may be restarting.
 const PATIENCE: Duration = Duration::from_secs(3);
@@ -615,7 +650,7 @@ pub fn sd_write_window(open: bool) -> Result<(), String> {
     if !crate::storage::platform_manages_media() {
         return Ok(());
     }
-    PLATFORM
+    platform()
         .call(&Request::MediaWrite { release: !open })
         .map(|_| ())
 }
@@ -728,6 +763,10 @@ pub fn friendly_error(error: &str) -> String {
     }
     .into()
 }
+
+/// What an install or a rollback says when nobody knows whether the platform goes on with it.
+pub const INSTALL_UNKNOWN: &str =
+    "The player may still restart for this. Wait a minute, then look again.";
 
 pub fn update_problem(error: &str) -> UpdateProblem {
     let e = error.to_ascii_lowercase();

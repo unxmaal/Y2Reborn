@@ -398,6 +398,8 @@ struct Runtime {
     bt_idle_off: bool,
     /// The reason and output last written to `/run/y2/awake.json`.
     awake_published: Option<(reborn_platform::power::AwakeReason, &'static str)>,
+    /// Turns the player off, or restarts it for `true`: `power::request_shutdown`.
+    request_shutdown: fn(bool) -> Result<(), String>,
     /// Asked before sleep, power-off and stop; none yet.
     parties: reborn_platform::party::Parties,
 }
@@ -1090,3 +1092,6 @@ mod ticks_tests;
 #[cfg(test)]
 #[path = "main_tests/fatal_record_tests.rs"]
 mod fatal_record_tests;
+#[cfg(test)]
+#[path = "main_tests/install_answer_tests.rs"]
+mod install_answer_tests;

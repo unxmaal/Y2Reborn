@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+use crate::client::OldWays;
 use reborn_core::{
     atomic_write,
     platform::{NetworkSecurity, UnsupportedSecurity},
@@ -167,6 +168,7 @@ struct Direct {
 static SEQ: AtomicU64 = AtomicU64::new(1);
 #[derive(Clone)]
 struct Paths {
+    old_ways: OldWays,
     /// Where the platform takes requests for the supplicant.
     socket: PathBuf,
     controls: PathBuf,
@@ -177,6 +179,7 @@ struct Paths {
 impl Default for Paths {
     fn default() -> Self {
         Self {
+            old_ways: OldWays::settled(),
             socket: y2p_contract::wifi::SOCKET.into(),
             controls: "/run/wpa_supplicant".into(),
             clients: "/run/reborn".into(),
@@ -260,6 +263,8 @@ impl Paths {
         self.radio(true, false)
     }
 }
+/// The switch is the radio daemon's, and it did not take the request.
+pub const NO_RADIO_SERVICE: &str = "Wi-Fi radio service unavailable";
 const NOT_READY: &str = "Wi-Fi interface is not ready";
 const REJECTED: &str = "wpa_supplicant rejected operation";
 const UNREACHABLE: &str = "wpa_supplicant is not reachable";
@@ -1828,6 +1833,7 @@ mod tests {
                 SEQ.fetch_add(1, Ordering::Relaxed)
             ));
             let paths = Paths {
+                old_ways: OldWays::Open,
                 socket: root.join("none"),
                 controls: root.join("wpa"),
                 clients: root.join("clients"),

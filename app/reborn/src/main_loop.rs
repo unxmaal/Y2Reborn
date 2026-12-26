@@ -420,6 +420,7 @@ pub(crate) fn run() -> Result<(), String> {
         sleep_refused_for_charger: false,
         sleep_requested_at: None,
         wifi_idle_off: false,
+        request_shutdown: power::request_shutdown,
         wifi_idle_failed: false,
         bt_idle_off: false,
         awake_published: None,
@@ -850,6 +851,24 @@ fn shut_down(
         }
     }
     farewell
+}
+
+impl Runtime {
+    /// The Wi-Fi worker's state, and what the page makes of it.
+    fn wifi_told(&mut self, s: wifi::Status) {
+        let view = wifi_view(&s);
+        if view != self.ui.wifi {
+            self.ui.wifi = view;
+            self.ui.wifi_join_changed();
+            self.dirty.mark_render();
+        }
+        self.wifi_state = s;
+    }
+}
+
+/// The folder for the player's own music.
+fn make_music_folder(folder: &Path, _log: &Observer) {
+    let _ = fs::create_dir_all(folder);
 }
 
 /// What the main loop keeps from one pass to the next besides the runtime: the devices and
@@ -1740,16 +1759,14 @@ impl MainLoop {
 
     /// Wi-Fi events, playlist and radio replies, the radio, scrobbling and history ticks.
     fn wifi_and_replies(&mut self, rt: &mut Runtime) {
+        let mut told = Vec::new();
         if let Some(service) = &rt.wifi {
             while let Ok(s) = service.events.try_recv() {
-                let view = wifi_view(&s);
-                if view != rt.ui.wifi {
-                    rt.ui.wifi = view;
-                    rt.ui.wifi_join_changed();
-                    rt.dirty.mark_render();
-                }
-                rt.wifi_state = s;
+                told.push(s);
             }
+        }
+        for s in told {
+            rt.wifi_told(s);
         }
         // From the current Wi-Fi view every pass, not only when an event arrives
         // (Beta 4 refused a station right after start while Wi-Fi was up).
@@ -2517,8 +2534,11 @@ mod tests {
     mod party_tests;
     mod remote_tests;
     mod rollback_tests;
+    mod sharing_tests;
+    mod shutdown_request_tests;
     mod sleep_page_tests;
     mod station_tests;
+    mod wifi_switch_tests;
 
     #[test]
     fn a_library_reader_that_ended_without_answering_is_not_waited_for() {
@@ -3656,6 +3676,8 @@ impl Runtime {
             sleep_refused_for_charger: false,
             sleep_requested_at: None,
             wifi_idle_off: false,
+            // No test may turn off the computer it runs on.
+            request_shutdown: |_| Err("no power daemon in a test".into()),
             wifi_idle_failed: false,
             bt_idle_off: false,
             awake_published: None,

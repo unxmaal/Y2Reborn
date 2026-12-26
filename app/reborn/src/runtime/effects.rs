@@ -447,10 +447,10 @@ impl Runtime {
             }
             Effect::RebuildLibrary => self.on_rebuild_library()?,
             Effect::PowerOff => {
-                power::request_shutdown(false)?;
+                (self.request_shutdown)(false)?;
             }
             Effect::Reboot => {
-                power::request_shutdown(true)?;
+                (self.request_shutdown)(true)?;
             }
             Effect::Checkpoint => self.checkpoint(),
         };
