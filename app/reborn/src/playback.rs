@@ -454,13 +454,18 @@ impl Playback {
         })
     }
     /// What happened since the last call, then the position now. The position is taken before the
-    /// queue is read, so one taken in the same call as a song change may be the old song's: it is
-    /// dropped, and the next call has the new song's.
+    /// queue is read, so one taken in the same call as a song's change or end may be the old song's:
+    /// it is dropped. After the last song it would undo the return to the start, and Play would give
+    /// only the song's last moment.
     pub fn take_events(&self) -> Vec<PlaybackEvent> {
         let heard = self.position.lock().ok().and_then(|mut p| p.take());
         let mut events: Vec<_> = self.events.try_iter().collect();
-        let changed =
-            |e: &PlaybackEvent| matches!(e, PlaybackEvent::Core(Event::TrackBoundary { .. }));
+        let changed = |e: &PlaybackEvent| {
+            matches!(
+                e,
+                PlaybackEvent::Core(Event::TrackBoundary { .. } | Event::TrackEnded { .. })
+            )
+        };
         if let Some((generation, ms)) = heard.filter(|_| !events.iter().any(changed)) {
             events.push(PlaybackEvent::Core(Event::Position { generation, ms }));
         }
