@@ -8,8 +8,17 @@ fn restored_station(name: &str, station: &reborn_core::RadioStation) -> Player {
         .replace_queue(vec![Track::radio(station)], 0)
         .unwrap();
     p.rt.ui.wifi.status = WifiStatus::Connected("Home".into());
+    p.rt.wifi_state = at_home();
     assert!(p.rt.radio_current.is_none() && p.rt.radio_list.is_empty());
     p
+}
+/// The Wi-Fi state with a working connection.
+fn at_home() -> wifi::Status {
+    wifi::Status {
+        ssid: "Home".into(),
+        readiness: "Online".into(),
+        ..Default::default()
+    }
 }
 fn station(uuid: &str, port: u16) -> reborn_core::RadioStation {
     reborn_core::RadioStation {
@@ -86,4 +95,27 @@ fn a_station_that_never_starts_is_told_in_the_log() {
     p.rt.model.playback = PlaybackState::Paused;
     p.rt.automatic_sleep_tick();
     assert!(!p.rt.progress.told);
+}
+
+const NO_WIFI: &str = "Connect to Wi-Fi to listen to radio";
+
+#[test]
+fn a_station_starts_by_the_wifi_state_not_the_page() {
+    let mut p = Player::new("wifi-state", &[2], 0, RepeatMode::Off, false);
+    p.rt.wifi_state = at_home();
+    p.rt.ui.wifi.status = WifiStatus::Disconnected;
+    let played = p.rt.play_radio(station("", 1));
+    assert_ne!(played, Err(NO_WIFI.to_string()));
+    assert_eq!(playing(&p), station("", 1).url);
+}
+
+#[test]
+fn no_wifi_state_refuses_a_station() {
+    let mut p = Player::new("wifi-page", &[2], 0, RepeatMode::Off, false);
+    p.rt.wifi_state = wifi::Status::default();
+    p.rt.ui.wifi.status = WifiStatus::Connected("Home".into());
+    let before = playing(&p);
+    let played = p.rt.play_radio(station("", 1));
+    assert_eq!(played, Err(NO_WIFI.to_string()));
+    assert_eq!(playing(&p), before);
 }

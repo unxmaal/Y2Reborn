@@ -12,7 +12,6 @@ use reborn_core::{
 };
 use reborn_observability::Level;
 use reborn_platform::{lastfm, scrobble as disk};
-use reborn_ui::WifiStatus;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -116,7 +115,7 @@ fn announce_due(
 
 impl Runtime {
     fn online(&self) -> bool {
-        matches!(self.ui.wifi.status, WifiStatus::Connected(_))
+        self.wifi_connected()
     }
     /// What Settings > Last.fm shows.
     pub(crate) fn lastfm_view(&mut self) {
