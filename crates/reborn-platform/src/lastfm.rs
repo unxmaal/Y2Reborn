@@ -8,10 +8,11 @@
 //! value, then the app's shared secret.
 //!
 //! Secrets: the app's key and shared secret come from the release image
-//! (`/usr/share/reborn/lastfm-api.json`, not in the source); a build without
-//! it has no Last.fm. The listener's session key lives only in
-//! `/data/reborn/state/lastfm.json` (0600). A password (fallback sign-in) is
-//! used for one request and never stored. Nothing here logs a secret.
+//! (`/usr/share/reborn/lastfm-api.json`, not in the source) or the copy the
+//! platform makes of it for the player; a build without it has no Last.fm.
+//! The listener's session key lives only in `/data/reborn/state/lastfm.json`
+//! (0600). A password (fallback sign-in) is used for one request and never
+//! stored. Nothing here logs a secret.
 use reborn_core::scrobble::Scrobble;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -24,7 +25,9 @@ use std::time::Duration;
 
 pub const API: &str = "https://ws.audioscrobbler.com/2.0/";
 pub const AUTH_PAGE: &str = "https://www.last.fm/api/auth/";
-pub const CREDENTIALS: &str = "/usr/share/reborn/lastfm-api.json";
+/// The platform's copy of the app's key for the player, under the root folder.
+const CREDENTIALS_COPY: &str = "run/y2/lastfm-api.json";
+const CREDENTIALS: &str = "usr/share/reborn/lastfm-api.json";
 /// Last.fm takes at most 50 plays per scrobble request.
 pub const BATCH: usize = 50;
 const CURL: &str = "/usr/bin/curl";
@@ -108,7 +111,15 @@ impl std::fmt::Debug for Credentials {
     }
 }
 /// The app's Last.fm key, when this build carries one.
-pub fn credentials(path: &Path) -> Option<Credentials> {
+pub fn app_credentials() -> Option<Credentials> {
+    app_credentials_under(Path::new("/"))
+}
+fn app_credentials_under(root: &Path) -> Option<Credentials> {
+    [CREDENTIALS_COPY, CREDENTIALS]
+        .iter()
+        .find_map(|path| credentials(&root.join(path)))
+}
+fn credentials(path: &Path) -> Option<Credentials> {
     let c: Credentials = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
     let ok = |v: &str| v.len() == 32 && v.bytes().all(|b| b.is_ascii_hexdigit());
     (ok(&c.api_key) && ok(&c.shared_secret)).then_some(c)
@@ -532,6 +543,10 @@ fn random_u32() -> u32 {
 pub fn session_path(root: &Path) -> PathBuf {
     root.join("state/lastfm.json")
 }
+
+#[cfg(test)]
+#[path = "lastfm_copy_tests.rs"]
+mod copy_tests;
 
 #[cfg(test)]
 mod tests {

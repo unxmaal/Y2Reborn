@@ -4,7 +4,9 @@ use serde::Deserialize;
 use std::{collections::BTreeMap, fs, path::Path};
 use y2p_contract::lenient::{self, BootId};
 
-const PLATFORM: &str = "/data/system/platform";
+const PLATFORM: &str = "data/system/platform";
+/// The platform's copies for the player, which cannot enter the other folder.
+const COPIES: &str = "run/y2/history";
 /// A shorter run of sleeps gives no drain worth telling (the platform's own check waits as long).
 const DRAIN_AFTER_SECONDS: f64 = 3.0 * 3600.0;
 
@@ -38,9 +40,19 @@ struct Boot {
     previous_boot_id: Option<String>,
 }
 
-/// Two small files, read when Battery > Sleep opens. The platform writes them every ten minutes.
+/// Three small files, read when Battery > Sleep opens. The platform writes them every ten minutes.
 pub fn read() -> PowerHistory {
-    read_at(Path::new(PLATFORM))
+    read_under(Path::new("/"))
+}
+
+fn read_under(root: &Path) -> PowerHistory {
+    // All from one folder: the ids in boot.json tell whose the other two are.
+    let copies = root.join(COPIES);
+    if copies.join("boot.json").exists() {
+        read_at(&copies)
+    } else {
+        read_at(&root.join(PLATFORM))
+    }
 }
 
 fn read_at(dir: &Path) -> PowerHistory {
@@ -86,6 +98,10 @@ fn summary(record: &Record) -> PowerRun {
         }),
     }
 }
+
+#[cfg(test)]
+#[path = "power_history_copy_tests.rs"]
+mod copy_tests;
 
 #[cfg(test)]
 mod tests {
