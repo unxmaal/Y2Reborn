@@ -2559,6 +2559,7 @@ mod tests {
     mod party_tests;
     mod remote_tests;
     mod rollback_tests;
+    mod same_card_tests;
     mod sharing_tests;
     mod shutdown_request_tests;
     mod sleep_page_tests;
@@ -2659,6 +2660,8 @@ mod tests {
         rt: Runtime,
         main: MainLoop,
         heard: Arc<Mutex<Heard>>,
+        /// What the watchdog tells the main loop.
+        observer: SyncSender<Observation>,
         root: PathBuf,
     }
     impl Drop for Player {
@@ -2714,7 +2717,7 @@ mod tests {
             )
             .unwrap();
             let (observation_requests, _) = std::sync::mpsc::sync_channel(1);
-            let (_, observations) = std::sync::mpsc::sync_channel(1);
+            let (observer, observations) = std::sync::mpsc::sync_channel(1);
             let (zone_tx, zone_rx) = std::sync::mpsc::channel();
             let now = Instant::now();
             let mut rt = Runtime::for_tests(
@@ -2792,6 +2795,7 @@ mod tests {
                 rt,
                 main,
                 heard,
+                observer,
                 root,
             }
         }
