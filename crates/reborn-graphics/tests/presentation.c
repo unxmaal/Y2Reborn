@@ -9,6 +9,9 @@
 #define drmModePageFlip fake_flip
 #define drmHandleEvent fake_event
 #define connect fake_connect
+#define send fake_send
+#define sendmsg fake_sendmsg
+#define recv fake_recv
 #define poll fake_poll
 #include "../native/graphics.c"
 #include <assert.h>
@@ -17,6 +20,9 @@ static struct fb test_fb = {.id = 77, .fd = 1234};
 static int tokens[3], next_token, released, modesets, flips;
 static bool no_event, queue_error, modeset_error, not_master;
 static void *completion;
+/* NULL: no splash is listening. */
+static const char *splash_reply;
+static int masters, sent_card;
 
 EGLBoolean fake_swap(EGLDisplay display, EGLSurface surface) {
   (void)display; (void)surface; return EGL_TRUE;
@@ -29,7 +35,7 @@ void *fake_userdata(struct gbm_bo *bo) { (void)bo; return &test_fb; }
 void fake_release(struct gbm_surface *surface, struct gbm_bo *bo) {
   (void)surface; assert(bo); released++;
 }
-int fake_master(int fd) { assert(fd == 1234); return 0; }
+int fake_master(int fd) { assert(fd == 1234); masters++; return 0; }
 int fake_modeset(int fd, uint32_t crtc, uint32_t fb_id, uint32_t x, uint32_t y,
                  uint32_t *connectors, int count, drmModeModeInfoPtr mode) {
   (void)crtc; (void)x; (void)y; (void)connectors; (void)count; (void)mode;
@@ -49,7 +55,24 @@ int fake_event(int fd, drmEventContextPtr context) {
   return 0;
 }
 int fake_connect(int fd, const struct sockaddr *address, socklen_t length) {
-  (void)fd; (void)address; (void)length; errno = ENOENT; return -1;
+  (void)fd; (void)address; (void)length;
+  if (splash_reply) return 0;
+  errno = ENOENT; return -1;
+}
+ssize_t fake_send(int fd, const void *data, size_t length, int flags) {
+  (void)fd; (void)data; (void)flags; return (ssize_t)length;
+}
+ssize_t fake_sendmsg(int fd, const struct msghdr *message, int flags) {
+  (void)fd; (void)flags;
+  struct cmsghdr *c = CMSG_FIRSTHDR(message);
+  if (c && c->cmsg_type == SCM_RIGHTS) memcpy(&sent_card, CMSG_DATA(c), sizeof(int));
+  return (ssize_t)message->msg_iov[0].iov_len;
+}
+ssize_t fake_recv(int fd, void *data, size_t length, int flags) {
+  (void)fd; (void)flags;
+  assert(splash_reply && length >= strlen(splash_reply));
+  memcpy(data, splash_reply, strlen(splash_reply));
+  return (ssize_t)strlen(splash_reply);
 }
 int fake_poll(struct pollfd *fds, nfds_t count, int timeout) {
   assert(count == 1); assert(timeout > 0);
@@ -58,7 +81,9 @@ int fake_poll(struct pollfd *fds, nfds_t count, int timeout) {
 }
 
 static RbGraphics context(void) {
-  next_token = released = modesets = flips = 0;
+  next_token = released = modesets = flips = masters = 0;
+  sent_card = -1;
+  splash_reply = NULL;
   no_event = queue_error = modeset_error = not_master = false;
   return (RbGraphics){.fd = 1234};
 }
@@ -100,5 +125,17 @@ int main(void) {
   assert(rb_graphics_sleep(&g, 1) == -EACCES && !g.sleeping);
   g = context(); modeset_error = true;
   assert(rb_graphics_sleep(&g, 1) == -EIO && !g.sleeping);
+
+  /* Without a splash, or after a free display, master is taken once. */
+  g = context();
+  assert(rb_graphics_present(&g) == 0 && rb_graphics_present(&g) == 0);
+  assert(masters == 1);
+  g = context(); splash_reply = "RELEASED 1\n";
+  assert(rb_graphics_present(&g) == 0 && rb_graphics_present(&g) == 0);
+  assert(masters == 1);
+  /* A handed display is ours already; the kernel would refuse the claim. */
+  g = context(); splash_reply = "RELEASED 2\n";
+  assert(rb_graphics_present(&g) == 0 && rb_graphics_present(&g) == 0);
+  assert(sent_card == 1234 && !masters && modesets == 1);
   return 0;
 }

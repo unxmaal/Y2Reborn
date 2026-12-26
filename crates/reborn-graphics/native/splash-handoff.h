@@ -6,7 +6,9 @@
 #include <sys/un.h>
 #include <sys/time.h>
 
-static int rb_splash_begin(const char *path) {
+static inline int rb_splash_begin_card(const char *path, int card, bool *handed) {
+  (void)card;
+  *handed = false;
   int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
   if (fd < 0) return -errno - 1;
   struct sockaddr_un address = {.sun_family = AF_UNIX};
@@ -34,6 +36,10 @@ static int rb_splash_begin(const char *path) {
   if (memcmp(reply, "RELEASED 1\n", sizeof(reply))) { close(fd); return -EPROTO - 1; }
   return fd;
 }
-static void rb_splash_presented(int fd) {
+static inline int rb_splash_begin(const char *path) {
+  bool handed;
+  return rb_splash_begin_card(path, -1, &handed);
+}
+static inline void rb_splash_presented(int fd) {
   if (fd >= 0) { (void)send(fd, "PRESENTED 1\n", 12, MSG_NOSIGNAL); close(fd); }
 }
