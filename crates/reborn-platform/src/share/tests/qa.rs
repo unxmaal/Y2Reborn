@@ -240,6 +240,10 @@ fn stopping_ends_a_running_upload() {
 fn small_card(test: &str) -> Option<(std::sync::MutexGuard<'static, ()>, PathBuf)> {
     static CARD: Mutex<()> = Mutex::new(());
     let Some(card) = std::env::var_os("REBORN_TEST_CARD").map(PathBuf::from) else {
+        assert!(
+            std::env::var_os("REBORN_ALL_TESTS").is_none(),
+            "REBORN_TEST_CARD names no card"
+        );
         eprintln!("{test}: not run, REBORN_TEST_CARD names no card");
         return None;
     };

@@ -266,8 +266,7 @@ mod tests {
 
     #[test]
     fn cjk_widths_fit_and_wrap_with_the_font() {
-        if !glyph_cache::available() {
-            eprintln!("CJK font not available; skipped");
+        if !glyph_cache::has_font(reborn_graphics::FallbackFont::Cjk) {
             return;
         }
         // Ideographs and kana advance one em; Hangul 0.92 em.
@@ -319,13 +318,9 @@ mod tests {
 
     fn emoji_fonts() -> bool {
         use reborn_graphics::FallbackFont::*;
-        let all = [Emoji, Symbols, Symbols2]
+        [Emoji, Symbols, Symbols2]
             .into_iter()
-            .all(glyph_cache::has_font);
-        if !all {
-            eprintln!("emoji/symbol fonts not available; skipped");
-        }
-        all
+            .all(glyph_cache::has_font)
     }
 
     fn shaped(face: Face, cluster: &str) -> Arc<Shaped> {
