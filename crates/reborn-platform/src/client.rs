@@ -2217,7 +2217,7 @@ mod tests {
 
     #[test]
     fn an_install_is_given_the_time_the_platform_gives_it() {
-        // Y2Linux service/update/apply.rs: going back 15 s, preparing 120 s, then the restart request.
+        // Y2Linux service/update/apply.rs: rollback 15 s, prepare 120 s, then the restart.
         let platform = 15 + 120;
         assert!(INSTALL_LIMIT > platform + 10, "{INSTALL_LIMIT}");
     }
