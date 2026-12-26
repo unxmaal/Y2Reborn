@@ -467,8 +467,7 @@ fn a_cancel_while_the_service_is_waited_for_sends_no_download() {
         let download = scope.spawn(|| fixture.execute(PlatformTask::UpdateStage(None)));
         thread::sleep(Duration::from_millis(500));
         fixture.cancelled.store(true, Ordering::SeqCst);
-        fs::remove_file(&fixture.socket).unwrap();
-        // In place at once: a missing socket is not waited for.
+        // Replaced in one step: a missing socket is not waited for.
         let next = fixture.dir.join("next.sock");
         let listener = UnixListener::bind(&next).unwrap();
         fixture.listens(listener, |_| Does::Ends(0, "{}".into()));
@@ -662,4 +661,188 @@ fn a_service_that_takes_no_connection_is_not_waited_for_either() {
     let taken = started.elapsed();
     assert!(taken >= Duration::from_secs(3), "{taken:?}");
     assert_eq!(fixture.started(), ["capabilities"]);
+}
+
+/// A word, and a service that leads to it.
+type NoAnswer = (&'static str, fn() -> Does);
+
+/// The words `call` has for what went wrong before an answer could be read, by what the service did.
+fn no_answer() -> [NoAnswer; 5] {
+    [
+        (STARTING, || Does::Fails("busy")),
+        (NO_RESPONSE, || Does::Sends("")),
+        (UNREADABLE, || Does::Fails("killed")),
+        (TOO_LARGE, || Does::Fails("output_limit")),
+        ("timeout", || Does::Fails("timeout")),
+    ]
+}
+
+#[test]
+fn what_nobody_looked_at_is_not_called_broken_or_out_of_reach() {
+    use PlatformTask::*;
+    let ready = "Not ready yet. Try again in a moment.";
+    let not_done = "Couldn't complete that. Please try again.";
+    let slow = "That took too long. Please try again.";
+    let running = "The repair may still be running. Look again in a few minutes.";
+    let clock = "The time couldn't be set. Please try again.";
+    let server = "The update server took too long. Try again in a moment.";
+    for (task, texts) in [
+        (SdRepair, [ready, running, running, running, running]),
+        (UpdateCheck, [ready, not_done, not_done, not_done, server]),
+        (
+            UpdateStage(None),
+            [ready, not_done, not_done, not_done, slow],
+        ),
+        (Export, [ready, not_done, not_done, not_done, slow]),
+        (Refresh, [ready, not_done, not_done, not_done, slow]),
+        (Health, [ready, not_done, not_done, not_done, slow]),
+        (SleepRequest, [ready, not_done, not_done, not_done, slow]),
+        (SetClock(1), [clock; 5]),
+        (
+            ReportNewId,
+            [STARTING, NO_RESPONSE, UNREADABLE, TOO_LARGE, "timeout"],
+        ),
+    ] {
+        for ((word, does), text) in no_answer().into_iter().zip(texts) {
+            let fixture = Fixture::new().serves(move |_| does());
+            let reply = fixture.execute(task);
+            assert!(reply.contains(&format!("{text:?}")), "{word}: {reply}");
+            assert_eq!(fixture.started(), [""; 0], "{word}");
+        }
+    }
+}
+
+#[test]
+fn a_real_failure_keeps_its_text() {
+    use PlatformTask::*;
+    for (task, code, text) in [
+        (
+            SdRepair,
+            "charger_or_battery_required",
+            "Connect a charger first, or charge to at least 30 %.",
+        ),
+        (
+            SdRepair,
+            "usb_in_use",
+            "Unplug the player from the computer first.",
+        ),
+        (
+            SdRepair,
+            "unmount_busy",
+            "The SD card is still in use. Stop the music, then try again.",
+        ),
+        (SdRepair, "not_marked", "The SD card doesn't need a repair."),
+        (
+            SdRepair,
+            "card_changed",
+            "The SD card was changed. Try again.",
+        ),
+        (
+            SdRepair,
+            "not_repairable",
+            "This card can't be repaired on the player. Check it on a computer.",
+        ),
+        (
+            SdRepair,
+            "repair_timed_out",
+            "The repair took too long. Check the card on a computer.",
+        ),
+        (
+            SdRepair,
+            "repair_timeout",
+            "The repair took too long. Check the card on a computer.",
+        ),
+        (
+            SdRepair,
+            "media_operation_in_progress",
+            "The SD card is busy. Try again in a moment.",
+        ),
+        (
+            SdRepair,
+            "errors_left",
+            "Some errors are left. Check the card on a computer.",
+        ),
+        (
+            SdRepair,
+            "operation_failed",
+            "The SD card couldn't be repaired. Check it on a computer.",
+        ),
+        (
+            UpdateCheck,
+            "[Errno 111] Connection refused",
+            "Couldn't reach the update server. Try again in a moment.",
+        ),
+        (
+            UpdateCheck,
+            "timed out",
+            "The update server took too long. Try again in a moment.",
+        ),
+    ] {
+        let fixture =
+            Fixture::new().serves(move |_| Does::Ends(1, json!({ "failure": code }).to_string()));
+        let reply = fixture.execute(task);
+        assert_eq!(reply, format!("{task:?} Err({text:?})"), "{code}");
+    }
+}
+
+#[test]
+fn a_cancel_the_service_got_before_the_download_is_asked_for_again() {
+    let mut fixture = Fixture::new();
+    let listener = UnixListener::bind(&fixture.socket).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let next = |what: &str| {
+        let mut client = None;
+        until(what, || {
+            client = listener.accept().ok();
+            client.is_some()
+        });
+        client.unwrap().0
+    };
+    // The service takes connections from here, once this test lets it.
+    let service = fixture.dir.join("service.sock");
+    let (socket, inner) = (fixture.socket.clone(), service.to_str().unwrap().to_owned());
+    let stopped = AtomicBool::new(false);
+    fixture.listens(UnixListener::bind(&service).unwrap(), move |request| {
+        if request["op"] == "stop_download" {
+            stopped.store(true, Ordering::SeqCst);
+            return Does::Sends("{\"exit\":null,\"failure\":null}\n");
+        }
+        // What came before the download has stopped nothing.
+        stopped.store(false, Ordering::SeqCst);
+        until("a stop after the download", || {
+            stopped.load(Ordering::SeqCst)
+        });
+        Does::Ends(1, "{\"failure\":\"download_cancelled\"}".into())
+    });
+    fixture.socket = socket;
+    thread::scope(|scope| {
+        let download = scope.spawn(|| fixture.execute(PlatformTask::UpdateStage(None)));
+        let late = next("a download");
+        // Written, but not taken yet; the Cancel overtakes it.
+        thread::sleep(Duration::from_millis(200));
+        fixture.platform().stop_download();
+        passed_on(next("a stop"), &inner);
+        until("the first stop", || fixture.asked().len() == 1);
+        passed_on(late, &inner);
+        passed_on(next("a second stop"), &inner);
+        let reply = download.join().unwrap();
+        assert!(reply.contains(UPDATE_CANCELLED), "{reply}");
+    });
+    let ops: Vec<Value> = fixture.asked().iter().map(|r| r["op"].clone()).collect();
+    assert_eq!(ops, ["stop_download", "update_stage", "stop_download"]);
+    assert_eq!(fixture.started(), [""; 0]);
+}
+
+/// Hands a connection to the service at `socket`, both ways.
+fn passed_on(client: UnixStream, socket: &str) {
+    let service = UnixStream::connect(socket).unwrap();
+    for (mut from, mut to) in [
+        (client.try_clone().unwrap(), service.try_clone().unwrap()),
+        (service, client),
+    ] {
+        thread::spawn(move || {
+            let _ = std::io::copy(&mut from, &mut to);
+            let _ = to.shutdown(std::net::Shutdown::Write);
+        });
+    }
 }
