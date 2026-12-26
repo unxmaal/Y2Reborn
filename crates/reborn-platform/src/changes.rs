@@ -18,9 +18,16 @@ use std::{
     os::fd::{AsFd, BorrowedFd, OwnedFd},
     path::Path,
 };
+pub use y2p_contract::live::{MusicOwner, MusicOwnerState, MUSIC_OWNER};
 
 pub const FOLDER: &str = "/run/y2-live";
 pub const CABLES: &str = "/sys/class/udc";
+
+/// How far internal storage's songs are the player's; none when it is not said, or not readably.
+pub fn music_owner(folder: &Path) -> Option<MusicOwner> {
+    let state = fs::read(folder.join(format!("{MUSIC_OWNER}.json"))).ok()?;
+    serde_json::from_slice(&state).ok()
+}
 
 /// What changed since the last look.
 #[derive(Debug, Default, PartialEq, Eq)]

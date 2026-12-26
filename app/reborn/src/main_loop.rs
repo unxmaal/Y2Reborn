@@ -75,8 +75,19 @@ fn first_scan(
     scanner: &Scanner,
     sources: &[Source],
 ) -> Result<live::Owner, String> {
+    let owner = live::Owner::new(folder);
+    scanner.hold(owner.holds(uptime()));
+    if owner.known() {
+        // A player before this one may have met songs that were not its own yet.
+        scanner.owe();
+    }
     scanner.scan(sources.to_vec())?;
-    Ok(live::Owner::new(folder))
+    Ok(owner)
+}
+
+/// Seconds since the start of the system, sleep included.
+fn uptime() -> f64 {
+    reborn_platform::scrobble::boottime_ms() as f64 / 1000.
 }
 
 /// What a finished library scan tells the owner. A scan the owner asked for
@@ -1587,9 +1598,11 @@ impl MainLoop {
 
     /// The library scanner's results.
     fn scan_results(&mut self, rt: &mut Runtime) {
+        let idle = rt.scanner.idle();
         if let Ok(result) = rt.scanner.results.try_recv() {
-            // Whichever way this scan ends, the next one starts unasked.
-            let asked = std::mem::take(&mut rt.scan_asked);
+            // Whichever way this scan ends, the next one starts unasked; one
+            // that still waits for internal storage gives the answer.
+            let asked = !rt.scanner.owes() && std::mem::take(&mut rt.scan_asked);
             // A no-op scan must not rematerialize the resident catalog or
             // invalidate its cached navigation rows. Deletions alone count.
             let refresh_catalog = match &result {
@@ -1645,6 +1658,32 @@ impl MainLoop {
             } else {
                 rt.look_for_covers_again();
             }
+            rt.dirty.mark_render();
+        } else if idle && rt.model.library.scanning && rt.scanner.owes() {
+            // Nothing runs: all of it waits.
+            rt.model.library.scanning = false;
+            rt.dirty.mark_render();
+        }
+        self.follow_owner(rt);
+    }
+
+    /// Internal storage is scanned when its songs are the player's.
+    fn follow_owner(&mut self, rt: &mut Runtime) {
+        let now = uptime();
+        self.owner.begun(rt.scanner.internal_scans(), now);
+        if self.live.take_owner() {
+            self.owner.read();
+        }
+        let holds = self.owner.holds(now);
+        rt.scanner.hold(holds);
+        let internal = |s: &Source| s.kind == reborn_core::MediaSource::Internal;
+        if self.owner.asks(now) && rt.model.sources.iter().any(internal) {
+            rt.scanner.owe();
+        }
+        let free = rt.scanner.idle() && !rt.sleep_prepared;
+        if !holds && free && rt.scanner.owes() && rt.scanner.scan(rt.model.sources.clone()).is_ok()
+        {
+            rt.model.apply(Event::LibraryScanStarted);
             rt.dirty.mark_render();
         }
     }

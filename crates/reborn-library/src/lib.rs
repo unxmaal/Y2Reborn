@@ -25,7 +25,7 @@ use std::{
     sync::{
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         mpsc::{sync_channel, Receiver, SyncSender},
-        Arc, Mutex,
+        Arc, Mutex, MutexGuard,
     },
     thread,
     time::{Duration, Instant, UNIX_EPOCH},
@@ -121,6 +121,7 @@ enum DbCommand {
     Folders(String, u64, SyncSender<Result<Option<Vec<Folder>>, String>>),
     SeenFolders(String, i64, Vec<String>, SyncSender<Result<(), String>>),
     SaveFolders(String, Option<(u64, Vec<Folder>)>),
+    DoubtUnreadable(String),
     Test(SyncSender<Result<serde_json::Value, String>>),
     #[cfg(test)]
     TestSql(String, SyncSender<Result<(), String>>),
@@ -651,6 +652,12 @@ fn seen_folders(c: &mut Connection, source: &str, folders: &[String]) -> Result<
         }
     }
     tx.commit().map_err(err)
+}
+/// A folder without counts is read again (`unplayable`); its record stays, its parent leads to it.
+fn doubt_unreadable(c: &Connection, source: &str) -> Result<(), String> {
+    let sql = "DELETE FROM scan_folder_unplayable WHERE source_id=?1 AND path IN \
+               (SELECT path FROM scan_folders WHERE source_id=?1 AND unreadable>0)";
+    c.execute(sql, [source]).map(drop).map_err(err)
 }
 /// Replace the folders of `source` after a complete walk, or forget them.
 fn save_folders(
@@ -1239,6 +1246,7 @@ impl Database {
                         DbCommand::SaveFolders(source, walked) => {
                             save_folders(&mut c, &source, walked)
                         }
+                        DbCommand::DoubtUnreadable(source) => doubt_unreadable(&c, &source),
                         DbCommand::Test(reply) => {
                             let _ = reply.try_send(validate(&c));
                             Ok(())
@@ -1338,8 +1346,9 @@ impl Database {
             .map_err(|e| e.to_string())?
     }
     /// The next scan reads the folders of `source` again that hold a file it could not open.
-    fn doubt_unreadable(&self, _source: String) -> Result<(), String> {
-        Ok(())
+    fn doubt_unreadable(&self, source: String) -> Result<(), String> {
+        let command = DbCommand::DoubtUnreadable(source);
+        self.tx.send(command).map_err(|e| e.to_string())
     }
     fn seen_folders(&self, source: String, token: i64, paths: Vec<String>) -> Result<(), String> {
         let (tx, rx) = sync_channel(1);
@@ -1464,8 +1473,8 @@ fn source_identity_is_current(source: &Source) -> bool {
     fs::read_to_string("/proc/self/mountinfo")
         .is_ok_and(|mountinfo| source_identity_matches_at(source, &mountinfo))
 }
-/// How a scan treats what is already indexed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// How a scan treats what is already indexed; the most thorough first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum ScanMode {
     /// Every file is read again (Rebuild Library).
     Rebuild,
@@ -1477,12 +1486,26 @@ enum ScanMode {
     /// a file within its clusters (most tag edits) show after Scan for Music.
     Quick,
 }
+/// A scan to run. `retry`: open the internal files again that could not be opened.
+struct Order {
+    sources: Vec<Source>,
+    mode: ScanMode,
+    retry: bool,
+}
+/// Internal storage while its files may not be the player's yet.
+#[derive(Default)]
+struct Internal {
+    held: bool,
+    /// The scan it is owed.
+    owed: Option<ScanMode>,
+}
 pub struct Scanner {
-    tx: SyncSender<(Vec<Source>, ScanMode)>,
+    tx: SyncSender<Order>,
     pub results: Receiver<Result<ScanMetrics, String>>,
     cancel: Arc<AtomicBool>,
     prepared: Arc<AtomicBool>,
     pending: Arc<AtomicUsize>,
+    internal: Mutex<Internal>,
     begun: AtomicU64,
 }
 impl Scanner {
@@ -1495,7 +1518,7 @@ impl Scanner {
         log: Observer,
         mut helpers: tag_helper::Helpers,
     ) -> Result<Self, String> {
-        let (tx, rx) = sync_channel::<(Vec<Source>, ScanMode)>(1);
+        let (tx, rx) = sync_channel::<Order>(1);
         let (rt, rr) = sync_channel(2);
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
@@ -1508,17 +1531,20 @@ impl Scanner {
                 let mut unreadable = Unreadable::default();
                 while !stop.load(Ordering::Relaxed) {
                     let idle = log.idle("scanner", 30);
-                    let Ok((sources, mode)) = rx.recv() else {
+                    let Ok(order) = rx.recv() else {
                         break;
                     };
                     drop(idle);
+                    if order.retry {
+                        forget_unreadable(&db, &order.sources, &mut unreadable);
+                    }
                     let result = scan_with(
                         &db,
-                        &sources,
+                        &order.sources,
                         &log,
                         &stop,
                         source_identity_is_current,
-                        mode,
+                        order.mode,
                         quick_fingerprint,
                         &mut unreadable,
                         &mut helpers,
@@ -1534,6 +1560,7 @@ impl Scanner {
             cancel,
             prepared,
             pending,
+            internal: Mutex::default(),
             begun: AtomicU64::new(0),
         })
     }
@@ -1559,21 +1586,58 @@ impl Scanner {
             self.pending.fetch_sub(1, Ordering::AcqRel);
             return Err("sleep_operation_in_progress".into());
         }
-        let internal = sources.iter().any(is_internal);
-        if self.tx.try_send((sources, mode)).is_err() {
+        let sent = self.send(sources, mode);
+        if sent != Ok(true) {
             self.pending.fetch_sub(1, Ordering::AcqRel);
-            return Err("scanner busy".into());
         }
-        self.begun.fetch_add(u64::from(internal), Ordering::AcqRel);
-        Ok(())
+        sent.map(drop)
     }
-    /// While `held`, scans of internal storage wait.
-    pub fn hold(&self, _held: bool) {}
-    /// The next scan opens the internal songs again that could not be opened.
-    pub fn owe(&self) {}
+    /// Whether a scan was handed over: held, internal storage is left out and owed one.
+    fn send(&self, sources: Vec<Source>, mode: ScanMode) -> Result<bool, String> {
+        let mut internal = self.internal();
+        let has_internal = sources.iter().any(is_internal);
+        let waits = internal.held && has_internal;
+        let thorough = internal.owed.map_or(mode, |owed| owed.min(mode));
+        let mut order = Order {
+            sources,
+            mode,
+            retry: false,
+        };
+        if waits {
+            order.sources.retain(|source| !is_internal(source));
+            // The card is read again with the scan owed: not every file of it twice.
+            order.mode = mode.max(ScanMode::Walk);
+        } else if !internal.held {
+            order.mode = thorough;
+            order.retry = internal.owed.is_some();
+        }
+        let sends = !waits || !order.sources.is_empty();
+        if sends {
+            self.tx.try_send(order).map_err(|_| "scanner busy")?;
+        }
+        if waits {
+            internal.owed = Some(thorough);
+        } else if !internal.held {
+            internal.owed = None;
+        }
+        let begins = u64::from(has_internal && !waits);
+        self.begun.fetch_add(begins, Ordering::AcqRel);
+        Ok(sends)
+    }
+    fn internal(&self) -> MutexGuard<'_, Internal> {
+        self.internal.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// While `held`, scans of internal storage wait: the first one after it does for all of them.
+    pub fn hold(&self, held: bool) {
+        self.internal().held = held;
+    }
+    /// Internal storage needs a scan that opens again what could not be opened.
+    pub fn owe(&self) {
+        self.internal().owed.get_or_insert(ScanMode::Quick);
+    }
     /// A scan of internal storage waits.
     pub fn owes(&self) -> bool {
-        false
+        self.internal().owed.is_some()
     }
     /// How many scans of internal storage have begun.
     pub fn internal_scans(&self) -> u64 {
@@ -1592,6 +1656,14 @@ impl Scanner {
     }
     pub fn stop(&self) {
         self.cancel.store(true, Ordering::Relaxed)
+    }
+}
+/// The internal files that could not be opened are opened by the next scan.
+fn forget_unreadable(db: &Database, sources: &[Source], unreadable: &mut Unreadable) {
+    for source in sources.iter().filter(|source| is_internal(source)) {
+        unreadable.retain(|(id, ..)| *id != source.id);
+        // A database that fails here fails the scan too.
+        let _ = db.doubt_unreadable(source.id.clone());
     }
 }
 fn is_internal(source: &Source) -> bool {
