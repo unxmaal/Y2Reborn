@@ -405,7 +405,10 @@ void rb_sink_close(RbSink *s) {
 }
 /* The activity lock, held shared: a descriptor, or -errno with none left open. */
 static int activity_lock(const char *path) {
-  int fd = open(path, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+  /* A shared lock needs no right to write; an older platform may have no file. */
+  int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+  if (fd < 0 && errno == ENOENT)
+    fd = open(path, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
   if (fd < 0)
     return -errno;
   if (flock(fd, LOCK_SH | LOCK_NB)) {
