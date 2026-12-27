@@ -175,6 +175,16 @@ jobs:
           ref: ${{ env.THIS_IS_REBORN == 'true' && 'main' || github.ref }}
           path: Y2Linux
           fetch-depth: 0
+      # The file is an allowance for trees that somebody's rules add code to (Y2Linux's code-quality.py). It is made
+      # with such a tree and belongs in neither repository.
+      - name: No code-quality allowance is committed
+        run: |
+          for repository in Y2Linux Y2Reborn; do
+            if [ -e "$repository/tools/code-quality-extra.json" ]; then
+              echo "$repository/tools/code-quality-extra.json is committed: improve the code or record the baseline"
+              exit 1
+            fi
+          done
 
       - name: Packages
         run: |
