@@ -18,6 +18,8 @@ concurrency:
 
 jobs:
   deploy:
+    # A fork has no Pages site until its owner turns it on.
+    if: github.event.repository.has_pages
     runs-on: ubuntu-latest
     environment:
       name: github-pages
