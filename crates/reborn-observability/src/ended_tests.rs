@@ -38,3 +38,54 @@ fn a_worker_that_is_started_again_is_watched_again() {
     );
     fs::remove_dir_all(p).unwrap();
 }
+
+#[test]
+fn the_last_lines_are_in_the_file_when_the_player_ends() {
+    for round in 0..20 {
+        let (o, p) = observer(&format!("last-{round}"));
+        let end = o.last_lines();
+        for n in 0..200 {
+            o.emit(
+                Level::Warn,
+                "core",
+                &format!("line_{n}"),
+                "",
+                None,
+                json!({}),
+            );
+        }
+        drop(end);
+        let text = fs::read_to_string(p.join("reborn-current.jsonl")).unwrap_or_default();
+        assert_eq!(text.lines().count(), 200, "round {round}");
+        fs::remove_dir_all(p).unwrap();
+    }
+}
+
+#[test]
+fn a_log_that_cannot_be_written_does_not_hold_up_the_end() {
+    let (o, p) = observer("stuck");
+    // Opening a pipe nobody reads waits for ever.
+    let made = std::process::Command::new("mkfifo")
+        .arg(p.join("reborn-current.jsonl"))
+        .status();
+    assert!(made.unwrap().success());
+    let end = o.last_lines();
+    for n in 0..400 {
+        o.emit(
+            Level::Warn,
+            "core",
+            &format!("line_{n}"),
+            "",
+            None,
+            json!({}),
+        );
+    }
+    let start = Instant::now();
+    drop(end);
+    let took = start.elapsed();
+    assert!(
+        took >= LAST_LINES_WAIT && took < LAST_LINES_WAIT * 6,
+        "{took:?}"
+    );
+    fs::remove_dir_all(p).unwrap();
+}

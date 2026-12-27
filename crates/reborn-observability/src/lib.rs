@@ -199,6 +199,10 @@ struct Inner {
 }
 #[derive(Clone)]
 pub struct Observer(Arc<Inner>);
+/// The longest the end of the player waits for its log.
+const LAST_LINES_WAIT: Duration = Duration::from_millis(500);
+/// Held while the player runs: its end waits a moment for the lines still queued.
+pub struct LastLines(Observer);
 fn secret(k: &str) -> bool {
     let k = k.to_ascii_lowercase();
     [
@@ -346,6 +350,9 @@ impl Observer {
         if let Ok(mut state) = self.0.state.lock() {
             state.context = sanitize(&context, true);
         }
+    }
+    pub fn last_lines(&self) -> LastLines {
+        LastLines(self.clone())
     }
     pub fn session(&self) -> &str {
         &self.0.session
