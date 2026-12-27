@@ -1,0 +1,124 @@
+# Changelog
+
+What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://github.com/SchulzCode/Y2Reborn) 1.0.0-beta.9.3.71 (19 December 2026). Upstream's own changes are not repeated here. The system below the player has [its own changelog](https://github.com/unxmaal/Y2Linux/blob/main/CHANGELOG.md).
+
+- Each part is one test image, newest first, with the day it was built. The letters are this fork's own; no public release has been made from it yet.
+- Numbers lead to the pull request with the details and the tests.
+- Every change is tested by programs, most images also in an emulator. **On a Y2** says what was seen on a real player.
+
+## Not in an image yet
+
+- A Wi-Fi scan asked for while Wi-Fi is already searching or joining shows its list. Before, it showed "wpa_supplicant rejected operation". (#96)
+- A song or folder whose name is not UTF-8 is left out, and Settings, Library says how many. Before, it was listed and could never play. (#95)
+- Less work every 2 seconds while music plays: the status record leaves out FFmpeg's list of decoders. (#94)
+- CI tests the two halves of a change in both repositories together. (#93)
+
+## Image O, 27 December 2026
+
+**On a Y2:** installed; no results yet.
+
+- Mark This Moment: a row in Now Playing's menu, or a button, that notes a fault in the log as it happens. (#91)
+
+## Image N, 27 December 2026
+
+Emulator only.
+
+- Next on the last song lets the music play on. Before, it stopped. (#88)
+- Wi-Fi that finds no network switches itself off after 3 minutes and says so. (#89)
+- The log notes button presses that come over Bluetooth, without song names. (#90)
+
+## Image L, 27 December 2026
+
+Emulator only.
+
+- A broken song with a name that is not UTF-8 no longer ends the player. (#85)
+- Every broken song of a scan is named in the log. (#86)
+- The last lines of the log are written before the player ends. (#83)
+- Six figures were missing in reports, gaps in Bluetooth sound among them. (#82)
+- Software Update can offer a choice of whose releases to use. It shows only when an image names more than one source; none does yet. (#81)
+- Tests and builds: steadier tests on a busy machine (#84, #87), GitHub actions pinned by commit (#79), no committed exceptions from the code-quality limits (#78), the website job is skipped where Pages is off (#80).
+
+## Images J and K, 27 December 2026
+
+Both hold the same player; K has a newer system. **On a Y2 (K):** a night asleep took the battery from 99 % to 92 %. Music over Bluetooth stuttered badly in a car; the cause is not known yet.
+
+- Play after the last song starts it over. Before, it could play only the last moment. (#77)
+- Wi-Fi Share keeps file names as they are and stops when its page is closed. (#71)
+- A card repair gets the time it can need. (#76)
+- Tests: a changed card that comes back (#72), a missing font, reader or card fails the run (#73), Y2Linux's script tests run in BusyBox (#74), the lyrics test no longer races (#75).
+
+## Image I, 26 December 2026
+
+The player no longer runs as root. **On a Y2:** buttons, sleep and charging near full worked.
+
+- Everything that needs root goes through the platform's fixed list, Wi-Fi too. (#66, #68)
+- Music is scanned once the player may read it. (#67)
+- A card keeps its songs when only root may read its device. (#69)
+- The FM page says in plain words what went wrong. (#70)
+
+## Image H, 26 December 2026
+
+**On a Y2:** start, playback, Wi-Fi, Bluetooth, sleep and waking, SD card, USB copy and FM radio worked.
+
+- Power: the player waits for changes of the platform's state, the USB cable and a shutdown instead of looking again and again. (#41, #42, #43, #44)
+- A failed audio output leaves the listener on their page. (#51)
+- Headphone buttons act whatever page is open. (#52)
+- A saved file that cannot be opened stays as it is. (#58)
+- Installing an update gets the time the platform gives it. (#59)
+- The player ends, so that the failure screen can come, when it cannot show a first picture. (#57)
+- The player takes the display from the boot screen without a gap. (#61)
+- Towards a player without root: requests to the platform (#65), copies of what it may not read (#63), the sleep lock (#62).
+- Sound and screen are separate parts of the code now, and the order of a pass is tested. (#45, #46, #47, #48, #49, #50, #53, #54, #55, #56)
+- Boot and charging screens drawn again for today's fonts (#60); the measuring script waits for the player (#64).
+
+## Image G, 25 December 2026
+
+Emulator only.
+
+- Battery, Sleep: what keeps the player awake and how it slept. (#39)
+- Music tags are read in helper processes, so a bad file cannot stop the player. (#26, #28)
+- One owner of the sound output at a time: the player or an app. (#32)
+- One list of reasons to stay awake; only sound or work refuses a sleep. (#24, #25)
+- The last Bluetooth headphones are waited for at a start too. (#29)
+- The wait for lost headphones ends cleanly. (#38)
+- Lists glide from the first wheel step after a pause. (#33)
+- A book's chapters are asked for again after a failed read. (#34)
+- Previous, Next and favorites work on a radio station after a restart. (#35)
+- The player says when a joined Wi-Fi network could not be saved. (#36)
+- Playback that is on but does not move is logged. (#40)
+- Inside: the FM tuner and jack hardware are named in one place (#31); steadier tests (#27, #30, #37).
+
+## Image F, 24 December 2026
+
+The first image with this fork's changes. **On a Y2:** it started and played; apps without root could not look up host names.
+
+Power
+
+- Idle parts of the player wait instead of waking on a timer, refused sleeps are tried less and less often, and playing writes less. (#1)
+- The player sleeps even when its session cannot be saved. (#4)
+- A player that can no longer sleep turns itself off. (#20)
+- A skin's animated picture is drawn again only when it changes. (#8)
+
+Playback, books and radio
+
+- A pause at a song change is kept, and so are late edits of the queue, the ends of books and sleep timers. (#11)
+- Unplayable songs are passed over, damaged saved files are kept aside, deleted songs leave the list. (#14)
+- Audiobook places and playlists stay apart. (#13)
+- FM stations stay among the favorites. (#23)
+- Station logos are tried again after a lost connection, and Clear Cache removes them. (#7)
+
+Library
+
+- Songs and playlists that went missing without a word are found. (#12)
+- Big libraries stay fast; Recently Added no longer depends on the clock. (#17)
+- Covers and skins work with damaged, large and replaced files. (#16)
+- A scan ends properly however it stops, and kept lists follow a rescan. (#3, #6)
+
+Saved data and the rest
+
+- Copies of the listener's saved files are kept, and a damaged one is restored. (#21)
+- Known playlists, FM stations and the Last.fm queue survive a power cut or an unreadable file. (#2, #5)
+- Wi-Fi Share works with slow, repeated, refused and stopped uploads. (#15)
+- A pairing request gets the buttons, also over the keyboard. (#9)
+- A radio state that comes in parts is read, and a slow update is waited for. (#18)
+- Tests: a monkey that presses buttons on every screen (#10), a fork's change is tested with the fork's other repository (#19). Inside: a part of the player that has ended is no longer reported as stuck (#22).
