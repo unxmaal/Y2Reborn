@@ -238,6 +238,29 @@ fn a_position_never_lands_on_the_song_after_its_own() {
 }
 
 #[test]
+fn a_position_never_follows_the_end_of_its_song() {
+    let folder = Folder::new("position-end");
+    let ring = Arc::new(Mutex::new(Ring::default()));
+    let mut p = folder.play(&ring, folder.song("1.wav", 1), vec![]);
+    let limit = Instant::now() + Duration::from_secs(20);
+    let mut last = p.position.lock().unwrap().take();
+    while p.audio_state()["state"] != "stopped" || last.is_none() {
+        assert!(Instant::now() < limit, "the song never ended");
+        last = last.or(*p.position.lock().unwrap());
+        thread::sleep(Duration::from_millis(5));
+    }
+    // Between the two looks of one `take_events` the audio thread may do both.
+    assert_eq!(*p.position.lock().unwrap(), None, "left for the next pass");
+    *p.position.lock().unwrap() = last;
+    let events = p.take_events();
+    let ended = |e: &PlaybackEvent| matches!(e, PlaybackEvent::Core(Event::TrackEnded { .. }));
+    assert!(events.iter().any(ended));
+    assert_eq!(position_of(&events), None, "after the end of its song");
+    p.stop(2);
+    p.shutdown(3).unwrap();
+}
+
+#[test]
 fn a_stalled_main_loop_leaves_the_event_queue_nearly_empty() {
     let folder = Folder::new("queue");
     let ring = Arc::new(Mutex::new(Ring::default()));

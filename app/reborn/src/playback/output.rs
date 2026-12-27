@@ -412,10 +412,7 @@ impl SinkWorker {
                             object.insert("state".into(), json!("buffering"));
                         }
                     }
-                    // The old song's position must not follow the change.
-                    if let Ok(mut position) = self.position.lock() {
-                        *position = None;
-                    }
+                    self.forget_position();
                     emit(
                         &self.et,
                         Event::TrackBoundary {
@@ -718,6 +715,7 @@ impl SinkWorker {
                 Some(st.correlation),
                 json!({"generation":st.generation}),
             );
+            self.forget_position();
             emit(
                 &self.et,
                 Event::TrackEnded {
@@ -739,6 +737,13 @@ impl SinkWorker {
                 st.kept = Some(k);
             }
             st.eof = false;
+        }
+    }
+
+    /// Before a song's change or end is told: its position must not follow that.
+    fn forget_position(&self) {
+        if let Ok(mut position) = self.position.lock() {
+            *position = None;
         }
     }
 
