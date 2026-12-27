@@ -1658,6 +1658,40 @@ impl Scanner {
         self.cancel.store(true, Ordering::Relaxed)
     }
 }
+/// A log event holds 4096 bytes, and only ten equal ones are kept in ten seconds.
+const NAMED_LINES: usize = 8;
+const NAMED_BYTES: usize = 3000;
+/// The songs a scan could not read, by name.
+fn name_failed(log: &Observer, id: u64, source: &Source, failed: &[UnreadableKey]) {
+    let (mut lines, mut line, mut bytes, mut named) = (Vec::new(), Vec::new(), 0, 0);
+    for (_, path, ..) in failed {
+        let name = path.strip_prefix(&source.root).unwrap_or(path);
+        let name = json!(name.to_string_lossy());
+        let size = name.to_string().len() + 1;
+        if bytes > 0 && bytes + size > NAMED_BYTES {
+            lines.push(std::mem::take(&mut line));
+            bytes = 0;
+            if lines.len() == NAMED_LINES {
+                break;
+            }
+        }
+        bytes += size;
+        named += 1;
+        line.push(name);
+    }
+    lines.push(line);
+    for files in lines.iter().filter(|files| !files.is_empty()) {
+        log.emit(
+            Level::Info,
+            "scanner",
+            "files_failed",
+            "Files this scan could not read",
+            Some(id),
+            json!({"source":source.id,"files":files,"not_named":failed.len() - named}),
+        );
+    }
+}
+
 /// The internal files that could not be opened are opened by the next scan.
 fn forget_unreadable(db: &Database, sources: &[Source], unreadable: &mut Unreadable) {
     for source in sources.iter().filter(|source| is_internal(source)) {
@@ -2448,6 +2482,7 @@ fn scan_with(
             db.seen_folders(source.id.clone(), seen, std::mem::take(&mut walk.skipped))?;
         }
         if identity_is_current(source) {
+            name_failed(log, id, source, &failed);
             unreadable.extend(failed);
         } else {
             complete = false;

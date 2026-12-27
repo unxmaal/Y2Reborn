@@ -1,7 +1,6 @@
 //! Files that crash, hang or bloat the reader, through a test-only reader in a real child process.
 use super::*;
 use crate::*;
-#[cfg(target_os = "linux")]
 use reborn_observability::RING_LIMIT;
 
 /// Runs this test binary as the helper: its stderr is the pipe (libtest prints to stdout), and
@@ -333,6 +332,39 @@ fn a_card_full_of_bad_files_ends_the_scan_early_and_the_next_goes_on() {
     let second = card.scan(&mut how);
     assert_eq!((second.complete, second.unreadable), (true, 20));
     assert_eq!(card.names(), ["a.flac", "z.mp3"]);
+}
+
+/// The log drops an event after ten equal ones, and the path does not make them unequal.
+#[test]
+fn every_broken_song_of_a_scan_can_be_found_in_the_log() {
+    let names: Vec<String> = (0..60).map(|n| format!("song {n:02}.flac")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut card = Card::new("named").with(&names);
+    let mut how = card.helpers(LONG);
+    assert_eq!(card.scan(&mut how).unreadable, 60);
+    let told = card.log.events(RING_LIMIT, Some("scanner"), None, None);
+    let told = serde_json::to_string(&told).unwrap();
+    let missing: Vec<_> = names.iter().filter(|n| !told.contains(**n)).collect();
+    assert!(missing.is_empty(), "never named: {missing:?}");
+}
+
+#[test]
+fn thousands_of_broken_songs_take_a_few_lines_and_the_rest_is_counted() {
+    let card = Card::new("counted");
+    let long = "x".repeat(200);
+    let key = |n: usize| {
+        let path = card.media.join(format!("{long}/{n:04}.mp3"));
+        ("card".to_owned(), path, 7, 0)
+    };
+    let failed: Vec<UnreadableKey> = (0..3000).map(key).collect();
+    name_failed(&card.log, 1, &card.source, &failed);
+    let told = card.log.events(RING_LIMIT, Some("scanner"), None, None);
+    assert_eq!(told.len(), NAMED_LINES);
+    let named = |e: &reborn_observability::LogEvent| e.fields["files"].as_array().map(Vec::len);
+    let named: usize = told.iter().map(|e| named(e).expect("not cut")).sum();
+    let last = &told.last().unwrap().fields;
+    assert!(named > 50);
+    assert_eq!(last["not_named"], 3000 - named);
 }
 
 /// A name an old computer wrote: not UTF-8.
