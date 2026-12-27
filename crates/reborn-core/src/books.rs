@@ -513,7 +513,9 @@ impl Listening {
     }
     /// Which part `track` is, if it belongs to this book.
     pub fn part_of(&self, track: &Track) -> Option<usize> {
-        self.parts.iter().position(|p| *p == track.path)
+        // As bytes: comparing 1 600 paths part by part on every wheel step was felt (Y2Linux #192).
+        let path = track.path.as_os_str();
+        self.parts.iter().position(|p| p.as_os_str() == path)
     }
     fn end_of(&self, span: &Span) -> u64 {
         if span.end_ms > 0 {

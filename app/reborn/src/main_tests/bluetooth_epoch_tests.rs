@@ -94,3 +94,24 @@ fn active_sink_is_reopened_or_stopped_when_transport_epoch_is_stale() {
         TransportEpochState::Current
     );
 }
+
+#[test]
+fn a_state_from_before_the_idle_restore_does_not_read_as_off() {
+    use std::time::{Duration, Instant};
+    let asked = Instant::now();
+    let mut restoring = Some(asked);
+    let mut stale = status(1);
+    super::hold_wanted(&mut restoring, &mut stale, asked);
+    assert!(stale.wanted && restoring.is_some());
+    let mut answer = status(1);
+    answer.wanted = true;
+    super::hold_wanted(&mut restoring, &mut answer, asked);
+    assert!(restoring.is_none());
+    let mut off_again = status(1);
+    super::hold_wanted(&mut restoring, &mut off_again, asked);
+    assert!(!off_again.wanted, "nothing held once answered");
+    let mut restoring = Some(asked);
+    let mut late = status(1);
+    super::hold_wanted(&mut restoring, &mut late, asked + Duration::from_secs(5));
+    assert!(!late.wanted && restoring.is_none(), "never answered");
+}

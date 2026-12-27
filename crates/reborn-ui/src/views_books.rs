@@ -12,7 +12,7 @@ use reborn_core::{
     books::{self, Book, Listening},
     AppModel, Track,
 };
-use std::borrow::Cow;
+use std::{borrow::Cow, cell::Ref, ops::Deref};
 
 /// The books of a library, with the library they were made from (its
 /// address and length).
@@ -33,6 +33,25 @@ pub(crate) struct RowsStamp {
 
 /// The Audiobooks rows with what they were made from.
 pub(crate) type BookRowsCache = (RowsStamp, Vec<Item>);
+
+/// The chapters of the book page open now, with the library, the book and the number of files whose
+/// chapters are known they were made from.
+pub(crate) type PageCache = (crate::LibraryStamp, String, usize, Listening);
+
+/// A book page's chapters where they are kept: the playing book's own, or the page's.
+enum PageChapters<'a> {
+    Playing(&'a Listening),
+    Kept(Ref<'a, Listening>),
+}
+impl Deref for PageChapters<'_> {
+    type Target = Listening;
+    fn deref(&self) -> &Listening {
+        match self {
+            Self::Playing(l) => l,
+            Self::Kept(l) => l,
+        }
+    }
+}
 
 /// A length for people: "9 h 41 min", "41 min", "40 s".
 pub fn length(ms: u64) -> String {
@@ -65,6 +84,27 @@ impl Ui {
         let result = read(&books);
         *cache = Some((stamp, books));
         result
+    }
+
+    /// The chapters of `book`'s page, put together once: a book of 1 600 files asked for all of them
+    /// several times on each wheel step (Y2Linux #192).
+    fn page_chapters<'a>(
+        &'a self,
+        m: &'a AppModel,
+        tracks: &[Track],
+        book: &Book,
+    ) -> PageChapters<'a> {
+        if let Some(playing) = m.book.as_ref().filter(|l| l.key == book.key) {
+            return PageChapters::Playing(playing);
+        }
+        let (library, known) = (crate::library_stamp(tracks), m.library.chapters.len());
+        let kept = matches!(&*self.book_page.borrow(), (l, key, n, _)
+            if *l == library && *key == book.key && *n == known);
+        if !kept {
+            let made = listening(m, tracks, book).into_owned();
+            *self.book_page.borrow_mut() = (library, book.key.clone(), known, made);
+        }
+        PageChapters::Kept(Ref::map(self.book_page.borrow(), |page| &page.3))
     }
 
     /// The Audiobooks rows, built again only when what they show changed; the
@@ -295,16 +335,40 @@ pub(crate) fn book_rows(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Vec<Item> {
 
 /// A book's page: Continue (or Play) and Start Over, then its chapters.
 pub(crate) fn page_rows(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Vec<Item> {
+    page_window(ui, m, tracks, 0, usize::MAX)
+}
+
+/// How many rows the page has.
+pub(crate) fn page_len(ui: &Ui, m: &AppModel, tracks: &[Track]) -> usize {
+    ui.book(tracks, &m.navigation.filter).map_or(0, |book| {
+        page_buttons(m, tracks, &book).len() + ui.page_chapters(m, tracks, &book).chapters.len()
+    })
+}
+
+/// Up to `count` of the page's rows from row `offset`: only these are made.
+pub(crate) fn page_window(
+    ui: &Ui,
+    m: &AppModel,
+    tracks: &[Track],
+    offset: usize,
+    count: usize,
+) -> Vec<Item> {
     let Some(book) = ui.book(tracks, &m.navigation.filter) else {
         return vec![];
     };
-    let mut rows = buttons(
-        place(m, tracks, &book).is_some(),
-        finished(m, tracks, &book),
-    );
-    let l = listening(m, tracks, &book);
-    rows.extend((0..l.chapters.len()).filter_map(|n| chapter_row(&l, n)));
-    rows
+    let buttons = page_buttons(m, tracks, &book);
+    let l = ui.page_chapters(m, tracks, &book);
+    let end = (buttons.len() + l.chapters.len()).min(offset.saturating_add(count));
+    (offset..end)
+        .filter_map(|row| match row.checked_sub(buttons.len()) {
+            Some(chapter) => chapter_row(&l, chapter),
+            None => buttons.get(row).cloned(),
+        })
+        .collect()
+}
+
+fn page_buttons(m: &AppModel, tracks: &[Track], book: &Book) -> Vec<Item> {
+    buttons(place(m, tracks, book).is_some(), finished(m, tracks, book))
 }
 
 /// The buttons above a book's chapters: Continue (or Play), and Start Over
@@ -360,7 +424,7 @@ pub(crate) fn book_page(
     // only for the chapters in view (a book may have hundreds).
     let at = place(m, tracks, &book);
     let is_finished = finished(m, tracks, &book);
-    let l = listening(m, tracks, &book);
+    let l = ui.page_chapters(m, tracks, &book);
     let buttons = buttons(at.is_some(), is_finished);
     let pills = buttons.len();
     let count = pills + l.chapters.len();
