@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- A test of songs that cannot be opened no longer passes or fails by the free space of the computer. (#102)
 - Upstream's 1.0.0-beta.9.3.72 and 9.3.73 are in: a FLAC can resume and seek near its end, a speed page for books, Up Next keeps its place, a card that is read-only counts as a source, and codes on the "Couldn't Start" screen. (#92)
 - A Wi-Fi scan asked for while Wi-Fi is already searching or joining shows its list. Before, it showed "wpa_supplicant rejected operation". (#96)
 - A song or folder whose name is not UTF-8 is left out, and Settings, Library says how many. Before, it was listed and could never play. (#95)
