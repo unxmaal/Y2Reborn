@@ -42,7 +42,7 @@ impl Runtime {
             let fields = json!({"error": e.to_string()});
             let text = "Song not noted for the computer";
             self.log
-                .emit(Level::Warn, "sync", "listen_failed", text, None, fields);
+                .emit(Level::Warn, "library", "listen_failed", text, None, fields);
         }
     }
 }

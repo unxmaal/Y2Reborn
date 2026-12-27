@@ -103,8 +103,11 @@ mod tests {
         add(&data, "b1", "Music/a.mp3", &heard(5)).unwrap();
         assert_eq!(
             fs::read_to_string(data.join("listens")).unwrap(),
-            "{\"id\":\"b1:5:7\",\"path\":\"Music/a.mp3\",\"duration_ms\":200000,\"left_at_ms\":9000,\
-             \"end\":\"next\",\"boot\":\"b1\",\"started_ms\":5,\"ended_ms\":9005}\n"
+            concat!(
+                r#"{"id":"b1:5:7","path":"Music/a.mp3","duration_ms":200000,"left_at_ms":9000,"#,
+                r#""end":"next","boot":"b1","started_ms":5,"ended_ms":9005}"#,
+                "\n"
+            )
         );
     }
 
