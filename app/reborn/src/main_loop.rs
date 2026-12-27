@@ -2952,10 +2952,27 @@ mod tests {
         assert!(!p.rt.awaits_lost_peer());
     }
 
+    /// A player whose first song is heard at `ms`, close to its end. A busy machine may look only
+    /// when that song is over, which no waiting brings back: then it is played again.
+    fn near_the_end(name: &str, seconds: &[u32], ms: u64) -> Player {
+        for _ in 0..5 {
+            let mut p = Player::new(name, seconds, 0, RepeatMode::Off, false);
+            let limit = Instant::now() + Duration::from_secs(20);
+            while p.playing() == 1 {
+                if p.rt.model.position_ms >= ms {
+                    return p;
+                }
+                assert!(Instant::now() < limit, "song 1 at {ms} ms never came");
+                p.pass();
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        panic!("song 1 was over five times before it was looked at from {ms} ms on");
+    }
+
     #[test]
     fn a_pause_at_a_gapless_song_change_stays_paused() {
-        let mut p = Player::new("pause-gapless", &[2, 4], 0, RepeatMode::Off, false);
-        p.until(1, 1_750);
+        let mut p = near_the_end("pause-gapless", &[2, 4], 1_750);
         thread::sleep(DARK_GAP);
         p.rt.effect(Effect::TogglePlayback).unwrap();
         assert_eq!(p.rt.model.playback, PlaybackState::Paused);
