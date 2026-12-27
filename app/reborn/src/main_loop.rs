@@ -2952,8 +2952,8 @@ mod tests {
         assert!(!p.rt.awaits_lost_peer());
     }
 
-    /// The player that `start` gives, its first song heard at `ms`, close to its end. A busy machine
-    /// may look only when that song is over, which no waiting brings back: then it is started again.
+    /// The player that `start` gives, its first song heard at `ms`, close to its end.
+    /// A busy machine may look only when that song is over: then it is started again.
     fn near_the_end(ms: u64, start: impl Fn() -> Player) -> Player {
         for _ in 0..5 {
             let mut p = start();
@@ -3205,7 +3205,8 @@ mod tests {
         assert_eq!(answered(&mut p), Some(3));
     }
 
-    /// Seconds of processor time one main-loop pass takes when a chapter answer of a book in `n` files is in.
+    /// Seconds of processor time one main-loop pass takes when a chapter answer
+    /// of a book in `n` files is in.
     fn chapter_pass(n: usize) -> f64 {
         let mut p = Player::new(&format!("bible-{n}"), &[2], 0, RepeatMode::Off, false);
         let one = p.rt.model.library.tracks[0].clone();
