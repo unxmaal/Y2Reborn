@@ -1164,6 +1164,39 @@ mod tests {
             Ok(None)
         );
     }
+    /// Some old MP3s have a WAVE header (format 0x55) between the ID3 tag and the first frame.
+    #[test]
+    fn an_mp3_in_a_wave_header_behind_its_tag_plays() {
+        let mp3 = std::fs::read(fixture("mp3.mp3")).unwrap();
+        let first = mp3.windows(2).position(|w| w[0] == 0xff && w[1] & 0xe0 == 0xe0);
+        let audio = &mp3[first.unwrap()..];
+        let title = b"\x03Wrapped";
+        let mut file = b"ID3\x04\0\0\0\0\0".to_vec();
+        file.push(10 + title.len() as u8);
+        file.extend(b"TIT2\0\0\0");
+        file.push(title.len() as u8);
+        file.extend([0, 0]);
+        file.extend(title);
+        file.extend(b"RIFF");
+        file.extend((audio.len() as u32 + 62).to_le_bytes());
+        file.extend(b"WAVEfmt ");
+        file.extend(30u32.to_le_bytes());
+        file.extend(0x55u16.to_le_bytes());
+        file.extend(2u16.to_le_bytes());
+        file.extend(44_100u32.to_le_bytes());
+        file.extend(16_000u32.to_le_bytes());
+        file.extend([1, 0, 0, 0, 12, 0]);
+        file.extend([1, 0, 2, 0, 0, 0, 0x5a, 1, 1, 0, 0x71, 5]);
+        file.extend(b"data");
+        file.extend((audio.len() as u32).to_le_bytes());
+        file.extend(audio);
+        let path = std::env::temp_dir().join(format!("reborn-wrapped-{}.mp3", std::process::id()));
+        std::fs::write(&path, file).unwrap();
+        let song = MediaFile::open(&path, Cancel::new().unwrap()).unwrap();
+        assert_eq!((&*song.metadata.title, &*song.metadata.codec), ("Wrapped", "mp3"));
+        assert_eq!(embedded_lyrics(&path, 4096), Ok(None));
+        std::fs::remove_file(&path).unwrap();
+    }
     /// Feed a fixture through a pipe in small, slow chunks, as a radio
     /// stream arrives, and decode it with the stream decoder.
     fn decode_streamed(name: &str, chunk: usize, pause_ms: u64) -> (u64, Result<(), String>) {

@@ -1157,6 +1157,18 @@ static int open_stream(RbMedia *m, int fd) {
   if (ret < 0) return ret;
   return admit_streams(m, NULL);
 }
+/* An MP3 in a WAVE header (format 0x55) behind an ID3 tag: FFmpeg picks its WAVE reader for it, which
+ * then stumbles over the tag. The MP3 reader takes both. NULL: FFmpeg's own choice. */
+static const AVInputFormat *wrapped_mp3(int fd) {
+  uint8_t b[22];
+  if (pread(fd, b, 10, 0) != 10 || memcmp(b, "ID3", 3)) return NULL;
+  off_t at = 10 + ((b[6] & 127) << 21 | (b[7] & 127) << 14 | (b[8] & 127) << 7 | (b[9] & 127));
+  if (b[5] & 0x10) at += 10;
+  if (pread(fd, b, sizeof b, at) != sizeof b || memcmp(b, "RIFF", 4) ||
+      memcmp(b + 8, "WAVEfmt ", 8) || b[20] != 0x55 || b[21])
+    return NULL;
+  return av_find_input_format("mp3");
+}
 static int open_input(RbMedia *m, const char *path, RbCancel *cancel) {
   deadline(cancel);
   m->cancel = cancel;
@@ -1191,7 +1203,7 @@ static int open_input(RbMedia *m, const char *path, RbCancel *cancel) {
   av_dict_set(&options, "protocol_whitelist", "file", 0);
   av_dict_set(&options, "format_whitelist", "flac,mp3,mov,ogg,wav,aac,aiff,ape,wv,matroska,avi", 0);
   uint64_t start = micros();
-  int ret = avformat_open_input(&m->f, path, NULL, &options);
+  int ret = avformat_open_input(&m->f, path, wrapped_mp3(fd), &options);
   m->open_us = micros() - start;
   av_dict_free(&options);
   /* The budget's own error first: a header cut short by it makes the demuxer
@@ -1868,7 +1880,10 @@ int rb_media_lyrics_file(const char *path, uint8_t *out, int cap) {
   if (!path || !out || cap < 1)
     return AVERROR(EINVAL);
   AVFormatContext *f = NULL;
-  int r = avformat_open_input(&f, path, NULL, NULL);
+  int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+  const AVInputFormat *format = fd < 0 ? NULL : wrapped_mp3(fd);
+  if (fd >= 0) close(fd);
+  int r = avformat_open_input(&f, path, format, NULL);
   if (r < 0)
     return r;
   const AVDictionaryEntry *e = lyrics_entry(f->metadata);
