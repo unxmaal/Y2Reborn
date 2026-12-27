@@ -590,6 +590,60 @@ fn no_interface_reads_as_starting() {
     assert_eq!(end.unwrap_err(), "Wi-Fi startup timed out");
 }
 
+/// The supplicant refuses a scan while its own runs or a join is under way.
+#[test]
+fn a_refused_scan_waits_for_the_running_one_or_asks_again() {
+    let refusing = || {
+        let fixture = Fixture::served();
+        fixture.does(|request| match request {
+            Request::Scan => Does::Fails("rejected"),
+            other => usual(other),
+        });
+        fixture
+    };
+    let second = |n| Duration::from_secs(n);
+    let now = Instant::now();
+    let begun = |fixture: &Fixture| {
+        let (mut scan, mut state) = (Scan::new(1, now), Status::default());
+        scan.step(&fixture.paths, &mut state, now).unwrap();
+        assert_eq!(state.scan, RadioScan::Scanning);
+        (scan, state)
+    };
+    let scans = |fixture: &Fixture| {
+        let asked = fixture.asked();
+        asked.iter().filter(|r| **r == Request::Scan).count()
+    };
+
+    let fixture = refusing();
+    let (mut scan, mut state) = begun(&fixture);
+    fixture.event("<3>CTRL-EVENT-SCAN-RESULTS ");
+    scan.step(&fixture.paths, &mut state, now).unwrap();
+    assert_eq!(state.scan, RadioScan::Complete { found: 1 });
+    assert_eq!(scans(&fixture), 1, "the running one brought the list");
+
+    let fixture = refusing();
+    let (mut scan, mut state) = begun(&fixture);
+    fixture.event("<3>CTRL-EVENT-SCAN-FAILED ret=-16");
+    scan.step(&fixture.paths, &mut state, now + second(1))
+        .unwrap();
+    assert_eq!(scans(&fixture), 1, "not at every pass");
+    fixture.does(usual);
+    scan.step(&fixture.paths, &mut state, now + second(2))
+        .unwrap();
+    scan.step(&fixture.paths, &mut state, now + second(9))
+        .unwrap();
+    assert_eq!(scans(&fixture), 2, "asked until it is taken");
+    fixture.event("<3>CTRL-EVENT-SCAN-RESULTS ");
+    scan.step(&fixture.paths, &mut state, now + second(9))
+        .unwrap();
+    assert_eq!(state.scan, RadioScan::Complete { found: 1 });
+
+    let fixture = refusing();
+    let (mut scan, mut state) = begun(&fixture);
+    let end = scan.step(&fixture.paths, &mut state, now + second(15));
+    assert_eq!(end.unwrap_err(), "Wi-Fi is busy; try again");
+}
+
 #[test]
 fn a_scan_waits_through_a_restart() {
     let fixture = Fixture::unseen();
