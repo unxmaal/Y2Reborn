@@ -403,6 +403,8 @@ struct Runtime {
     wifi_alone_untold: bool,
     /// Bluetooth was powered down at runtime while unused (power plan 2026-12, 3c).
     bt_idle_off: bool,
+    /// When the radio was asked back after idle, until the daemon says it is wanted again.
+    bt_restoring: Option<Instant>,
     /// The reason and output last written to `/run/y2/awake.json`.
     awake_published: Option<(reborn_platform::power::AwakeReason, &'static str)>,
     /// Turns the player off, or restarts it for `true`: `power::request_shutdown`.

@@ -129,7 +129,12 @@ impl Runtime {
                 .try_send(bluetooth::Command::IdlePower(true))
                 .is_ok()
         });
-        if sent != Some(true) {
+        if sent == Some(true) {
+            // The first frame after the wake is drawn before the daemon answers.
+            self.bt_restoring = Some(Instant::now());
+            self.bt_state.wanted = true;
+            self.ui.bluetooth.powered = true;
+        } else {
             self.log.emit(
                 Level::Warn,
                 "bluetooth",
@@ -139,6 +144,13 @@ impl Runtime {
                 json!({}),
             );
         }
+    }
+
+    /// The owner used the switch: an idle restore no longer speaks for them.
+    pub(crate) fn bluetooth_owner_switch(&mut self, on: bool) {
+        self.bluetooth_off_by_user = !on;
+        self.bt_idle_off = false;
+        self.bt_restoring = None;
     }
 
     pub(crate) fn automatic_sleep_tick(&mut self) {
