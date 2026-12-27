@@ -1662,7 +1662,35 @@ impl Scanner {
 const NAMED_LINES: usize = 8;
 const NAMED_BYTES: usize = 3000;
 /// The songs a scan could not read, by name.
-fn name_failed(_log: &Observer, _id: u64, _source: &Source, _failed: &[UnreadableKey]) {}
+fn name_failed(log: &Observer, id: u64, source: &Source, failed: &[UnreadableKey]) {
+    let (mut lines, mut bytes) = (vec![Vec::new()], 0);
+    let mut named = 0;
+    for (_, path, ..) in failed {
+        let name = path.strip_prefix(&source.root).unwrap_or(path);
+        let name = json!(name.to_string_lossy());
+        let size = name.to_string().len() + 1;
+        if bytes > 0 && bytes + size > NAMED_BYTES {
+            if lines.len() == NAMED_LINES {
+                break;
+            }
+            lines.push(Vec::new());
+            bytes = 0;
+        }
+        bytes += size;
+        named += 1;
+        lines.last_mut().unwrap().push(name);
+    }
+    for files in lines.iter().filter(|files| !files.is_empty()) {
+        log.emit(
+            Level::Info,
+            "scanner",
+            "files_failed",
+            "Files this scan could not read",
+            Some(id),
+            json!({"source":source.id,"files":files,"not_named":failed.len() - named}),
+        );
+    }
+}
 
 /// The internal files that could not be opened are opened by the next scan.
 fn forget_unreadable(db: &Database, sources: &[Source], unreadable: &mut Unreadable) {
