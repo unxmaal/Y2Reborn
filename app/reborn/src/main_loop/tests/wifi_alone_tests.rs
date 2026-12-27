@@ -122,7 +122,7 @@ fn a_network_the_wifi_page_a_join_and_the_switch_give_it_the_whole_time_again() 
 
 #[test]
 fn the_listeners_switch_is_seen_by_the_time_without_a_network() {
-    let (mut p, asked) = searching("alone-switch");
+    let (mut p, asked) = searching("alone-by-hand");
     let start = Instant::now();
     p.rt.wifi_alone.look(&on("SCANNING"), start);
     assert!(p.rt.wifi_alone.time(start + S) == S);
