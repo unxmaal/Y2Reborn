@@ -322,7 +322,7 @@ impl Runtime {
                 self.sync_log(
                     "sync_done",
                     json!({"added": report.added, "removed": report.removed,
-                        "kept": report.kept.len(), "stale": report.stale}),
+                        "kept": report.kept.len(), "deferred": report.deferred.len(), "stale": report.stale}),
                 );
                 self.sync_done(&report)
             }
