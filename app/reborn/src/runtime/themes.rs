@@ -146,7 +146,8 @@ impl Runtime {
             "skin_loaded",
             &info.name,
             None,
-            json!({"skin":info.id,"dir":info.dir.to_string_lossy(),"load_ms":started.elapsed().as_secs_f64()*1000.,
+            json!({"skin":info.id,"dir":info.dir.to_string_lossy(),
+                "load_ms":started.elapsed().as_secs_f64()*1000.,
                 "atlas":[skin.atlas_width,skin.atlas_height],"layouts":skin.layout_names(),"warnings":skin.warnings}),
         );
         if announce {

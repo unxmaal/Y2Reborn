@@ -2120,7 +2120,7 @@ impl MainLoop {
                             json!({"theme":rt.model.settings.theme,
                                 "active":rt.ui.skin.as_ref().map(|s| json!({"id":s.id,"name":s.name,"layouts":s.layout_names(),"warnings":s.warnings,"atlas":[s.atlas_width,s.atlas_height]})),
                                 "notice":rt.ui.notice,
-                                "installed":crate::skins::installed(&rt.ui.themes)})
+                                "installed":rt.ui.themes.iter().map(|t| t.listed()).collect::<Vec<_>>()})
                         })
                 }
                 Command::InputMonitor { seconds } => {
