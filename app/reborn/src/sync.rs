@@ -11,7 +11,7 @@ use reborn_platform::scrobble::boottime_ms;
 use reborn_platform::sd_window::{Ask, SdWindow};
 use reborn_ui::{SyncDone, SyncStep, SyncView};
 use std::cell::RefCell;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 pub(crate) struct Places {
     pub program: PathBuf,
@@ -247,7 +247,7 @@ impl Runtime {
         let next = self.model.upcoming(1).0.pop().map(|track| track.path);
         SYNC.with_borrow_mut(|s| {
             let folder = &s.places.folder;
-            let below = |path: std::path::PathBuf| {
+            let below = |path: PathBuf| {
                 let path = path.strip_prefix(folder).ok()?;
                 path.to_str().map(str::to_owned)
             };
