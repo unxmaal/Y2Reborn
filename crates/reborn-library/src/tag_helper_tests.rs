@@ -358,6 +358,21 @@ fn thousands_of_broken_songs_take_a_few_lines_and_the_rest_is_counted() {
     let last = &told.last().unwrap().fields;
     assert!(named > 50);
     assert_eq!(last["not_named"], 3000 - named);
+
+/// A name an old computer wrote: not UTF-8.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_broken_song_with_an_odd_name_does_not_end_the_scan() {
+    use std::os::unix::ffi::OsStrExt;
+    let mut card = Card::new("odd").with(&[]);
+    let odd = std::ffi::OsStr::from_bytes(b"caf\xe9.flac");
+    fs::write(card.media.join(odd), b"planted").unwrap();
+    let mut how = card.helpers(LONG);
+    let stats = card.scan(&mut how);
+    let told = card.log.events(RING_LIMIT, Some("scanner"), None, None);
+    let told = serde_json::to_string(&told).unwrap();
+    assert_eq!(card.names(), ["a.flac", "z.mp3"], "{stats:?}");
+    assert!(told.contains("caf"), "{stats:?}: {told}");
 }
 
 #[test]

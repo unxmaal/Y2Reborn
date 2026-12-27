@@ -2040,7 +2040,7 @@ impl ScanBatch<'_, '_> {
                     "file_failed",
                     &e,
                     Some(self.id),
-                    json!({"path":logical_path,"recovery":"retain_source_rows"}),
+                    json!({"path":logical_path.to_string_lossy(),"recovery":"retain_source_rows"}),
                 );
                 return Ok(Decoded::Unreadable);
             }
