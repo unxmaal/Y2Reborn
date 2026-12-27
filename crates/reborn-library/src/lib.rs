@@ -1663,23 +1663,23 @@ const NAMED_LINES: usize = 8;
 const NAMED_BYTES: usize = 3000;
 /// The songs a scan could not read, by name.
 fn name_failed(log: &Observer, id: u64, source: &Source, failed: &[UnreadableKey]) {
-    let (mut lines, mut bytes) = (vec![Vec::new()], 0);
-    let mut named = 0;
+    let (mut lines, mut line, mut bytes, mut named) = (Vec::new(), Vec::new(), 0, 0);
     for (_, path, ..) in failed {
         let name = path.strip_prefix(&source.root).unwrap_or(path);
         let name = json!(name.to_string_lossy());
         let size = name.to_string().len() + 1;
         if bytes > 0 && bytes + size > NAMED_BYTES {
+            lines.push(std::mem::take(&mut line));
+            bytes = 0;
             if lines.len() == NAMED_LINES {
                 break;
             }
-            lines.push(Vec::new());
-            bytes = 0;
         }
         bytes += size;
         named += 1;
-        lines.last_mut().unwrap().push(name);
+        line.push(name);
     }
+    lines.push(line);
     for files in lines.iter().filter(|files| !files.is_empty()) {
         log.emit(
             Level::Info,

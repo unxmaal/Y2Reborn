@@ -358,6 +358,7 @@ fn thousands_of_broken_songs_take_a_few_lines_and_the_rest_is_counted() {
     let last = &told.last().unwrap().fields;
     assert!(named > 50);
     assert_eq!(last["not_named"], 3000 - named);
+}
 
 /// A name an old computer wrote: not UTF-8.
 #[cfg(target_os = "linux")]
