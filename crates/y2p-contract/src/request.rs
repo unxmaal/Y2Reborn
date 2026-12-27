@@ -354,8 +354,8 @@ impl Request {
             Request::ReportSave { .. } => 180,
             Request::ReportSend => 240,
             Request::InternalMediaSetup => 300,
-            // 1800 s for the repairer, 329 s around it and a margin: media_repair_limit_tests.rs.
-            Request::MediaRepair => 2400,
+            // 1800 s for the repairer, 500 s around it and a margin: media_repair_limit_tests.rs.
+            Request::MediaRepair => 2500,
             Request::UpdateStage { .. } => 14400,
         })
     }
