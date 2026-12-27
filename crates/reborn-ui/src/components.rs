@@ -1060,6 +1060,7 @@ pub(crate) fn unplayable_note(counts: &std::collections::BTreeMap<String, u64>) 
             "dsf" | "dff" => "DSD".to_owned(),
             "mid" | "midi" => "MIDI".to_owned(),
             "aa" | "aax" => "Audible".to_owned(),
+            "name" => "name not UTF-8".to_owned(),
             other => other.to_ascii_uppercase(),
         };
         match kinds.iter_mut().find(|(_, n)| *n == name) {

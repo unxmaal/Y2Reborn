@@ -24,6 +24,9 @@ const KINDS: &[&str] = &[
     "aa", "aax", "ra", "mid", "midi",
 ];
 
+/// Counted like a type: a name that is not UTF-8.
+const ODD_NAME: &str = "name";
+
 /// The type of an audio file the library cannot play, None for anything else (pictures, text,
 /// playable songs, macOS `._` companions).
 pub fn kind(path: &Path) -> Option<&'static str> {
@@ -51,9 +54,25 @@ impl FolderWalk {
         is_file: bool,
         stats: &mut ScanMetrics,
     ) {
-        let Some(kind) = kind(path).filter(|_| is_file) else {
-            return;
-        };
+        if let Some(kind) = kind(path).filter(|_| is_file) {
+            self.count(folder, kind, stats);
+        }
+    }
+    /// True for a song or folder whose name is not UTF-8: the library keeps paths as text, so it
+    /// could never open it. A folder counts as one.
+    pub(super) fn note_odd_name(
+        &mut self,
+        folder: usize,
+        path: &Path,
+        stats: &mut ScanMetrics,
+    ) -> bool {
+        let odd = path.file_name().is_some_and(|n| n.to_str().is_none());
+        if odd {
+            self.count(folder, ODD_NAME, stats);
+        }
+        odd
+    }
+    fn count(&mut self, folder: usize, kind: &str, stats: &mut ScanMetrics) {
         *stats.unplayable.entry(kind.to_owned()).or_default() += 1;
         if let Some(counts) = &mut self.walked[folder].unplayable {
             *counts.entry(kind.to_owned()).or_default() += 1;

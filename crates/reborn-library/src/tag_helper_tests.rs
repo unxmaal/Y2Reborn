@@ -377,9 +377,13 @@ fn a_broken_song_with_an_odd_name_does_not_end_the_scan() {
     fs::write(card.media.join(odd), b"planted").unwrap();
     let mut how = card.helpers(LONG);
     let stats = card.scan(&mut how);
+    assert_eq!(card.names(), ["a.flac", "z.mp3"], "{stats:?}");
+    assert_eq!(stats.unplayable["name"], 1);
+    // The log line itself takes such a name too.
+    let failed = [("card".to_owned(), card.media.join(odd), 7, 0)];
+    name_failed(&card.log, 1, &card.source, &failed);
     let told = card.log.events(RING_LIMIT, Some("scanner"), None, None);
     let told = serde_json::to_string(&told).unwrap();
-    assert_eq!(card.names(), ["a.flac", "z.mp3"], "{stats:?}");
     assert!(told.contains("caf"), "{stats:?}: {told}");
 }
 
