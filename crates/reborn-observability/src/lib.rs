@@ -207,10 +207,10 @@ pub struct Observer(Arc<Inner>);
 /// The longest the end of the player waits for its log.
 const LAST_LINES_WAIT: Duration = Duration::from_millis(500);
 /// Held while the player runs: its end waits a moment for the lines still queued.
-pub struct LastLines(Observer);
+pub struct LastLines(Observer, Duration);
 impl Drop for LastLines {
     fn drop(&mut self) {
-        let until = Instant::now() + LAST_LINES_WAIT;
+        let until = Instant::now() + self.1;
         let (tx, rx) = sync_channel(1);
         while let Err(TrySendError::Full(_)) = self.0 .0.writer.try_send(Job::Told(tx.clone())) {
             if Instant::now() >= until {
@@ -377,7 +377,7 @@ impl Observer {
         }
     }
     pub fn last_lines(&self) -> LastLines {
-        LastLines(self.clone())
+        LastLines(self.clone(), LAST_LINES_WAIT)
     }
     pub fn session(&self) -> &str {
         &self.0.session
