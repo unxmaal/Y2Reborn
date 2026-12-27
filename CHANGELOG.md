@@ -81,13 +81,12 @@ Emulator only.
 - One list of reasons to stay awake; only sound or work refuses a sleep. (#24, #25)
 - The last Bluetooth headphones are waited for at a start too. (#29)
 - The wait for lost headphones ends cleanly. (#38)
-- The shuffled queue is looked at as the song changes. (#30)
 - Lists glide from the first wheel step after a pause. (#33)
 - A book's chapters are asked for again after a failed read. (#34)
 - Previous, Next and favorites work on a radio station after a restart. (#35)
 - The player says when a joined Wi-Fi network could not be saved. (#36)
 - Playback that is on but does not move is logged. (#40)
-- Inside: the FM tuner and jack hardware are named in one place (#31); tests (#27, #37).
+- Inside: the FM tuner and jack hardware are named in one place (#31); steadier tests (#27, #30, #37).
 
 ## Image F, 24 December 2026
 
@@ -122,4 +121,4 @@ Saved data and the rest
 - Wi-Fi Share works with slow, repeated, refused and stopped uploads. (#15)
 - A pairing request gets the buttons, also over the keyboard. (#9)
 - A radio state that comes in parts is read, and a slow update is waited for. (#18)
-- Tests: a monkey that presses buttons on every screen (#10), a fork's change is tested with the fork's other repository (#19), a worker's heartbeat ends with it (#22).
+- Tests: a monkey that presses buttons on every screen (#10), a fork's change is tested with the fork's other repository (#19). Inside: a part of the player that has ended is no longer reported as stuck (#22).
