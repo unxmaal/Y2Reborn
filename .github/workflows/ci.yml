@@ -3,7 +3,8 @@
 # (the code-quality ratchet over both repositories, the platform's golden tests and Reborn's contract test).
 #
 # The same file lives in Y2Reborn and Y2Linux. The repository the run belongs to is checked out at the change
-# under test, the other one at its main branch, side by side as the scripts expect.
+# under test, the other one at its main branch or at the pull request named as its pair, side by side as the
+# scripts expect.
 #
 # Two jobs run in parallel:
 #   reborn    fmt, clippy, tests of the Y2Reborn workspace (needs FFmpeg, built once and cached).
@@ -32,7 +33,7 @@ env:
   # No incremental state and no debug info: a much smaller target/ (it is cached) and faster links.
   CARGO_INCREMENTAL: '0'
   CARGO_PROFILE_DEV_DEBUG: '0'
-  # The repository this run belongs to is checked out at the change; the other one at main.
+  # The repository this run belongs to is checked out at the change.
   THIS_IS_REBORN: ${{ endsWith(github.repository, '/Y2Reborn') }}
   # A run that may save caches (not a pull request: its cache would only serve that pull request).
   SAVES_CACHE: ${{ github.event_name != 'pull_request' }}
@@ -43,15 +44,32 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
+      # `Pair: NUMBER` in the text of a pull request: the other repository's half, tested together with this one.
+      - name: The other half of a pair
+        id: pair
+        env:
+          OTHER: ${{ github.repository_owner }}/${{ env.THIS_IS_REBORN == 'true' && 'Y2Linux' || 'Y2Reborn' }}
+          OWN: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          TEXT: ${{ github.event.pull_request.body }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ref=main number=
+          [ "$OWN" != true ] || number=$(tr -d '\r' <<<"$TEXT" | sed -n 's/^Pair: \([0-9][0-9]*\)$/\1/p' | head -n 1)
+          if [ -n "$number" ]; then
+            open=$(gh api "repos/$OTHER/pulls/$number" --jq 'select(.state == "open" and .head.repo.full_name == .base.repo.full_name) | .number')
+            [ -z "$open" ] || ref=refs/pull/$number/merge
+          fi
+          echo "$OTHER at $ref"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: ${{ env.THIS_IS_REBORN == 'true' && github.repository || format('{0}/Y2Reborn', github.repository_owner) }}
-          ref: ${{ env.THIS_IS_REBORN == 'true' && github.ref || 'main' }}
+          ref: ${{ env.THIS_IS_REBORN == 'true' && github.ref || steps.pair.outputs.ref }}
           path: Y2Reborn
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: ${{ env.THIS_IS_REBORN == 'true' && format('{0}/Y2Linux', github.repository_owner) || github.repository }}
-          ref: ${{ env.THIS_IS_REBORN == 'true' && 'main' || github.ref }}
+          ref: ${{ env.THIS_IS_REBORN == 'true' && steps.pair.outputs.ref || github.ref }}
           path: Y2Linux
 
       - name: Packages
@@ -163,16 +181,33 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
+      # `Pair: NUMBER` in the text of a pull request: the other repository's half, tested together with this one.
+      - name: The other half of a pair
+        id: pair
+        env:
+          OTHER: ${{ github.repository_owner }}/${{ env.THIS_IS_REBORN == 'true' && 'Y2Linux' || 'Y2Reborn' }}
+          OWN: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          TEXT: ${{ github.event.pull_request.body }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ref=main number=
+          [ "$OWN" != true ] || number=$(tr -d '\r' <<<"$TEXT" | sed -n 's/^Pair: \([0-9][0-9]*\)$/\1/p' | head -n 1)
+          if [ -n "$number" ]; then
+            open=$(gh api "repos/$OTHER/pulls/$number" --jq 'select(.state == "open" and .head.repo.full_name == .base.repo.full_name) | .number')
+            [ -z "$open" ] || ref=refs/pull/$number/merge
+          fi
+          echo "$OTHER at $ref"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: ${{ env.THIS_IS_REBORN == 'true' && github.repository || format('{0}/Y2Reborn', github.repository_owner) }}
-          ref: ${{ env.THIS_IS_REBORN == 'true' && github.ref || 'main' }}
+          ref: ${{ env.THIS_IS_REBORN == 'true' && github.ref || steps.pair.outputs.ref }}
           path: Y2Reborn
       # The whole history: record-compat.py compares with the last `release:` commit.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: ${{ env.THIS_IS_REBORN == 'true' && format('{0}/Y2Linux', github.repository_owner) || github.repository }}
-          ref: ${{ env.THIS_IS_REBORN == 'true' && 'main' || github.ref }}
+          ref: ${{ env.THIS_IS_REBORN == 'true' && steps.pair.outputs.ref || github.ref }}
           path: Y2Linux
           fetch-depth: 0
       # The file is an allowance for trees that somebody's rules add code to (Y2Linux's code-quality.py). It is made
