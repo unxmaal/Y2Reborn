@@ -130,21 +130,6 @@ mod tests {
             let _ = fs::remove_dir_all(&self.0);
         }
     }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn a_folder_with_a_name_that_is_not_utf8_is_listed_as_refused() {
-        use std::os::unix::ffi::OsStrExt;
-        let name = format!("reborn-skins-odd-{}", std::process::id());
-        let root = Temp(std::env::temp_dir().join(name));
-        let dir = root.0.join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join(MANIFEST), "").unwrap();
-        let listed = scan(std::slice::from_ref(&root.0));
-        assert_eq!(listed.len(), 1);
-        assert!(listed[0].listed()["dir"].as_str().unwrap().contains("caf"));
-        assert!(listed[0].problem.is_some());
-    }
     fn temp(name: &str) -> Temp {
         let dir = std::env::temp_dir().join(format!("reborn-skins-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);

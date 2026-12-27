@@ -65,13 +65,6 @@ pub struct SkinInfo {
     /// the picker (UI v4); `None` when the manifest does not give a background.
     pub swatch: Option<(u32, u32)>,
 }
-impl SkinInfo {
-    /// As `rebornctl` lists it.
-    pub fn listed(&self) -> serde_json::Value {
-        serde_json::json!({"id":self.id,"name":self.name,"author":self.author,"version":self.version,
-            "dir":self.dir.to_string_lossy(),"problem":self.problem})
-    }
-}
 
 #[derive(Deserialize, Default)]
 struct Header {
