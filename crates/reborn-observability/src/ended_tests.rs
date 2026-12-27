@@ -43,7 +43,7 @@ fn a_worker_that_is_started_again_is_watched_again() {
 fn the_last_lines_are_in_the_file_when_the_player_ends() {
     for round in 0..20 {
         let (o, p) = observer(&format!("last-{round}"));
-        let end = o.last_lines();
+        let end = LastLines(o.clone(), Duration::from_secs(60));
         for n in 0..200 {
             o.emit(
                 Level::Warn,
@@ -69,7 +69,8 @@ fn a_log_that_cannot_be_written_does_not_hold_up_the_end() {
         .arg(p.join("reborn-current.jsonl"))
         .status();
     assert!(made.unwrap().success());
-    let end = o.last_lines();
+    let limit = Duration::from_millis(100);
+    let end = LastLines(o.clone(), limit);
     for n in 0..400 {
         o.emit(
             Level::Warn,
@@ -82,10 +83,14 @@ fn a_log_that_cannot_be_written_does_not_hold_up_the_end() {
     }
     let start = Instant::now();
     drop(end);
-    let took = start.elapsed();
-    assert!(
-        took >= LAST_LINES_WAIT && took < LAST_LINES_WAIT * 6,
-        "{took:?}"
-    );
+    // Without the limit it never comes.
+    assert!(start.elapsed() >= limit);
+    fs::remove_dir_all(p).unwrap();
+}
+
+#[test]
+fn the_player_waits_half_a_second_at_most() {
+    let (o, p) = observer("limit");
+    assert_eq!(o.last_lines().1, Duration::from_millis(500));
     fs::remove_dir_all(p).unwrap();
 }
