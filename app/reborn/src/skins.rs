@@ -44,7 +44,7 @@ pub fn installed(skins: &[SkinInfo]) -> Vec<serde_json::Value> {
         .iter()
         .map(|t| {
             serde_json::json!({"id":t.id,"name":t.name,"author":t.author,"version":t.version,
-                "dir":t.dir,"problem":t.problem})
+                "dir":t.dir.to_string_lossy(),"problem":t.problem})
         })
         .collect()
 }
