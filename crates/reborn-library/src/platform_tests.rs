@@ -944,3 +944,23 @@ fn rebuild_library_reads_new_tags_a_file_hides_behind_its_old_time_and_size() {
     lib.scan(ScanMode::Rebuild);
     assert_eq!(lib.songs()[0].title, "b.wav");
 }
+
+/// Listed under a changed name, such a song could never be opened.
+#[test]
+fn a_song_or_folder_whose_name_is_not_utf8_is_left_out_and_counted() {
+    use std::os::unix::ffi::OsStrExt;
+    let f = Folders::new("not-utf8");
+    let odd = |bytes| f.source.root.join(std::ffi::OsStr::from_bytes(bytes));
+    let good = f.song("good.wav", 1000);
+    fs::copy(&good, odd(b"caf\xe9.wav")).unwrap();
+    fs::write(odd(b"cov\xe9r.jpg"), b"no song").unwrap();
+    fs::create_dir(odd(b"\xc9t\xe9")).unwrap();
+    fs::copy(&good, odd(b"\xc9t\xe9/inside.wav")).unwrap();
+    for mode in [ScanMode::Walk, ScanMode::Quick, ScanMode::Rebuild] {
+        let stats = f.scan(mode);
+        let songs: Vec<_> = f.songs().into_iter().map(|t| t.path).collect();
+        assert_eq!(songs, std::slice::from_ref(&good));
+        assert_eq!(stats.unplayable, [("name".to_owned(), 2)].into());
+        assert_eq!((stats.failures, stats.discovered), (0, 1));
+    }
+}
