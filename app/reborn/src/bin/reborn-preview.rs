@@ -613,6 +613,22 @@ fn charge_layout() -> serde_json::Result<Vec<u8>> {
     }))
 }
 
+/// Both places updates can come from, the fork chosen.
+fn update_sources() -> Vec<reborn_core::platform::UpdateSource> {
+    use reborn_core::platform::{UpdateFrom, UpdateSource};
+    [
+        (UpdateFrom::Fork, "unxmaal"),
+        (UpdateFrom::Upstream, "SchulzCode"),
+    ]
+    .map(|(from, title)| UpdateSource {
+        from,
+        title: title.into(),
+        chosen: from == UpdateFrom::Fork,
+        one_way: from == UpdateFrom::Upstream,
+    })
+    .to_vec()
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Each state is drawn once: rasterise every CJK glyph it needs at once.
     reborn_ui::set_glyph_budget(None);
@@ -1454,6 +1470,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         m.platform.snapshot.update.can_download = true;
     });
+    case!(
+        "33-update-sources",
+        at(Screen::Update, "software"),
+        |_, m| {
+            m.platform.snapshot.update.phase = reborn_core::platform::UpdatePhase::UpToDate;
+            m.platform.snapshot.update.can_check = true;
+            m.platform.snapshot.update.sources = update_sources();
+            m.navigation.focus = 1;
+        }
+    );
+    case!(
+        "33-update-source-question",
+        at(Screen::Update, "software"),
+        |_, m| {
+            m.platform.snapshot.update.sources = update_sources();
+            m.navigation.modal = Some(reborn_core::Modal::Confirm(
+                reborn_core::ConfirmAction::Platform(reborn_core::PlatformTask::UpdateSource(
+                    reborn_core::platform::UpdateFrom::Upstream,
+                )),
+            ));
+        }
+    );
     // #217: System > Name (Settings v2: out of About), and the keyboard it opens.
     case!("33c-about-name", at(Screen::Update, ""), |ui, m| {
         ui.bluetooth.name = Some("Kitchen Y2".into());
