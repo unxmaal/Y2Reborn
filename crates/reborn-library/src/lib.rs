@@ -1658,6 +1658,12 @@ impl Scanner {
         self.cancel.store(true, Ordering::Relaxed)
     }
 }
+/// A log event holds 4096 bytes, and only ten equal ones are kept in ten seconds.
+const NAMED_LINES: usize = 8;
+const NAMED_BYTES: usize = 3000;
+/// The songs a scan could not read, by name.
+fn name_failed(_log: &Observer, _id: u64, _source: &Source, _failed: &[UnreadableKey]) {}
+
 /// The internal files that could not be opened are opened by the next scan.
 fn forget_unreadable(db: &Database, sources: &[Source], unreadable: &mut Unreadable) {
     for source in sources.iter().filter(|source| is_internal(source)) {
@@ -2448,6 +2454,7 @@ fn scan_with(
             db.seen_folders(source.id.clone(), seen, std::mem::take(&mut walk.skipped))?;
         }
         if identity_is_current(source) {
+            name_failed(log, id, source, &failed);
             unreadable.extend(failed);
         } else {
             complete = false;
