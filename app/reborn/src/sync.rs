@@ -327,7 +327,8 @@ impl Runtime {
                     "sync_done",
                     json!({"added": report.added, "removed": report.removed,
                         "kept": report.kept.len(), "deferred": report.deferred.len(),
-                        "stale": report.stale}),
+                        "stale": report.stale, "listens_failed": report.listens_failed,
+                        "listens_refused": report.listens_refused}),
                 );
                 self.sync_done(&report)
             }

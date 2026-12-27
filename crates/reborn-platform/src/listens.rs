@@ -9,6 +9,14 @@ use std::path::{Path, PathBuf};
 const MAX_BYTES: u64 = 5 << 20;
 const BOOT_ID: &str = "/proc/sys/kernel/random/boot_id";
 
+/// 32 hex digits, or the computer refuses it: of the boot, the start and the queue entry.
+fn line_id(boot: &str, started_ms: u64, entry: u64) -> String {
+    let boot = boot.chars().filter(char::is_ascii_hexdigit).take(12);
+    let boot = boot.collect::<String>().to_ascii_lowercase();
+    let (started, entry) = (started_ms & 0xffff_ffff_ffff, entry & 0xffff_ffff);
+    format!("{boot:0>12}{started:012x}{entry:08x}")
+}
+
 #[derive(Serialize)]
 struct Line<'a> {
     id: String,
@@ -29,7 +37,7 @@ pub fn boot_id() -> String {
 /// Add one; `path` is the song's place in the synced folder.
 pub fn add(data: &Path, boot: &str, path: &str, heard: &Heard) -> io::Result<()> {
     let line = Line {
-        id: format!("{boot}:{}:{}", heard.started_ms, heard.entry),
+        id: line_id(boot, heard.started_ms, heard.entry),
         path,
         duration_ms: heard.duration_ms,
         left_at_ms: heard.left_at_ms,
@@ -98,14 +106,34 @@ mod tests {
     }
 
     #[test]
+    fn an_id_is_one_the_computer_takes() {
+        let taken =
+            |id: &str| id.len() == 32 && id.bytes().all(|b| b"0123456789abcdef".contains(&b));
+        let boot = "48C5699e-d492-44d0-97c6-507416b86469";
+        let ids = [
+            (boot, 5, 7),
+            (boot, 6, 7),
+            (boot, 5, 8),
+            ("31bb533e", 5, 7),
+            ("", 5, 7),
+        ]
+        .map(|(boot, at, entry)| line_id(boot, at, entry));
+        assert!(ids.iter().all(|id| taken(id)), "{ids:?}");
+        assert!(taken(&line_id(boot, u64::MAX, u64::MAX)));
+        let all: std::collections::HashSet<_> = ids.iter().collect();
+        assert_eq!(all.len(), ids.len());
+    }
+
+    #[test]
     fn a_line_has_what_the_program_reads() {
         let data = folder("line");
         add(&data, "b1", "Music/a.mp3", &heard(5)).unwrap();
         assert_eq!(
             fs::read_to_string(data.join("listens")).unwrap(),
             concat!(
-                r#"{"id":"b1:5:7","path":"Music/a.mp3","duration_ms":200000,"left_at_ms":9000,"#,
-                r#""end":"next","boot":"b1","started_ms":5,"ended_ms":9005}"#,
+                r#"{"id":"0000000000b100000000000500000007","path":"Music/a.mp3","#,
+                r#""duration_ms":200000,"left_at_ms":9000,"end":"next","#,
+                r#""boot":"b1","started_ms":5,"ended_ms":9005}"#,
                 "\n"
             )
         );
@@ -117,7 +145,7 @@ mod tests {
         fs::write(data.join("listens"), "{\"id\":\"b0").unwrap();
         add(&data, "b1", "a", &heard(5)).unwrap();
         let text = fs::read_to_string(data.join("listens")).unwrap();
-        assert!(text.starts_with("{\"id\":\"b0\n{\"id\":\"b1:5:7\"") && text.ends_with("}\n"));
+        assert!(text.starts_with("{\"id\":\"b0\n{\"id\":\"0000000000b1") && text.ends_with("}\n"));
     }
 
     #[test]
@@ -128,10 +156,14 @@ mod tests {
         let given = hand_over(&data).unwrap();
         add(&data, "b1", "a", &heard(2)).unwrap();
         assert_eq!(hand_over(&data).as_ref(), Some(&given));
-        assert!(fs::read_to_string(&given).unwrap().contains("b1:1:7"));
+        assert!(fs::read_to_string(&given)
+            .unwrap()
+            .contains("\"started_ms\":1,"));
         fs::remove_file(&given).unwrap();
         assert!(hand_over(&data).is_some());
-        assert!(fs::read_to_string(&given).unwrap().contains("b1:2:7"));
+        assert!(fs::read_to_string(&given)
+            .unwrap()
+            .contains("\"started_ms\":2,"));
     }
 
     #[test]

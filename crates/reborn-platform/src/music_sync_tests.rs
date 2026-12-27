@@ -48,6 +48,17 @@ fn progress_comes_first_and_one_ending_last() {
 }
 
 #[test]
+fn songs_heard_that_did_not_arrive_are_told() {
+    let mut sync = start(r#"echo '{"result":"done","listens_failed":true,"listens_refused":2}'"#);
+    let report = Report {
+        listens_failed: true,
+        listens_refused: 2,
+        ..Report::default()
+    };
+    assert_eq!(outcome(&mut sync), Outcome::Done(report));
+}
+
+#[test]
 fn a_failure_keeps_its_numbers() {
     let mut sync =
         start(r#"echo '{"result":"failed","why":"no_space","needed":9,"free":4}'; exit 3"#);
