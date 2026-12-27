@@ -118,6 +118,7 @@ impl Runtime {
                 | Effect::BluetoothScan
                 | Effect::BluetoothName(_)
                 | Effect::ConfirmPairing(_)
+                | Effect::MarkMoment
                 | Effect::ScreenSleep
                 | Effect::ScreenWake
                 | Effect::SetScreenTimeout(_)
@@ -142,6 +143,7 @@ impl Runtime {
         match e {
             Effect::None => {}
             Effect::Platform(task) => self.on_platform(task)?,
+            Effect::MarkMoment => self.mark_moment(),
             Effect::StopPlayback => {
                 self.pause();
                 self.model.playback = PlaybackState::Stopped;

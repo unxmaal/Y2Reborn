@@ -238,6 +238,10 @@ impl Ui {
             }
             return Effect::None;
         }
+        if menu_key == "mark_moment" {
+            Self::close_modal(m);
+            return Effect::MarkMoment;
+        }
         if menu_key == "sleep_timer" {
             Self::open_sleep_timer(m);
             return Effect::None;

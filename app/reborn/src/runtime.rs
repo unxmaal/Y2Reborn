@@ -10,6 +10,7 @@ mod effects;
 mod guest;
 mod idle;
 mod listening;
+mod moment;
 pub(crate) use listening::Listening;
 mod network;
 mod notices;

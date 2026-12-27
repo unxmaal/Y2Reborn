@@ -6,6 +6,17 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// The kernel's load averages, and the processor's speed in kHz.
+pub fn load_and_speed() -> (Option<String>, Option<u64>) {
+    let read = |path: &str| std::fs::read_to_string(path).ok();
+    let load = read("/proc/loadavg").map(|text| {
+        let words: Vec<_> = text.split_whitespace().take(3).collect();
+        words.join(" ")
+    });
+    let speed = read("/sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq");
+    (load, speed.and_then(|text| text.trim().parse().ok()))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Class {
     Idle,
