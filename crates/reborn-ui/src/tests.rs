@@ -8104,7 +8104,7 @@ fn now_playing_go_rows(ui: &mut Ui, m: &mut AppModel) -> Vec<(String, String)> {
     let tracks = m.library.tracks.clone();
     let rows = ui.modal_rows_public(m, &tracks);
     ui.model_action(m, Action::Back);
-    assert_eq!(rows.len(), 9, "{rows:?}");
+    assert_eq!(rows.len(), 10, "{rows:?}");
     rows.into_iter()
         .filter(|r| r.label.starts_with("Go to"))
         .map(|r| (r.label, r.key))
@@ -8301,7 +8301,7 @@ fn every_menu_lists_its_shared_actions_in_one_order() {
     // Now Playing leaves the whole list to Up Next.
     let mut m = app(Screen::NowPlaying);
     let now = menu_labels(&mut ui, &mut m);
-    assert_eq!(now.len(), 9, "{now:?}");
+    assert_eq!(now.len(), 10, "{now:?}");
     assert!(!now.iter().any(|l| l.contains("as Playlist")));
     // An album, a playlist and a playlist's song.
     let mut m = app(Screen::Albums);
@@ -10455,21 +10455,11 @@ fn updates_change_to_upstream_only_after_a_warning_and_back_at_once() {
 
 #[test]
 fn a_moment_is_marked_from_now_playings_options_and_from_a_button_in_the_dark() {
-    let (mut ui, mut m) = (Ui::default(), AppModel::default());
-    let tracks = vec![Track {
-        id: 1,
-        online: true,
-        ..Default::default()
-    }];
-    m.replace_queue(tracks.clone(), 0).unwrap();
-    m.playback = PlaybackState::Playing;
-    m.screen = Screen::NowPlaying;
-    ui.entry(&mut m, &tracks, Action::ContextMenu);
-    assert!(ui.focus_menu_row(&mut m, &tracks, "mark_moment"));
-    let effect = ui.entry(&mut m, &tracks, Action::Select);
+    let (mut ui, mut m) = (radios(), app(Screen::NowPlaying));
+    let effect = menu_select(&mut ui, &mut m, "mark_moment");
     assert_eq!(effect, Effect::MarkMoment);
     assert_eq!(m.navigation.modal, None);
     let command = reborn_core::buttons::Command::MarkMoment;
     assert!(command.in_the_dark() && !command.repeats());
-    assert_eq!(ui.run_command(&mut m, &tracks, command), Effect::MarkMoment);
+    assert_eq!(ui.run_command(&mut m, &[], command), Effect::MarkMoment);
 }

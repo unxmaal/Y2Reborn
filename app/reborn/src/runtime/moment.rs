@@ -1,12 +1,6 @@
 //! "Mark This Moment": what a report would not tell later about a fault nobody can look at now.
 use crate::*;
 
-fn first_words(path: &str, words: usize) -> Option<String> {
-    let text = fs::read_to_string(path).ok()?;
-    let found: Vec<_> = text.split_whitespace().take(words).collect();
-    (!found.is_empty()).then(|| found.join(" "))
-}
-
 impl Runtime {
     pub(crate) fn mark_moment(&mut self) {
         let sink = match &self.model.output {
@@ -14,6 +8,7 @@ impl Runtime {
             AudioOutput::Wired => None,
         };
         let songs = self.model.queue.len();
+        let (load, cpu_khz) = reborn_platform::workload::load_and_speed();
         self.log.emit(
             Level::Warn,
             "diagnostics",
@@ -35,8 +30,8 @@ impl Runtime {
                 "wifi":self.wifi_state.state,
                 "screen_off":self.model.screen_off,
                 "battery":self.model.platform.battery.percent,
-                "load":first_words("/proc/loadavg", 3),
-                "cpu_khz":first_words("/sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq", 1),
+                "load":load,
+                "cpu_khz":cpu_khz,
             }),
         );
         self.tell("Moment marked");
