@@ -43,12 +43,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: ${{ env.THIS_IS_REBORN == 'true' && github.repository || format('{0}/Y2Reborn', github.repository_owner) }}
           ref: ${{ env.THIS_IS_REBORN == 'true' && github.ref || 'main' }}
           path: Y2Reborn
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: ${{ env.THIS_IS_REBORN == 'true' && format('{0}/Y2Linux', github.repository_owner) || github.repository }}
           ref: ${{ env.THIS_IS_REBORN == 'true' && 'main' || github.ref }}
@@ -72,7 +72,7 @@ jobs:
           echo "REBORN_TEST_CARD=/mnt/test-card" >> "$GITHUB_ENV"
       # The image's fallback fonts, with the versions and hashes of Y2Linux's packages.
       - name: Fonts cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/fonts
           key: fonts-${{ hashFiles('Y2Linux/buildroot/package/y2-font-*/*.hash') }}
@@ -86,7 +86,7 @@ jobs:
         run: echo "version=$(tr -d '[:space:]' < Y2Reborn/FFMPEG_VERSION)" >> "$GITHUB_OUTPUT"
       - name: FFmpeg cache
         id: ffmpeg-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/ffmpeg
           key: ffmpeg-${{ steps.ffmpeg.outputs.version }}-${{ runner.os }}-ubuntu-24.04
@@ -107,7 +107,7 @@ jobs:
           make install
       - name: Save FFmpeg cache
         if: env.SAVES_CACHE == 'true' && steps.ffmpeg-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/ffmpeg
           key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
@@ -121,7 +121,7 @@ jobs:
         run: rustup toolchain install   # the pinned one of rust-toolchain.toml, with rustfmt and clippy
       - name: Build cache
         id: target-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: Y2Reborn/target
           key: reborn-target-${{ runner.os }}-ubuntu-24.04-${{ hashFiles('Y2Reborn/Cargo.lock', 'Y2Reborn/rust-toolchain.toml', 'Y2Reborn/FFMPEG_VERSION') }}
@@ -153,7 +153,7 @@ jobs:
           du -sh target
       - name: Save build cache
         if: env.SAVES_CACHE == 'true' && steps.target-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: Y2Reborn/target
           key: ${{ steps.target-cache.outputs.cache-primary-key }}
@@ -163,13 +163,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: ${{ env.THIS_IS_REBORN == 'true' && github.repository || format('{0}/Y2Reborn', github.repository_owner) }}
           ref: ${{ env.THIS_IS_REBORN == 'true' && github.ref || 'main' }}
           path: Y2Reborn
       # The whole history: record-compat.py compares with the last `release:` commit.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: ${{ env.THIS_IS_REBORN == 'true' && format('{0}/Y2Linux', github.repository_owner) || github.repository }}
           ref: ${{ env.THIS_IS_REBORN == 'true' && 'main' || github.ref }}
@@ -206,7 +206,7 @@ jobs:
         run: rustup toolchain install   # 1.99.0 with the armv7 target, rustfmt and clippy
       - name: Build cache
         id: target-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: Y2Linux/platform/target
           key: platform-target-${{ runner.os }}-ubuntu-24.04-${{ hashFiles('Y2Linux/platform/Cargo.lock', 'Y2Linux/platform/rust-toolchain.toml') }}
@@ -262,7 +262,7 @@ jobs:
           du -sh target
       - name: Save build cache
         if: env.SAVES_CACHE == 'true' && steps.target-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: Y2Linux/platform/target
           key: ${{ steps.target-cache.outputs.cache-primary-key }}
