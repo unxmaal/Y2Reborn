@@ -187,6 +187,9 @@ impl Runtime {
             }
             self.sync_log("sync_started", json!({}));
         }
+        if let SyncView::Failed { why, .. } = &view {
+            self.sync_log("sync_refused", json!({"why": why}));
+        }
         view
     }
 
