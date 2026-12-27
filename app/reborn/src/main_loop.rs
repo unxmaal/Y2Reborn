@@ -151,6 +151,7 @@ pub(crate) fn run() -> Result<(), String> {
         secure_dir(&p)?
     }
     let log = Observer::new(&root.join("logs")).map_err(|e| e.to_string())?;
+    let _last_lines = log.last_lines();
     log.install_panic_hook(reborn_core::BUILD_LABEL);
     reborn_platform::install_signals();
     copies::count_starts_by(client::this_start);
