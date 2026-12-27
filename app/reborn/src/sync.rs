@@ -223,7 +223,9 @@ impl Runtime {
     }
 
     fn sync_card(&self) -> bool {
-        matches!(self.model.platform.snapshot.storage.sd, SdCard::Ready(_))
+        // Error also comes from a card too busy to answer; the write window refuses a bad one.
+        let card = self.model.platform.snapshot.storage.sd;
+        matches!(card, SdCard::Ready(_) | SdCard::Error)
     }
 
     /// The card is gone or asked for: no file on it stays open.

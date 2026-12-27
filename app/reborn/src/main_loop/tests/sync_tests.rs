@@ -178,6 +178,30 @@ fn a_card_that_leaves_ends_the_sync() {
     assert_eq!(why(&p.rt.ui.sync), "no_card");
 }
 
+/// The platform calls a busy card unreadable now and then; the write window knows better.
+#[test]
+fn a_card_that_answers_late_does_not_end_the_sync() {
+    let mut p = quiet_player("sync-busy");
+    let set = set(
+        "busy",
+        &mut p,
+        r#"while [ ! -e "${0%/*}/go" ]; do sleep 0.01; done; echo '{"result":"failed","why":"unreachable"}'"#,
+    );
+    p.rt.model.platform.snapshot.storage.sd = SdCard::Error;
+    ask(&mut p, SyncRequest::StartOnNewCard);
+    for _ in 0..20 {
+        p.rt.sync_tick();
+    }
+    assert!(
+        matches!(p.rt.ui.sync, SyncView::Working(_)),
+        "{:?}",
+        p.rt.ui.sync
+    );
+    std::fs::write(set.folder.join("go"), "").unwrap();
+    follow(&mut p, ended);
+    assert_eq!(why(&p.rt.ui.sync), "unreachable");
+}
+
 #[test]
 fn an_ending_is_shown_until_the_page_was_left() {
     let mut p = quiet_player("sync-seen");
