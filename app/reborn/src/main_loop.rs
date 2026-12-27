@@ -3678,6 +3678,7 @@ impl Runtime {
     ) -> Runtime {
         Runtime {
             queued_platform: None,
+            bt_restoring: None,
             update_idle_since: None,
             zone_lookup_again: false,
             scan_asked: false,
