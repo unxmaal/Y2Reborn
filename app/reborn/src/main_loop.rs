@@ -1326,10 +1326,8 @@ impl MainLoop {
     fn remote_and_shutdown(&mut self, rt: &mut Runtime) -> ControlFlow<()> {
         if let Some(player) = &self.player {
             for request in player.actions.try_iter().take(8) {
-                if let Some(action) = request.semantic(&rt.model) {
-                    if let Err(error) = rt.remote(action) {
-                        rt.fail("avrcp", error);
-                    }
+                if let Err(error) = rt.remote_button(request) {
+                    rt.fail("avrcp", error);
                 }
             }
             if self.player_publish.elapsed() >= Duration::from_millis(250) {

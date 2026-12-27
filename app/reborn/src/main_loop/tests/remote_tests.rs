@@ -32,6 +32,43 @@ fn next_with_nothing_after_the_song_lets_it_play_on() {
     }
 }
 
+#[test]
+fn a_bluetooth_press_is_logged_with_its_place_in_the_queue_even_when_it_does_nothing() {
+    use avrcp::RemoteAction::{Next, Play};
+    let mut p = Player::new("remote-logged", &[20, 20], 0, RepeatMode::Off, false);
+    p.until(1, 200);
+    for press in [Play, Next, Next] {
+        p.rt.remote_button(press).unwrap();
+    }
+    let events = p.rt.log.events(1000, Some("bluetooth"), None, None);
+    let presses: Vec<_> = events
+        .iter()
+        .filter(|e| e.event == "remote_press")
+        .collect();
+    let told: Vec<_> = presses
+        .iter()
+        .map(|e| {
+            let f = &e.fields;
+            (
+                f["button"].as_str(),
+                f["acts"].as_bool(),
+                f["position"].as_u64(),
+            )
+        })
+        .collect();
+    let (play, next) = (Some("Play"), Some("Next"));
+    let expected = [
+        (play, Some(false), Some(1)),
+        (next, Some(true), Some(1)),
+        (next, Some(true), Some(2)),
+    ];
+    assert_eq!(told, expected);
+    // As a private report shows it.
+    let shown =
+        |e: &&reborn_observability::LogEvent| reborn_observability::sanitize(&e.fields, true);
+    assert!(presses.iter().map(shown).all(|f| f["songs"] == 2));
+}
+
 type Set = fn(&mut Runtime);
 
 #[test]
