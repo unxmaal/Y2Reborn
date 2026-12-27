@@ -424,6 +424,8 @@ pub(crate) fn run() -> Result<(), String> {
         wifi_idle_off: false,
         request_shutdown: power::request_shutdown,
         wifi_idle_failed: false,
+        wifi_alone: Default::default(),
+        wifi_alone_untold: false,
         bt_idle_off: false,
         awake_published: None,
         parties: Default::default(),
@@ -1349,6 +1351,7 @@ impl MainLoop {
     /// The UI's own ticks, the pending reconfiguration and seek, and the headphone jack.
     fn ui_and_jack(&mut self, rt: &mut Runtime) {
         rt.wifi_idle_tick();
+        rt.wifi_alone_tick(Instant::now());
         rt.bluetooth_idle_tick();
         self.log.heartbeat("ui", 10);
         if rt.ui.observe(&rt.model) | rt.ui.expire_notice() | rt.ui.animating() {
@@ -2025,18 +2028,11 @@ impl MainLoop {
                     let r = match (radio, action) {
                         (Radio::Wifi, RadioAction::Scan) => rt.effect(Effect::WifiScan),
                         (Radio::Bluetooth, RadioAction::Scan) => rt.effect(Effect::BluetoothScan),
-                        (Radio::Wifi, RadioAction::On | RadioAction::Off) => rt
-                            .wifi
-                            .as_ref()
-                            .ok_or("Wi-Fi service unavailable".to_string())
-                            .and_then(|w| {
-                                w.commands
-                                    .try_send(wifi::Command::Power(matches!(
-                                        action,
-                                        RadioAction::On
-                                    )))
-                                    .map_err(|_| "Wi-Fi busy".into())
-                            }),
+                        (Radio::Wifi, RadioAction::On | RadioAction::Off) => {
+                            rt.wifi_by_hand();
+                            let on = matches!(action, RadioAction::On);
+                            rt.send_wifi(wifi::Command::Power(on))
+                        }
                         (Radio::Bluetooth, RadioAction::On | RadioAction::Off) => {
                             rt.bluetooth_off_by_user = matches!(action, RadioAction::Off);
                             if rt.bluetooth_off_by_user {
@@ -2565,6 +2561,7 @@ mod tests {
     mod shutdown_request_tests;
     mod sleep_page_tests;
     mod station_tests;
+    mod wifi_alone_tests;
     mod wifi_switch_tests;
 
     #[test]
@@ -3762,6 +3759,8 @@ impl Runtime {
             // No test may turn off the computer it runs on.
             request_shutdown: |_| Err("no power daemon in a test".into()),
             wifi_idle_failed: false,
+            wifi_alone: Default::default(),
+            wifi_alone_untold: false,
             bt_idle_off: false,
             awake_published: None,
             parties: Default::default(),

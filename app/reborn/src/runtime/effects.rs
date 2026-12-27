@@ -97,6 +97,15 @@ impl Runtime {
         }
         if matches!(
             e,
+            Effect::WifiPower
+                | Effect::WifiScan
+                | Effect::WifiConnect { .. }
+                | Effect::WifiSaved(_)
+        ) {
+            self.wifi_by_hand();
+        }
+        if matches!(
+            e,
             Effect::None
                 | Effect::Platform(_)
                 | Effect::WifiPower
