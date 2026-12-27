@@ -216,12 +216,19 @@ impl Drop for MusicSync {
     }
 }
 
+/// Where the system says whether the clock is set.
+pub const CLOCK: &str = "/run/y2/time-status.json";
+
 /// Whether certificates can be checked: before the clock is set they are all from the future.
 pub fn clock_trusted(status: &std::path::Path) -> bool {
+    #[derive(Deserialize)]
+    struct Clock {
+        tls_ready: bool,
+    }
     std::fs::read(status)
         .ok()
-        .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok())
-        .is_some_and(|status| status["tls_ready"] == true)
+        .and_then(|raw| serde_json::from_slice::<Clock>(&raw).ok())
+        .is_some_and(|clock| clock.tls_ready)
 }
 
 fn lock(heard: &Mutex<Heard>) -> MutexGuard<'_, Heard> {

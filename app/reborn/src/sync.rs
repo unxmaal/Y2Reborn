@@ -23,7 +23,7 @@ impl Default for Places {
             program: "/usr/bin/ponticello-pull".into(),
             data: "/data/ponticello".into(),
             folder: "/media/sd/Ponticello".into(),
-            clock: "/run/y2/time-status.json".into(),
+            clock: music_sync::CLOCK.into(),
         }
     }
 }

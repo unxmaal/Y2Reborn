@@ -82,6 +82,7 @@ fn case(
 pub fn fm_cases(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel, Setup)> {
     let mut cases = fm_pages(at);
     cases.extend(share_cases(at));
+    cases.extend(sync_cases(at));
     cases
 }
 
@@ -144,6 +145,55 @@ fn share_cases(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel,
         }),
         case("69c-wifi-share-no-wifi", page(), |ui, _| {
             ui.wifi.status = reborn_ui::WifiStatus::Disconnected;
+        }),
+    ]
+}
+
+/// Settings → Library → Sync Music in each of its states.
+fn sync_cases(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel, Setup)> {
+    use reborn_ui::{SyncDone, SyncStep, SyncView};
+    let page = || at(Screen::SettingsLibrary, reborn_ui::SYNC);
+    vec![
+        case(
+            "69d-library-sync",
+            at(Screen::SettingsLibrary, ""),
+            |ui, m| {
+                ui.sync = SyncView::Ready { last: None };
+                m.navigation.focus = 4;
+            },
+        ),
+        case("69e-sync-ready", page(), |ui, _| {
+            let last = Some("3 hours ago".into());
+            ui.sync = SyncView::Ready { last };
+        }),
+        case("69f-sync-copying", page(), |ui, _| {
+            ui.sync = SyncView::Working(SyncStep::Copying {
+                done: 412,
+                of: 1264,
+                bytes: 3_100_000_000,
+            });
+        }),
+        case("69g-sync-many-removals", page(), |ui, _| {
+            ui.sync = SyncView::ManyRemovals { count: 40, of: 60 };
+        }),
+        case("69h-sync-new-card", page(), |ui, _| {
+            ui.sync = SyncView::NewCard;
+        }),
+        case("69i-sync-done", page(), |ui, _| {
+            ui.sync = SyncView::Done(SyncDone {
+                added: 12,
+                removed: 3,
+                kept: 1,
+                deferred: 1,
+                stale: false,
+                scanning: true,
+            });
+        }),
+        case("69j-sync-no-space", page(), |ui, _| {
+            ui.sync = SyncView::Failed {
+                why: "no_space".into(),
+                numbers: [9_300_000_000, 1_200_000_000],
+            };
         }),
     ]
 }
