@@ -2952,10 +2952,29 @@ mod tests {
         assert!(!p.rt.awaits_lost_peer());
     }
 
+    /// The player that `start` gives, its first song heard at `ms`, close to its end.
+    /// A busy machine may look only when that song is over: then it is started again.
+    fn near_the_end(ms: u64, start: impl Fn() -> Player) -> Player {
+        for _ in 0..5 {
+            let mut p = start();
+            let limit = Instant::now() + Duration::from_secs(20);
+            while p.playing() == 1 && p.rt.model.playback != PlaybackState::Stopped {
+                if p.rt.model.position_ms >= ms {
+                    return p;
+                }
+                assert!(Instant::now() < limit, "song 1 at {ms} ms never came");
+                p.pass();
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        panic!("song 1 was over five times before it was looked at from {ms} ms on");
+    }
+
     #[test]
     fn a_pause_at_a_gapless_song_change_stays_paused() {
-        let mut p = Player::new("pause-gapless", &[2, 4], 0, RepeatMode::Off, false);
-        p.until(1, 1_750);
+        let mut p = near_the_end(1_750, || {
+            Player::new("pause-gapless", &[2, 4], 0, RepeatMode::Off, false)
+        });
         thread::sleep(DARK_GAP);
         p.rt.effect(Effect::TogglePlayback).unwrap();
         assert_eq!(p.rt.model.playback, PlaybackState::Paused);
@@ -3031,8 +3050,9 @@ mod tests {
 
     #[test]
     fn play_after_the_last_song_ended_is_heard() {
-        let mut p = Player::new("replay", &[2], 0, RepeatMode::Off, false);
-        p.until(1, 1_750);
+        let mut p = near_the_end(1_750, || {
+            Player::new("replay", &[2], 0, RepeatMode::Off, false)
+        });
         p.run(Duration::from_millis(600));
         assert_eq!(p.rt.model.playback, PlaybackState::Stopped);
         let written = p.written();
@@ -3090,26 +3110,30 @@ mod tests {
 
     #[test]
     fn a_missing_song_is_passed_over_without_gapless() {
-        let mut p = Player::new("missing", &[2, 2, 3], 0, RepeatMode::Off, false);
-        p.rt.model.settings.gapless_enabled = false;
-        p.rt.listening
-            .playback
-            .set_upcoming(p.rt.model.generation, vec![], vec![]);
-        fs::remove_file(p.root.join("music/2.wav")).unwrap();
-        p.until(1, 1_500);
+        let mut p = near_the_end(1_500, || {
+            let mut p = Player::new("missing", &[2, 2, 3], 0, RepeatMode::Off, false);
+            p.rt.model.settings.gapless_enabled = false;
+            p.rt.listening
+                .playback
+                .set_upcoming(p.rt.model.generation, vec![], vec![]);
+            fs::remove_file(p.root.join("music/2.wav")).unwrap();
+            p
+        });
         p.until(3, 1);
     }
 
     #[test]
     fn a_damaged_song_is_passed_over_without_gapless_and_damaged_ones_end() {
         for (name, repeat) in [("bad", RepeatMode::Off), ("bad-all", RepeatMode::All)] {
-            let mut p = Player::new(name, &[2, 2, 3], 0, repeat, false);
-            p.rt.model.settings.gapless_enabled = false;
-            p.rt.listening
-                .playback
-                .set_upcoming(p.rt.model.generation, vec![], vec![]);
-            fs::write(p.root.join("music/2.wav"), b"not a song").unwrap();
-            p.until(1, 1_500);
+            let mut p = near_the_end(1_500, || {
+                let mut p = Player::new(name, &[2, 2, 3], 0, repeat, false);
+                p.rt.model.settings.gapless_enabled = false;
+                p.rt.listening
+                    .playback
+                    .set_upcoming(p.rt.model.generation, vec![], vec![]);
+                fs::write(p.root.join("music/2.wav"), b"not a song").unwrap();
+                p
+            });
             p.until(3, 1);
             for song in ["1.wav", "3.wav"] {
                 fs::write(p.root.join("music").join(song), b"not a song").unwrap();
@@ -3181,7 +3205,8 @@ mod tests {
         assert_eq!(answered(&mut p), Some(3));
     }
 
-    /// Seconds one main-loop pass takes when a chapter answer of a book in `n` files is in.
+    /// Seconds of processor time one main-loop pass takes when a chapter answer
+    /// of a book in `n` files is in.
     fn chapter_pass(n: usize) -> f64 {
         let mut p = Player::new(&format!("bible-{n}"), &[2], 0, RepeatMode::Off, false);
         let one = p.rt.model.library.tracks[0].clone();
@@ -3207,10 +3232,9 @@ mod tests {
         for _ in 0..20 {
             thread::sleep(Duration::from_millis(10));
             let before = p.rt.model.library.chapters.len();
-            let at = Instant::now();
-            p.rt.receive_chapters();
+            let ((), took) = crate::cpu_time::cpu_time(|| p.rt.receive_chapters());
             if p.rt.model.library.chapters.len() > before {
-                best = best.min(at.elapsed().as_secs_f64());
+                best = best.min(took);
             }
         }
         assert_eq!(p.rt.model.library.chapters.len(), 5);

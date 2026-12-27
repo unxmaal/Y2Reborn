@@ -563,10 +563,11 @@ mod tests {
             let once = || {
                 let mut index = Index::default();
                 index.ensure(&tracks);
-                let at = std::time::Instant::now();
-                let found = index.resolve_all(&tracks, &list);
-                assert!(found.iter().enumerate().all(|(i, f)| *f == Some(i)));
-                at.elapsed().as_secs_f64()
+                let work = || {
+                    let found = index.resolve_all(&tracks, &list);
+                    assert!(found.iter().enumerate().all(|(i, f)| *f == Some(i)));
+                };
+                crate::cpu_time::cpu_time(work).1
             };
             (0..3).map(|_| once()).fold(f64::MAX, f64::min)
         };

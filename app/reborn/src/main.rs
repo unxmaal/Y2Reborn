@@ -110,6 +110,10 @@ fn takeover_level(reported: u8, software: u8) -> u8 {
 }
 
 #[cfg(test)]
+#[path = "../tests/common/cpu_time.rs"]
+mod cpu_time;
+
+#[cfg(test)]
 #[path = "main_tests/bt_volume_tests.rs"]
 mod bt_volume_tests;
 
