@@ -398,6 +398,9 @@ struct Runtime {
     /// Wi-Fi was blocked at runtime by that policy and must be restored on wake.
     wifi_idle_off: bool,
     wifi_idle_failed: bool,
+    /// How long Wi-Fi has had no network, and that its switch-off is still to be said.
+    wifi_alone: runtime::WifiAlone,
+    wifi_alone_untold: bool,
     /// Bluetooth was powered down at runtime while unused (power plan 2026-12, 3c).
     bt_idle_off: bool,
     /// The reason and output last written to `/run/y2/awake.json`.

@@ -24,3 +24,7 @@ mod themes;
 mod ticks;
 mod transport;
 mod whats_new;
+mod wifi_alone;
+pub(crate) use wifi_alone::WifiAlone;
+#[cfg(test)]
+pub(crate) use wifi_alone::ALONE_LIMIT;
