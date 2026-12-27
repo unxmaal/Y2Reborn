@@ -891,11 +891,8 @@ mod tests {
             m.replace_queue(songs[..1].to_vec(), 0).unwrap();
             m.queue_last(songs[1..].to_vec()).unwrap();
             m.screen = Screen::Queue;
-            let once = || {
-                let at = std::time::Instant::now();
-                std::hint::black_box(ui.draw(&m, &songs, false).len());
-                at.elapsed().as_secs_f64()
-            };
+            let draw = || std::hint::black_box(ui.draw(&m, &songs, false).len());
+            let once = || crate::cpu_time::cpu_time(draw).1;
             (0..10).map(|_| once()).fold(f64::MAX, f64::min)
         };
         let (small, large) = (time(1_200), time(4_800));

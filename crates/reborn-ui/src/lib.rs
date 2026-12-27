@@ -1252,6 +1252,9 @@ pub(crate) fn timeout_label(seconds: u32) -> String {
 }
 
 #[cfg(test)]
+#[path = "../../../app/reborn/tests/common/cpu_time.rs"]
+mod cpu_time;
+#[cfg(test)]
 mod monkey_tests;
 #[cfg(test)]
 mod tests;

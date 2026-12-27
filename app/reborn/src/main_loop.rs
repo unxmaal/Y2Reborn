@@ -3205,7 +3205,7 @@ mod tests {
         assert_eq!(answered(&mut p), Some(3));
     }
 
-    /// Seconds one main-loop pass takes when a chapter answer of a book in `n` files is in.
+    /// Seconds of processor time one main-loop pass takes when a chapter answer of a book in `n` files is in.
     fn chapter_pass(n: usize) -> f64 {
         let mut p = Player::new(&format!("bible-{n}"), &[2], 0, RepeatMode::Off, false);
         let one = p.rt.model.library.tracks[0].clone();
@@ -3231,10 +3231,9 @@ mod tests {
         for _ in 0..20 {
             thread::sleep(Duration::from_millis(10));
             let before = p.rt.model.library.chapters.len();
-            let at = Instant::now();
-            p.rt.receive_chapters();
+            let ((), took) = crate::cpu_time::cpu_time(|| p.rt.receive_chapters());
             if p.rt.model.library.chapters.len() > before {
-                best = best.min(at.elapsed().as_secs_f64());
+                best = best.min(took);
             }
         }
         assert_eq!(p.rt.model.library.chapters.len(), 5);

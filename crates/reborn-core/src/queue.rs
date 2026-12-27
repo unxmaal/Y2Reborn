@@ -1132,9 +1132,7 @@ mod tests {
         (0..5)
             .map(|_| {
                 let mut made = make();
-                let at = std::time::Instant::now();
-                work(&mut made);
-                at.elapsed().as_secs_f64()
+                crate::cpu_time::cpu_time(|| work(&mut made)).1
             })
             .fold(f64::MAX, f64::min)
     }

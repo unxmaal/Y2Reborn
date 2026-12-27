@@ -6,6 +6,9 @@ pub mod buttons;
 pub mod clock;
 pub mod copies;
 mod countries;
+#[cfg(test)]
+#[path = "../../../app/reborn/tests/common/cpu_time.rs"]
+mod cpu_time;
 pub mod eq;
 pub mod fast_scroll;
 pub use fast_scroll::FastScroll;
