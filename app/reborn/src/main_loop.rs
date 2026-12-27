@@ -1588,6 +1588,9 @@ impl MainLoop {
                     {
                         rt.listening.went_on_to = None;
                     }
+                    if ended || boundary {
+                        rt.listen_ends(reborn_core::listen::End::Finished);
+                    }
                     let paused = rt.model.playback == PlaybackState::Paused;
                     let next = match &event {
                         Event::TrackBoundary { next_entry_id, .. } if boundary => *next_entry_id,

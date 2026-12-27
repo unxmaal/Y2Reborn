@@ -44,6 +44,9 @@ pub struct Report {
     pub deferred: Vec<String>,
     /// The computer's list was out of date: nothing was removed.
     pub stale: bool,
+    /// The songs heard: some stay for the next sync, or the computer did not take them.
+    pub listens_failed: bool,
+    pub listens_refused: u64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]

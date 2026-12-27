@@ -270,3 +270,81 @@ fn a_card_that_stays_shut_starts_nothing() {
     assert_eq!(why(&p.rt.ui.sync), "storage");
     assert!(!set.folder.join("args").exists());
 }
+
+/// What was noted for the computer: (song, end, left within the last second of it).
+fn heard(data: &std::path::Path) -> Vec<(String, String, bool)> {
+    let text = std::fs::read_to_string(data.join("listens")).unwrap_or_default();
+    text.lines()
+        .map(|line| {
+            let line: serde_json::Value = serde_json::from_str(line).unwrap();
+            let (left, all) = (&line["left_at_ms"], &line["duration_ms"]);
+            (
+                line["path"].as_str().unwrap().to_owned(),
+                line["end"].as_str().unwrap().to_owned(),
+                left.as_u64().unwrap() + 1_000 >= all.as_u64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn songs_that_end_and_songs_left_with_next_are_told_apart() {
+    for gapless in [false, true] {
+        let mut p = Player::new("sync-heard", &[3, 8, 8], 0, RepeatMode::Off, false);
+        let set = set("heard", &mut p, "exit 1");
+        p.rt.model.settings.gapless_enabled = gapless;
+        let songs: Vec<_> = p.rt.model.queue.iter().map(|t| t.path.clone()).collect();
+        let folder = songs[0].parent().unwrap().to_path_buf();
+        let name = |n: usize| {
+            songs[n]
+                .strip_prefix(&folder)
+                .unwrap()
+                .display()
+                .to_string()
+        };
+        SYNC.with_borrow_mut(|s| s.places.folder = folder.clone());
+        let end = Instant::now() + Duration::from_secs(20);
+        while p.rt.model.queue_position == 0 || p.rt.model.position_ms < 3_000 {
+            assert!(Instant::now() < end, "at {}", p.rt.model.position_ms);
+            p.pass();
+            p.rt.listens_tick();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        p.rt.effect(Effect::NextTrack).unwrap();
+        while heard(&set.folder.join("data")).len() < 2 {
+            assert!(Instant::now() < end, "Next was not noted");
+            p.pass();
+            p.rt.listens_tick();
+        }
+        let data = set.folder.join("data");
+        assert_eq!(
+            heard(&data),
+            [
+                (name(0), "finished".into(), true),
+                (name(1), "next".into(), false)
+            ],
+            "gapless {gapless}"
+        );
+    }
+}
+
+#[test]
+fn the_program_gets_the_songs_heard_and_the_boot_they_count_from() {
+    let mut p = quiet_player("sync-listens");
+    let set = set("listens", &mut p, "exit 1");
+    std::fs::write(set.folder.join("data/listens"), "x\n").unwrap();
+    ask(&mut p, SyncRequest::Start);
+    follow(&mut p, ended);
+    let args = std::fs::read_to_string(set.folder.join("args")).unwrap();
+    let data = set.folder.join("data").display().to_string();
+    assert!(
+        args.contains(&format!("--history {data}/history.db --boot ")),
+        "{args}"
+    );
+    assert!(args.contains(" --boot-ms "), "{args}");
+    assert!(
+        args.contains(&format!("--listens {data}/listens.sync")),
+        "{args}"
+    );
+    assert!(!set.folder.join("data/listens").exists());
+}

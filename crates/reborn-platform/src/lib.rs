@@ -13,6 +13,7 @@ pub mod input;
 pub mod jack;
 pub mod kernel_events;
 pub mod lastfm;
+pub mod listens;
 pub mod music_sync;
 mod native;
 pub mod party;
