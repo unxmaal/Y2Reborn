@@ -16,6 +16,22 @@ fn next_acts_on_the_button_page() {
     assert_eq!((p.playing(), p.rt.model.navigation.focus), (2, 0));
 }
 
+#[test]
+fn next_with_nothing_after_the_song_lets_it_play_on() {
+    for (name, songs) in [("remote-only", &[20][..]), ("remote-last", &[20, 20])] {
+        let last = songs.len() as i64;
+        let mut p = Player::new(name, songs, 0, RepeatMode::Off, false);
+        p.until(1, 200);
+        if last > 1 {
+            p.rt.remote(Action::NextTrack).unwrap();
+        }
+        p.until(last, 200);
+        p.rt.remote(Action::NextTrack).unwrap();
+        assert_eq!(p.rt.model.playback, PlaybackState::Playing, "{name}");
+        p.until(last, 800);
+    }
+}
+
 type Set = fn(&mut Runtime);
 
 #[test]
