@@ -279,6 +279,7 @@ const BUSY: &str = "Wi-Fi service is busy";
 const LOST: &str = "Wi-Fi service did not answer";
 /// Nobody was asked, and the supplicant's own sockets are root's.
 const ABSENT: &str = "Wi-Fi service is not running";
+const SCAN_AGAIN: Duration = Duration::from_secs(2);
 /// How long the platform may take: one request may be two commands of 2 s.
 const PATIENCE: Duration = Duration::from_secs(6);
 /// Longer than any line of the platform.
@@ -1181,19 +1182,33 @@ struct Scan {
     monitor: Option<Control>,
     /// The watch ended once and the scan was asked for again.
     again: bool,
+    /// When to ask again after a refusal: the supplicant scans by itself or joins.
+    refused: Option<Instant>,
 }
 impl Scan {
+    fn ask(&mut self, paths: &Paths, now: Instant) -> Result<(), String> {
+        self.refused = None;
+        match Control::at(paths)?.request(&Request::Scan) {
+            Err(e) if e == REJECTED => self.refused = Some(now + SCAN_AGAIN),
+            Err(e) => return Err(e),
+            Ok(_) => {}
+        }
+        Ok(())
+    }
     fn new(id: u64, now: Instant) -> Self {
         Self {
             id,
             deadline: now + Duration::from_secs(15),
             monitor: None,
             again: false,
+            refused: None,
         }
     }
     fn step(&mut self, paths: &Paths, state: &mut Status, now: Instant) -> Result<(), String> {
         if now >= self.deadline {
-            return Err(if self.monitor.is_some() {
+            return Err(if self.refused.is_some() {
+                "Wi-Fi is busy; try again"
+            } else if self.monitor.is_some() {
                 "Wi-Fi scan timed out"
             } else {
                 "Wi-Fi startup timed out"
@@ -1207,7 +1222,7 @@ impl Scan {
             // Monitor events on a separate socket: replies and unsolicited events
             // must never be mistaken for each other. Attach before starting scan.
             let begun = Control::watch(paths).and_then(|monitor| {
-                Control::at(paths)?.request(&Request::Scan)?;
+                self.ask(paths, now)?;
                 Ok(monitor)
             });
             let monitor = match begun {
@@ -1231,6 +1246,9 @@ impl Scan {
                 _ => break,
             };
             if event.starts_with("CTRL-EVENT-SCAN-FAILED") {
+                if self.refused.is_some() {
+                    continue;
+                }
                 return Err("Wi-Fi scan failed; try again".into());
             }
             if event == "CTRL-EVENT-SCAN-RESULTS" {
@@ -1238,7 +1256,13 @@ impl Scan {
                 state.scan = RadioScan::Complete {
                     found: state.networks.len(),
                 };
-                break;
+                return Ok(());
+            }
+        }
+        if self.monitor.is_some() && self.refused.is_some_and(|at| now >= at) {
+            match self.ask(paths, now) {
+                Err(e) if is_restarting(&e) => self.refused = Some(now + SCAN_AGAIN),
+                asked => asked?,
             }
         }
         Ok(())
