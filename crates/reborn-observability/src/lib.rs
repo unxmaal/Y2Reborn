@@ -70,6 +70,7 @@ pub const METRICS: &[&str] = &[
     "gapless_transitions",
     "gapless_transition_ms",
     "audio_filter_rebuilds",
+    "audio_user_volume",
     "decoder_stalls",
     "library_tracks",
     "library_scan_files_per_sec",
@@ -85,6 +86,9 @@ pub const METRICS: &[&str] = &[
     "artwork_uploads",
     "graphics_missed_frames",
     "graphics_context_losses",
+    "graphics_scanout_active",
+    "thumbnail_uploads",
+    "skin_upload_ms",
     // The last input action's handling and the last frame's layout (the
     // lists' rows are built there), for timing long libraries (Beta 8.39).
     "ui_action_ms",
@@ -95,6 +99,8 @@ pub const METRICS: &[&str] = &[
     "bluetooth_connects",
     "bluetooth_disconnects",
     "bluetooth_errors",
+    "bluetooth_bridge_frames",
+    "bluetooth_xruns",
     "sd_insertions",
     "sd_removals",
     "logs_dropped",
@@ -1012,6 +1018,43 @@ mod failure_tests {
             o.add(&format!("track-{i}"), 1.);
         }
         assert_eq!(o.metrics().as_object().unwrap().len(), METRICS.len());
+    }
+    /// A name that is not in the list is dropped without a word.
+    #[test]
+    fn every_figure_the_sources_count_is_in_the_list() {
+        fn sources(at: &Path, found: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(at).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    sources(&path, found);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    found.push(path);
+                }
+            }
+        }
+        let own = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let top = own.join("../..");
+        let mut files = Vec::new();
+        sources(&top.join("crates"), &mut files);
+        sources(&top.join("app"), &mut files);
+        let (mut seen, mut dropped) = (0, Vec::new());
+        for file in files.iter().filter(|f| !f.ends_with(file!())) {
+            let text = std::fs::read_to_string(file).unwrap();
+            for call in [".gauge(", ".add("] {
+                for after in text.split(call).skip(1) {
+                    let Some(name) = after.trim_start().strip_prefix('"') else {
+                        continue;
+                    };
+                    let name = name.split('"').next().unwrap();
+                    seen += 1;
+                    if !METRICS.contains(&name) {
+                        dropped.push(name.to_owned());
+                    }
+                }
+            }
+        }
+        assert!(seen > METRICS.len() / 2, "only {seen} calls found");
+        assert_eq!(dropped, Vec::<String>::new());
     }
     #[test]
     fn event_count_and_record_size_bounded() {
