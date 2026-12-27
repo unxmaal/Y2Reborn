@@ -115,3 +115,24 @@ fn a_pass_looks_only_when_due() {
     assert!(body("usb_and_time_zone").contains("due.usb"));
     assert!(body("remote_and_shutdown").contains("due.shutdown"));
 }
+
+#[test]
+fn the_routine_snapshot_leaves_out_the_list_of_decoders_and_a_full_one_has_it() {
+    let mut p = quiet_player("routine-snapshot");
+    reborn_media::runtime_components().unwrap();
+    p.main.periodic = Instant::now() - Duration::from_secs(5);
+    p.main.periodic(&mut p.rt);
+    let runtime = |s: &Value| s.pointer("/status/decoder/runtime").cloned().unwrap();
+    let kept = p.main.last_snapshot.lock().unwrap().clone();
+    assert!(runtime(&kept).is_string(), "{}", runtime(&kept));
+    assert!(kept.pointer("/status/decoder/ffmpeg").is_some());
+    let playback = |s: &Value| s.pointer("/status/playback").cloned();
+    assert_eq!(playback(&kept), playback(&p.rt.snapshot()));
+    assert!(runtime(&p.rt.snapshot()).is_object());
+    assert!(p
+        .rt
+        .status()
+        .pointer("/decoder/runtime")
+        .unwrap()
+        .is_object());
+}

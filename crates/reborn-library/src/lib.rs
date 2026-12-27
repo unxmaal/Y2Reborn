@@ -2349,6 +2349,9 @@ fn scan_with(
                         if system_folder(&entry.file_name()) {
                             continue;
                         }
+                        if walk.note_odd_name(folder, &path, &mut stats) {
+                            continue;
+                        }
                         let logical = source
                             .root
                             .join(path.strip_prefix(&pinned_root).map_err(|e| e.to_string())?);
@@ -2371,6 +2374,9 @@ fn scan_with(
                         }
                         if !file_type.is_file() || !supported(&path) {
                             walk.note_unplayable(folder, &path, file_type.is_file(), &mut stats);
+                            continue;
+                        }
+                        if walk.note_odd_name(folder, &path, &mut stats) {
                             continue;
                         }
                         let logical_path = source

@@ -2390,7 +2390,7 @@ impl MainLoop {
             // while dark and quiet, so once as the quiet begins, then seldom.
             if !quiet || !self.snapshot_quiet || self.snapshot_taken.elapsed() >= dark::SNAPSHOT {
                 if let Ok(mut s) = self.last_snapshot.lock() {
-                    let status = rt.status();
+                    let status = rt.routine_status();
                     *s = rt.snapshot_with(status.clone());
                     self.log.context(status);
                 }

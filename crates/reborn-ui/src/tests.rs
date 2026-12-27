@@ -10083,6 +10083,10 @@ fn library_settings_say_which_audio_the_scan_left_out() {
         crate::components::unplayable_note(&many).as_deref(),
         Some("13 files can't be played here (WMA, MPC, TTA, …), so they aren't in your library.")
     );
+    assert_eq!(
+        crate::components::unplayable_note(&[("name".to_owned(), 2)].into()).as_deref(),
+        Some("2 files can't be played here (name not UTF-8), so they aren't in your library.")
+    );
     // Y2Linux #84: a file that could not be read (a 118-hour audiobook) is named too.
     let scan = ScanSummary {
         unreadable: 1,
