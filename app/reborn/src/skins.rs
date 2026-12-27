@@ -38,6 +38,17 @@ fn manifest(dir: &Path) -> Result<String, String> {
     Ok(text.trim_start_matches('\u{feff}').to_owned())
 }
 
+/// As `rebornctl` lists them.
+pub fn installed(skins: &[SkinInfo]) -> Vec<serde_json::Value> {
+    skins
+        .iter()
+        .map(|t| {
+            serde_json::json!({"id":t.id,"name":t.name,"author":t.author,"version":t.version,
+                "dir":t.dir,"problem":t.problem})
+        })
+        .collect()
+}
+
 /// Skins found in `roots`, in name order. A folder name seen in an earlier
 /// root hides the same name later (the shipped skins come first).
 pub fn scan(roots: &[PathBuf]) -> Vec<SkinInfo> {
@@ -129,6 +140,21 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_folder_with_a_name_that_is_not_utf8_is_listed_as_refused() {
+        use std::os::unix::ffi::OsStrExt;
+        let name = format!("reborn-skins-odd-{}", std::process::id());
+        let root = Temp(std::env::temp_dir().join(name));
+        let dir = root.0.join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(MANIFEST), "").unwrap();
+        let listed = installed(&scan(std::slice::from_ref(&root.0)));
+        assert_eq!(listed.len(), 1);
+        assert!(listed[0]["dir"].as_str().unwrap().contains("caf"));
+        assert!(listed[0]["problem"].is_string());
     }
     fn temp(name: &str) -> Temp {
         let dir = std::env::temp_dir().join(format!("reborn-skins-{name}-{}", std::process::id()));
