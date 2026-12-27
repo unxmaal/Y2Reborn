@@ -3,9 +3,11 @@
 use crate::*;
 use reborn_core::platform::SdCard;
 use reborn_core::SyncRequest;
+use reborn_platform::listens;
 use reborn_platform::music_sync::{self, Failure, MusicSync, Outcome, Progress, Report, Said};
 use reborn_platform::party::{Answer, For, Need, Party};
 use reborn_platform::power::AwakeReason;
+use reborn_platform::scrobble::boottime_ms;
 use reborn_platform::sd_window::{Ask, SdWindow};
 use reborn_ui::{SyncDone, SyncStep, SyncView};
 use std::cell::RefCell;
@@ -395,6 +397,18 @@ fn launch(places: &Places, removals: bool) -> std::io::Result<MusicSync> {
     ];
     if removals {
         args.push("--confirm-removals");
+    }
+    // The songs heard are dated by the clock, which a sync has made sure of.
+    let history = places
+        .data
+        .join("history.db")
+        .to_string_lossy()
+        .into_owned();
+    let (boot, now) = (listens::boot_id(), boottime_ms().to_string());
+    args.extend(["--history", &history, "--boot", &boot, "--boot-ms", &now]);
+    let heard = listens::hand_over(&places.data).map(|p| p.to_string_lossy().into_owned());
+    if let Some(heard) = &heard {
+        args.extend(["--listens", heard]);
     }
     MusicSync::start(program, &args)
 }

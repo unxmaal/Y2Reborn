@@ -181,6 +181,7 @@ impl Runtime {
     /// Follows the song playing: a play that counts goes into the player's own history, and to
     /// Last.fm or the scrobbler log when the listener chose one.
     pub(crate) fn scrobble_tick(&mut self) {
+        self.listens_tick();
         let wanted = self.model.settings.scrobble_log
             || (self.model.settings.lastfm_scrobble && self.lastfm.connected());
         if !wanted {

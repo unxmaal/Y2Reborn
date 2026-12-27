@@ -30,6 +30,9 @@ impl Runtime {
             -1
         };
         let last = delta > 0 && self.model.queue_position + 1 >= self.model.queue.len();
+        if delta > 0 {
+            self.listen_ends(reborn_core::listen::End::Next);
+        }
         // A book moves by a near chapter or skips (Y2Linux #103).
         if let Some(result) = self.book_step(delta > 0) {
             result?;

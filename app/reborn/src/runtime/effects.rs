@@ -66,6 +66,9 @@ impl Runtime {
                     };
                     let target = self.model.queue_position as i64 + delta;
                     let file = !self.model.current().is_some_and(Track::is_radio);
+                    if delta > 0 {
+                        self.listen_ends(reborn_core::listen::End::Next);
+                    }
                     if file && (0..self.model.queue.len() as i64).contains(&target) {
                         self.model.step(delta as i32);
                         self.listening.playback.hold(true);
