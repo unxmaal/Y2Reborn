@@ -348,3 +348,44 @@ fn the_program_gets_the_songs_heard_and_the_boot_they_count_from() {
     );
     assert!(!set.folder.join("data/listens").exists());
 }
+
+#[test]
+fn the_program_leaves_the_song_that_plays_and_the_next_one_alone() {
+    let mut p = Player::new("sync-next", &[60, 60, 60], 0, RepeatMode::Off, false);
+    let script = r#"for n in 1 2 3; do read -r line; echo "$line" >>"${0%/*}/told"; done
+        echo '{"result":"done"}'"#;
+    let set = set("next", &mut p, script);
+    let folder = p.rt.model.queue[0].path.parent().unwrap().to_path_buf();
+    let names: Vec<_> = (p.rt.model.queue.iter())
+        .map(|t| {
+            t.path
+                .strip_prefix(&folder)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    // A folder it can start in, then the one of the songs.
+    ask(&mut p, SyncRequest::Start);
+    SYNC.with_borrow_mut(|s| s.places.folder = folder);
+    let told = || std::fs::read_to_string(set.folder.join("told")).unwrap_or_default();
+    for lines in 1..=3 {
+        follow(&mut p, |_| told().lines().count() >= lines);
+        if lines < 3 {
+            p.rt.effect(Effect::NextTrack).unwrap();
+        }
+    }
+    let told: Vec<serde_json::Value> = (told().lines())
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(
+        told,
+        [
+            json!({"playing": names[0], "next": names[1]}),
+            json!({"playing": names[1], "next": names[2]}),
+            json!({"playing": names[2], "next": null}),
+        ]
+    );
+    follow(&mut p, ended);
+}

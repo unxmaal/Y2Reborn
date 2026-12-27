@@ -51,7 +51,8 @@ pub(crate) struct Sync {
     /// Waits for the card to be opened.
     asked: Option<SyncRequest>,
     /// The path last told to the program.
-    playing: Option<String>,
+    /// And the one after it.
+    playing: (Option<String>, Option<String>),
     cancelled: bool,
     /// This run brought at least one song.
     copied: bool,
@@ -177,7 +178,7 @@ impl Runtime {
             };
             s.window = Some(window);
             s.asked = Some(request);
-            s.playing = None;
+            s.playing = Default::default();
             s.cancelled = false;
             s.copied = false;
             s.card_gone = false;
@@ -240,17 +241,19 @@ impl Runtime {
         });
     }
 
-    /// Tell the program which of its songs plays.
+    /// Tell the program which of its songs plays, and which one the decoder has open already.
     fn sync_playing(&mut self) {
         let track = self.model.current().map(|track| track.path.clone());
+        let next = self.model.upcoming(1).0.pop().map(|track| track.path);
         SYNC.with_borrow_mut(|s| {
-            let now = track
-                .as_deref()
-                .and_then(|path| path.strip_prefix(&s.places.folder).ok())
-                .and_then(Path::to_str)
-                .map(str::to_owned);
+            let folder = &s.places.folder;
+            let below = |path: std::path::PathBuf| {
+                let path = path.strip_prefix(folder).ok()?;
+                path.to_str().map(str::to_owned)
+            };
+            let now = (track.and_then(below), next.and_then(below));
             if let Some(run) = s.run.as_mut().filter(|_| now != s.playing) {
-                run.playing(now.as_deref());
+                run.playing(now.0.as_deref(), now.1.as_deref());
                 s.playing = now;
             }
         });

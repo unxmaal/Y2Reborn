@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- Sync Music leaves the next song alone too, not only the one that plays. Removed while open, it kept the card writable until the next song change. (#103)
 - Songs played and songs skipped are noted for the computer they were synced from, and handed over at the next sync. (#101)
 - Sync Music: Settings, Library copies the songs and playlists chosen on a computer over Wi-Fi, when an image brings the program for it and the player is paired. It asks before it fills a new card or removes many songs. (#98)
 - Two tests of Play after the last song wait for the sound, so that a busy build does not fail them. (#99)
