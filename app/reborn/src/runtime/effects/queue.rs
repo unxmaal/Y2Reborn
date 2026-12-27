@@ -29,6 +29,7 @@ impl Runtime {
         } else {
             -1
         };
+        let last = delta > 0 && self.model.queue_position + 1 >= self.model.queue.len();
         // A book moves by a near chapter or skips (Y2Linux #103).
         if let Some(result) = self.book_step(delta > 0) {
             result?;
@@ -43,11 +44,14 @@ impl Runtime {
         {
             // The first song has nothing before it: it starts over.
             self.seek_by(-(self.model.position_ms as i64));
-        // Next on the last song: Repeat All starts over.
-        } else if (delta > 0
-            && self.model.queue_position + 1 >= self.model.queue.len()
-            && self.model.settings.repeat == RepeatMode::All
-            && self.model.wrap())
+        // Next on the last song: it plays on, a car's button must not end the music.
+        } else if last
+            && self.model.current().is_some()
+            && self.model.settings.repeat != RepeatMode::All
+        {
+            return Ok(());
+        // Repeat All starts over.
+        } else if (last && self.model.settings.repeat == RepeatMode::All && self.model.wrap())
             || self.model.step(delta)
         {
             self.load()?
