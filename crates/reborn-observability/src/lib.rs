@@ -186,6 +186,11 @@ struct State {
     storms: BTreeMap<String, (Instant, u32)>,
     last_bundle: Option<Instant>,
 }
+enum Job {
+    Line(Vec<u8>),
+    /// Everything queued before this is written.
+    Told(SyncSender<()>),
+}
 struct Inner {
     bundle_lock: Mutex<()>,
     start: Instant,
@@ -194,11 +199,28 @@ struct Inner {
     seq: AtomicU64,
     operations: AtomicU64,
     state: Mutex<State>,
-    writer: SyncSender<Vec<u8>>,
+    writer: SyncSender<Job>,
     dir: PathBuf,
 }
 #[derive(Clone)]
 pub struct Observer(Arc<Inner>);
+/// The longest the end of the player waits for its log.
+const LAST_LINES_WAIT: Duration = Duration::from_millis(500);
+/// Held while the player runs: its end waits a moment for the lines still queued.
+pub struct LastLines(Observer);
+impl Drop for LastLines {
+    fn drop(&mut self) {
+        let until = Instant::now() + LAST_LINES_WAIT;
+        let (tx, rx) = sync_channel(1);
+        while let Err(TrySendError::Full(_)) = self.0 .0.writer.try_send(Job::Told(tx.clone())) {
+            if Instant::now() >= until {
+                return;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        let _ = rx.recv_timeout(until.saturating_duration_since(Instant::now()));
+    }
+}
 fn secret(k: &str) -> bool {
     let k = k.to_ascii_lowercase();
     [
@@ -280,7 +302,7 @@ pub fn sanitize(v: &Value, private_media: bool) -> Value {
 impl Observer {
     pub fn new(dir: &Path) -> io::Result<Self> {
         let initial_error = fs::create_dir_all(dir).err();
-        let (tx, rx) = sync_channel::<Vec<u8>>(256);
+        let (tx, rx) = sync_channel::<Job>(256);
         let session = format!("{}-{}", wall_ms(), std::process::id());
         let o = Self(Arc::new(Inner {
             bundle_lock: Mutex::new(()),
@@ -319,7 +341,14 @@ impl Observer {
             .name("logger".into())
             .spawn(move || {
                 let mut log = RotatingLog::new(path, LOG_BYTES, LOG_FILES);
-                while let Ok(line) = rx.recv() {
+                while let Ok(job) = rx.recv() {
+                    let line = match job {
+                        Job::Line(line) => line,
+                        Job::Told(done) => {
+                            let _ = done.try_send(());
+                            continue;
+                        }
+                    };
                     let result = log.append(&line);
                     if let Some(inner) = weak.upgrade() {
                         if result.is_err() {
@@ -346,6 +375,9 @@ impl Observer {
         if let Ok(mut state) = self.0.state.lock() {
             state.context = sanitize(&context, true);
         }
+    }
+    pub fn last_lines(&self) -> LastLines {
+        LastLines(self.clone())
     }
     pub fn session(&self) -> &str {
         &self.0.session
@@ -430,7 +462,7 @@ impl Observer {
             state.ring.pop_front();
         }
         bytes.push(b'\n');
-        if let Err(TrySendError::Full(_)) = self.0.writer.try_send(bytes) {
+        if let Err(TrySendError::Full(_)) = self.0.writer.try_send(Job::Line(bytes)) {
             *state.metrics.get_mut("logs_dropped").unwrap() += 1.
         }
     }
