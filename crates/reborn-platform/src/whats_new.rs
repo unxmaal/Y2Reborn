@@ -2,7 +2,11 @@
 //! → What's New, Y2Linux #128). One small request, the same bounded fetch as the radio directory.
 use serde::Deserialize;
 
-const RELEASES: &str = "https://api.github.com/repos/SchulzCode/Y2Linux/releases?per_page=30";
+/// The fork's own releases first, then upstream's, whose versions the fork's carry.
+const RELEASES: [&str; 2] = [
+    "https://api.github.com/repos/unxmaal/Y2Linux/releases?per_page=30",
+    "https://api.github.com/repos/SchulzCode/Y2Linux/releases?per_page=30",
+];
 
 #[derive(Deserialize)]
 struct Release {
@@ -14,8 +18,16 @@ struct Release {
 
 /// The text of the release called `title` ("Y2Linux 1.0 Beta 9.3.35").
 pub fn fetch(title: &str) -> Result<String, String> {
-    let bytes = crate::radio::fetch(RELEASES)?;
-    find(&bytes, title)
+    fetch_from(title, crate::radio::fetch)
+}
+
+fn fetch_from(
+    title: &str,
+    mut get: impl FnMut(&str) -> Result<Vec<u8>, String>,
+) -> Result<String, String> {
+    let [fork, upstream] = RELEASES;
+    let mut notes = |url| get(url).and_then(|bytes| find(&bytes, title));
+    notes(fork).or_else(|_| notes(upstream))
 }
 
 fn find(bytes: &[u8], title: &str) -> Result<String, String> {
@@ -31,6 +43,31 @@ fn find(bytes: &[u8], title: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_forks_notes_come_first_and_upstreams_are_read_when_it_has_none() {
+        let list = |body: &str| format!(r#"[{{"name":"Y2Linux 1","body":"{body}"}}]"#).into_bytes();
+        let ask = |fork: Result<Vec<u8>, String>, upstream: Result<Vec<u8>, String>| {
+            fetch_from("Y2Linux 1", |url| {
+                if url.contains("unxmaal") {
+                    fork.clone()
+                } else {
+                    upstream.clone()
+                }
+            })
+        };
+        let gone = || Err("offline".to_owned());
+        assert_eq!(
+            ask(Ok(list("ours")), Ok(list("theirs"))).as_deref(),
+            Ok("ours")
+        );
+        assert_eq!(
+            ask(Ok(b"[]".to_vec()), Ok(list("theirs"))).as_deref(),
+            Ok("theirs")
+        );
+        assert_eq!(ask(gone(), Ok(list("theirs"))).as_deref(), Ok("theirs"));
+        assert_eq!(ask(gone(), gone()), gone().map(|_: Vec<u8>| String::new()));
+    }
 
     #[test]
     fn the_release_with_this_title() {

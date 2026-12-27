@@ -849,7 +849,8 @@ fn confirm_action(name: &str) -> Option<ConfirmAction> {
 /// storage and repairing the SD card (it may shorten damaged files) are red.
 pub(crate) fn confirm_is_danger(action: ConfirmAction) -> bool {
     !matches!(action, ConfirmAction::Platform(task)
-        if !matches!(task, PlatformTask::InternalStorageSetup | PlatformTask::SdRepair))
+        if !matches!(task, PlatformTask::InternalStorageSetup
+            | PlatformTask::SdRepair | PlatformTask::UpdateSource(_)))
         && action != ConfirmAction::KeepButtons
 }
 
@@ -869,6 +870,7 @@ fn confirm_label(action: ConfirmAction) -> &'static str {
         ConfirmAction::Platform(PlatformTask::UpdateApply) => "Restart and Install",
         ConfirmAction::Platform(PlatformTask::UpdateCancel) => "Cancel Update",
         ConfirmAction::Platform(PlatformTask::UpdateRollback) => "Restore",
+        ConfirmAction::Platform(PlatformTask::UpdateSource(_)) => "Change",
         ConfirmAction::Platform(PlatformTask::InternalStorageSetup) => "Set Up Now",
         ConfirmAction::Platform(PlatformTask::SdRepair) => "Repair",
         ConfirmAction::Platform(PlatformTask::ReportNewId) => "New ID",
@@ -930,6 +932,10 @@ fn confirm_copy(action: ConfirmAction) -> (&'static str, &'static str) {
         ConfirmAction::Platform(PlatformTask::UpdateCancel) => (
             "Cancel This Update?",
             "The installed software stays as it is.",
+        ),
+        ConfirmAction::Platform(PlatformTask::UpdateSource(_)) => (
+            "Get Updates from Upstream?",
+            "Nothing changes until you install one. After that, coming back needs a computer.",
         ),
         ConfirmAction::Platform(PlatformTask::UpdateRollback) => (
             "Restore Previous System?",

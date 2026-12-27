@@ -11,8 +11,8 @@ use reborn_core::{
         BluetoothQuality, DiagnosticSection, DownloadLive, Fact, HealthLevel, InternalSetup,
         LdacQuality, OperationResult, PlatformInfo, PlatformSnapshot, RadioFirmware,
         ReportDestination, ReportLast, ReportLive, ReportState, ReportStep, SdCard, SetupWait,
-        SleepPhase, SleepProblem, SleepState, StorageState, UpdatePhase, UpdateProblem,
-        UpdateState, UsbTransfer, VolumeSpace, VolumeState, WakeReason,
+        SleepPhase, SleepProblem, SleepState, StorageState, UpdateFrom, UpdatePhase, UpdateProblem,
+        UpdateSource, UpdateState, UsbTransfer, VolumeSpace, VolumeState, WakeReason,
     },
     PlatformTask,
 };
@@ -467,6 +467,12 @@ fn execute(platform: &Platform, task: PlatformTask) -> Reply {
             );
         }
         UpdateCancel => call(Request::UpdateCancel),
+        UpdateSource(from) => call(Request::UpdateSource {
+            from: match from {
+                UpdateFrom::Fork => request::UpdateFrom::Fork,
+                UpdateFrom::Upstream => request::UpdateFrom::Upstream,
+            },
+        }),
         Export => call(Request::ExportState),
         DiagnosticsExport => call(Request::ExportDiagnostics),
         LdacQuality(quality) => codec(CodecSetting::LdacQuality(match quality {
@@ -1138,8 +1144,28 @@ pub fn update(status: &Value, ota_enabled: bool) -> UpdateState {
             .filter(|_| state == "Queued"),
         space_needed_mb: bytes(download.and_then(|d| d.needed_bytes))
             .map(|b| b.div_ceil(1_000_000)),
+        sources: update_sources(&u),
         phase,
     }
+}
+
+/// The sources Reborn has a request for.
+fn update_sources(u: &UpdateStatus) -> Vec<UpdateSource> {
+    let sources = u.records.iter().flat_map(|records| &records.sources);
+    sources
+        .filter_map(|source| {
+            Some(UpdateSource {
+                from: match source.id.as_str() {
+                    "fork" => UpdateFrom::Fork,
+                    "upstream" => UpdateFrom::Upstream,
+                    _ => return None,
+                },
+                title: source.title.clone(),
+                chosen: source.chosen,
+                one_way: source.one_way,
+            })
+        })
+        .collect()
 }
 
 pub fn health(value: &Value) -> (HealthLevel, DiagnosticSection) {
@@ -2664,5 +2690,39 @@ mod feature_completion_tests {
             .facts
             .iter()
             .any(|f| f.label == "Archive" && f.value == "/data/exports/report.tar.gz"));
+    }
+}
+
+#[cfg(test)]
+mod update_source_tests {
+    use super::*;
+
+    #[test]
+    fn only_sources_that_can_be_asked_for_are_shown() {
+        let read = |sources: Value| {
+            let status =
+                json!({"system": {"update": {"schema": 1, "state": "Idle", "sources": sources}}});
+            let shown = update(&status, true).sources;
+            shown
+                .into_iter()
+                .map(|s| (s.from, s.title, s.chosen, s.one_way))
+                .collect::<Vec<_>>()
+        };
+        let place = |id: &str, chosen: bool| {
+            let one_way = id == "upstream";
+            json!({"id": id, "title": id, "chosen": chosen, "one_way": one_way})
+        };
+        assert_eq!(
+            read(json!([place("fork", true), place("upstream", false)])),
+            [
+                (UpdateFrom::Fork, "fork".to_owned(), true, false),
+                (UpdateFrom::Upstream, "upstream".to_owned(), false, true)
+            ]
+        );
+        assert!(read(json!(null)).is_empty() && read(json!("fork")).is_empty());
+        assert_eq!(
+            read(json!([place("fork", true), place("else", false)])).len(),
+            1
+        );
     }
 }
