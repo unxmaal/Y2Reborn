@@ -211,7 +211,8 @@ fn a_song_that_cannot_be_opened_yet_stays_in_the_library() {
     // Changed and not the player's any more, so that its row is of no use to the scan.
     fs::write(&song, b"another").unwrap();
     set_mode(&song, 0);
-    home.scanner.scan(home.inside()).unwrap();
+    // A quick scan notices it only when the free space has changed as well.
+    home.scanner.scan_all(home.inside()).unwrap();
     let stats = home.ended();
     assert_eq!((stats.unreadable, stats.removed), (1, 0));
     assert_eq!(home.songs(), ["1.flac", "2.flac"]);
