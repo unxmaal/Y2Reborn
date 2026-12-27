@@ -324,6 +324,23 @@ impl Ui {
         }
     }
 
+    /// Before Play Next or Add to Queue takes `moved` away from under the focus: the focus goes to
+    /// the song after them (else the one before), so more songs can be picked from the same place
+    /// (Y2Linux #193) instead of following them up to the queue.
+    pub(crate) fn stay_when_moved(&self, m: &AppModel, tracks: &[Track], moved: &[QueueEntryId]) {
+        let focus = m.navigation.focus;
+        let layout = self.up_next(m, tracks);
+        let song = |row: usize| {
+            let (Row::Queued(index) | Row::Source(index)) = layout.row(row)? else {
+                return None;
+            };
+            let id = *m.queue_entry_ids.get(index)?;
+            (!moved.contains(&id)).then(|| Self::entry_key(m, index))
+        };
+        let stay = (focus..layout.len()).chain((0..focus).rev()).find_map(song);
+        self.up_next_focus.replace(stay.map(|key| (focus, key)));
+    }
+
     /// The menu of an Up Next row (hold Select).
     pub(crate) fn up_next_menu(&self, m: &AppModel, key: Option<&str>) -> Vec<Item> {
         let Some(key) = key else {
@@ -494,11 +511,14 @@ impl Ui {
     ) -> Effect {
         Self::close_modal(m);
         let effect = match menu_key {
-            "sel_next" if m.screen == Screen::Queue => {
-                Effect::QueueEntriesNext(self.chosen_entries(m))
-            }
-            "sel_queue" if m.screen == Screen::Queue => {
-                Effect::QueueEntriesLast(self.chosen_entries(m))
+            "sel_next" | "sel_queue" if m.screen == Screen::Queue => {
+                let chosen = self.chosen_entries(m);
+                self.stay_when_moved(m, tracks, &chosen);
+                if menu_key == "sel_next" {
+                    Effect::QueueEntriesNext(chosen)
+                } else {
+                    Effect::QueueEntriesLast(chosen)
+                }
             }
             "sel_remove" => Effect::QueueRemoveEntries(self.chosen_entries(m)),
             "sel_next" => Effect::PlayNextCollection(self.chosen_songs(m, tracks)),
