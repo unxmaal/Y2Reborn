@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- Sync Music: Settings, Library copies the songs and playlists chosen on a computer over Wi-Fi, when an image brings the program for it and the player is paired. It asks before it fills a new card or removes many songs. (#98)
 - A Wi-Fi scan asked for while Wi-Fi is already searching or joining shows its list. Before, it showed "wpa_supplicant rejected operation". (#96)
 - A song or folder whose name is not UTF-8 is left out, and Settings, Library says how many. Before, it was listed and could never play. (#95)
 - Less work every 2 seconds while music plays: the status record leaves out FFmpeg's list of decoders. (#94)
