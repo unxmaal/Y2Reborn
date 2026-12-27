@@ -154,15 +154,22 @@ impl Card {
     fn names(&self) -> Vec<String> {
         self.rows().into_iter().map(|t| t.filename).collect()
     }
-    /// The logged events named `event`, as text.
+    /// The logged events named `event`, as text. The observer has each at once, the file only when
+    /// its writer, a thread of its own, comes to it: in order, so the last one is waited for.
     fn logged(&self, event: &str) -> Vec<String> {
-        let text =
-            fs::read_to_string(self.root.join("logs/reborn-current.jsonl")).unwrap_or_default();
+        let told = self.log.events(usize::MAX, None, None, None);
+        let last = told.iter().rfind(|e| e.event == event);
+        let last = last.map(|e| serde_json::to_string(e).unwrap());
         let quoted = format!("\"{event}\"");
-        text.lines()
-            .filter(|l| l.contains(&quoted))
-            .map(str::to_owned)
-            .collect()
+        let mut lines = Vec::new();
+        eventually(&format!("{event} in the log file"), || {
+            let text =
+                fs::read_to_string(self.root.join("logs/reborn-current.jsonl")).unwrap_or_default();
+            let named = text.lines().filter(|l| l.contains(&quoted));
+            lines = named.map(str::to_owned).collect();
+            last.as_ref().is_none_or(|last| lines.contains(last))
+        });
+        lines
     }
     fn alive(&self) -> Vec<PathBuf> {
         helpers_of(&self.root)
