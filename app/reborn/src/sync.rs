@@ -45,6 +45,8 @@ pub(crate) struct Sync {
     playing: Option<String>,
     /// This run brought at least one song.
     copied: bool,
+    /// The card went away under this run.
+    card_gone: bool,
     party: bool,
     page: bool,
     scanning: bool,
@@ -128,7 +130,7 @@ impl Runtime {
             self.ui.wifi.status,
             reborn_ui::WifiStatus::Connected(_) | reborn_ui::WifiStatus::NoInternet(_)
         );
-        let card = matches!(self.model.platform.snapshot.storage.sd, SdCard::Ready(_));
+        let card = self.sync_card();
         let view = SYNC.with_borrow_mut(|s| {
             let places = &s.places;
             if !places.data.join("pairing.json").is_file() {
@@ -157,6 +159,7 @@ impl Runtime {
                     s.run = Some(run);
                     s.playing = None;
                     s.copied = false;
+                    s.card_gone = false;
                     SyncView::Working(SyncStep::Checking)
                 }
                 Err(_) => failed("stopped"),
@@ -170,6 +173,20 @@ impl Runtime {
             self.sync_log("sync_started", json!({}));
         }
         view
+    }
+
+    fn sync_card(&self) -> bool {
+        matches!(self.model.platform.snapshot.storage.sd, SdCard::Ready(_))
+    }
+
+    /// The card is gone or asked for: no file on it stays open.
+    pub(crate) fn sync_leave_card(&mut self) {
+        SYNC.with_borrow_mut(|s| {
+            if let Some(run) = &mut s.run {
+                run.cancel();
+                s.card_gone = true;
+            }
+        });
     }
 
     /// Tell the program which of its songs plays.
@@ -193,6 +210,9 @@ impl Runtime {
     pub(crate) fn sync_tick(&mut self) {
         if SYNC.with_borrow(|s| s.run.is_some()) {
             self.sync_playing();
+            if !self.sync_card() {
+                self.sync_leave_card();
+            }
             match SYNC.with_borrow_mut(|s| s.run.as_mut().and_then(MusicSync::poll)) {
                 Some(Said::Progress(progress)) => self.sync_progress(progress),
                 Some(Said::Ended(outcome)) => {
@@ -204,12 +224,11 @@ impl Runtime {
             return;
         }
         let page = self.model.screen == Screen::SettingsLibrary;
-        let opened = SYNC.with_borrow_mut(|s| page && !std::mem::replace(&mut s.page, page));
-        if !page {
-            SYNC.with_borrow_mut(|s| s.page = false);
-        }
-        if opened && matches!(self.ui.sync, SyncView::Hidden | SyncView::Ready { .. }) {
-            let view = SYNC.with_borrow(|s| {
+        let was = SYNC.with_borrow_mut(|s| std::mem::replace(&mut s.page, page));
+        let start = matches!(self.ui.sync, SyncView::Hidden | SyncView::Ready { .. });
+        // An ending stays until it was seen.
+        if (page && !was && start) || (was && !page) {
+            self.sync_show(SYNC.with_borrow(|s| {
                 if s.places.program.is_file() {
                     SyncView::Ready {
                         last: s.places.last(),
@@ -217,8 +236,7 @@ impl Runtime {
                 } else {
                     SyncView::Hidden
                 }
-            });
-            self.sync_show(view);
+            }));
         }
         let scanned = !self.model.library.scanning;
         if scanned && SYNC.with_borrow_mut(|s| std::mem::take(&mut s.scanning)) {
@@ -258,7 +276,10 @@ impl Runtime {
                 );
                 self.sync_done(&report)
             }
-            Outcome::Failed(failure) => {
+            Outcome::Failed(mut failure) => {
+                if SYNC.with_borrow(|s| s.card_gone) {
+                    failure.why = "no_card".into();
+                }
                 self.sync_log("sync_failed", json!({"why": failure.why}));
                 if SYNC.with_borrow(|s| s.copied) {
                     let _ = self.on_scan_library();

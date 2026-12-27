@@ -2,7 +2,7 @@
 use super::*;
 use crate::sync::{Places, SYNC};
 use reborn_core::platform::SdCard;
-use reborn_core::SyncRequest;
+use reborn_core::{PlatformTask, SyncRequest};
 use reborn_ui::{SyncStep, SyncView, WifiStatus};
 use std::os::unix::fs::PermissionsExt;
 
@@ -161,4 +161,53 @@ fn a_cancelled_sync_lets_the_player_sleep_again() {
     follow(&mut p, ended);
     assert_eq!(why(&p.rt.ui.sync), "cancelled");
     assert!(!holds_wifi(&p));
+}
+
+#[test]
+fn a_card_that_leaves_ends_the_sync() {
+    let mut p = quiet_player("sync-eject");
+    let _set = set(
+        "eject",
+        &mut p,
+        r#"read line; echo "{\"result\":\"failed\",\"why\":\"$line\"}""#,
+    );
+    ask(&mut p, SyncRequest::Start);
+    p.rt.model.platform.snapshot.storage.sd = SdCard::OnComputer;
+    follow(&mut p, ended);
+    assert_eq!(why(&p.rt.ui.sync), "no_card");
+}
+
+#[test]
+fn an_ending_is_shown_until_the_page_was_left() {
+    let mut p = quiet_player("sync-seen");
+    let _set = set(
+        "seen",
+        &mut p,
+        r#"echo '{"result":"failed","why":"unreachable"}'"#,
+    );
+    p.rt.model.screen = Screen::Home;
+    ask(&mut p, SyncRequest::Start);
+    follow(&mut p, ended);
+    for (screen, shown) in [
+        (Screen::Home, true),
+        (Screen::SettingsLibrary, true),
+        (Screen::Home, false),
+    ] {
+        p.rt.model.screen = screen;
+        p.rt.sync_tick();
+        let failed = matches!(p.rt.ui.sync, SyncView::Failed { .. });
+        assert_eq!(failed, shown, "{screen:?}");
+    }
+}
+
+#[test]
+fn a_card_asked_for_is_let_go() {
+    for task in [PlatformTask::SdRepair, PlatformTask::SdDisk(true)] {
+        let mut p = quiet_player("sync-lend");
+        let _set = set("lend", &mut p, r#"read line; exit 1"#);
+        ask(&mut p, SyncRequest::Start);
+        let _ = p.rt.on_platform(task);
+        follow(&mut p, ended);
+        assert_eq!(why(&p.rt.ui.sync), "no_card");
+    }
 }
