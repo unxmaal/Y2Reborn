@@ -450,7 +450,7 @@ impl Ui {
         let modal = m.navigation.modal.is_some();
         let rows = if modal {
             Some(self.modal_rows(m, tracks))
-        } else if !Self::is_catalog(m.screen) && m.screen != Screen::Queue {
+        } else if !Self::is_catalog(m.screen) && !matches!(m.screen, Screen::Queue | Screen::Book) {
             Some(self.rows(m, tracks))
         } else {
             None

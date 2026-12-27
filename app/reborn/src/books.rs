@@ -147,12 +147,23 @@ impl Runtime {
         };
         let mut got = false;
         while let Ok((path, marks)) = reader.results.try_recv() {
-            if let Some(marks) = marks {
-                self.model.library.chapters.insert(path, marks);
-                got = true;
-            } else {
-                // Asked again when the book is opened next.
-                self.listening.chapters_asked.remove(&path);
+            match marks {
+                Ok(marks) => {
+                    self.model.library.chapters.insert(path, marks);
+                    got = true;
+                }
+                // Not "no chapters": opening the book again reads the file again (#276).
+                Err(error) => {
+                    self.listening.chapters_asked.remove(&path);
+                    self.log.emit(
+                        Level::Warn,
+                        "library",
+                        "chapters_unread",
+                        &error,
+                        None,
+                        json!({"path":path}),
+                    );
+                }
             }
         }
         if !got {
@@ -318,10 +329,13 @@ pub fn save_shelf(path: &Path, shelf: &Shelf) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
-/// Reads chapter marks off the UI thread; `None`: the file could not be read.
+/// A file's chapter marks (none for a file without), or why it could not be read.
+type Marks = Result<Vec<ChapterMark>, String>;
+
+/// Reads chapter marks off the UI thread.
 pub struct ChapterReader {
     requests: Sender<Vec<PathBuf>>,
-    pub results: Receiver<(PathBuf, Option<Vec<ChapterMark>>)>,
+    pub results: Receiver<(PathBuf, Marks)>,
 }
 impl ChapterReader {
     pub fn spawn() -> std::io::Result<Self> {
@@ -348,7 +362,7 @@ impl ChapterReader {
     }
 }
 
-pub fn read(path: &Path) -> Option<Vec<ChapterMark>> {
+pub fn read(path: &Path) -> Marks {
     let _cpu_hint = reborn_platform::workload::CpuWorkloadLease::acquire_workload_hint(
         reborn_platform::workload::Class::ArtworkDecode,
     );
@@ -365,7 +379,6 @@ pub fn read(path: &Path) -> Option<Vec<ChapterMark>> {
                 })
                 .collect()
         })
-        .ok()
 }
 
 #[cfg(test)]
@@ -429,8 +442,9 @@ mod tests {
             titles,
             ["Opening", "Chapter 1: The Start", "Kapitel 2: Über Umwege"]
         );
-        assert_eq!(read(&fixtures.join("tone.flac")).map(|m| m.len()), Some(0));
-        assert!(read(&fixtures.join("missing.m4b")).is_none());
+        assert_eq!(read(&fixtures.join("tone.flac")), Ok(vec![]));
+        // Not "no chapters": it is asked for again (#276).
+        assert!(read(&fixtures.join("missing.m4b")).is_err());
         let reader = ChapterReader::spawn().unwrap();
         reader.want(vec![fixtures.join("book-chapters.mp3")]);
         let (path, marks) = reader

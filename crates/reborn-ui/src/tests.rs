@@ -7922,6 +7922,76 @@ fn up_next_keeps_the_focused_song_when_rows_move_under_it() {
     );
 }
 
+/// Y2Linux #193: queueing songs from far down the list keeps the place there.
+#[test]
+fn add_to_queue_on_up_next_goes_on_to_the_song_after() {
+    let mut ui = radios();
+    let mut m = app(Screen::Queue);
+    let tracks = m.library.tracks.clone();
+    let key = |ui: &Ui, m: &AppModel| ui.rows(m, &tracks)[m.navigation.focus].key.clone();
+    let apply = |m: &mut AppModel, effect: Effect| match effect {
+        Effect::QueueEntriesLast(ids) => m.entries_last(&ids),
+        Effect::QueueEntriesNext(ids) => m.entries_next(&ids),
+        other => panic!("{other:?}"),
+    };
+    m.navigation.focus = 3;
+    for menu in ["queue_last", "queue_next"] {
+        let picked = key(&ui, &m);
+        m.navigation.focus += 1;
+        let after = key(&ui, &m);
+        m.navigation.focus -= 1;
+        ui.normalize(&mut m, &tracks);
+        let effect = menu_select(&mut ui, &mut m, menu);
+        assert_eq!(apply(&mut m, effect), 1);
+        ui.normalize(&mut m, &tracks);
+        assert_eq!(key(&ui, &m), after, "{menu}");
+        assert_ne!(picked, after);
+    }
+    // The last song: the one before it takes the focus.
+    m.navigation.focus = ui.rows(&m, &tracks).len() - 1;
+    let before = ui.rows(&m, &tracks)[m.navigation.focus - 1].key.clone();
+    ui.normalize(&mut m, &tracks);
+    let effect = menu_select(&mut ui, &mut m, "queue_last");
+    assert_eq!(apply(&mut m, effect), 1);
+    ui.normalize(&mut m, &tracks);
+    assert_eq!(key(&ui, &m), before);
+}
+
+/// Y2Linux #192: the page asks for single rows and windows; they are the rows of the whole page, and
+/// chapters read later show.
+#[test]
+fn a_book_pages_single_rows_are_those_of_the_whole_page() {
+    let ui = radios();
+    let mut m = app(Screen::Book);
+    with_book(&mut m);
+    let tracks = m.library.tracks.clone();
+    let book = reborn_core::books::books(&tracks).remove(0);
+    m.navigation.filter = book.key.clone();
+    let check = |ui: &Ui, m: &AppModel, count: usize| {
+        let all = ui.rows(m, &tracks);
+        assert_eq!((all.len(), ui.row_count(m, &tracks)), (count, count));
+        for (i, row) in all.iter().enumerate() {
+            let one = ui.row_at(m, &tracks, i).unwrap();
+            assert_eq!((&one.key, &one.label), (&row.key, &row.label));
+        }
+        assert!(ui.row_at(m, &tracks, count).is_none());
+        let window = ui.visible_rows(m, &tracks, 1, 2);
+        assert_eq!(window.len(), 2);
+        assert_eq!(window[0].key, all[1].key);
+    };
+    check(&ui, &m, 4);
+    let mark = |start_ms| reborn_core::books::ChapterMark {
+        start_ms,
+        end_ms: start_ms + 30_000,
+        title: String::new(),
+    };
+    let first = tracks[book.parts[0]].path.clone();
+    m.library
+        .chapters
+        .insert(first, vec![mark(0), mark(30_000)]);
+    check(&ui, &m, 5);
+}
+
 #[test]
 fn select_songs_chooses_rows_then_acts_on_them_together() {
     let mut ui = radios();
