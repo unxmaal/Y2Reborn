@@ -2143,6 +2143,73 @@ mod tests {
             "decoded {frames} frames"
         );
     }
+    /// An uncompressed stereo FLAC of `samples` noise samples, silent in its last quarter like
+    /// a song that fades out.
+    fn fading_flac(samples: usize) -> Vec<u8> {
+        fn crc(data: &[u8], poly: u32, width: u32) -> u32 {
+            let (top, mask) = (1u32 << (width - 1), (1u32 << width) - 1);
+            data.iter().fold(0, |value, byte| {
+                (0..8).fold(value ^ (u32::from(*byte) << (width - 8)), |v, _| {
+                    ((v << 1) ^ if v & top == 0 { 0 } else { poly }) & mask
+                })
+            })
+        }
+        const BLOCK: usize = 4096;
+        // fLaC, then STREAMINFO as the only metadata block: no seek table.
+        let mut out = b"fLaC\x80\0\0\x22".to_vec();
+        out.extend([BLOCK as u16; 2].iter().flat_map(|n| n.to_be_bytes()));
+        out.extend([0; 6]);
+        let info = (44_100u64 << 44) | (1 << 41) | (15 << 36) | samples as u64;
+        out.extend(info.to_be_bytes());
+        out.extend([0; 16]);
+        let (mut noise, frames) = (1u32, samples.div_ceil(BLOCK));
+        for number in 0..frames {
+            let length = BLOCK.min(samples - number * BLOCK);
+            let mut frame = vec![0xff, 0xf8, 0x79, 0x18, number as u8];
+            frame.extend((length as u16 - 1).to_be_bytes());
+            frame.push(crc(&frame, 0x07, 8) as u8);
+            for _channel in 0..2 {
+                if number >= frames * 3 / 4 {
+                    frame.extend([0; 3]); // a constant subframe of zeros
+                    continue;
+                }
+                frame.push(0x02); // a verbatim subframe
+                for _ in 0..length {
+                    noise = noise.wrapping_mul(1_103_515_245).wrapping_add(12_345) & 0x7fff_ffff;
+                    let sample = ((noise >> 16) % 16_000) as i16 - 8_000;
+                    frame.extend(sample.to_be_bytes());
+                }
+            }
+            frame.extend((crc(&frame, 0x8005, 16) as u16).to_be_bytes());
+            out.extend(frame);
+        }
+        out
+    }
+    /// FFmpeg's FLAC demuxer cannot find some spots in a file ("read_timestamp() failed in
+    /// the middle"), mostly near its end: 2787..2879 ms in this one. A Play there ended in an
+    /// error that every further Play repeated.
+    #[test]
+    fn a_flac_spot_near_the_end_that_ffmpeg_cannot_find_still_plays() {
+        let path = std::env::temp_dir().join(format!("reborn-fade-{}.flac", std::process::id()));
+        std::fs::write(&path, fading_flac(3 * 44_100)).unwrap();
+        for target in [2_800u64, 2_850] {
+            let mut decoder = Decoder::open(&path, 44_100, Cancel::new().unwrap()).unwrap();
+            decoder.seek(target).unwrap();
+            let (mut first, mut frames) = (None, 0);
+            while let Some(block) = decoder.read().unwrap() {
+                first.get_or_insert(block.position_ms);
+                frames += block.frames;
+            }
+            let first = first.expect("audio after the seek");
+            assert!(
+                first.abs_diff(target) <= 1,
+                "started at {first} ms, not {target}"
+            );
+            let rest = (3_000 - target) * 441 / 10;
+            assert!(frames.abs_diff(rest) <= 2, "{frames} frames for {rest}");
+        }
+        std::fs::remove_file(&path).unwrap();
+    }
     /// Y2Reborn #80: raw AAC and MP3 have no seek table, so every resume
     /// read the file from its start. A later decoder of the same file seeks
     /// from the points an earlier one found (native/seek_index.c). Proof

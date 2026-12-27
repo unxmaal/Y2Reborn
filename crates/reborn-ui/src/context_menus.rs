@@ -465,12 +465,17 @@ impl Ui {
                     delta: if menu_key == "queue_up" { -1 } else { 1 },
                 })
                 .unwrap_or(Effect::None),
-            "queue_next" => Self::entry_of(m, &source_key)
-                .map(|id| Effect::QueueEntriesNext(vec![id]))
-                .unwrap_or(Effect::None),
-            "queue_last" => Self::entry_of(m, &source_key)
-                .map(|id| Effect::QueueEntriesLast(vec![id]))
-                .unwrap_or(Effect::None),
+            "queue_next" | "queue_last" => match Self::entry_of(m, &source_key) {
+                Some(id) => {
+                    self.stay_when_moved(m, tracks, &[id]);
+                    if menu_key == "queue_next" {
+                        Effect::QueueEntriesNext(vec![id])
+                    } else {
+                        Effect::QueueEntriesLast(vec![id])
+                    }
+                }
+                None => Effect::None,
+            },
             "queue_move" => {
                 if let Some(id) = Self::entry_of(m, &source_key) {
                     self.start_moving(id);

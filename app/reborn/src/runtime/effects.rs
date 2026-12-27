@@ -232,14 +232,14 @@ impl Runtime {
             Effect::WifiSaved(id) => self.send_wifi(wifi::Command::Saved(id))?,
             Effect::WifiForget(id) => self.send_wifi(wifi::Command::Forget(id))?,
             Effect::BluetoothPower => {
-                let on = !self.bt_state.powered;
+                let on = !self.bt_state.switched_on();
                 self.bluetooth
                     .as_ref()
                     .ok_or("Bluetooth unavailable")?
                     .commands
                     .try_send(bluetooth::Command::Power(on))
                     .map_err(|_| "Bluetooth busy")?;
-                self.bluetooth_off_by_user = !on;
+                self.bluetooth_owner_switch(on);
             }
             Effect::BluetoothScan => self.on_bluetooth_scan()?,
             Effect::BluetoothDevice { path, operation } => {

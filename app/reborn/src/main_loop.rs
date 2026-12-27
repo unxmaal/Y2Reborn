@@ -427,6 +427,7 @@ pub(crate) fn run() -> Result<(), String> {
         wifi_alone: Default::default(),
         wifi_alone_untold: false,
         bt_idle_off: false,
+        bt_restoring: None,
         awake_published: None,
         parties: Default::default(),
     };
@@ -1828,8 +1829,9 @@ impl MainLoop {
         let mut bt_lost: Option<String> = None;
         let mut snapshots = 0u32;
         if let Some(service) = &rt.bluetooth {
-            while let Ok(s) = service.events.try_recv() {
+            while let Ok(mut s) = service.events.try_recv() {
                 snapshots += 1;
+                hold_wanted(&mut rt.bt_restoring, &mut s, Instant::now());
                 // Each snapshot, not only the last of a pass: a drop and the reconnect
                 // that follows it must start the peer's connection over.
                 self.auto_output.observe(&s);
@@ -2032,7 +2034,7 @@ impl MainLoop {
                             rt.send_wifi(wifi::Command::Power(on))
                         }
                         (Radio::Bluetooth, RadioAction::On | RadioAction::Off) => {
-                            rt.bluetooth_off_by_user = matches!(action, RadioAction::Off);
+                            rt.bluetooth_owner_switch(matches!(action, RadioAction::On));
                             if rt.bluetooth_off_by_user {
                                 rt.end_lost_wait();
                             }
@@ -3677,6 +3679,7 @@ impl Runtime {
     ) -> Runtime {
         Runtime {
             queued_platform: None,
+            bt_restoring: None,
             update_idle_since: None,
             zone_lookup_again: false,
             scan_asked: false,
