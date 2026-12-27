@@ -379,6 +379,11 @@ const HELP: &[Help] = &[
         "",
     ),
     help(
+        "sync_music",
+        "Copy the playlists you chose on your computer to the SD card over Wi-Fi.",
+        "",
+    ),
+    help(
         "wifi_share",
         "Copy music from a phone or computer over Wi-Fi, without a cable.",
         "",

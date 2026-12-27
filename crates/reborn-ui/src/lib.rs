@@ -375,6 +375,50 @@ pub struct ShareView {
     pub error: Option<String>,
 }
 
+/// The filter of `Screen::SettingsLibrary` that is the Sync Music page.
+pub const SYNC: &str = "sync";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SyncStep {
+    Checking,
+    Copying { done: u64, of: u64, bytes: u64 },
+    Finishing,
+    Cancelling,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SyncDone {
+    pub added: u64,
+    pub removed: u64,
+    /// Files changed on the card, and songs that played: both left as they were.
+    pub kept: u64,
+    pub deferred: u64,
+    pub stale: bool,
+    pub scanning: bool,
+}
+
+/// Settings → Library → Sync Music; `Hidden` where the sync program is not installed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum SyncView {
+    #[default]
+    Hidden,
+    Ready {
+        last: Option<String>,
+    },
+    Working(SyncStep),
+    ManyRemovals {
+        count: u64,
+        of: u64,
+    },
+    NewCard,
+    Done(SyncDone),
+    /// The program's word, or `no_wifi`, `no_clock`, `no_card`; needed and free bytes.
+    Failed {
+        why: String,
+        numbers: [u64; 2],
+    },
+}
+
 /// The filter of `Screen::Radio` that shows the internet stations' menu below Radio's two kinds.
 pub const RADIO_INTERNET: &str = "Internet Radio";
 
@@ -489,6 +533,7 @@ pub struct Ui {
     pub radio: RadioView,
     pub lastfm: LastFmView,
     pub share: ShareView,
+    pub sync: SyncView,
     /// Read while Battery > Sleep is open.
     pub power_history: Option<reborn_core::platform::PowerHistory>,
     /// What would keep the player awake with the screen off (the power record's key).

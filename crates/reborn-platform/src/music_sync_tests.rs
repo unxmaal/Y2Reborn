@@ -1,0 +1,128 @@
+use super::*;
+
+fn start(script: &str) -> MusicSync {
+    MusicSync::start("/bin/sh", &["-c", script]).unwrap()
+}
+fn next(sync: &mut MusicSync) -> Said {
+    let until = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < until {
+        if let Some(said) = sync.poll() {
+            return said;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    panic!("nothing was said");
+}
+fn outcome(sync: &mut MusicSync) -> Outcome {
+    loop {
+        if let Said::Ended(outcome) = next(sync) {
+            return outcome;
+        }
+    }
+}
+fn failed(why: &str) -> Outcome {
+    Outcome::Failed(Failure::new(why))
+}
+
+#[test]
+fn progress_comes_first_and_one_ending_last() {
+    let mut sync = start(
+        r#"echo '{"event":"downloading","done":3,"of":25,"bytes":900}'; read go
+        echo '{"result":"done","added":25,"kept":["Music/a.mp3"],"stale":true,"listens_sent":4}'"#,
+    );
+    let progress = Progress::Downloading {
+        done: 3,
+        of: 25,
+        bytes: 900,
+    };
+    assert_eq!(next(&mut sync), Said::Progress(progress));
+    sync.playing(None);
+    let report = Report {
+        added: 25,
+        kept: vec!["Music/a.mp3".into()],
+        stale: true,
+        ..Report::default()
+    };
+    assert_eq!(outcome(&mut sync), Outcome::Done(report));
+    assert_eq!(sync.poll(), None);
+}
+
+#[test]
+fn a_failure_keeps_its_numbers() {
+    let mut sync =
+        start(r#"echo '{"result":"failed","why":"no_space","needed":9,"free":4}'; exit 3"#);
+    let failure = Failure {
+        needed: 9,
+        free: 4,
+        ..Failure::new("no_space")
+    };
+    assert_eq!(outcome(&mut sync), Outcome::Failed(failure));
+}
+
+#[test]
+fn a_program_that_dies_or_talks_nonsense_has_stopped() {
+    for script in [
+        "kill -9 $$",
+        "echo hello; echo '{\"event\":\"new\"}'",
+        "exit 0",
+    ] {
+        assert_eq!(outcome(&mut start(script)), failed("stopped"), "{script}");
+    }
+}
+
+#[test]
+fn a_missing_program_is_an_error() {
+    assert!(MusicSync::start("/nowhere/sync", &[]).is_err());
+}
+
+#[test]
+fn cancel_is_said_in_words() {
+    let mut sync = start(r#"read word; echo "{\"result\":\"failed\",\"why\":\"$word\"}""#);
+    sync.cancel();
+    assert_eq!(outcome(&mut sync), failed("cancel"));
+}
+
+#[test]
+fn a_program_deaf_to_cancel_is_killed() {
+    let mut sync = start("exec sleep 60");
+    sync.grace = Duration::from_millis(100);
+    sync.cancel();
+    let begun = Instant::now();
+    assert_eq!(outcome(&mut sync), failed("cancelled"));
+    assert!(begun.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn the_song_that_plays_is_named_safely() {
+    let mut sync = start(
+        r#"read -r line; [ "$line" = '{"playing":"Music/a \"b\"\n.mp3"}' ] && echo '{"result":"done"}'"#,
+    );
+    sync.playing(Some("Music/a \"b\"\n.mp3"));
+    assert_eq!(outcome(&mut sync), Outcome::Done(Report::default()));
+}
+
+#[test]
+fn a_program_that_does_not_read_holds_nobody_up() {
+    let mut sync = start("exec sleep 60");
+    sync.grace = Duration::ZERO;
+    let begun = Instant::now();
+    for _ in 0..3000 {
+        sync.playing(Some(&"a".repeat(200)));
+    }
+    assert!(begun.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn a_player_that_goes_takes_the_program_with_it() {
+    let folder = std::env::temp_dir().join(format!("music-sync-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mark = folder.join("ended");
+    let sync = start(&format!("cat >/dev/null; echo x >'{}'", mark.display()));
+    drop(sync);
+    let until = Instant::now() + Duration::from_secs(20);
+    while !mark.exists() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(mark.exists());
+    std::fs::remove_dir_all(folder).unwrap();
+}

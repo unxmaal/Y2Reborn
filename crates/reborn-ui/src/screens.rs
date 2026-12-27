@@ -907,6 +907,7 @@ fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
         Screen::DateTime => "Date & Time".into(),
         Screen::HomeMenu => "Home Menu".into(),
         Screen::SettingsLibrary if filter == crate::SHARE => "Wi-Fi Share".into(),
+        Screen::SettingsLibrary if filter == crate::SYNC => "Sync Music".into(),
         Screen::SettingsLibrary => "Library".into(),
         Screen::SettingsDisplay if filter == crate::BATTERY_SAVER => "Battery Saver".into(),
         Screen::SettingsDisplay => "Display & Skin".into(),

@@ -2561,6 +2561,7 @@ mod tests {
     mod shutdown_request_tests;
     mod sleep_page_tests;
     mod station_tests;
+    mod sync_tests;
     mod wifi_alone_tests;
     mod wifi_switch_tests;
 
@@ -3045,6 +3046,22 @@ mod tests {
         assert_eq!(p.rt.model.playback, PlaybackState::Paused);
     }
 
+    /// Play, and the ms of sound it gave: until over half a second, or until it stopped again.
+    /// A busy machine may take over a second to open the song.
+    fn heard_after_play(p: &mut Player) -> u64 {
+        let written = p.written();
+        p.rt.effect(Effect::TogglePlayback).unwrap();
+        let limit = Instant::now() + Duration::from_secs(20);
+        loop {
+            p.run(Duration::from_millis(20));
+            let ms = (p.written() - written) * 1000 / 44_100;
+            if ms > 500 || p.rt.model.playback == PlaybackState::Stopped || Instant::now() >= limit
+            {
+                return ms;
+            }
+        }
+    }
+
     #[test]
     fn play_after_the_last_song_ended_is_heard() {
         let mut p = near_the_end(1_750, || {
@@ -3052,10 +3069,7 @@ mod tests {
         });
         p.run(Duration::from_millis(600));
         assert_eq!(p.rt.model.playback, PlaybackState::Stopped);
-        let written = p.written();
-        p.rt.effect(Effect::TogglePlayback).unwrap();
-        p.run(Duration::from_millis(1_000));
-        let ms = (p.written() - written) * 1000 / 44_100;
+        let ms = heard_after_play(&mut p);
         assert!(
             ms > 500,
             "Play gave {ms} ms of sound, then {:?}",
@@ -3081,10 +3095,8 @@ mod tests {
         p.pass();
         p.pass();
         assert_eq!(p.rt.model.playback, PlaybackState::Stopped);
-        let (at, written) = (p.rt.model.position_ms, p.written());
-        p.rt.effect(Effect::TogglePlayback).unwrap();
-        p.run(Duration::from_millis(1_000));
-        let ms = (p.written() - written) * 1000 / 44_100;
+        let at = p.rt.model.position_ms;
+        let ms = heard_after_play(&mut p);
         assert!(
             ms > 500,
             "stopped at {at} ms; Play gave {ms} ms of sound, then {:?}",

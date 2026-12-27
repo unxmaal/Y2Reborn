@@ -1,0 +1,87 @@
+use super::*;
+use crate::SyncDone;
+
+fn shown(view: SyncView) -> (String, String, Vec<String>) {
+    let ui = Ui {
+        sync: view,
+        ..Ui::default()
+    };
+    let page = page(&ui);
+    let hero = page.hero.unwrap();
+    let rows = page.rows.into_iter().map(|row| row.key).collect();
+    (hero.title, hero.body, rows)
+}
+fn failed(why: &str) -> (String, String, Vec<String>) {
+    shown(SyncView::Failed {
+        why: why.into(),
+        numbers: [9_300_000_000, 122_000_000],
+    })
+}
+
+#[test]
+fn every_failure_has_its_own_words() {
+    let words = [
+        "not_paired",
+        "no_wifi",
+        "no_clock",
+        "no_card",
+        "unreachable",
+        "refused_key",
+        "source",
+        "wrong_source",
+        "no_space",
+        "storage",
+        "busy",
+        "cancelled",
+        "a new word",
+    ];
+    let titles: std::collections::BTreeSet<_> = words.iter().map(|why| failed(why).0).collect();
+    assert_eq!(titles.len(), words.len());
+    assert_eq!(failed("no_space").1, "9.3 GB needed, 122 MB free.");
+}
+
+#[test]
+fn many_removals_keep_the_music_unless_asked() {
+    let (title, _, rows) = shown(SyncView::ManyRemovals { count: 40, of: 60 });
+    assert_eq!(title, "Remove 40 songs?");
+    assert_eq!(rows, ["sync_dismiss", "sync_confirm"]);
+}
+
+#[test]
+fn a_new_card_is_used_only_when_asked() {
+    assert_eq!(
+        shown(SyncView::NewCard).2,
+        ["sync_dismiss", "sync_new_card"]
+    );
+}
+
+#[test]
+fn a_running_sync_can_be_cancelled_once() {
+    let copying = SyncStep::Copying {
+        done: 3,
+        of: 25,
+        bytes: 14_000_000,
+    };
+    let (_, body, rows) = shown(SyncView::Working(copying));
+    assert_eq!((&*body, &*rows[0]), ("3 of 25 songs, 14 MB", "sync_cancel"));
+    assert!(shown(SyncView::Working(SyncStep::Cancelling)).2.is_empty());
+}
+
+#[test]
+fn a_finished_sync_says_what_it_left() {
+    let done = SyncDone {
+        added: 1,
+        removed: 2,
+        kept: 1,
+        deferred: 1,
+        stale: false,
+        scanning: true,
+    };
+    let said = "1 song added, 2 removed. The song that plays is updated next time. \
+                1 file changed on the card and left alone.";
+    assert_eq!(shown(SyncView::Done(done)).1, said);
+    assert_eq!(
+        shown(SyncView::Done(SyncDone::default())).1,
+        "Everything is up to date."
+    );
+}

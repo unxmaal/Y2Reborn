@@ -7,6 +7,9 @@ pub(super) fn page(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
     if m.navigation.filter == crate::SHARE {
         return share(ui);
     }
+    if m.navigation.filter == crate::SYNC {
+        return super::sync::page(ui);
+    }
     // Short enough for the value column; the root row counts the songs too.
     let scan = if m.library.scanning {
         "Scanning…".to_owned()
@@ -19,7 +22,7 @@ pub(super) fn page(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
         .map(|t| t.split(" free").next().unwrap_or("").to_owned() + " free")
         .unwrap_or_default();
     let last = m.library.last_scan.as_ref().filter(|_| !m.library.scanning);
-    Page {
+    let mut page = Page {
         status: last.and_then(crate::components::left_out_note),
         // Settings v2: what Home shows and how the lists read are about your music too.
         ..Page::rows(vec![
@@ -33,7 +36,16 @@ pub(super) fn page(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
             row("Wi-Fi Share", "wifi_share", "Copy music from a phone").with_kind(RowKind::Chevron),
             row("Last.fm", "lastfm", lastfm_summary(ui, m)).with_kind(RowKind::Chevron),
         ])
+    };
+    if ui.sync != crate::SyncView::Hidden {
+        let state = match ui.sync {
+            crate::SyncView::Working(_) => "Syncing…",
+            _ => "From your computer",
+        };
+        let sync = row("Sync Music", "sync_music", state).with_kind(RowKind::Chevron);
+        page.rows.insert(4, sync);
     }
+    page
 }
 
 fn share(ui: &Ui) -> Page {

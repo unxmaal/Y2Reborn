@@ -25,6 +25,12 @@ impl Runtime {
         {
             return Err("Unplug from the computer first".into());
         }
+        if matches!(
+            task,
+            reborn_core::PlatformTask::SdRepair | reborn_core::PlatformTask::SdDisk(true)
+        ) {
+            self.sync_leave_card();
+        }
         if task == reborn_core::PlatformTask::SdRepair {
             // A start still opening its sink may be a song on the card.
             self.cancel_pending_start();
