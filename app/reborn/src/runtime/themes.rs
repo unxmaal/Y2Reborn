@@ -124,7 +124,7 @@ impl Runtime {
                     "skin_refused",
                     &e,
                     None,
-                    json!({"skin":info.id,"dir":info.dir}),
+                    json!({"skin":info.id,"dir":info.dir.to_string_lossy()}),
                 );
                 if let Some(t) = self.ui.themes.iter_mut().find(|t| t.id == id) {
                     t.problem = Some(e.clone());
@@ -146,7 +146,8 @@ impl Runtime {
             "skin_loaded",
             &info.name,
             None,
-            json!({"skin":info.id,"dir":info.dir,"load_ms":started.elapsed().as_secs_f64()*1000.,
+            json!({"skin":info.id,"dir":info.dir.to_string_lossy(),
+                "load_ms":started.elapsed().as_secs_f64()*1000.,
                 "atlas":[skin.atlas_width,skin.atlas_height],"layouts":skin.layout_names(),"warnings":skin.warnings}),
         );
         if announce {

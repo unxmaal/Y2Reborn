@@ -1,4 +1,10 @@
 use reborn_audio::{AlsaSink, AudioSink};
+/// A theme as `rebornctl` lists it.
+pub fn theme(t: &reborn_ui::skin::SkinInfo) -> Value {
+    json!({"id":t.id,"name":t.name,"author":t.author,"version":t.version,
+        "dir":t.dir.to_string_lossy(),"problem":t.problem})
+}
+
 use reborn_control::{Command, Request, Response, Test};
 use reborn_core::{AudioOutput, Source};
 use reborn_library::{Database, Filter};
@@ -331,5 +337,19 @@ fn run(
                 json!({"passed":passed,"tests":tests,"test_count":tests.len(),"warnings":if storage::sd_present(){vec![]}else{vec!["SD absent"]}}),
             )
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use std::os::unix::ffi::OsStrExt;
+
+    #[test]
+    fn a_theme_folder_with_a_name_that_is_not_utf8_is_listed() {
+        let dir = std::ffi::OsStr::from_bytes(b"/skins/caf\xe9").into();
+        let info = reborn_ui::skin::describe("caf", dir, Err("no manifest".into()));
+        let listed = theme(&info).to_string();
+        assert!(listed.contains("/skins/caf"), "{listed}");
     }
 }

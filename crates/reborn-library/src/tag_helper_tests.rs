@@ -1,6 +1,8 @@
 //! Files that crash, hang or bloat the reader, through a test-only reader in a real child process.
 use super::*;
 use crate::*;
+#[cfg(target_os = "linux")]
+use reborn_observability::RING_LIMIT;
 
 /// Runs this test binary as the helper: its stderr is the pipe (libtest prints to stdout), and
 /// descriptor 7 is one the player forgot to close on exec.
@@ -331,6 +333,22 @@ fn a_card_full_of_bad_files_ends_the_scan_early_and_the_next_goes_on() {
     let second = card.scan(&mut how);
     assert_eq!((second.complete, second.unreadable), (true, 20));
     assert_eq!(card.names(), ["a.flac", "z.mp3"]);
+}
+
+/// A name an old computer wrote: not UTF-8.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_broken_song_with_an_odd_name_does_not_end_the_scan() {
+    use std::os::unix::ffi::OsStrExt;
+    let mut card = Card::new("odd").with(&[]);
+    let odd = std::ffi::OsStr::from_bytes(b"caf\xe9.flac");
+    fs::write(card.media.join(odd), b"planted").unwrap();
+    let mut how = card.helpers(LONG);
+    let stats = card.scan(&mut how);
+    let told = card.log.events(RING_LIMIT, Some("scanner"), None, None);
+    let told = serde_json::to_string(&told).unwrap();
+    assert_eq!(card.names(), ["a.flac", "z.mp3"], "{stats:?}");
+    assert!(told.contains("caf"), "{stats:?}: {told}");
 }
 
 #[test]

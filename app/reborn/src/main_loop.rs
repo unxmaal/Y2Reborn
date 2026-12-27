@@ -2120,7 +2120,7 @@ impl MainLoop {
                             json!({"theme":rt.model.settings.theme,
                                 "active":rt.ui.skin.as_ref().map(|s| json!({"id":s.id,"name":s.name,"layouts":s.layout_names(),"warnings":s.warnings,"atlas":[s.atlas_width,s.atlas_height]})),
                                 "notice":rt.ui.notice,
-                                "installed":rt.ui.themes.iter().map(|t| json!({"id":t.id,"name":t.name,"author":t.author,"version":t.version,"dir":t.dir,"problem":t.problem})).collect::<Vec<_>>()})
+                                "installed":rt.ui.themes.iter().map(diagnostics::theme).collect::<Vec<_>>()})
                         })
                 }
                 Command::InputMonitor { seconds } => {
