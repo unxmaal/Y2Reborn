@@ -669,6 +669,10 @@ pub fn sd_write_window(open: bool) -> Result<(), String> {
     if !crate::storage::platform_manages_media() {
         return Ok(());
     }
+    // A long job still writes: its own end closes the window.
+    if !open && crate::sd_window::held() {
+        return Ok(());
+    }
     platform()
         .call(&Request::MediaWrite { release: !open })
         .map(|_| ())

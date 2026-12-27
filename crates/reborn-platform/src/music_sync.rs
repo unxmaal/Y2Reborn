@@ -56,7 +56,7 @@ pub struct Failure {
     pub of: u64,
 }
 impl Failure {
-    fn new(why: &str) -> Self {
+    pub fn new(why: &str) -> Self {
         Self {
             why: why.into(),
             ..Self::default()

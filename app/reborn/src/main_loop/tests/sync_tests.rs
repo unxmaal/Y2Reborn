@@ -33,6 +33,7 @@ fn set(name: &str, p: &mut Player, script: &str) -> Set {
             data: folder.join("data"),
             folder: folder.join("card/Ponticello"),
             clock: folder.join("clock"),
+            window: |_| Ok(()),
         }
     });
     p.rt.ui.wifi.status = WifiStatus::Connected("Home".into());
@@ -123,8 +124,8 @@ fn a_new_card_gets_its_folder_after_a_yes() {
     assert_eq!(p.rt.ui.sync, SyncView::NewCard);
     assert!(!folder.exists());
     ask(&mut p, SyncRequest::StartOnNewCard);
-    assert!(folder.is_dir());
     follow(&mut p, ended);
+    assert!(folder.is_dir());
     assert!(matches!(p.rt.ui.sync, SyncView::Done(_)));
 }
 
@@ -210,4 +211,38 @@ fn a_card_asked_for_is_let_go() {
         follow(&mut p, ended);
         assert_eq!(why(&p.rt.ui.sync), "no_card");
     }
+}
+
+#[test]
+fn the_card_is_opened_before_and_closed_after() {
+    static ASKED: Mutex<Vec<(bool, bool)>> = Mutex::new(Vec::new());
+    static ARGS: Mutex<Option<PathBuf>> = Mutex::new(None);
+    let mut p = quiet_player("sync-window");
+    let set = set("window", &mut p, r#"echo '{"result":"done"}'"#);
+    *ARGS.lock().unwrap() = Some(set.folder.join("args"));
+    SYNC.with_borrow_mut(|s| {
+        s.places.window = |open| {
+            let started = ARGS.lock().unwrap().as_ref().unwrap().exists();
+            ASKED.lock().unwrap().push((open, started));
+            Ok(())
+        }
+    });
+    ask(&mut p, SyncRequest::Start);
+    follow(&mut p, ended);
+    let end = Instant::now() + Duration::from_secs(20);
+    while ASKED.lock().unwrap().len() < 2 && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(*ASKED.lock().unwrap(), [(true, false), (false, true)]);
+}
+
+#[test]
+fn a_card_that_stays_shut_starts_nothing() {
+    let mut p = quiet_player("sync-shut");
+    let set = set("shut", &mut p, "exit 1");
+    SYNC.with_borrow_mut(|s| s.places.window = |_| Err("sd_not_writable".into()));
+    ask(&mut p, SyncRequest::Start);
+    follow(&mut p, ended);
+    assert_eq!(why(&p.rt.ui.sync), "storage");
+    assert!(!set.folder.join("args").exists());
 }

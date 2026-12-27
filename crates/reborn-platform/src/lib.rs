@@ -22,6 +22,7 @@ pub mod power_history;
 pub mod radio;
 mod radiod;
 pub mod scrobble;
+pub mod sd_window;
 pub mod share;
 pub mod sound;
 pub mod storage;

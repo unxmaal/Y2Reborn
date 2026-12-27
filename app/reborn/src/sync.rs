@@ -3,9 +3,10 @@
 use crate::*;
 use reborn_core::platform::SdCard;
 use reborn_core::SyncRequest;
-use reborn_platform::music_sync::{self, MusicSync, Outcome, Progress, Report, Said};
+use reborn_platform::music_sync::{self, Failure, MusicSync, Outcome, Progress, Report, Said};
 use reborn_platform::party::{Answer, For, Need, Party};
 use reborn_platform::power::AwakeReason;
+use reborn_platform::sd_window::{Ask, SdWindow};
 use reborn_ui::{SyncDone, SyncStep, SyncView};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -16,6 +17,7 @@ pub(crate) struct Places {
     pub data: PathBuf,
     pub folder: PathBuf,
     pub clock: PathBuf,
+    pub window: Ask,
 }
 impl Default for Places {
     fn default() -> Self {
@@ -24,6 +26,7 @@ impl Default for Places {
             data: "/data/ponticello".into(),
             folder: "/media/sd/Ponticello".into(),
             clock: music_sync::CLOCK.into(),
+            window: client::sd_write_window,
         }
     }
 }
@@ -41,8 +44,13 @@ impl Places {
 pub(crate) struct Sync {
     pub places: Places,
     run: Option<MusicSync>,
+    /// The card is read-only between writes: open from before the start until after the end.
+    window: Option<SdWindow>,
+    /// Waits for the card to be opened.
+    asked: Option<SyncRequest>,
     /// The path last told to the program.
     playing: Option<String>,
+    cancelled: bool,
     /// This run brought at least one song.
     copied: bool,
     /// The card went away under this run.
@@ -50,6 +58,19 @@ pub(crate) struct Sync {
     party: bool,
     page: bool,
     scanning: bool,
+}
+
+impl Sync {
+    fn busy(&self) -> bool {
+        self.run.is_some() || self.asked.is_some()
+    }
+    fn cancel(&mut self) {
+        if let Some(run) = &mut self.run {
+            run.cancel();
+        }
+        // Not started yet: `sync_open` ends it.
+        self.cancelled = true;
+    }
 }
 
 thread_local! {
@@ -70,7 +91,7 @@ fn ago(seconds: u64) -> String {
 struct Awake;
 impl Party for Awake {
     fn need(&self, _: Instant) -> Option<Need> {
-        SYNC.with_borrow(|s| s.run.is_some()).then(|| Need {
+        SYNC.with_borrow(Sync::busy).then(|| Need {
             keep_wifi: true,
             ..Need::open(AwakeReason::Busy)
         })
@@ -80,8 +101,8 @@ impl Party for Awake {
     }
     fn begin(&mut self, _: For, _: Instant) {
         SYNC.with_borrow_mut(|s| {
-            if let Some(run) = &mut s.run {
-                run.cancel();
+            if s.busy() {
+                s.cancel();
             }
         });
     }
@@ -102,15 +123,15 @@ impl Runtime {
     pub(crate) fn sync_request(&mut self, request: SyncRequest) {
         let view = match request {
             SyncRequest::Cancel => SYNC.with_borrow_mut(|s| {
-                s.run.as_mut().map(|run| {
-                    run.cancel();
+                s.busy().then(|| {
+                    s.cancel();
                     SyncView::Working(SyncStep::Cancelling)
                 })
             }),
             SyncRequest::Dismiss => Some(SyncView::Ready {
                 last: SYNC.with_borrow(|s| s.places.last()),
             }),
-            _ if SYNC.with_borrow(|s| s.run.is_some()) => None,
+            _ if SYNC.with_borrow(Sync::busy) => None,
             _ => Some(self.sync_start(request)),
         };
         if let Some(view) = view {
@@ -146,33 +167,56 @@ impl Runtime {
             if !card {
                 return failed("no_card");
             }
-            if !places.folder.is_dir() {
-                if request != SyncRequest::StartOnNewCard {
-                    return SyncView::NewCard;
-                }
-                if std::fs::create_dir(&places.folder).is_err() {
-                    return failed("storage");
-                }
+            if !places.folder.is_dir() && request != SyncRequest::StartOnNewCard {
+                return SyncView::NewCard;
             }
-            match launch(places, request == SyncRequest::StartWithRemovals) {
-                Ok(run) => {
-                    s.run = Some(run);
-                    s.playing = None;
-                    s.copied = false;
-                    s.card_gone = false;
-                    SyncView::Working(SyncStep::Checking)
-                }
-                Err(_) => failed("stopped"),
-            }
+            let Ok(window) = SdWindow::open(places.window) else {
+                return failed("stopped");
+            };
+            s.window = Some(window);
+            s.asked = Some(request);
+            s.playing = None;
+            s.cancelled = false;
+            s.copied = false;
+            s.card_gone = false;
+            SyncView::Working(SyncStep::Checking)
         });
         if matches!(view, SyncView::Working(_)) {
             if !SYNC.with_borrow_mut(|s| std::mem::replace(&mut s.party, true)) {
                 self.parties.add(Box::new(Awake));
             }
-            self.sync_playing();
             self.sync_log("sync_started", json!({}));
         }
         view
+    }
+
+    /// Start the program once the card can be written.
+    fn sync_open(&mut self) {
+        let failed = SYNC.with_borrow_mut(|s| {
+            let answer = s.window.as_ref().map(SdWindow::answer)?;
+            if s.cancelled {
+                return Some("cancelled");
+            }
+            let request = s.asked?;
+            let places = &s.places;
+            match answer? {
+                Err(_) => return Some("storage"),
+                Ok(()) if places.folder.is_dir() => {}
+                Ok(()) if std::fs::create_dir(&places.folder).is_ok() => {}
+                Ok(()) => return Some("storage"),
+            }
+            match launch(places, request == SyncRequest::StartWithRemovals) {
+                Ok(run) => {
+                    s.run = Some(run);
+                    s.asked = None;
+                    None
+                }
+                Err(_) => Some("stopped"),
+            }
+        });
+        if let Some(why) = failed {
+            self.sync_ended(Outcome::Failed(Failure::new(why)));
+        }
     }
 
     fn sync_card(&self) -> bool {
@@ -182,8 +226,8 @@ impl Runtime {
     /// The card is gone or asked for: no file on it stays open.
     pub(crate) fn sync_leave_card(&mut self) {
         SYNC.with_borrow_mut(|s| {
-            if let Some(run) = &mut s.run {
-                run.cancel();
+            if s.busy() {
+                s.cancel();
                 s.card_gone = true;
             }
         });
@@ -198,27 +242,25 @@ impl Runtime {
                 .and_then(|path| path.strip_prefix(&s.places.folder).ok())
                 .and_then(Path::to_str)
                 .map(str::to_owned);
-            if now != s.playing {
-                if let Some(run) = &mut s.run {
-                    run.playing(now.as_deref());
-                }
+            if let Some(run) = s.run.as_mut().filter(|_| now != s.playing) {
+                run.playing(now.as_deref());
                 s.playing = now;
             }
         });
     }
 
     pub(crate) fn sync_tick(&mut self) {
-        if SYNC.with_borrow(|s| s.run.is_some()) {
-            self.sync_playing();
+        if SYNC.with_borrow(Sync::busy) {
             if !self.sync_card() {
                 self.sync_leave_card();
             }
+            if SYNC.with_borrow(|s| s.asked.is_some()) {
+                self.sync_open();
+            }
+            self.sync_playing();
             match SYNC.with_borrow_mut(|s| s.run.as_mut().and_then(MusicSync::poll)) {
                 Some(Said::Progress(progress)) => self.sync_progress(progress),
-                Some(Said::Ended(outcome)) => {
-                    SYNC.with_borrow_mut(|s| s.run = None);
-                    self.sync_ended(outcome);
-                }
+                Some(Said::Ended(outcome)) => self.sync_ended(outcome),
                 None => {}
             }
             return;
@@ -267,6 +309,11 @@ impl Runtime {
     }
 
     fn sync_ended(&mut self, outcome: Outcome) {
+        SYNC.with_borrow_mut(|s| {
+            s.run = None;
+            s.asked = None;
+            s.window = None;
+        });
         let view = match outcome {
             Outcome::Done(report) => {
                 self.sync_log(
