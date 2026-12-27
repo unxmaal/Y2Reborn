@@ -1168,7 +1168,9 @@ mod tests {
     #[test]
     fn an_mp3_in_a_wave_header_behind_its_tag_plays() {
         let mp3 = std::fs::read(fixture("mp3.mp3")).unwrap();
-        let first = mp3.windows(2).position(|w| w[0] == 0xff && w[1] & 0xe0 == 0xe0);
+        let first = mp3
+            .windows(2)
+            .position(|w| w[0] == 0xff && w[1] & 0xe0 == 0xe0);
         let audio = &mp3[first.unwrap()..];
         let title = b"\x03Wrapped";
         let mut file = b"ID3\x04\0\0\0\0\0".to_vec();
@@ -1193,7 +1195,10 @@ mod tests {
         let path = std::env::temp_dir().join(format!("reborn-wrapped-{}.mp3", std::process::id()));
         std::fs::write(&path, file).unwrap();
         let song = MediaFile::open(&path, Cancel::new().unwrap()).unwrap();
-        assert_eq!((&*song.metadata.title, &*song.metadata.codec), ("Wrapped", "mp3"));
+        assert_eq!(
+            (&*song.metadata.title, &*song.metadata.codec),
+            ("Wrapped", "mp3")
+        );
         assert_eq!(embedded_lyrics(&path, 4096), Ok(None));
         std::fs::remove_file(&path).unwrap();
     }
