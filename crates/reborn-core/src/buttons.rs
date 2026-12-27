@@ -175,6 +175,8 @@ pub enum Command {
     BrightnessUp,
     BrightnessDown,
     SleepTimer,
+    /// A line in the log for a fault nobody can look at now.
+    MarkMoment,
     ScreenOff,
     Wifi,
     Bluetooth,
@@ -191,7 +193,7 @@ pub enum Command {
 
 impl Command {
     /// What the pickers offer, in their order.
-    pub const OFFERED: [Self; 35] = [
+    pub const OFFERED: [Self; 36] = [
         Self::Select,
         Self::Back,
         Self::Home,
@@ -216,6 +218,7 @@ impl Command {
         Self::BrightnessUp,
         Self::BrightnessDown,
         Self::SleepTimer,
+        Self::MarkMoment,
         Self::ScreenOff,
         Self::Wifi,
         Self::Bluetooth,
@@ -256,6 +259,7 @@ impl Command {
             Self::BrightnessUp => "Brighter",
             Self::BrightnessDown => "Dimmer",
             Self::SleepTimer => "Sleep Timer",
+            Self::MarkMoment => "Mark This Moment",
             Self::ScreenOff => "Screen Off",
             Self::Wifi => "Wi-Fi On/Off",
             Self::Bluetooth => "Bluetooth On/Off",
@@ -298,6 +302,7 @@ impl Command {
             Self::BrightnessUp => "brightness_up",
             Self::BrightnessDown => "brightness_down",
             Self::SleepTimer => "sleep_timer",
+            Self::MarkMoment => "mark_moment",
             Self::ScreenOff => "screen_off",
             Self::Wifi => "wifi",
             Self::Bluetooth => "bluetooth",
@@ -348,6 +353,7 @@ impl Command {
                 "The screen's brightness, a step at a time."
             }
             Self::SleepTimer => "Off, 15, 30, 45, 60 minutes: one step each time.",
+            Self::MarkMoment => "Notes a fault in the log, for a report saved later.",
             Self::ScreenOff => "Turns the screen off; the music plays on.",
             Self::Wifi | Self::Bluetooth => "Turns the radio on or off.",
             Self::OpenMusic
@@ -393,6 +399,7 @@ impl Command {
                 | Self::VolumeUp
                 | Self::VolumeDown
                 | Self::SleepTimer
+                | Self::MarkMoment
         )
     }
 

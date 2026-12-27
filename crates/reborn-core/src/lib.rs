@@ -1649,6 +1649,8 @@ pub enum Effect {
     Platform(PlatformTask),
     WifiDisconnect,
     StopPlayback,
+    /// A line in the log: something is wrong now.
+    MarkMoment,
     Radio(RadioRequest),
     Playlist(Box<PlaylistRequest>),
     LastFm(LastFmRequest),

@@ -164,3 +164,37 @@ fn a_button_closes_the_seek_screen() {
         );
     }
 }
+
+#[test]
+fn a_marked_moment_is_in_the_log_as_a_report_shows_it_with_the_screen_on_or_dark() {
+    let mut p = Player::new("moment", &[20, 20], 0, RepeatMode::Off, false);
+    p.until(1, 200);
+    p.rt.model.output = AudioOutput::Bluetooth("AA:BB:CC:DD:EE:FF".into());
+    for dark in [false, true] {
+        p.rt.model.screen_off = dark;
+        p.rt.effect(Effect::MarkMoment).unwrap();
+        assert_eq!(p.rt.ui.notice, "Moment marked");
+    }
+    p.rt.model.output = AudioOutput::Wired;
+    let events = p.rt.log.events(1000, Some("diagnostics"), None, None);
+    let marks: Vec<_> = events
+        .iter()
+        .filter(|e| e.event == "moment_marked")
+        .map(|e| reborn_observability::sanitize(&e.fields, true))
+        .collect();
+    assert_eq!(marks.len(), 2);
+    assert_eq!(
+        (&marks[0]["screen_off"], &marks[1]["screen_off"]),
+        (&false.into(), &true.into())
+    );
+    for mark in &marks {
+        assert_eq!((&mark["songs"], &mark["position"]), (&2.into(), &1.into()));
+        assert_eq!(mark["bluetooth"], true);
+        assert!(mark["xruns"].is_number() && mark["load"].is_string());
+        let text = mark.to_string();
+        assert!(
+            !text.contains("AA:BB") && !text.contains("[redacted]"),
+            "{text}"
+        );
+    }
+}

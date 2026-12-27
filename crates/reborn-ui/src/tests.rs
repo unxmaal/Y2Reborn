@@ -10452,3 +10452,24 @@ fn updates_change_to_upstream_only_after_a_warning_and_back_at_once() {
     m.platform.snapshot.update.can_check = false;
     assert!(!source(&ui, &m).unwrap().enabled);
 }
+
+#[test]
+fn a_moment_is_marked_from_now_playings_options_and_from_a_button_in_the_dark() {
+    let (mut ui, mut m) = (Ui::default(), AppModel::default());
+    let tracks = vec![Track {
+        id: 1,
+        online: true,
+        ..Default::default()
+    }];
+    m.replace_queue(tracks.clone(), 0).unwrap();
+    m.playback = PlaybackState::Playing;
+    m.screen = Screen::NowPlaying;
+    ui.entry(&mut m, &tracks, Action::ContextMenu);
+    assert!(ui.focus_menu_row(&mut m, &tracks, "mark_moment"));
+    let effect = ui.entry(&mut m, &tracks, Action::Select);
+    assert_eq!(effect, Effect::MarkMoment);
+    assert_eq!(m.navigation.modal, None);
+    let command = reborn_core::buttons::Command::MarkMoment;
+    assert!(command.in_the_dark() && !command.repeats());
+    assert_eq!(ui.run_command(&mut m, &tracks, command), Effect::MarkMoment);
+}

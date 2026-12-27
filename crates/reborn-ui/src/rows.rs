@@ -59,6 +59,7 @@ impl Ui {
                 Some(label @ "Go to Artist") => Item::new(label, "go_source"),
                 _ => Item::new("Go to Artist", "go_artist"),
             },
+            Item::new("Mark This Moment", "mark_moment"),
         ]
     }
 
