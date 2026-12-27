@@ -2,7 +2,12 @@
 use reborn_core::{MediaSource, Source};
 use reborn_library::{tag_helper::Helpers, Database, Scanner};
 use reborn_observability::Observer;
-use std::{fs, path::Path, time::Duration};
+use std::{
+    fs,
+    path::Path,
+    thread,
+    time::{Duration, Instant},
+};
 
 fn songs(root: &Path, name: &str, helpers: Helpers) -> (Vec<String>, u64) {
     let log = Observer::new(&root.join("logs")).unwrap();
@@ -16,15 +21,28 @@ fn songs(root: &Path, name: &str, helpers: Helpers) -> (Vec<String>, u64) {
         mount_id: None,
     };
     db.sources(vec![source.clone()]).unwrap();
-    let scanner = Scanner::spawn_with(db.clone(), log, helpers).unwrap();
+    let scanner = Scanner::spawn_with(db.clone(), log.clone(), helpers).unwrap();
     scanner.scan(vec![source]).unwrap();
     let stats = scanner.results.recv_timeout(Duration::from_secs(60));
     let mut tracks = db.catalog().unwrap().recv().unwrap().unwrap();
     db.stop();
+    written(&log, root);
     tracks.sort_by(|a, b| a.path.cmp(&b.path));
     let line = |t: &reborn_core::Track| format!("{} {} {}", t.filename, t.title, t.duration_ms);
     let starts = stats.unwrap().unwrap().helper_starts;
     (tracks.iter().map(line).collect(), starts)
+}
+
+/// Waits until all that was logged is in the file: its writer is a thread of its own.
+fn written(log: &Observer, root: &Path) {
+    let last = log.events(1, None, None, None).pop().unwrap();
+    let last = serde_json::to_string(&last).unwrap();
+    let until = Instant::now() + Duration::from_secs(20);
+    let file = root.join("logs/reborn-current.jsonl");
+    while !fs::read_to_string(&file).is_ok_and(|text| text.lines().any(|l| l == last)) {
+        assert!(Instant::now() < until, "never in the log file: {last}");
+        thread::sleep(Duration::from_millis(5));
+    }
 }
 
 #[test]
