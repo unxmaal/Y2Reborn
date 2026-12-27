@@ -329,6 +329,16 @@ impl Ui {
             "gapless" => Effect::SetGapless(!m.settings.gapless_enabled),
             "scrobble_log" => Effect::SetScrobbleLog(!m.settings.scrobble_log),
             "sd_disk" => Effect::Platform(PlatformTask::SdDisk(!m.platform.snapshot.sd_disk?)),
+            "update_source" => {
+                let sources = &m.platform.snapshot.update.sources;
+                let other = sources.iter().find(|source| !source.chosen)?;
+                let (task, asks) = (PlatformTask::UpdateSource(other.from), other.one_way);
+                if asks {
+                    Self::open_modal(m, Modal::Confirm(ConfirmAction::Platform(task)));
+                    return Some(Effect::None);
+                }
+                Effect::Platform(task)
+            }
             "update_notifications" => Effect::SetUpdateNotices(!m.settings.update_notifications),
             "whats_new_after_update" => {
                 Effect::SetWhatsNewAfterUpdate(!m.settings.whats_new_after_update)

@@ -3,8 +3,8 @@ use super::*;
 use reborn_core::{
     platform::{
         BatteryState, ChargingState, DiagnosticSection, Fact, LowBattery, PlatformSnapshot, SdCard,
-        StorageState, UpdatePhase, UpdateProblem, UpdateState, UsbTransfer, VolumeSpace,
-        VolumeState, WifiProblem,
+        StorageState, UpdateFrom, UpdatePhase, UpdateProblem, UpdateState, UsbTransfer,
+        VolumeSpace, VolumeState, WifiProblem,
     },
     AppModel, DateField, Effect, PlaybackState, Source,
 };
@@ -10402,4 +10402,53 @@ fn a_dialog_over_the_keyboard_has_the_buttons() {
     let _ = ui.model_action(&mut m, Action::Back);
     assert!(ui.alert.is_none());
     assert_eq!(ui.keyboard.as_ref().map(|k| k.text.as_str()), Some("ab"));
+}
+
+/// Two sources, the fork's chosen, as an image that names both reports them.
+fn with_sources(m: &mut AppModel, chosen: UpdateFrom) {
+    m.platform.snapshot.update.can_check = true;
+    m.platform.snapshot.update.sources = [
+        (UpdateFrom::Fork, "unxmaal"),
+        (UpdateFrom::Upstream, "SchulzCode"),
+    ]
+    .map(|(from, title)| reborn_core::platform::UpdateSource {
+        from,
+        title: title.into(),
+        chosen: from == chosen,
+        one_way: from == UpdateFrom::Upstream,
+    })
+    .to_vec();
+}
+
+#[test]
+fn updates_change_to_upstream_only_after_a_warning_and_back_at_once() {
+    let mut ui = Ui::default();
+    let mut m = software_update();
+    let source = |ui: &Ui, m: &AppModel| {
+        let rows = pages::page(ui, m, &m.library.tracks).rows;
+        rows.into_iter().find(|r| r.key == "update_source")
+    };
+    assert!(
+        source(&ui, &m).is_none(),
+        "an image with one source has nothing to choose"
+    );
+    with_sources(&mut m, UpdateFrom::Fork);
+    assert_eq!(source(&ui, &m).unwrap().secondary, "unxmaal");
+    // The way back needs a computer: asked first, in red.
+    let ask =
+        reborn_core::ConfirmAction::Platform(PlatformTask::UpdateSource(UpdateFrom::Upstream));
+    assert_eq!(select_key(&mut ui, &mut m, "update_source"), Effect::None);
+    assert_eq!(m.navigation.modal, Some(Modal::Confirm(ask)));
+    assert!(confirm_is_danger(ask));
+    assert!(confirm_copy(ask).1.contains("computer"));
+    m.navigation.modal = None;
+    with_sources(&mut m, UpdateFrom::Upstream);
+    assert_eq!(source(&ui, &m).unwrap().secondary, "SchulzCode");
+    assert_eq!(
+        select_key(&mut ui, &mut m, "update_source"),
+        Effect::Platform(PlatformTask::UpdateSource(UpdateFrom::Fork))
+    );
+    // Not while an update waits for its installation.
+    m.platform.snapshot.update.can_check = false;
+    assert!(!source(&ui, &m).unwrap().enabled);
 }

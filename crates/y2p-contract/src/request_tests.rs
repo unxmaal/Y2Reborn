@@ -114,6 +114,22 @@ fn list() -> Vec<(Request, Value, Option<&'static str>, u64)> {
             150,
         ),
         (
+            UpdateSource {
+                from: UpdateFrom::Fork,
+            },
+            json!({"op": "update_source", "from": "fork"}),
+            Some("update source --source fork"),
+            10,
+        ),
+        (
+            UpdateSource {
+                from: UpdateFrom::Upstream,
+            },
+            json!({"op": "update_source", "from": "upstream"}),
+            Some("update source --source upstream"),
+            10,
+        ),
+        (
             ExportState,
             json!({"op": "export_state"}),
             Some("export-state --include-database"),
@@ -413,7 +429,7 @@ fn no_text_reaches_a_command_line() {
         standard high --aac-quality --sbc-abr --aac-abr --ldac-abr on off sleep request \
         internal-media setup --confirm-shown media repair write --holder reborn --seconds \
         --release usb-sd-disk bench-storage --volume /data --size-mib --operations bench-library \
-        --tracks time-set";
+        --tracks time-set source --source fork upstream";
     for (request, _, _, _) in list() {
         for word in request.command().unwrap_or_default() {
             let known = WORDS.split_whitespace().any(|w| w == word);
@@ -445,6 +461,10 @@ fn no_text_reaches_a_command_line() {
         json!({"op": "time_set", "epoch": null}),
         json!({"op": "update_stage", "sequence": "--url"}),
         json!({"op": "update_stage", "sequence": [1]}),
+        json!({"op": "update_source", "from": "--url"}),
+        json!({"op": "update_source", "from": "fork --url"}),
+        json!({"op": "update_source", "from": {"fork": null}}),
+        json!({"op": "update_source"}),
         json!({"op": "report_save", "to": "/data"}),
         json!({"op": "report_save", "to": "sd --topic"}),
         json!({"op": "usb_sd_disk", "on": "on"}),

@@ -1688,6 +1688,13 @@ fn report_trigger_label(trigger: &str) -> &'static str {
 fn update_status(ui: &Ui, m: &AppModel) -> Page {
     let mut page = update_page(ui, m);
     if !page.rows.is_empty() {
+        let u = &m.platform.snapshot.update;
+        if let Some(source) = u.sources.iter().find(|s| s.chosen && u.sources.len() > 1) {
+            page.rows.push(disabled(
+                row("Updates From", "update_source", source.title.clone()),
+                u.can_check && m.platform.busy.is_none(),
+            ));
+        }
         page.rows.push(
             row("Update Notifications", "update_notifications", "")
                 .with_kind(RowKind::Toggle(m.settings.update_notifications)),

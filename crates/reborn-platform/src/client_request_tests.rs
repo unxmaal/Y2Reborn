@@ -182,6 +182,8 @@ fn tasks() -> Vec<PlatformTask> {
         UpdateApply,
         UpdateCancel,
         UpdateRollback,
+        UpdateSource(UpdateFrom::Fork),
+        UpdateSource(UpdateFrom::Upstream),
         Export,
         DiagnosticsExport,
         SleepRequest,
@@ -236,6 +238,14 @@ fn expected(task: PlatformTask) -> Vec<(Value, &'static str)> {
         UpdateApply => one(op("update_apply"), "update apply"),
         UpdateCancel => one(op("update_cancel"), "update cancel"),
         UpdateRollback => one(op("update_rollback"), "update rollback"),
+        UpdateSource(UpdateFrom::Fork) => one(
+            json!({"op": "update_source", "from": "fork"}),
+            "update source --source fork",
+        ),
+        UpdateSource(UpdateFrom::Upstream) => one(
+            json!({"op": "update_source", "from": "upstream"}),
+            "update source --source upstream",
+        ),
         Export => one(op("export_state"), "export-state --include-database"),
         DiagnosticsExport => one(op("export_diagnostics"), "export-diagnostics"),
         SleepRequest => one(op("sleep"), "sleep request"),

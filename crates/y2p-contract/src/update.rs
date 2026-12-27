@@ -36,8 +36,27 @@ pub struct Records {
     pub download: Option<Download>,
     pub last_check: Option<LastCheck>,
     pub channel: Option<String>,
+    /// The places updates can come from, the preferred one first (none when the image names only one).
+    #[serde(
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "lenient::or_default"
+    )]
+    pub sources: Vec<Source>,
     pub full_system: bool,
     pub physical_qualification: bool,
+}
+
+/// One place updates can come from.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Source {
+    pub id: String,
+    pub title: String,
+    /// The one checks and downloads use now.
+    #[serde(default)]
+    pub chosen: bool,
+    /// Its systems do not accept this image's updates: the way back is a computer.
+    #[serde(default)]
+    pub one_way: bool,
 }
 
 /// The native update core's journal (`/data/updates/state.json`, written by y2-update-core): the

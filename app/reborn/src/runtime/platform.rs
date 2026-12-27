@@ -345,6 +345,12 @@ impl Runtime {
                                 }
                             }
                             UpdateCancel => {}
+                            UpdateSource(from) => {
+                                let u = &mut p.snapshot.update;
+                                u.phase = reborn_core::platform::UpdatePhase::Unknown;
+                                u.can_download = false;
+                                u.sources.iter_mut().for_each(|s| s.chosen = s.from == from);
+                            }
                             Export => self.ui.flash("Player data exported"),
                             LdacQuality(_) | LdacAbr(_) | SbcAbr(_) | AacQuality(_) | AacAbr(_) => {
                                 self.ui.flash("Quality saved. Restart the player to apply.")

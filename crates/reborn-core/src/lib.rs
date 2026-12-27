@@ -791,6 +791,8 @@ pub enum PlatformTask {
     UpdateApply,
     UpdateCancel,
     UpdateRollback,
+    /// Check and download from here from now on.
+    UpdateSource(platform::UpdateFrom),
     Export,
     DiagnosticsExport,
     SleepRequest,

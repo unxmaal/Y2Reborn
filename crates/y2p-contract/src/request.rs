@@ -12,6 +12,23 @@ pub const SOCKET: &str = "/run/y2/request.sock";
 /// The longest request in bytes.
 pub const MAX_REQUEST: usize = 1024;
 
+/// Whose releases updates come from: the ids of the shipped channel's sources.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateFrom {
+    Fork,
+    Upstream,
+}
+
+impl UpdateFrom {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            UpdateFrom::Fork => "fork",
+            UpdateFrom::Upstream => "upstream",
+        }
+    }
+}
+
 /// Where a report is saved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -166,6 +183,10 @@ pub enum Request {
     UpdateCancel,
     #[serde(deserialize_with = "no_fields")]
     UpdateRollback,
+    UpdateSource {
+        #[serde(deserialize_with = "word")]
+        from: UpdateFrom,
+    },
     #[serde(deserialize_with = "no_fields")]
     ExportState,
     #[serde(deserialize_with = "no_fields")]
@@ -265,6 +286,7 @@ impl Request {
             Request::UpdateApply => &["update", "apply"],
             Request::UpdateCancel => &["update", "cancel"],
             Request::UpdateRollback => &["update", "rollback"],
+            Request::UpdateSource { from } => &["update", "source", "--source", from.as_str()],
             Request::ExportState => &["export-state", "--include-database"],
             Request::ExportDiagnostics => &["export-diagnostics"],
             Request::Codec { setting } => {
@@ -318,6 +340,7 @@ impl Request {
             | Request::ReportNewId
             | Request::Codec { .. }
             | Request::UsbSdDisk { .. }
+            | Request::UpdateSource { .. }
             | Request::TimeSet { .. } => 10,
             Request::MediaWrite { .. } => 15,
             Request::Status | Request::StatusWifi => 25,

@@ -520,6 +520,24 @@ pub struct UpdateState {
     pub queued_version: Option<String>,
     /// System space a refused download needed, after the platform's cleanup.
     pub space_needed_mb: Option<u64>,
+    /// Whose releases updates can come from (empty when the image names only one place).
+    pub sources: Vec<UpdateSource>,
+}
+
+/// Whose releases the updates are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpdateFrom {
+    Fork,
+    Upstream,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UpdateSource {
+    pub from: UpdateFrom,
+    pub title: String,
+    pub chosen: bool,
+    /// Its versions accept no update from the others: the way back is a computer.
+    pub one_way: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
