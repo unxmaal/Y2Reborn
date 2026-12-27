@@ -30,7 +30,11 @@ fn progress_comes_first_and_one_ending_last() {
         r#"echo '{"event":"downloading","done":3,"of":25,"bytes":900}'; read go
         echo '{"result":"done","added":25,"kept":["Music/a.mp3"],"stale":true,"listens_sent":4}'"#,
     );
-    let progress = Progress::Downloading { done: 3, of: 25, bytes: 900 };
+    let progress = Progress::Downloading {
+        done: 3,
+        of: 25,
+        bytes: 900,
+    };
     assert_eq!(next(&mut sync), Said::Progress(progress));
     sync.playing(None);
     let report = Report {
@@ -45,14 +49,23 @@ fn progress_comes_first_and_one_ending_last() {
 
 #[test]
 fn a_failure_keeps_its_numbers() {
-    let mut sync = start(r#"echo '{"result":"failed","why":"no_space","needed":9,"free":4}'; exit 3"#);
-    let failure = Failure { needed: 9, free: 4, ..Failure::new("no_space") };
+    let mut sync =
+        start(r#"echo '{"result":"failed","why":"no_space","needed":9,"free":4}'; exit 3"#);
+    let failure = Failure {
+        needed: 9,
+        free: 4,
+        ..Failure::new("no_space")
+    };
     assert_eq!(outcome(&mut sync), Outcome::Failed(failure));
 }
 
 #[test]
 fn a_program_that_dies_or_talks_nonsense_has_stopped() {
-    for script in ["kill -9 $$", "echo hello; echo '{\"event\":\"new\"}'", "exit 0"] {
+    for script in [
+        "kill -9 $$",
+        "echo hello; echo '{\"event\":\"new\"}'",
+        "exit 0",
+    ] {
         assert_eq!(outcome(&mut start(script)), failed("stopped"), "{script}");
     }
 }

@@ -1,6 +1,7 @@
 //! Selecting on the radio, settings, Bluetooth and Wi-Fi screens, and playing what is chosen.
 use crate::*;
 use reborn_core::platform::NetworkSecurity;
+use reborn_core::SyncRequest;
 
 /// A network the user typed a password for: its keyboard reopens with it after a wrong password.
 pub(crate) struct TypedJoin {
@@ -376,6 +377,15 @@ impl Ui {
             k if k.starts_with("saver_set:") => Effect::SetBatterySaver(
                 reborn_core::BatterySaver::from_key(&k["saver_set:".len()..])?,
             ),
+            "sync_music" => {
+                Self::go(m, Screen::SettingsLibrary, crate::SYNC);
+                Effect::None
+            }
+            "sync_start" => Effect::Sync(SyncRequest::Start),
+            "sync_confirm" => Effect::Sync(SyncRequest::StartWithRemovals),
+            "sync_new_card" => Effect::Sync(SyncRequest::StartOnNewCard),
+            "sync_cancel" => Effect::Sync(SyncRequest::Cancel),
+            "sync_dismiss" => Effect::Sync(SyncRequest::Dismiss),
             "share_stop" => {
                 Self::back(m);
                 Effect::None

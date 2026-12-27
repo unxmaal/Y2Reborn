@@ -191,6 +191,7 @@ impl Runtime {
     /// station that is playing, which has no song titles to look for.
     pub(crate) fn fm_tick(&mut self) -> bool {
         self.share_tick();
+        self.sync_tick();
         let finished = FM.with_borrow_mut(|state| {
             let answer = state.search.as_ref().map(Receiver::try_recv);
             match answer {

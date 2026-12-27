@@ -5,6 +5,7 @@
 //! Engineering detail is never placed here; it belongs to `diagnostics`.
 mod library;
 mod radio;
+mod sync;
 use crate::{
     components::output_label, BluetoothDeviceView, Item, NetworkView, RowKind, Ui, WifiStatus,
 };

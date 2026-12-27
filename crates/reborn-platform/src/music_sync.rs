@@ -14,8 +14,16 @@ const GRACE: Duration = Duration::from_secs(10);
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum Progress {
     Checking,
-    Planned { downloads: u64, bytes: u64, removals: u64 },
-    Downloading { done: u64, of: u64, bytes: u64 },
+    Planned {
+        downloads: u64,
+        bytes: u64,
+        removals: u64,
+    },
+    Downloading {
+        done: u64,
+        of: u64,
+        bytes: u64,
+    },
     Finishing,
 }
 
@@ -49,7 +57,10 @@ pub struct Failure {
 }
 impl Failure {
     fn new(why: &str) -> Self {
-        Self { why: why.into(), ..Self::default() }
+        Self {
+            why: why.into(),
+            ..Self::default()
+        }
     }
 }
 
@@ -127,7 +138,11 @@ impl MusicSync {
             return Some(self.end(Failure::new("cancelled")));
         }
         if gone {
-            let why = if self.cancelled.is_some() { "cancelled" } else { "stopped" };
+            let why = if self.cancelled.is_some() {
+                "cancelled"
+            } else {
+                "stopped"
+            };
             return Some(self.end(Failure::new(why)));
         }
         progress.map(Said::Progress)
@@ -184,7 +199,9 @@ impl MusicSync {
 impl Drop for MusicSync {
     fn drop(&mut self) {
         self.input = None;
-        let Some(mut child) = self.child.take() else { return };
+        let Some(mut child) = self.child.take() else {
+            return;
+        };
         let until = Instant::now() + self.grace;
         let _ = std::thread::Builder::new().spawn(move || {
             while Instant::now() < until {
@@ -199,6 +216,14 @@ impl Drop for MusicSync {
     }
 }
 
+/// Whether certificates can be checked: before the clock is set they are all from the future.
+pub fn clock_trusted(status: &std::path::Path) -> bool {
+    std::fs::read(status)
+        .ok()
+        .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok())
+        .is_some_and(|status| status["tls_ready"] == true)
+}
+
 fn lock(heard: &Mutex<Heard>) -> MutexGuard<'_, Heard> {
     heard.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -207,7 +232,10 @@ fn listen(output: ChildStdout, heard: &Mutex<Heard>) {
     let mut output = BufReader::new(output);
     loop {
         let mut line = Vec::new();
-        let read = output.by_ref().take(LINE_LIMIT).read_until(b'\n', &mut line);
+        let read = output
+            .by_ref()
+            .take(LINE_LIMIT)
+            .read_until(b'\n', &mut line);
         if !matches!(read, Ok(n) if n > 0) {
             break;
         }

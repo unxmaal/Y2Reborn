@@ -1,0 +1,164 @@
+//! Sync Music with a stand-in program.
+use super::*;
+use crate::sync::{Places, SYNC};
+use reborn_core::platform::SdCard;
+use reborn_core::SyncRequest;
+use reborn_ui::{SyncStep, SyncView, WifiStatus};
+use std::os::unix::fs::PermissionsExt;
+
+struct Set {
+    folder: PathBuf,
+}
+/// Everything a sync needs is there; `script` plays the program.
+fn set(name: &str, p: &mut Player, script: &str) -> Set {
+    let folder = std::env::temp_dir().join(format!("sync-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(folder.join("data")).unwrap();
+    std::fs::create_dir_all(folder.join("card/Ponticello")).unwrap();
+    std::fs::write(folder.join("data/pairing.json"), "{}").unwrap();
+    std::fs::write(folder.join("clock"), r#"{"tls_ready":true}"#).unwrap();
+    let program = folder.join("program");
+    std::fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\necho \"$*\" >'{}/args'\n{script}\n",
+            folder.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    SYNC.with_borrow_mut(|s| {
+        s.places = Places {
+            program,
+            data: folder.join("data"),
+            folder: folder.join("card/Ponticello"),
+            clock: folder.join("clock"),
+        }
+    });
+    p.rt.ui.wifi.status = WifiStatus::Connected("Home".into());
+    p.rt.model.platform.snapshot.storage.sd = SdCard::Ready(Default::default());
+    Set { folder }
+}
+fn ask(p: &mut Player, request: SyncRequest) {
+    p.rt.effect(Effect::Sync(request)).unwrap();
+}
+fn follow(p: &mut Player, until: impl Fn(&SyncView) -> bool) {
+    let end = Instant::now() + Duration::from_secs(20);
+    while !until(&p.rt.ui.sync) {
+        assert!(Instant::now() < end, "still {:?}", p.rt.ui.sync);
+        p.rt.sync_tick();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+fn holds_wifi(p: &Player) -> bool {
+    p.rt.parties
+        .needs(Instant::now())
+        .any(|need| need.keep_wifi)
+}
+fn ended(view: &SyncView) -> bool {
+    !matches!(view, SyncView::Working(_))
+}
+fn why(view: &SyncView) -> &str {
+    match view {
+        SyncView::Failed { why, .. } => why,
+        _ => panic!("{view:?}"),
+    }
+}
+
+#[test]
+fn a_sync_keeps_the_player_awake_with_wifi_and_then_scans() {
+    let mut p = quiet_player("sync-good");
+    let set = set(
+        "good",
+        &mut p,
+        r#"echo '{"event":"downloading","done":1,"of":2,"bytes":5}'; while [ ! -e "${0%program}go" ]; do sleep 0.02; done; echo '{"result":"done","added":2}'"#,
+    );
+    p.rt.model.screen_off = true;
+    ask(&mut p, SyncRequest::Start);
+    assert!(p.rt.awake_need(Instant::now()).is_some());
+    assert!(holds_wifi(&p));
+    follow(&mut p, |view| {
+        matches!(view, SyncView::Working(SyncStep::Copying { done: 1, .. }))
+    });
+    std::fs::write(set.folder.join("go"), "").unwrap();
+    follow(&mut p, ended);
+    let SyncView::Done(done) = &p.rt.ui.sync else {
+        panic!("{:?}", p.rt.ui.sync)
+    };
+    assert!(done.added == 2 && done.scanning && p.rt.model.library.scanning);
+    assert!(set.folder.join("data/last-sync").exists());
+    let args = std::fs::read_to_string(set.folder.join("args")).unwrap();
+    assert!(
+        args.starts_with("--lines ") && !args.contains("--confirm-removals"),
+        "{args}"
+    );
+}
+
+#[test]
+fn nothing_starts_before_everything_is_there() {
+    let mut p = quiet_player("sync-checks");
+    let set = set("checks", &mut p, "exit 1");
+    p.rt.model.platform.snapshot.storage.sd = SdCard::Absent;
+    ask(&mut p, SyncRequest::StartOnNewCard);
+    assert_eq!(why(&p.rt.ui.sync), "no_card");
+    std::fs::write(set.folder.join("clock"), r#"{"tls_ready":false}"#).unwrap();
+    ask(&mut p, SyncRequest::Start);
+    assert_eq!(why(&p.rt.ui.sync), "no_clock");
+    p.rt.ui.wifi.status = WifiStatus::Disconnected;
+    ask(&mut p, SyncRequest::Start);
+    assert_eq!(why(&p.rt.ui.sync), "no_wifi");
+    std::fs::remove_file(set.folder.join("data/pairing.json")).unwrap();
+    ask(&mut p, SyncRequest::Start);
+    assert_eq!(why(&p.rt.ui.sync), "not_paired");
+    assert!(!set.folder.join("args").exists());
+}
+
+#[test]
+fn a_new_card_gets_its_folder_after_a_yes() {
+    let mut p = quiet_player("sync-card");
+    let set = set("card", &mut p, r#"echo '{"result":"done"}'"#);
+    let folder = set.folder.join("card/Ponticello");
+    std::fs::remove_dir(&folder).unwrap();
+    ask(&mut p, SyncRequest::Start);
+    assert_eq!(p.rt.ui.sync, SyncView::NewCard);
+    assert!(!folder.exists());
+    ask(&mut p, SyncRequest::StartOnNewCard);
+    assert!(folder.is_dir());
+    follow(&mut p, ended);
+    assert!(matches!(p.rt.ui.sync, SyncView::Done(_)));
+}
+
+#[test]
+fn many_removals_are_asked_about_and_then_confirmed() {
+    let mut p = quiet_player("sync-many");
+    let set = set(
+        "many",
+        &mut p,
+        r#"case "$*" in *--confirm-removals*) echo '{"result":"done","removed":40}';; *) echo '{"result":"failed","why":"many_removals","count":40,"of":60}';; esac"#,
+    );
+    ask(&mut p, SyncRequest::Start);
+    follow(&mut p, ended);
+    assert_eq!(p.rt.ui.sync, SyncView::ManyRemovals { count: 40, of: 60 });
+    assert!(!set.folder.join("data/last-sync").exists());
+    ask(&mut p, SyncRequest::StartWithRemovals);
+    follow(&mut p, ended);
+    assert!(matches!(&p.rt.ui.sync, SyncView::Done(done) if done.removed == 40));
+}
+
+#[test]
+fn a_cancelled_sync_lets_the_player_sleep_again() {
+    let mut p = quiet_player("sync-cancel");
+    let _set = set(
+        "cancel",
+        &mut p,
+        r#"while read line; do [ "$line" = cancel ] && echo '{"result":"failed","why":"cancelled"}' && exit; done"#,
+    );
+    p.rt.model.screen_off = true;
+    ask(&mut p, SyncRequest::Start);
+    assert!(holds_wifi(&p));
+    ask(&mut p, SyncRequest::Cancel);
+    assert_eq!(p.rt.ui.sync, SyncView::Working(SyncStep::Cancelling));
+    follow(&mut p, ended);
+    assert_eq!(why(&p.rt.ui.sync), "cancelled");
+    assert!(!holds_wifi(&p));
+}

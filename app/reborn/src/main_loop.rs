@@ -2559,6 +2559,7 @@ mod tests {
     mod shutdown_request_tests;
     mod sleep_page_tests;
     mod station_tests;
+    mod sync_tests;
     mod wifi_alone_tests;
     mod wifi_switch_tests;
 

@@ -1641,11 +1641,22 @@ pub enum BookStart {
     Chapter(usize),
 }
 
+/// What the Sync Music page asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncRequest {
+    Start,
+    StartWithRemovals,
+    StartOnNewCard,
+    Cancel,
+    Dismiss,
+}
+
 /// Effects are requests to the application/service boundary. They carry no
 /// platform handles and can be asserted in host tests without hardware.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
     None,
+    Sync(SyncRequest),
     Platform(PlatformTask),
     WifiDisconnect,
     StopPlayback,
