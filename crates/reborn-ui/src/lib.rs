@@ -377,6 +377,46 @@ pub struct ShareView {
     pub error: Option<String>,
 }
 
+/// The filter of `Screen::Wifi` that is the Tailscale page.
+pub const TAILNET: &str = "tailnet";
+/// Its row in Settings, below Wi-Fi.
+pub const TAILNET_ROW: usize = 2;
+
+/// Where the owner lets the player into their network. Whoever has it could answer for them, so
+/// it prints as nothing.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SignInAddress(pub String);
+impl std::fmt::Debug for SignInAddress {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("SignInAddress")
+    }
+}
+
+/// Settings → Tailscale; `Hidden` where the platform does not offer it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum TailnetView {
+    #[default]
+    Hidden,
+    Off,
+    /// Asked for, not answered yet.
+    Working(reborn_core::TailnetRequest),
+    NoWifi,
+    Starting,
+    /// Without the address while it is fetched.
+    SignIn(Option<SignInAddress>),
+    Approval,
+    Online {
+        name: String,
+        address: String,
+        /// Minutes until it switches itself off.
+        left: Option<i64>,
+    },
+    /// Signed out here; the network could not be told.
+    LeftUntold,
+    /// The platform's word for it.
+    Failed(String),
+}
+
 /// The filter of `Screen::SettingsLibrary` that is the Sync Music page.
 pub const SYNC: &str = "sync";
 
@@ -536,6 +576,7 @@ pub struct Ui {
     pub lastfm: LastFmView,
     pub share: ShareView,
     pub sync: SyncView,
+    pub tailnet: TailnetView,
     /// Read while Battery > Sleep is open.
     pub power_history: Option<reborn_core::platform::PowerHistory>,
     /// What would keep the player awake with the screen off (the power record's key).
@@ -886,6 +927,7 @@ fn confirm_action(name: &str) -> Option<ConfirmAction> {
         "reset_settings" => ConfirmAction::ResetSettings,
         "forget_wifi" => ConfirmAction::ForgetAllWifi,
         "forget_bluetooth" => ConfirmAction::ForgetAllBluetooth,
+        "tailnet_sign_out" => ConfirmAction::SignOutTailnet,
         "clear_cache" => ConfirmAction::ClearCache,
         "update_apply" | "update_cancel" | "update_rollback" | "storage_benchmark"
         | "library_benchmark" | "internal_setup" | "sd_repair" => {
@@ -911,6 +953,7 @@ fn confirm_label(action: ConfirmAction) -> &'static str {
         ConfirmAction::RebuildLibrary => "Rebuild",
         ConfirmAction::ForgetBluetooth | ConfirmAction::ForgetWifi => "Forget",
         ConfirmAction::ForgetAllWifi => "Forget All",
+        ConfirmAction::SignOutTailnet => "Sign Out",
         ConfirmAction::ForgetAllBluetooth => "Remove All",
         ConfirmAction::ResetSettings => "Reset",
         ConfirmAction::ClearCache => "Clear",
@@ -961,6 +1004,10 @@ fn confirm_copy(action: ConfirmAction) -> (&'static str, &'static str) {
         ConfirmAction::ForgetAllWifi => (
             "Forget All Wi-Fi Networks?",
             "Every saved network and password is removed.",
+        ),
+        ConfirmAction::SignOutTailnet => (
+            "Sign Out of Tailscale?",
+            "The player leaves your network. To come back, it must be signed in again.",
         ),
         ConfirmAction::ForgetAllBluetooth => (
             "Remove All Bluetooth Pairings?",

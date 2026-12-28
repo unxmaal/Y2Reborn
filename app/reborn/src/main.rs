@@ -24,6 +24,7 @@ mod skins;
 mod sleep_timer;
 mod spectrum;
 mod sync;
+mod tailnet;
 mod video;
 mod views;
 mod volume;

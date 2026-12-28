@@ -1,7 +1,7 @@
 //! Selecting on the radio, settings, Bluetooth and Wi-Fi screens, and playing what is chosen.
 use crate::*;
 use reborn_core::platform::NetworkSecurity;
-use reborn_core::SyncRequest;
+use reborn_core::{SyncRequest, TailnetRequest};
 
 /// A network the user typed a password for: its keyboard reopens with it after a wrong password.
 pub(crate) struct TypedJoin {
@@ -377,6 +377,14 @@ impl Ui {
             k if k.starts_with("saver_set:") => Effect::SetBatterySaver(
                 reborn_core::BatterySaver::from_key(&k["saver_set:".len()..])?,
             ),
+            "tailnet" => {
+                Self::go(m, Screen::Wifi, crate::TAILNET);
+                Effect::None
+            }
+            "tailnet_hour" => Effect::Tailnet(TailnetRequest::On(Some(60))),
+            "tailnet_on" => Effect::Tailnet(TailnetRequest::On(None)),
+            "tailnet_off" => Effect::Tailnet(TailnetRequest::Off),
+            "tailnet_retry" => Effect::Tailnet(TailnetRequest::Retry),
             "sync_music" => {
                 Self::go(m, Screen::SettingsLibrary, crate::SYNC);
                 Effect::None

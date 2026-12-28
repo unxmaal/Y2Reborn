@@ -27,6 +27,7 @@ pub mod sd_window;
 pub mod share;
 pub mod sound;
 pub mod storage;
+pub mod tailnet;
 pub mod whats_new;
 pub mod wifi;
 pub mod workload;

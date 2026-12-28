@@ -54,6 +54,7 @@ Settings                     (a line under the places says what the one in focus
 ├ Bluetooth                  the switch, devices, Search for Devices · Sound Quality ›
 │  └ Sound Quality           Codec Preference · each codec's Quality and Auto Rate the headphones offer
 ├ Wi-Fi                      networks, Other Network…
+├ Tailscale                  where the platform has it: On for One Hour · On Until Switched Off · Switch Off · Sign Out
 ├ Sound                      Equalizer › · Normalize Volume · Balance › · Playback › · Output ›
 │  ├ Playback                Gapless Playback · Crossfade ›
 │  └ Output                  Headphone Jack / Bluetooth devices · Speaker · Headphone Level › · DAC Filter ›

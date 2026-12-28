@@ -773,6 +773,7 @@ pub enum ConfirmAction {
     ResetSettings,
     ForgetAllWifi,
     ForgetAllBluetooth,
+    SignOutTailnet,
     ClearCache,
     DeletePlaylist,
     /// Take every song out of a playlist (Y2Linux #103).
@@ -1644,6 +1645,17 @@ pub enum BookStart {
     Chapter(usize),
 }
 
+/// What the Tailscale page asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TailnetRequest {
+    /// For so many minutes, or until it is switched off.
+    On(Option<i64>),
+    Off,
+    SignOut,
+    /// Look again after something went wrong.
+    Retry,
+}
+
 /// What the Sync Music page asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncRequest {
@@ -1660,6 +1672,7 @@ pub enum SyncRequest {
 pub enum Effect {
     None,
     Sync(SyncRequest),
+    Tailnet(TailnetRequest),
     Platform(PlatformTask),
     WifiDisconnect,
     StopPlayback,
