@@ -5,6 +5,7 @@ use super::{
     Align, ArtSource, Band, Bx, Case, El, FillMode, Flag, FontRef, IconRef, IndicatorLook, Level,
     ListSource, NativePart, Node, Paint, Palette, Scroll, Seg, Skin, Sliced, Turn, Var, LAYOUTS,
 };
+use crate::visual::Visual;
 use crate::{
     canvas::{Canvas, Icon, Moving, RowMark},
     clusters, components, pages,
@@ -857,6 +858,55 @@ fn spin_art(c: &mut Canvas, s: &Scene, start: usize, b: Bx, rpm: f32, radius: f3
     }
 }
 
+/// Bars from bass to highs; a bar's colour goes by height, `colors` from the foot over the middle.
+fn spectrum(c: &mut Canvas, b: Bx, v: &Visual, colors: [u32; 3], cap: Option<u32>) {
+    let pitch = b.w / v.bars.len() as f32;
+    let wide = (pitch * 0.75).round().max(1.);
+    let half = (b.h / 2.).round();
+    for (i, (bar, peak)) in v.bars.iter().zip(v.caps).enumerate() {
+        let x = (b.x + pitch * i as f32).round();
+        let high = (b.h * bar).round();
+        let parts = [
+            (0., half, colors[0], colors[1]),
+            (half, b.h - half, colors[1], colors[2]),
+        ];
+        for (from, tall, foot, head) in parts {
+            let h = (high - from).min(tall);
+            if h >= 1. {
+                let y = b.y + b.h - from - h;
+                c.rect(x, y, wide, h, mix(foot, head, h / tall));
+                c.fade_from_bottom(x, y, wide, h, foot);
+            }
+        }
+        if let Some(color) = cap.filter(|_| peak > 0.) {
+            let y = b.y + b.h - (b.h * peak).round().max(2.);
+            c.rect(x, y, wide, 2., color);
+        }
+    }
+}
+
+/// `a` turning into `b` as `t` goes from 0 to 1 (RGBA).
+fn mix(a: u32, b: u32, t: f32) -> u32 {
+    let part = |shift: u32| {
+        let (a, b) = ((a >> shift & 0xFF) as f32, (b >> shift & 0xFF) as f32);
+        ((a + (b - a) * t).round() as u32) << shift
+    };
+    part(24) | part(16) | part(8) | part(0)
+}
+
+/// The waveform as one line: each step reaches from its own height to the next.
+fn waveform(c: &mut Canvas, b: Bx, wave: &[f32], color: u32) {
+    let step = b.w / wave.len() as f32;
+    let y = |v: f32| (b.y + (b.h - 2.) * (0.5 - v.clamp(-1., 1.) / 2.)).round();
+    for (i, v) in wave.iter().enumerate() {
+        let next = wave.get(i + 1).unwrap_or(v);
+        let (from, to) = (y(v.max(*next)), y(v.min(*next)));
+        let x = (b.x + step * i as f32).round();
+        let end = (b.x + step * (i + 1) as f32).round();
+        c.rect(x, from, end - x, to - from + 2., color);
+    }
+}
+
 /// Background strips over a round cover's square edges, 1 px inside and 1.5 px outside, each
 /// edge in two parts that leave out where the circle comes within 1 px of it.
 fn edge_strips(c: &mut Canvas, b: Bx, bg: u32) {
@@ -1302,6 +1352,25 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
                 *size,
                 *paint,
             );
+        }
+        El::Visual {
+            b,
+            scope,
+            color,
+            top,
+            bottom,
+            peak,
+        } => {
+            let v = s.ui.visual_now();
+            c.visual = true;
+            c.animated |= s.ui.wave_levels().is_some() || v.moves();
+            let b = at(*b, ox, oy);
+            if *scope {
+                waveform(c, b, &v.wave(), s.paint(*color));
+            } else {
+                let colors = [*bottom, *color, *top].map(|p| s.paint(p));
+                spectrum(c, b, &v, colors, peak.map(|p| s.paint(p)));
+            }
         }
         El::Bar {
             b,

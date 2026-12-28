@@ -228,6 +228,8 @@ pub struct Canvas {
     pub(crate) skin_captions: bool,
     /// A skin drew something that moves all the time: the next frame differs.
     pub(crate) animated: bool,
+    /// A skin drew the music's spectrum or waveform.
+    pub(crate) visual: bool,
     /// When the first of a skin's sprite sheets shows its next picture (Y2Reborn #141).
     pub(crate) next_picture: Option<std::time::Instant>,
     /// Where Cover Flow's captions ride while the row glides, for a skin's
@@ -342,6 +344,7 @@ impl Canvas {
             moving: Vec::new(),
             skin_captions: false,
             animated: false,
+            visual: false,
             next_picture: None,
             flow_caption: None,
             rows: Vec::new(),
@@ -354,6 +357,7 @@ impl Canvas {
             moving: Vec::new(),
             skin_captions: false,
             animated: false,
+            visual: false,
             next_picture: None,
             flow_caption: None,
             rows: Vec::new(),

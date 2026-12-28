@@ -3,7 +3,8 @@
 //! before the volume (the wave follows the music, not the volume), and timed
 //! by the output's delay so it moves with what is heard (Bluetooth lags by a
 //! fifth of a second). Three one-pole filters per frame: no spectrum.
-use reborn_core::{Levels, PcmFormat};
+use crate::spectrum::Analyser;
+use reborn_core::{Levels, PcmFormat, Spectrum};
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex},
@@ -17,6 +18,9 @@ pub(crate) struct Kept {
     /// When a frame last asked for the levels, and since when frames have kept asking.
     asked: Option<Instant>,
     asking_since: Option<Instant>,
+    spectra: VecDeque<(Instant, Spectrum)>,
+    /// When a frame last asked for the spectrum: it costs more, and few skins show it.
+    asked_spectrum: Option<Instant>,
 }
 pub(crate) type Shared = Arc<Mutex<Kept>>;
 
@@ -37,6 +41,7 @@ pub(crate) struct Meter {
     high_a: f32,
     low: f32,
     split: f32,
+    analyser: Analyser,
 }
 
 impl Meter {
@@ -48,6 +53,7 @@ impl Meter {
             high_a: 0.,
             low: 0.,
             split: 0.,
+            analyser: Analyser::new(),
         }
     }
 
@@ -56,8 +62,14 @@ impl Meter {
         if rate == 0 || data.is_empty() {
             return;
         }
-        let seen = |kept: &Kept| kept.asked.is_some_and(|at| at.elapsed() < UNSEEN);
-        if !self.shared.lock().is_ok_and(|kept| seen(&kept)) {
+        let recent = |at: Option<Instant>| at.is_some_and(|at| at.elapsed() < UNSEEN);
+        let (seen, spectrum) = (self.shared.lock()).map_or((false, false), |kept| {
+            (recent(kept.asked), recent(kept.asked_spectrum))
+        });
+        if !(seen && spectrum) {
+            self.analyser.quiet();
+        }
+        if !seen {
             // The next levels start from quiet, not from the music of long ago.
             (self.low, self.split) = (0., 0.);
             return;
@@ -66,6 +78,7 @@ impl Meter {
             let pole = |hz: f32| 1. - (-std::f32::consts::TAU * hz / rate as f32).exp();
             (self.rate, self.bass_a, self.high_a) = (rate, pole(BASS_HZ), pole(HIGH_HZ));
         }
+        self.analyser.start(rate);
         let (mut bass, mut mid, mut high, mut frames) = (0f32, 0f32, 0f32, 0f32);
         for frame in data.chunks_exact(format.bytes_per_frame()) {
             let mut sum = 0.;
@@ -91,6 +104,9 @@ impl Meter {
             mid += (self.split - self.low) * (self.split - self.low);
             high += (x - self.split) * (x - self.split);
             frames += 1.;
+            if spectrum {
+                self.analyser.push(x);
+            }
         }
         // Loudness from quiet to loud as 0..1; the highs carry less energy.
         let level = |power: f32, floor: f32| {
@@ -108,6 +124,12 @@ impl Meter {
                 kept.levels.pop_front();
             }
             kept.levels.push_back((heard, levels));
+            if let Some(picture) = spectrum.then(|| self.analyser.take()).flatten() {
+                if kept.spectra.len() >= KEPT {
+                    kept.spectra.pop_front();
+                }
+                kept.spectra.push_back((heard, picture));
+            }
         }
     }
 }
@@ -129,7 +151,18 @@ pub(crate) fn heard_now(shared: &Shared) -> Option<Levels> {
     newest_heard(&mut kept.levels, now).or(starting)
 }
 
-fn newest_heard(kept: &mut VecDeque<(Instant, Levels)>, now: Instant) -> Option<Levels> {
+/// The spectrum heard now; asking keeps the analysing on.
+pub(crate) fn spectrum_now(shared: &Shared) -> Option<Spectrum> {
+    let now = Instant::now();
+    let mut kept = shared.lock().ok()?;
+    if kept.asked_spectrum.is_none_or(|at| now - at >= UNSEEN) {
+        kept.spectra.clear();
+    }
+    kept.asked_spectrum = Some(now);
+    newest_heard(&mut kept.spectra, now)
+}
+
+fn newest_heard<T: Copy>(kept: &mut VecDeque<(Instant, T)>, now: Instant) -> Option<T> {
     // Keep the newest measurement already heard and those still to come.
     while kept.len() > 1 && kept[1].0 <= now {
         kept.pop_front();
@@ -210,6 +243,29 @@ mod tests {
         assert!(quiet.mid < mid.mid);
         let silent = level(&mut meter, 800., 0.);
         assert_eq!(silent, Levels::default());
+    }
+
+    #[test]
+    fn the_spectrum_is_measured_only_while_asked_for() {
+        let shared = watched();
+        let mut meter = Meter::new(shared.clone());
+        let mut play = || {
+            for _ in 0..8 {
+                let sound = tone(800., 0.5, 44_100, 512);
+                meter.measure(&sound, PcmFormat::S16LE, 44_100, 0);
+            }
+        };
+        play();
+        assert!(shared.lock().unwrap().spectra.is_empty(), "nobody asked");
+        assert!(spectrum_now(&shared).is_none());
+        play();
+        let heard = spectrum_now(&shared).expect("asked for and heard");
+        assert!(heard.bands.iter().any(|b| *b > 0.8), "{heard:?}");
+        let long_ago = Instant::now() - UNSEEN;
+        shared.lock().unwrap().asked_spectrum = Some(long_ago);
+        shared.lock().unwrap().spectra.clear();
+        play();
+        assert!(shared.lock().unwrap().spectra.is_empty(), "off again");
     }
 
     #[test]

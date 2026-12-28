@@ -28,6 +28,9 @@ impl MainLoop {
                 .then(|| rt.listening.playback.heard())
                 .flatten();
             rt.ui.set_heard(heard);
+            let spectrum = (heard.is_some() && rt.ui.shows_spectrum())
+                .then(|| rt.listening.playback.spectrum());
+            rt.ui.set_spectrum(spectrum.flatten());
             let mut draw = rt.ui.draw(&rt.model, &rt.model.library.tracks, rt.art);
             let layout_ms = frame_started.elapsed().as_secs_f64() * 1000.;
             self.log.gauge("ui_layout_ms", layout_ms);

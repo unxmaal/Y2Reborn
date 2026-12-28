@@ -67,6 +67,7 @@ mod views_settings;
 mod views_storage;
 mod views_system;
 pub mod views_videos;
+mod visual;
 pub mod whats_new;
 
 use reborn_core::{
@@ -581,6 +582,7 @@ pub struct Ui {
     scrub: Option<scrub::Scrub>,
     /// The skin's last frame showed something that moves all the time, so the next one differs.
     pub(crate) skin_animated: std::cell::Cell<bool>,
+    pub(crate) skin_visual: std::cell::Cell<bool>,
     /// When a sprite sheet of the skin's last frame shows its next picture (Y2Reborn #141).
     pub(crate) skin_next_picture: std::cell::Cell<Option<Instant>>,
     /// The playing position last read and when: a skin's spinning cover turns smoothly between
@@ -675,6 +677,7 @@ pub struct Ui {
     /// smoothed levels the wave last showed, when.
     heard: Option<Levels>,
     shown_levels: RefCell<Option<(Levels, Instant)>>,
+    pub(crate) visual: RefCell<visual::Visual>,
     /// A settings page's first row shown, as last drawn (its own window:
     /// the rows fit under its text differ from page to page).
     group_scroll: RefCell<Option<(Screen, String, usize)>>,
@@ -1079,7 +1082,7 @@ fn display_or_unknown(value: &str) -> &str {
         value
     }
 }
-pub use reborn_core::Levels;
+pub use reborn_core::{Levels, Spectrum};
 
 /// Customize > Cover Flow is on: Albums and Audiobooks show their covers in
 /// a row (8.36; Albums only before).

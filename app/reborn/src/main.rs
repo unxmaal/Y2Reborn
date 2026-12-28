@@ -22,6 +22,7 @@ mod scrobbling;
 mod share;
 mod skins;
 mod sleep_timer;
+mod spectrum;
 mod sync;
 mod video;
 mod views;
