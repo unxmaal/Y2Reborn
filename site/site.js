@@ -62,7 +62,7 @@
     ['neon', 'Neon Night'], ['zune', 'Zune'], ['bunny-bow', 'Bunny Bow'], ['luna-xp', 'Luna XP'],
     ['mini-blue', 'Mini Blue'], ['mini-gold', 'Mini Gold'], ['mini-green', 'Mini Green'],
     ['mini-pink', 'Mini Pink'], ['mini-silver', 'Mini Silver'], ['pixel-quest', 'Pixel Quest'],
-    ['gilded-grove', 'Gilded Grove'],
+    ['gilded-grove', 'Gilded Grove'], ['mosaic', 'Mosaic'],
   ];
   const skin = document.getElementById('skin');
   const chips = document.getElementById('chips');

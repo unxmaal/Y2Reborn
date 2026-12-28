@@ -39,7 +39,7 @@ see [When something goes wrong](#when-something-goes-wrong).
 
 ## The fastest start: change a shipped skin
 
-Reborn comes with 22 skins, and each is a complete example. The easiest way to make your own is to copy one and
+Reborn comes with 23 skins, and each is a complete example. The easiest way to make your own is to copy one and
 change it:
 
 1. Download a skin folder from [`skins/`](https://github.com/SchulzCode/Y2Reborn/tree/main/skins) on GitHub, for
@@ -620,9 +620,9 @@ them white to take the element's colour, or give that element `"#FFFFFF"` to kee
 
 ### The shipped skins
 
-Reborn ships 22 skins in [`skins/`](https://github.com/SchulzCode/Y2Reborn/tree/main/skins): Classic (from Monty
+Reborn ships 23 skins in [`skins/`](https://github.com/SchulzCode/Y2Reborn/tree/main/skins): Classic (from Monty
 Anderson's y2k), Mono, Colour, Video, Nano Glass, Walkman, Terminal, Winamp, Paper, Big Type, Cassette, Neon Night,
-Zune, Bunny Bow, Pixel Quest, Gilded Grove, Mini Silver, Pink, Blue, Green and Gold, and Luna XP (contributed by
+Zune, Bunny Bow, Pixel Quest, Gilded Grove, Mosaic, Mini Silver, Pink, Blue, Green and Gold, and Luna XP (contributed by
 eNKay). Mono, Colour, Video and Classic follow the click-wheel players from 2004 to 2009, one look each, and show
 song lengths on album pages (`{row_duration}`) and the seek screen (`scrub`). Each is a complete example to read and copy. Classic's pictures are
 made by `tools/assets/build_classic_skin.py` and most others by `tools/assets/build_skins.py`; Luna XP is written by
@@ -633,7 +633,7 @@ Where to see the newer parts of the engine:
 | Feature | In |
 | --- | --- |
 | Sprite sheets (`frames`, `fps`) | Cassette (turning reels), Terminal (cursor), Pixel Quest (text-box arrow), Bunny Bow (sparkles), Gilded Grove (fireflies) |
-| `fill_mode` | Terminal (`tile`), Neon Night (`reveal`) |
+| `fill_mode` | Terminal (`tile`), Neon Night and Mosaic (`reveal`) |
 | `screen_` conditions in `volume` | Classic, Nano Glass, the Minis, Winamp |
 | `icons` | Pixel Quest, Bunny Bow |
 | `angle`, `volume_wheel`, `no_cover` | the example skins Ember and Console |

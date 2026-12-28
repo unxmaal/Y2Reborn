@@ -46,7 +46,7 @@ impl Files for Mem {
 
 const CLASSIC: &str = include_str!("../../../../skins/classic/skin.json");
 /// Every shipped skin's manifest.
-const SHIPPED: [&str; 19] = [
+const SHIPPED: [&str; 20] = [
     include_str!("../../../../skins/big-type/skin.json"),
     include_str!("../../../../skins/bunny-bow/skin.json"),
     include_str!("../../../../skins/cassette/skin.json"),
@@ -58,6 +58,7 @@ const SHIPPED: [&str; 19] = [
     include_str!("../../../../skins/mini-green/skin.json"),
     include_str!("../../../../skins/mini-pink/skin.json"),
     include_str!("../../../../skins/mini-silver/skin.json"),
+    include_str!("../../../../skins/mosaic/skin.json"),
     include_str!("../../../../skins/nano-glass/skin.json"),
     include_str!("../../../../skins/neon/skin.json"),
     include_str!("../../../../skins/paper/skin.json"),
