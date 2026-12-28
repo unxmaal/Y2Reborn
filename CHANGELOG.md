@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- The licence text beside the Noto fonts in the skins is theirs: the SIL Open Font License, not the Apache License. (#111)
 - An audiobook keeps its place when the file it was in is replaced by one of another format or removed. Before, the book started over and the place was lost. (#110)
 - Wi-Fi and Bluetooth, switched off while the player is dark and does not need them, come back when Reborn had to start again meanwhile. A slow list of stations no longer lands in Favorites. Messages say what is wrong: radio without Wi-Fi, full favorites, a saved network that is gone, an update that needs the charger. An open network whose name is marked as UTF-8 can be joined. The Wi-Fi page no longer keeps an old error while it is connected. (#109)
 - Pause while a song still starts keeps that song. When the start switched the equalizer to its output, as on a fresh install, or the screen's timeout was changed meanwhile, it went back to the song before. Joining or forgetting a saved network that is gone no longer shows the raw words of the Wi-Fi program. Moving titles in skins stay smooth after days without a restart. (#108)

@@ -188,6 +188,30 @@ fn playing_at_30_s(tracks: &[Track]) -> AppModel {
 }
 
 #[test]
+fn the_licence_beside_a_font_is_the_font_s() {
+    let skins = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skins");
+    let mut wrong = Vec::new();
+    let mut read = 0;
+    for skin in std::fs::read_dir(skins).unwrap() {
+        let Ok(fonts) = std::fs::read_dir(skin.unwrap().path().join("fonts")) else {
+            continue;
+        };
+        for path in fonts.map(|f| f.unwrap().path()) {
+            if path.to_string_lossy().ends_with("-OFL.txt") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                read += 1;
+                if !text.starts_with("Copyright") || !text.contains("SIL OPEN FONT LICENSE") {
+                    wrong.push(path);
+                }
+            }
+        }
+    }
+    assert!(
+        read > 20 && wrong.is_empty(),
+        "{read} read, wrong: {wrong:?}"
+    );
+}
+#[test]
 fn the_seek_screen_picks_a_time_and_seeks_only_on_select() {
     let mut ui = skinned(classic());
     let mut tracks = library(2);
