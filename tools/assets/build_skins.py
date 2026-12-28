@@ -39,12 +39,20 @@ FONTS = {
     "NotoSerifDisplay-Medium": "/usr/share/fonts/noto/NotoSerifDisplay-Medium.ttf",
     **{f"PixelifySans-{w}": str(ROOT / f"assets/fonts/pixelify/PixelifySans-{w}.ttf")
        for w in ("Regular", "Medium", "SemiBold", "Bold")},
+    **{f"Jost-{w}": str(ROOT / f"assets/fonts/jost/Jost-{w}.ttf") for w in ("Medium", "Bold")},
 }
+# Without the system fonts a single skin can be built from the shipped skins' subsets.
+MISSING = [k for k, p in FONTS.items() if not Path(p).exists()]
+for k in MISSING:
+    FONTS[k] = str(next(iter(sorted(OUT.glob(f"*/fonts/{k}.ttf"))), FONTS[k]))
 LICENCES = {
     "OpenSans": ROOT / "assets/fonts/OpenSans-OFL.txt",
     "Noto": Path("/usr/share/licenses/noto-fonts/LICENSE"),
     "PixelifySans": ROOT / "assets/fonts/pixelify/PixelifySans-OFL.txt",
+    "Jost": ROOT / "assets/fonts/jost/Jost-OFL.txt",
 }
+if not LICENCES["Noto"].exists():
+    LICENCES["Noto"] = OUT / "terminal/fonts/Noto-OFL.txt"
 # The characters a skin font carries (reborn-ui skin::atlas::charset).
 # Latin with accents, Greek and Cyrillic as most languages write it (Y2Reborn #221: names in
 # Cyrillic were drawn in Reborn's font next to the skin's).
@@ -455,7 +463,7 @@ class Skin:
                 subprocess.run(["pyftsubset", FONTS[src], f"--unicodes={UNICODES}",
                                 f"--output-file={self.dir / path}", "--layout-features=kern",
                                 "--name-IDs=*", "--name-legacy", "--notdef-outline"], check=True)
-            families.add(next(f for f in ("OpenSans", "PixelifySans", "Noto") if src.startswith(f) or f == "Noto"))
+            families.add(next(f for f in ("OpenSans", "PixelifySans", "Jost", "Noto") if src.startswith(f) or f == "Noto"))
             fonts[role] = {"file": path, "size": size} | ({"charset": charset} if charset else {})
         for fam in sorted(families):
             shutil.copy(LICENCES[fam], self.dir / f"fonts/{fam}-OFL.txt")
@@ -629,6 +637,7 @@ STATUS = {
     "zune": {"bar": [status(336, 6, 13, 4, "text", "muted")]},
     "pixel-quest": {"bar": [status(434, 9, 16, 4, "text", "dim")]},
     "gilded-grove": {"bar": [status(434, 9, 16, 4, "gold", "golddark")]},
+    "mosaic": {"bar": []},
 }
 
 
@@ -2607,6 +2616,169 @@ def video():
     return s
 
 
+MOSAIC_SQUARES = 38
+
+
+def mosaic_squares(fill, n=MOSAIC_SQUARES):
+    """A row of small squares, the full length of a meter."""
+    im = Image.new("RGBA", (n * 12 - 2, 10), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    for i in range(n):
+        d.rectangle([i * 12, 0, i * 12 + 9, 9], fill=rgba(fill))
+    return im
+
+
+def mosaic_hatch(size=75, period=15):
+    """Diagonal bands: nothing plays, or it waits. Copies side by side join."""
+    im = Image.new("RGBA", (size, size), rgba("#17140F"))
+    for y in range(size):
+        for x in range(size):
+            if (x + y) % period < 7:
+                im.putpixel((x, y), rgba("#2A251C"))
+    return im
+
+
+def mosaic_waits(x, y, w, h, cond):
+    return [I(i, j, 75, 75, "hatch", **{"if": cond}) for j in range(y, y + h, 75) for i in range(x, x + w, 75)]
+
+
+def mosaic_box(x, y, w, h, fill="bg", edge="line", **kw):
+    return [R(x, y, w, h, edge, **kw), R(x + 2, y + 2, w - 4, h - 4, fill, **kw)]
+
+
+def ML(x, y, w, text, color="muted", **kw):
+    """A tile's label: small spaced capitals."""
+    return T(x, y, w, 16, text, "small", color, case="upper", tracking=1, **kw)
+
+
+def mosaic_meter(y, value="progress", fill="squares", **kw):
+    return {"type": "bar", "x": 12, "y": y, "w": MOSAIC_SQUARES * 12 - 2, "h": 10, "value": value,
+            "track_image": "squares_off", "fill_image": fill, "fill_mode": "reveal", **kw}
+
+
+def mosaic_rows(y, rows, cond=None):
+    e = {"type": "list", "x": 12, "y": y, "w": 456, "rows": rows, "row_height": 33, "row": [P("row448")],
+         "focused": [P("row448_focused")], "scrollbar": {"x": 452, "w": 4, "track": "line", "thumb": "text"}}
+    return {**e, "if": cond} if cond else e
+
+
+def mosaic_now_playing():
+    np = [*mosaic_waits(12, 12, 300, 150, "!playing"),
+          R(12, 12, 300, 150, "text", **{"if": "playing"})]
+    for cond, ink, word in (("playing & !live", "ink", "Elapsed"), ("playing & live", "ink", "On Air"),
+                            ("!playing", "text", "{playback}")):
+        np.append(T(24, 16, 130, 22, word, "title2", ink, case="upper", tracking=1.5, **{"if": cond}))
+    for cond, ink in (("playing", "ink"), ("!playing", "text")):
+        np += [T(20, 42, 288, 86, "{elapsed}", "huge", ink, **{"if": cond}),
+               T(24, 134, 180, 22, "{remaining}", "detail", ink, **{"if": f"{cond} & !live"}),
+               T(236, 16, 66, 22, "{clock}", "detail", ink, "right", **{"if": f"{cond} & has_clock"}),
+               status(286, 138, 16, 5, ink, ink, ink, cond)]
+    # The line under the album is longer while no mark stands at its end.
+    line = "!sleep & has_track"
+    marked = " | ".join(f"{line} & {mark}" for mark in ("shuffle", "repeat", "favorite"))
+    np += [R(316, 12, 152, 96, "accent"),
+           T(326, 16, 136, 22, "Volume", "title2", "ink", case="upper", tracking=1.5),
+           T(324, 34, 140, 72, "{volume}", "huge", "ink"),
+           *mosaic_box(316, 112, 74, 50), ML(323, 116, 64, "Battery"), T(323, 134, 64, 22, "{battery}%", "detail"),
+           *mosaic_box(394, 112, 74, 50), ML(401, 116, 64, "Track", **{"if": "!live"}),
+           T(401, 134, 64, 22, "{queue_index}/{queue_length}", "detail", **{"if": "!live"}),
+           ML(401, 116, 64, "Radio", **{"if": "live"}), T(401, 134, 64, 22, "LIVE", "detail", **{"if": "live"}),
+           *mosaic_box(12, 166, 108, 108), {"type": "art", "x": 14, "y": 168, "size": 104},
+           *mosaic_box(124, 166, 344, 108, "panel"),
+           T(136, 170, 322, 34, "{title}", "big"), T(136, 203, 322, 20, "{artist}", "title2"),
+           T(136, 223, 322, 20, "{album}", "body", "muted"),
+           ML(136, 249, 254, "{output}", **{"if": "!sleep & !has_track"}),
+           ML(136, 249, 254, "{output} · {quality}", **{"if": marked}),
+           ML(136, 249, 322, "{output} · {quality}", **{"if": f"{line} & !shuffle & !repeat & !favorite"}),
+           ML(136, 249, 322, "{sleep}", **{"if": "sleep"})]
+    for x, cond, icon in ((398, "shuffle", "shuffle"), (420, "repeat & !repeat_one", "repeat"),
+                          (420, "repeat_one", "repeat_one"), (442, "favorite", "heart")):
+        np.append({"type": "icon", "if": cond, "x": x, "y": 249, "size": 16, "icon": icon, "color": "text"})
+    np += [mosaic_meter(284),
+           {"type": "visual", "x": 12, "y": 304, "w": 456, "h": 44, "color": "amber", "top": "accent",
+            "bottom": "text", "peak": "muted"}]
+    # Gaps in the bars make them stacks of squares.
+    return np + [R(12, y, 456, 2, "bg") for y in (313, 324, 335)]
+
+
+def mosaic():
+    s = Skin("mosaic", "Mosaic", "Tiles of bone and orange on black, with the time and the volume in large figures.")
+    s.palette = {"bg": "#0E0C09", "text": "#ECE2C9", "muted": "#A39880", "dim": "#8F8468", "accent": "#FF6A1A",
+                 "glass": "#ECE2C9", "scrim": "#000000", "sheet": "#17140F", "track": "#4A4336",
+                 "danger": "#FF6A1A", "success": "#ECE2C9", "warning": "#FFB070"}
+    s.colors = {"bar_text": "#0E0C09", "ink": "#0E0C09", "panel": "#17140F", "line": "#4A4336", "amber": "#FFB070"}
+    s.fonts = {"menu": ("Jost-Medium", 19, None), "body": ("Jost-Medium", 15, None), "title2": ("Jost-Bold", 15, None),
+               "small": ("Jost-Bold", 12, None), "big": ("Jost-Bold", 25, None),
+               "detail": ("NotoSansMono-Bold", 14, None), "huge": ("Jost-Bold", 68, "ascii")}
+    s.images = {"squares": mosaic_squares("#ECE2C9"), "squares_off": mosaic_squares("#4A4336"),
+                "squares_hot": mosaic_squares("#FF6A1A"),
+                "few": mosaic_squares("#ECE2C9", 11), "few_off": mosaic_squares("#4A4336", 11),
+                "hatch": mosaic_hatch()}
+    st = Style(row_h=33, top=50, pad=12, ffg="ink", fmuted="ink", icon_fg="muted", icon_ffg="ink",
+               highlight=lambda w, h: [R(0, 0, w, h, "text")])
+    s.parts["titlebar"] = [R(0, 0, 480, 46, "bg"), R(12, 12, 300, 30, "text"), *mosaic_box(316, 12, 152, 30),
+                           T(228, 12, 74, 30, "{clock}", "detail", "ink", "right", **{"if": "has_clock"}),
+                           status(394, 19, 16, 5, "text", "muted", "accent"),
+                           T(416, 12, 44, 30, "{battery}%", "detail", "text", "right")]
+    playing, idle = {"if": "has_track"}, {"if": "!has_track"}
+    home = [P("titlebar"), T(24, 12, 200, 30, "Reborn", "title2", "bar_text", case="upper", tracking=1.5),
+            rows_list(st, 50, 9, w=296, x=12),
+            *mosaic_box(316, 50, 152, 152), *mosaic_waits(317, 51, 150, 150, "!has_track"),
+            {"type": "art", "x": 318, "y": 52, "size": 148, **playing},
+            *mosaic_box(316, 206, 152, 142, "panel"),
+            T(326, 214, 134, 0, "{title}", "title2", lines=3, line_height=19, **playing),
+            T(326, 274, 134, 20, "{artist}", "body", "muted", **playing),
+            ML(326, 298, 134, "{playback}", "text", **playing),
+            {"type": "bar", "x": 326, "y": 324, "w": 130, "h": 10, "value": "progress", "track_image": "few_off",
+             "fill_image": "few", "fill_mode": "reveal", **playing},
+            T(326, 214, 134, 22, "Nothing playing", "title2", "muted", **idle)]
+    standard(s, st, mosaic_now_playing(), home)
+    # standard() has dropped the parts its own screens do not use.
+    for w in (448, 296, 340):
+        s.parts[f"row{w}"] = row_elements(st, w, False)
+        s.parts[f"row{w}_focused"] = row_elements(st, w, True)
+    s.parts["title"] = [T(24, 12, 200, 30, "{screen}", "title2", "bar_text", case="upper", tracking=1.5)]
+    note = [T(14, 324, 452, 34, "{status}", "small", "muted", lines=2, line_height=16, **{"if": "has_status"})]
+    s.screens["list"] = [
+        P("titlebar"), P("title"), mosaic_rows(50, 9, "!has_status & !empty"), mosaic_rows(50, 8, "has_status & !empty"),
+        *note, *mosaic_waits(12, 50, 300, 150, "empty"),
+        *mosaic_box(316, 50, 152, 150, "panel", **{"if": "empty"}),
+        T(12, 212, 456, 32, "{empty_title}", "big", **{"if": "empty"}),
+        T(12, 246, 456, 0, "{empty_body}", "body", "muted", lines=3, line_height=20, **{"if": "empty"}),
+        R(12, 314, 220, 34, "text", **{"if": "empty & has_action"}),
+        T(24, 314, 200, 34, "{empty_action}", "title2", "ink", **{"if": "empty & has_action"})]
+    facts = next(e for e in page_layout(st) if e.get("source") == "facts")
+    facts.update(y=138)
+    s.screens["page"] = [
+        P("titlebar"), P("title"), T(14, 48, 452, 32, "{page_title}", "big"),
+        T(14, 80, 452, 0, "{page_body}", "body", "muted", lines=3, line_height=19, **{"if": "has_body"}), facts,
+        mosaic_rows(238, 2, "has_facts"), mosaic_rows(140, 5, "!has_facts & has_body"),
+        mosaic_rows(84, 7, "!has_facts & !has_body"), *note]
+    sheet = [R(0, 0, 480, 360, "#000000B0"), *mosaic_box(60, 40, 360, 280, "sheet", "text")]
+    for cond, colour in (("!danger", "text"), ("danger", "accent")):
+        sheet.append(R(60, 40, 360, 38, colour, **{"if": cond}))
+    s.screens["sheet"] = sheet + [
+        T(74, 40, 332, 38, "{sheet_title}", "big", "ink"),
+        T(74, 84, 332, 58, "{sheet_body}", "body", "muted", lines=3, line_height=19),
+        *[e | {"y": 148} for e in sheet_layout(st) if e.get("source") == "sheet"]]
+    s.screens["toast"] = [R(12, 300, 456, 48, "text", **{"if": "!error"}), R(12, 300, 456, 48, "accent", **{"if": "error"}),
+                          T(24, 304, 432, 40, "{message}", "title2", "ink", lines=2, line_height=20)]
+    # Now Playing has its own volume tile.
+    s.screens["volume"] = [when("!screen_now_playing", e) for e in (
+        R(312, 248, 156, 100, "bg"), R(316, 252, 152, 96, "accent"),
+        T(326, 256, 136, 22, "Volume", "title2", "ink", case="upper", tracking=1.5),
+        T(324, 274, 140, 72, "{volume}", "huge", "ink"))]
+    s.screens["scrub"] = [
+        R(0, 0, 480, 164, "bg"), R(0, 276, 480, 84, "bg"), R(12, 12, 456, 150, "text"),
+        T(24, 16, 300, 22, "Seek to", "title2", "ink", case="upper", tracking=1.5),
+        T(20, 42, 300, 86, "{elapsed}", "huge", "ink"), T(330, 134, 126, 22, "{remaining}", "detail", "ink", "right"),
+        mosaic_meter(284, fill="squares_hot"),
+        T(12, 312, 456, 20, "Turn to seek  ·  Select to confirm  ·  Back to cancel", "small", "muted")]
+    prune(s)
+    s.finish = [lambda doc: add_keyboard("mosaic", doc), moving_text]
+    return s
+
+
 def main():
     OUT.mkdir(exist_ok=True)
     skins = [nano_glass(), walkman(), terminal(), winamp(), paper(), big_type(), cassette(), neon(), zune(),
@@ -2619,9 +2791,11 @@ def main():
         ("gold", "Gold", "#EEDFAE", "#C4A24C", "#E3C66E", "#B48D24", "#8A6A12"),
     ]:
         skins.append(mini(colour_id, name, bt, bb, ht, hb, acc))
-    skins += [mono(), colour(), video()]
+    skins += [mono(), colour(), video(), mosaic()]
     # Only the skins named on the command line, when any are (the others keep their files).
     only = set(sys.argv[1:])
+    if MISSING and not only:
+        sys.exit(f"fonts missing, name the skins to build: {', '.join(MISSING)}")
     for skin in skins:
         if only and skin.id not in only:
             continue

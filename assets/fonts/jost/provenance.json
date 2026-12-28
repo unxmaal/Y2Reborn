@@ -1,0 +1,8 @@
+{
+ "font": "Jost, SIL Open Font License 1.1 (Jost-OFL.txt)",
+ "source": "https://github.com/google/fonts/blob/main/ofl/jost/Jost%5Bwght%5D.ttf",
+ "source_sha256": "6343b70971000b04c5d401c96ae08ce371086135e999d5e1e1413039c0213076",
+ "made": "fontTools.varLib.instancer, wght 500 and 700; build input of tools/assets/build_skins.py (Mosaic)",
+ "Jost-Medium.ttf": "5887a47365e5dd4adff345247c3445b02aa11426c019dbfa43077d6f2c99b0ac",
+ "Jost-Bold.ttf": "181d52725e0587c51b1ba2e86f6fa14f1ebdecec8f2803cca82db6e3623edf9e"
+}
