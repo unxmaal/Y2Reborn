@@ -274,6 +274,8 @@ pub const NO_RADIO_SERVICE: &str = "Wi-Fi radio service unavailable";
 const NOT_READY: &str = "Wi-Fi interface is not ready";
 const REJECTED: &str = "wpa_supplicant rejected operation";
 const NOT_SAVED: &str = "This network is no longer saved";
+/// How long that is said.
+const TOLD: Duration = Duration::from_secs(20);
 const UNREACHABLE: &str = "wpa_supplicant is not reachable";
 const BUSY: &str = "Wi-Fi service is busy";
 /// The request may have been done.
@@ -594,6 +596,13 @@ pub fn problem(s: &Status) -> Option<reborn_core::platform::WifiProblem> {
         || s.failed_network_id
             .is_some_and(|id| !s.saved.iter().any(|n| n.saved_id == Some(id)))
     {
+        return None;
+    }
+    if s.error.as_deref() == Some(NOT_SAVED) {
+        return Some(WifiProblem::NotSaved);
+    }
+    // Refused some time ago; the connection works.
+    if s.readiness == "Online" {
         return None;
     }
     let dns = reason.contains("dns");
@@ -1544,6 +1553,9 @@ fn run(log: Observer, rx: Receiver<Command>, et: SyncSender<Status>, paths: Path
                 refresh = Instant::now() - Duration::from_secs(4);
                 publish = true;
             }
+        }
+        if operation_error.as_deref() == Some(NOT_SAVED) && commanded.elapsed() > TOLD {
+            operation_error = None;
         }
         if operation_error.is_some() {
             current.error = operation_error.clone();

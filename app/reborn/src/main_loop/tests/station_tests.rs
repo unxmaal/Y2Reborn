@@ -280,3 +280,52 @@ fn a_song_after_a_station_clears_the_name() {
     p.rt.radio_tick();
     assert_eq!(p.rt.ui.radio.now, None);
 }
+
+#[test]
+fn a_late_directory_answer_leaves_the_favorites_alone() {
+    for answer in [Ok(vec![station("other", 9)]), Err("timeout".to_owned())] {
+        let mut p = Player::new("late-directory", &[2], 0, RepeatMode::Off, false);
+        p.rt.radio_favorites = vec![station("mine", 1)];
+        p.rt.radio_sequence += 1; // the popular stations, still on their way
+        let asked = p.rt.radio_sequence;
+        p.rt.radio(RadioRequest::Favorites).unwrap();
+        p.rt.radio_reply(RadioReply::Stations(asked, answer));
+        assert_eq!(p.rt.ui.radio.stations, p.rt.radio_favorites);
+        assert_eq!(p.rt.ui.radio.error, None);
+    }
+}
+
+#[test]
+fn a_refusal_in_the_owners_words_is_shown_as_it_is() {
+    for text in [
+        NO_WIFI,
+        "Favorites are full (200 stations)",
+        "This book is not available",
+        "Unplug from the computer first",
+        "FM needs the tuner firmware",
+    ] {
+        assert_eq!(friendly_error(text), text);
+    }
+}
+
+#[test]
+fn radios_off_for_idle_come_back_after_a_restart() {
+    let mut p = Player::new("idle-restart", &[2], 0, RepeatMode::Off, false);
+    let note = p.root.join("radios-idle");
+    p.rt.idle_note = Some(note.clone());
+    p.rt.wifi_idle_off = true;
+    p.rt.bt_idle_off = true;
+    p.rt.note_idle();
+    // The next Reborn knows nothing but the note.
+    p.rt.wifi_idle_off = false;
+    p.rt.bt_idle_off = false;
+    p.rt.recall_idle();
+    assert_eq!((p.rt.wifi_idle_off, p.rt.bt_idle_off), (true, true));
+    p.rt.bluetooth_owner_switch(false);
+    p.rt.bt_idle_off = true;
+    p.rt.recall_idle();
+    assert_eq!((p.rt.wifi_idle_off, p.rt.bt_idle_off), (true, false));
+    p.rt.idle_restore_after_restart();
+    assert_eq!((p.rt.wifi_idle_off, p.rt.bt_idle_off), (false, false));
+    assert!(!note.exists());
+}

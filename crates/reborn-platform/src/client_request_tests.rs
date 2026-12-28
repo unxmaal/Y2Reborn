@@ -929,13 +929,10 @@ fn an_install_whose_answer_was_lost_is_not_called_undone() {
             let reply = fixture.execute(task);
             assert!(reply.contains(&format!("{text:?}")), "{word}: {reply}");
         }
-        // One the platform gave a reason for has it as before.
+        // One the platform gave a reason for keeps it: `install_refusal` says it to the owner.
         let fixture = Fixture::new()
             .serves(|_| Does::Ends(1, "{\"failure\":\"update_signature_invalid\"}".into()));
         let reply = fixture.execute(task);
-        assert!(
-            reply.contains("The update couldn't be verified."),
-            "{reply}"
-        );
+        assert!(reply.contains("update_signature_invalid"), "{reply}");
     }
 }

@@ -400,6 +400,8 @@ struct Runtime {
     sleep_requested_at: Option<Instant>,
     /// Wi-Fi was blocked at runtime by that policy and must be restored on wake.
     wifi_idle_off: bool,
+    /// Names the radios that are off for idle: read again when Reborn restarts in the dark.
+    idle_note: Option<PathBuf>,
     wifi_idle_failed: bool,
     /// How long Wi-Fi has had no network, and that its switch-off is still to be said.
     wifi_alone: runtime::WifiAlone,
@@ -763,8 +765,24 @@ fn refused_card_error(error: &str, sd: reborn_core::platform::SdCard) -> Option<
 const NOT_OFF: &str = "Couldn't turn off yet. Try again in a moment.";
 const NOT_RESTARTED: &str = "Couldn't restart yet. Try again in a moment.";
 
+const NO_WIFI_RADIO: &str = "Connect to Wi-Fi to listen to radio";
+const FAVORITES_FULL: &str = "Favorites are full (200 stations)";
+const NO_BOOK: &str = "This book is not available";
+const UNPLUG_FIRST: &str = "Unplug from the computer first";
+const NO_FM_FIRMWARE: &str = "FM needs the tuner firmware";
+/// Refusals already in the owner's words.
+const PLAIN: [&str; 7] = [
+    NOT_OFF,
+    NOT_RESTARTED,
+    NO_WIFI_RADIO,
+    FAVORITES_FULL,
+    NO_BOOK,
+    UNPLUG_FIRST,
+    NO_FM_FIRMWARE,
+];
+
 fn friendly_error(error: &str) -> String {
-    if [NOT_OFF, NOT_RESTARTED].contains(&error) {
+    if PLAIN.contains(&error) {
         return error.to_owned();
     }
     let lower = error.to_ascii_lowercase();

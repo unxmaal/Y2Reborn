@@ -23,7 +23,7 @@ impl Runtime {
                     | reborn_core::platform::UsbTransfer::Starting
             )
         {
-            return Err("Unplug from the computer first".into());
+            return Err(UNPLUG_FIRST.into());
         }
         if matches!(
             task,

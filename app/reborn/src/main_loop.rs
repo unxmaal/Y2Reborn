@@ -422,6 +422,7 @@ pub(crate) fn run() -> Result<(), String> {
         sleep_refused_for_charger: false,
         sleep_requested_at: None,
         wifi_idle_off: false,
+        idle_note: Some(socket.with_file_name("radios-idle")),
         request_shutdown: power::request_shutdown,
         wifi_idle_failed: false,
         wifi_alone: Default::default(),
@@ -453,6 +454,9 @@ pub(crate) fn run() -> Result<(), String> {
                 json!({"skin":id}),
             );
         }
+    }
+    if !headless {
+        rt.idle_restore_after_restart();
     }
     startup_phase(&log, process_started, "runtime_ready");
     let last_snapshot = Arc::new(Mutex::new(json!({"starting":true})));
@@ -3772,6 +3776,7 @@ impl Runtime {
             sleep_refused_for_charger: false,
             sleep_requested_at: None,
             wifi_idle_off: false,
+            idle_note: None,
             // No test may turn off the computer it runs on.
             request_shutdown: |_| Err("no power daemon in a test".into()),
             wifi_idle_failed: false,

@@ -1049,3 +1049,23 @@ fn a_saved_network_that_is_gone_is_told_in_plain_words() {
         assert!(listed() > before, "the list is read again");
     }
 }
+
+#[test]
+fn an_old_refusal_is_no_problem_while_connected() {
+    let status = |error: &str, readiness: &str| Status {
+        available: true,
+        ssid: "Home".into(),
+        readiness: readiness.into(),
+        error: Some(error.into()),
+        ..Status::default()
+    };
+    let gone = "This network is no longer saved";
+    let late = "wpa_supplicant did not answer in time";
+    assert_eq!(problem(&status(late, "Online")), None);
+    assert_eq!(problem(&status(late, "")), Some(WifiProblem::Other));
+    assert_eq!(
+        problem(&status(gone, "Online")),
+        Some(WifiProblem::NotSaved)
+    );
+    assert_eq!(problem(&status(gone, "")), Some(WifiProblem::NotSaved));
+}

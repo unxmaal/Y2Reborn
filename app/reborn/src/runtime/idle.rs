@@ -48,6 +48,7 @@ impl Runtime {
         match wifi::radio(false, false) {
             Ok(()) => {
                 self.wifi_idle_off = true;
+                self.note_idle();
                 self.log.emit(
                     Level::Info,
                     "wifi",
@@ -108,6 +109,7 @@ impl Runtime {
         });
         if sent == Some(true) {
             self.bt_idle_off = true;
+            self.note_idle();
             self.log.emit(
                 Level::Info,
                 "bluetooth",
@@ -124,6 +126,7 @@ impl Runtime {
             return;
         }
         self.bt_idle_off = false;
+        self.note_idle();
         let sent = self.bluetooth.as_ref().map(|b| {
             b.commands
                 .try_send(bluetooth::Command::IdlePower(true))
@@ -150,6 +153,7 @@ impl Runtime {
     pub(crate) fn bluetooth_owner_switch(&mut self, on: bool) {
         self.bluetooth_off_by_user = !on;
         self.bt_idle_off = false;
+        self.note_idle();
         self.bt_restoring = None;
     }
 
@@ -398,11 +402,45 @@ impl Runtime {
         }
     }
 
+    /// The radios switched off for idle, for a Reborn that starts again before the wake.
+    pub(crate) fn note_idle(&self) {
+        let Some(path) = &self.idle_note else {
+            return;
+        };
+        let off = [
+            (self.wifi_idle_off, "wifi\n"),
+            (self.bt_idle_off, "bluetooth\n"),
+        ];
+        let text: String = off.iter().filter(|o| o.0).map(|o| o.1).collect();
+        // Without the note a restart leaves them off, as before.
+        let _ = match text.is_empty() {
+            true => fs::remove_file(path),
+            false => fs::write(path, text),
+        };
+    }
+
+    pub(crate) fn recall_idle(&mut self) {
+        let note = self
+            .idle_note
+            .as_ref()
+            .and_then(|p| fs::read_to_string(p).ok());
+        let off = |radio| note.as_ref().is_some_and(|n| n.lines().any(|l| l == radio));
+        (self.wifi_idle_off, self.bt_idle_off) = (off("wifi"), off("bluetooth"));
+    }
+
+    /// Reborn was started again while radios were off for idle: nobody else brings them back.
+    pub(crate) fn idle_restore_after_restart(&mut self) {
+        self.recall_idle();
+        self.wifi_idle_restore();
+        self.bluetooth_idle_restore();
+    }
+
     pub(crate) fn wifi_idle_restore(&mut self) {
         if !self.wifi_idle_off {
             return;
         }
         self.wifi_idle_off = false;
+        self.note_idle();
         if let Err(error) = wifi::radio(true, false) {
             self.log.emit(
                 Level::Warn,

@@ -802,7 +802,9 @@ fn wifi(ui: &Ui) -> Page {
             && w.problem_network.as_deref() == Some(n.ssid.as_str())
         {
             "Wrong password".into()
-        } else if connected == Some(n.ssid.as_str()) && w.problem.is_some() {
+        } else if connected == Some(n.ssid.as_str())
+            && w.problem.is_some_and(|p| p != WifiProblem::NotSaved)
+        {
             "Couldn't Connect".into()
         } else if connected == Some(n.ssid.as_str()) {
             match &w.status {
@@ -875,6 +877,7 @@ pub fn wifi_status_line(ui: &Ui) -> Option<String> {
                 "Network connected, but internet name lookup isn't working.".into()
             }
             WifiProblem::NetworkNotFound => "Network not found. Move closer and try again.".into(),
+            WifiProblem::NotSaved => "This network is no longer saved.".into(),
             WifiProblem::Other => format!("Couldn't connect{name}. Try again."),
         });
     }

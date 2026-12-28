@@ -6,6 +6,10 @@ impl Runtime {
     pub(crate) fn radio(&mut self, request: reborn_core::RadioRequest) -> Result<(), String> {
         use reborn_core::RadioRequest;
         use reborn_platform::radio::{own_stations, Directory};
+        // A directory answer still on its way belongs to the list left behind.
+        if matches!(request, RadioRequest::Favorites | RadioRequest::Own) {
+            self.radio_sequence += 1;
+        }
         let local = |ui: &mut Ui, stations: Vec<reborn_core::RadioStation>| {
             ui.radio.set_stations(stations);
             ui.radio.loading = false;
@@ -140,7 +144,7 @@ impl Runtime {
         list: Vec<reborn_core::RadioStation>,
     ) -> Result<(), String> {
         if !station.is_fm() && self.wifi_down() {
-            return Err("Connect to Wi-Fi to listen to radio".into());
+            return Err(NO_WIFI_RADIO.into());
         }
         self.save_book();
         self.model.replace_queue(vec![Track::radio(&station)], 0)?;
@@ -189,7 +193,7 @@ impl Runtime {
             self.ui.flash("Removed from Favorites");
         } else {
             if self.radio_favorites.len() >= 200 {
-                return Err("Favorites are full (200 stations)".into());
+                return Err(FAVORITES_FULL.into());
             }
             self.radio_favorites.push(station);
             self.ui.flash("Added to Favorites");
