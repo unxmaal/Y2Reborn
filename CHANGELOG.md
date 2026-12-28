@@ -12,6 +12,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 - A list of networks that cannot be read stays as it was, and a library that could not be read at the start is read after the scan. A late refusal by Last.fm for an old sign-in no longer signs out the new one. (#112)
 - The licence text beside the Noto fonts in the skins is theirs: the SIL Open Font License, not the Apache License. (#111)
 - An audiobook keeps its place when the file it was in is replaced by one of another format or removed. Before, the book started over and the place was lost. (#110)
+- The tests of a song change and of a held pause no longer fail because the computer that runs them is busy. Nothing in the player changed. (#116)
 
 ## Image T, 28 December 2026
 
