@@ -329,7 +329,13 @@ fn radios_off_for_idle_come_back_after_a_restart() {
     // The owner's own switch in the dark: nothing speaks for them later.
     p.rt.wifi_idle_off = true;
     p.rt.note_idle();
-    let _ = p.rt.effect(Effect::WifiPower);
+    // A switch that did not go through leaves the wake its job.
+    assert!(p.rt.effect(Effect::WifiPower).is_err());
+    assert!(p.rt.wifi_idle_off && note.exists());
+    let (commands, _received) = std::sync::mpsc::sync_channel(1);
+    let (_states, events) = std::sync::mpsc::sync_channel(1);
+    p.rt.wifi = Some(wifi::Wifi { commands, events });
+    p.rt.effect(Effect::WifiPower).unwrap();
     p.rt.recall_idle();
     assert_eq!((p.rt.wifi_idle_off, p.rt.bt_idle_off), (false, false));
     assert!(!note.exists());

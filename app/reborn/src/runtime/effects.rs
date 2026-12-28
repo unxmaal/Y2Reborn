@@ -223,15 +223,15 @@ impl Runtime {
             Effect::AdjustVolume(delta) => self.on_adjust_volume(delta)?,
             Effect::ScanLibrary => self.on_scan_library()?,
             Effect::WifiPower => {
-                // As with Bluetooth: an idle restore no longer speaks for the owner.
-                self.wifi_idle_off = false;
-                self.note_idle();
                 self.wifi
                     .as_ref()
                     .ok_or("Wi-Fi service unavailable")?
                     .commands
                     .try_send(wifi::Command::Power(!self.wifi_state.enabled))
-                    .map_err(|_| "Wi-Fi busy")?
+                    .map_err(|_| "Wi-Fi busy")?;
+                // As with Bluetooth: an idle restore no longer speaks for the owner.
+                self.wifi_idle_off = false;
+                self.note_idle();
             }
             Effect::WifiScan => self.on_wifi_scan()?,
             Effect::WifiConnect {
