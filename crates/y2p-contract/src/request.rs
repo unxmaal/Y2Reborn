@@ -213,6 +213,19 @@ pub enum Request {
     TimeSet {
         epoch: i64,
     },
+    #[serde(deserialize_with = "no_fields")]
+    TailnetStatus,
+    /// Until it is switched off, or for so many minutes.
+    TailnetOn {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        minutes: Option<i64>,
+    },
+    #[serde(deserialize_with = "no_fields")]
+    TailnetOff,
+    #[serde(deserialize_with = "no_fields")]
+    TailnetLogin,
+    #[serde(deserialize_with = "no_fields")]
+    TailnetLogout,
     Awake {
         #[serde(deserialize_with = "word")]
         reason: AwakeReason,
@@ -326,6 +339,15 @@ impl Request {
                 number = epoch.to_string();
                 &["time-set", &number]
             }
+            Request::TailnetStatus => &["tailnet", "status"],
+            Request::TailnetOn { minutes: None } => &["tailnet", "on"],
+            Request::TailnetOn { minutes: Some(n) } => {
+                number = n.to_string();
+                &["tailnet", "on", "--minutes", &number]
+            }
+            Request::TailnetOff => &["tailnet", "off"],
+            Request::TailnetLogin => &["tailnet", "login"],
+            Request::TailnetLogout => &["tailnet", "logout"],
             Request::Awake { .. } | Request::Ready | Request::StopDownload => return None,
         };
         Some(words.iter().map(|word| word.to_string()).collect())
@@ -341,8 +363,13 @@ impl Request {
             | Request::Codec { .. }
             | Request::UsbSdDisk { .. }
             | Request::UpdateSource { .. }
+            | Request::TailnetStatus
             | Request::TimeSet { .. } => 10,
             Request::MediaWrite { .. } => 15,
+            // On: 5 s to start and 5 s to look. Off: 10 s for the programs to end, and a look.
+            Request::TailnetOn { .. } | Request::TailnetOff => 20,
+            // 12 s for the address or 10 s for the farewell, with the looks and the end around it.
+            Request::TailnetLogin | Request::TailnetLogout => 35,
             Request::Status | Request::StatusWifi => 25,
             Request::Health | Request::ReportEnable | Request::ReportDisable | Request::Sleep => 30,
             Request::BenchStorage => 90,
