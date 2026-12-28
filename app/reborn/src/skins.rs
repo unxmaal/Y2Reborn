@@ -188,7 +188,7 @@ mod tests {
         };
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skins");
         let found = scan(&[root]);
-        assert_eq!(found.len(), 22);
+        assert_eq!(found.len(), 23);
         for info in found {
             let skin = load(&info.dir, &info.id, &png).unwrap();
             assert!(skin.warnings.is_empty(), "{}: {:?}", info.id, skin.warnings);
@@ -283,7 +283,7 @@ mod tests {
         use reborn_core::{AppModel, Screen};
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let found = scan(&[base.join("skins"), base.join("docs/skin-example")]);
-        assert_eq!(found.len(), 25);
+        assert_eq!(found.len(), 26);
         for info in found {
             let skin = load(&info.dir, &info.id, &|f, w, h| {
                 reborn_media::decode_image(f, w, h)

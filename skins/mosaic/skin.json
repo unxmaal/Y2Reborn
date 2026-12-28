@@ -1547,23 +1547,23 @@
    {
     "type": "rect",
     "x": 60,
-    "y": 40,
+    "y": 20,
     "w": 360,
-    "h": 280,
+    "h": 320,
     "color": "text"
    },
    {
     "type": "rect",
     "x": 62,
-    "y": 42,
+    "y": 22,
     "w": 356,
-    "h": 276,
+    "h": 316,
     "color": "sheet"
    },
    {
     "type": "rect",
     "x": 60,
-    "y": 40,
+    "y": 20,
     "w": 360,
     "h": 38,
     "color": "text",
@@ -1572,7 +1572,7 @@
    {
     "type": "rect",
     "x": 60,
-    "y": 40,
+    "y": 20,
     "w": 360,
     "h": 38,
     "color": "accent",
@@ -1581,7 +1581,7 @@
    {
     "type": "text",
     "x": 74,
-    "y": 40,
+    "y": 20,
     "w": 332,
     "h": 38,
     "text": "{sheet_title}",
@@ -1591,13 +1591,13 @@
    {
     "type": "text",
     "x": 74,
-    "y": 84,
+    "y": 63,
     "w": 332,
-    "h": 58,
+    "h": 78,
     "text": "{sheet_body}",
     "font": "body",
     "color": "muted",
-    "lines": 3,
+    "lines": 4,
     "line_height": 19
    },
    {
@@ -2142,6 +2142,19 @@
     "type": "text",
     "x": 136,
     "y": 249,
+    "w": 254,
+    "h": 16,
+    "text": "{output} · {sleep}",
+    "font": "small",
+    "color": "muted",
+    "case": "upper",
+    "tracking": 1,
+    "if": "sleep & shuffle | sleep & repeat | sleep & favorite"
+   },
+   {
+    "type": "text",
+    "x": 136,
+    "y": 249,
     "w": 322,
     "h": 16,
     "text": "{output} · {quality}",
@@ -2157,12 +2170,12 @@
     "y": 249,
     "w": 322,
     "h": 16,
-    "text": "{sleep}",
+    "text": "{output} · {sleep}",
     "font": "small",
     "color": "muted",
     "case": "upper",
     "tracking": 1,
-    "if": "sleep"
+    "if": "sleep & !shuffle & !repeat & !favorite"
    },
    {
     "type": "icon",

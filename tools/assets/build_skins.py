@@ -2674,8 +2674,8 @@ def mosaic_now_playing():
                T(236, 16, 66, 22, "{clock}", "detail", ink, "right", **{"if": f"{cond} & has_clock"}),
                status(286, 138, 16, 5, ink, ink, ink, cond)]
     # The line under the album is longer while no mark stands at its end.
-    line = "!sleep & has_track"
-    marked = " | ".join(f"{line} & {mark}" for mark in ("shuffle", "repeat", "favorite"))
+    marked = [(254, " | ".join(f"{{0}} & {mark}" for mark in ("shuffle", "repeat", "favorite"))),
+              (322, "{0} & !shuffle & !repeat & !favorite")]
     np += [R(316, 12, 152, 96, "accent"),
            T(326, 16, 136, 22, "Volume", "title2", "ink", case="upper", tracking=1.5),
            T(324, 34, 140, 72, "{volume}", "huge", "ink"),
@@ -2688,9 +2688,8 @@ def mosaic_now_playing():
            T(136, 170, 322, 34, "{title}", "big"), T(136, 203, 322, 20, "{artist}", "title2"),
            T(136, 223, 322, 20, "{album}", "body", "muted"),
            ML(136, 249, 254, "{output}", **{"if": "!sleep & !has_track"}),
-           ML(136, 249, 254, "{output} · {quality}", **{"if": marked}),
-           ML(136, 249, 322, "{output} · {quality}", **{"if": f"{line} & !shuffle & !repeat & !favorite"}),
-           ML(136, 249, 322, "{sleep}", **{"if": "sleep"})]
+           *(ML(136, 249, w, text, **{"if": cond.replace("{0}", line)}) for w, cond in marked
+             for text, line in (("{output} · {quality}", "!sleep & has_track"), ("{output} · {sleep}", "sleep")))]
     for x, cond, icon in ((398, "shuffle", "shuffle"), (420, "repeat & !repeat_one", "repeat"),
                           (420, "repeat_one", "repeat_one"), (442, "favorite", "heart")):
         np.append({"type": "icon", "if": cond, "x": x, "y": 249, "size": 16, "icon": icon, "color": "text"})
@@ -2754,12 +2753,12 @@ def mosaic():
         T(14, 80, 452, 0, "{page_body}", "body", "muted", lines=3, line_height=19, **{"if": "has_body"}), facts,
         mosaic_rows(238, 2, "has_facts"), mosaic_rows(140, 5, "!has_facts & has_body"),
         mosaic_rows(84, 7, "!has_facts & !has_body"), *note]
-    sheet = [R(0, 0, 480, 360, "#000000B0"), *mosaic_box(60, 40, 360, 280, "sheet", "text")]
+    sheet = [R(0, 0, 480, 360, "#000000B0"), *mosaic_box(60, 20, 360, 320, "sheet", "text")]
     for cond, colour in (("!danger", "text"), ("danger", "accent")):
-        sheet.append(R(60, 40, 360, 38, colour, **{"if": cond}))
+        sheet.append(R(60, 20, 360, 38, colour, **{"if": cond}))
     s.screens["sheet"] = sheet + [
-        T(74, 40, 332, 38, "{sheet_title}", "big", "ink"),
-        T(74, 84, 332, 58, "{sheet_body}", "body", "muted", lines=3, line_height=19),
+        T(74, 20, 332, 38, "{sheet_title}", "big", "ink"),
+        T(74, 63, 332, 78, "{sheet_body}", "body", "muted", lines=4, line_height=19),
         *[e | {"y": 148} for e in sheet_layout(st) if e.get("source") == "sheet"]]
     s.screens["toast"] = [R(12, 300, 456, 48, "text", **{"if": "!error"}), R(12, 300, 456, 48, "accent", **{"if": "error"}),
                           T(24, 304, 432, 40, "{message}", "title2", "ink", lines=2, line_height=20)]
