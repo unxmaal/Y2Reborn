@@ -52,6 +52,44 @@ fn it_opens_from_the_menu_select_changes_it_and_back_leaves_it() {
 }
 
 #[test]
+fn each_song_brings_the_next_pattern_until_one_is_chosen() {
+    let (mut ui, mut m) = opened();
+    let song = |m: &mut AppModel, path: &str| m.queue[0].path = path.into();
+    let orbits = ui.draw(&m, &[], false).len();
+    assert_eq!(ui.draw(&m, &[], false).len(), orbits, "the same song");
+    song(&mut m, "/b");
+    let hexagons = ui.draw(&m, &[], false).len();
+    assert_ne!(hexagons, orbits, "another song");
+    m.queue.clear();
+    assert_eq!(ui.draw(&m, &[], false).len(), hexagons, "none for a moment");
+    m.queue = playing().queue;
+    song(&mut m, "/b");
+    assert_eq!(
+        ui.draw(&m, &[], false).len(),
+        hexagons,
+        "the same one again"
+    );
+    // Select goes on from what is shown, and that stays.
+    ui.action(&mut m, &[], Action::Select);
+    for path in ["/b", "/c", "/d"] {
+        song(&mut m, path);
+        assert_eq!(ui.draw(&m, &[], false).len(), orbits, "{path}: chosen");
+    }
+    ui.action(&mut m, &[], Action::Back);
+    let (_, fresh) = opened();
+    m.navigation = fresh.navigation;
+    m.screen = Screen::NowPlaying;
+    ui.visualizer_menu(&mut m, "visualizer");
+    assert_eq!(ui.draw(&m, &[], false).len(), orbits, "opened again");
+    song(&mut m, "/e");
+    assert_eq!(
+        ui.draw(&m, &[], false).len(),
+        hexagons,
+        "and by itself again"
+    );
+}
+
+#[test]
 fn the_wheel_and_the_playback_buttons_work_as_on_now_playing() {
     let (mut ui, mut m) = opened();
     for action in [

@@ -1,7 +1,10 @@
 //! The bars and the waveform of a skin's `visual` element: how they move between two frames.
 use crate::Ui;
-use reborn_core::{Spectrum, BANDS};
-use std::time::Instant;
+use reborn_core::{AppModel, Spectrum, BANDS};
+use std::{
+    hash::{DefaultHasher, Hash, Hasher},
+    time::Instant,
+};
 
 /// A bar falls its whole height in this many seconds.
 const FALL: f32 = 0.6;
@@ -26,6 +29,9 @@ pub(crate) struct Visual {
     /// The newest beats, one each `BEAT` seconds, for what runs across the screen.
     beats: [f32; BEATS],
     since: f32,
+    /// The song the visualizer last showed, and how many came since it was opened.
+    song: Option<u64>,
+    songs: usize,
 }
 
 impl Visual {
@@ -68,6 +74,15 @@ impl Visual {
         }
     }
 
+    /// How many songs came since `opened`, this one left out. None at all changes nothing.
+    fn songs(&mut self, song: Option<u64>) -> usize {
+        if song.is_some() && song != self.song {
+            self.songs += usize::from(self.song.is_some());
+            self.song = song;
+        }
+        self.songs
+    }
+
     /// The mean of some bars.
     pub(crate) fn level(&self, bands: std::ops::Range<usize>) -> f32 {
         let bars = &self.bars[bands];
@@ -93,6 +108,21 @@ impl Ui {
     /// Whether the last frame showed it: only then is it worth measuring.
     pub fn shows_spectrum(&self) -> bool {
         self.skin_visual.get()
+    }
+
+    /// The visualizer counts songs from here.
+    pub(crate) fn visual_opened(&mut self) {
+        let visual = self.visual.get_mut();
+        (visual.song, visual.songs) = (None, 0);
+    }
+
+    pub(crate) fn visual_songs(&self, m: &AppModel) -> usize {
+        let song = m.current().map(|track| {
+            let mut hasher = DefaultHasher::new();
+            track.path.hash(&mut hasher);
+            hasher.finish()
+        });
+        self.visual.borrow_mut().songs(song)
     }
 
     pub(crate) fn visual_now(&self) -> Visual {
