@@ -32,6 +32,7 @@ impl Ui {
         let effect = self
             .lyrics_action(m, action)
             .or_else(|| self.whats_new_action(m, action))
+            .or_else(|| self.visualizer_action(m, action))
             .unwrap_or_else(|| self.action_inner(m, tracks, action));
         if matches!(effect, Effect::AdjustVolume(_)) {
             self.volume_wheel = matches!(
@@ -309,7 +310,10 @@ impl Ui {
     /// exactly one row, item or value per detent.
     pub(crate) fn wheel(&mut self, m: &mut AppModel, tracks: &[Track], suggested: i32) -> Effect {
         let direction = suggested.signum();
-        if m.navigation.modal.is_none() && m.screen == Screen::NowPlaying && m.current().is_some() {
+        if m.navigation.modal.is_none()
+            && matches!(m.screen, Screen::NowPlaying | Screen::Visualizer)
+            && m.current().is_some()
+        {
             // The layout's Now Playing wheel (Customize > Buttons; #34): seeking moves through
             // the song as holding Previous/Next does, small steps first. A station has no place
             // to move to: its wheel stays the volume. (The router does the same for the wheel.)

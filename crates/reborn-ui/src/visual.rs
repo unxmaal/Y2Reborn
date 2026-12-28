@@ -8,6 +8,8 @@ const FALL: f32 = 0.6;
 /// A cap rests this long where the bar left it, then falls ever faster.
 const CAP_RESTS: f32 = 0.35;
 const CAP_PULL: f32 = 2.5;
+const BEATS: usize = 24;
+const BEAT: f32 = 0.05;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Visual {
@@ -17,6 +19,13 @@ pub(crate) struct Visual {
     /// Seconds since a bar last pushed its cap up.
     left: [f32; BANDS],
     at: Option<Instant>,
+    /// How far the visualizer's spectrum and its three rings have turned.
+    pub turns: [f32; 4],
+    /// The bass, up at once and back slowly: it pushes the rings out.
+    pub push: f32,
+    /// The newest beats, one each `BEAT` seconds, for what runs across the screen.
+    beats: [f32; BEATS],
+    since: f32,
 }
 
 impl Visual {
@@ -38,8 +47,40 @@ impl Visual {
         }
     }
 
+    fn spin(&mut self, seconds: f32) {
+        let bass = self.level(0..4);
+        self.push = bass.max(self.push - seconds / FALL);
+        let (mids, highs) = (self.level(5..12), self.level(13..BANDS));
+        let speeds = [
+            0.12,
+            0.3 + 0.9 * mids,
+            -0.25 - 0.8 * bass,
+            0.2 + 2.2 * highs,
+        ];
+        for (turn, speed) in self.turns.iter_mut().zip(speeds) {
+            *turn = (*turn + speed * seconds) % std::f32::consts::TAU;
+        }
+        self.since += seconds;
+        while self.since >= BEAT {
+            self.since -= BEAT;
+            self.beats.rotate_right(1);
+            self.beats[0] = self.push;
+        }
+    }
+
+    /// The mean of some bars.
+    pub(crate) fn level(&self, bands: std::ops::Range<usize>) -> f32 {
+        let bars = &self.bars[bands];
+        bars.iter().sum::<f32>() / bars.len().max(1) as f32
+    }
+
+    /// The beat as it was a while ago: 0 is now, 1 the oldest kept.
+    pub(crate) fn past(&self, age: f32) -> f32 {
+        self.beats[((age * (BEATS - 1) as f32) as usize).min(BEATS - 1)]
+    }
+
     pub(crate) fn moves(&self) -> bool {
-        self.heard.is_some() || self.caps.iter().any(|cap| *cap > 0.)
+        self.heard.is_some() || self.caps.iter().chain(&self.beats).any(|v| *v > 0.)
     }
 }
 
@@ -58,7 +99,11 @@ impl Ui {
         let mut visual = self.visual.borrow_mut();
         let now = Instant::now();
         let last = visual.at.replace(now).unwrap_or(now);
-        visual.step(now.duration_since(last).as_secs_f32().min(0.25));
+        let seconds = now.duration_since(last).as_secs_f32().min(0.25);
+        visual.step(seconds);
+        if visual.moves() {
+            visual.spin(seconds);
+        }
         *visual
     }
 }

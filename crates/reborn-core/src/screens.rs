@@ -20,6 +20,8 @@ pub enum Screen {
     Artist,
     NowPlaying,
     Lyrics,
+    /// Shapes that move with the music, opened from Now Playing's menu.
+    Visualizer,
     /// Settings → System → Software Update → What's New (Y2Linux #128).
     WhatsNew,
     Queue,

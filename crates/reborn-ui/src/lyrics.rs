@@ -142,17 +142,19 @@ impl Ui {
         self.lyrics.follow();
         Some(Effect::None)
     }
-    /// Wheel browsing is local to Lyrics; physical playback actions retain their normal routing.
-    pub(crate) fn lyrics_action(&mut self, model: &AppModel, action: Action) -> Option<Effect> {
-        if model.screen != Screen::Lyrics
-            || model.screen_off
+    /// Nothing covers the page, and nothing is under way that keys must not disturb.
+    pub(crate) fn page_takes_keys(&self, model: &AppModel) -> bool {
+        !(model.screen_off
             || model.navigation.modal.is_some()
             || self.keyboard.is_some()
             || self.alert.is_some()
             || self.update_run
             || model.platform.busy.is_some()
-            || model.platform.shutting_down.is_some()
-        {
+            || model.platform.shutting_down.is_some())
+    }
+    /// Wheel browsing is local to Lyrics; physical playback actions retain their normal routing.
+    pub(crate) fn lyrics_action(&mut self, model: &AppModel, action: Action) -> Option<Effect> {
+        if model.screen != Screen::Lyrics || !self.page_takes_keys(model) {
             return None;
         }
         match action {

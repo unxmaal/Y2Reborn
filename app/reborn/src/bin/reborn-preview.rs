@@ -874,6 +874,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ui.set_spectrum(sound(0.25));
         }
     );
+    for (name, filter, loud) in [
+        ("14g-visualizer-orbits", "", 0.85),
+        ("14h-visualizer-orbits-quiet", "", 0.3),
+        ("14i-visualizer-hexagons", "hexagons", 0.85),
+        ("14j-visualizer-hexagons-quiet", "hexagons", 0.3),
+    ] {
+        case!(name, at(Screen::Visualizer, filter), move |ui, m| {
+            ui.accent = orange;
+            ui.set_heard(Some(reborn_ui::Levels::default()));
+            // The beat needs a while to run across the screen.
+            for i in 0..40 {
+                let beat = if i % 14 < 5 { 1. } else { 0.35 };
+                ui.set_spectrum(sound(loud * beat));
+                ui.draw(m, &[], true);
+                std::thread::sleep(std::time::Duration::from_millis(40));
+            }
+            ui.set_spectrum(sound(loud));
+        });
+    }
     // 8.37 (#29): a sleep timer running, then its picker.
     case!(
         "14c-now-playing-sleep",
