@@ -101,7 +101,7 @@ impl Runtime {
         }
         if FM.with_borrow(|state| state.paths.availability()) != Availability::Ready {
             self.ui.radio.fm = self.fm_view();
-            return Err("FM needs the tuner firmware".into());
+            return Err(NO_FM_FIRMWARE.into());
         }
         let playing = self.model.current();
         if playing.is_some_and(|t| t.is_radio() && fm::is_fm(&t.path.to_string_lossy())) {

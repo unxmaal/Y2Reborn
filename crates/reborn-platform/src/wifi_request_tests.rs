@@ -1049,3 +1049,55 @@ fn a_saved_network_that_is_gone_is_told_in_plain_words() {
         assert!(listed() > before, "the list is read again");
     }
 }
+
+#[test]
+fn an_old_refusal_is_no_problem_while_connected() {
+    let status = |error: &str, readiness: &str| Status {
+        available: true,
+        ssid: "Home".into(),
+        readiness: readiness.into(),
+        error: Some(error.into()),
+        ..Status::default()
+    };
+    let gone = "This network is no longer saved";
+    let late = "wpa_supplicant did not answer in time";
+    assert_eq!(problem(&status(late, "Online")), None);
+    assert_eq!(problem(&status(late, "")), Some(WifiProblem::Other));
+    assert_eq!(
+        problem(&status(gone, "Online")),
+        Some(WifiProblem::NotSaved)
+    );
+    assert_eq!(problem(&status(gone, "")), Some(WifiProblem::NotSaved));
+}
+
+#[test]
+fn an_open_network_with_harmless_flags_is_open() {
+    let needs = |security: &str| {
+        let security = security.into();
+        Network {
+            security,
+            ..Network::default()
+        }
+        .password_required()
+    };
+    for open in [
+        "",
+        "[ESS]",
+        "[WPS][ESS]",
+        "[ESS][UTF-8]",
+        "[WPS-PBC][ESS][UTF-8]",
+    ] {
+        assert_eq!(needs(open), Some(false), "{open}");
+    }
+    for other in [
+        "[WEP][ESS]",
+        "[WPA2--CCMP][ESS]",
+        "[WPA2-EAP-CCMP][ESS][UTF-8]",
+        "[OWE-TRANS][ESS]",
+        "[NEW][ESS]",
+        "ESS",
+    ] {
+        assert_eq!(needs(other), None, "{other}");
+    }
+    assert_eq!(needs("[WPA2-PSK-CCMP][ESS][UTF-8]"), Some(true));
+}

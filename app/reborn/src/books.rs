@@ -1,7 +1,7 @@
 //! Audiobooks in the player: where every book was left (`state/books.json`,
 //! apart from the session so a library rebuild keeps it) and a background
 //! reader for the chapter marks inside book files.
-use crate::{Listening, Runtime};
+use crate::{Listening, Runtime, NO_BOOK};
 use reborn_core::{
     books::{self, Book, ChapterMark, Shelf},
     copies, AppModel, BookStart, PlaybackState, Track,
@@ -96,7 +96,7 @@ impl Runtime {
     /// stay as they are.
     pub(crate) fn start_book(&mut self, key: &str, start: BookStart) -> Result<(), String> {
         self.save_book();
-        let book = self.book_by_key(key).ok_or("This book is not available")?;
+        let book = self.book_by_key(key).ok_or(NO_BOOK)?;
         let marks = self.listening.marks(&self.model, &book);
         let library = &self.model.library;
         let parts: Vec<&Track> = book.parts.iter().map(|&i| &library.tracks[i]).collect();
@@ -257,7 +257,7 @@ impl Runtime {
     }
 
     pub(crate) fn set_book_finished(&mut self, key: &str, finished: bool) -> Result<(), String> {
-        let book = self.book_by_key(key).ok_or("This book is not available")?;
+        let book = self.book_by_key(key).ok_or(NO_BOOK)?;
         let library = &mut self.model.library;
         library
             .shelf
@@ -267,7 +267,7 @@ impl Runtime {
     }
 
     pub(crate) fn forget_book(&mut self, key: &str) -> Result<(), String> {
-        let book = self.book_by_key(key).ok_or("This book is not available")?;
+        let book = self.book_by_key(key).ok_or(NO_BOOK)?;
         let library = &mut self.model.library;
         library.shelf.forget(&book, &library.tracks);
         self.forget_copies("state/books.json");

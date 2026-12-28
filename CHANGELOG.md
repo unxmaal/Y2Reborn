@@ -8,12 +8,16 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
-- Pause while a song still starts keeps that song. When the start switched the equalizer to its output, as on a fresh install, or the screen's timeout was changed meanwhile, it went back to the song before. (#108)
-- Joining or forgetting a saved network that is gone says so in plain words. (#108)
-- Moving titles in skins stay smooth after days without a restart. (#108)
+- Wi-Fi and Bluetooth, switched off while the player is dark and does not need them, come back when Reborn had to start again meanwhile. A slow list of stations no longer lands in Favorites. Messages say what is wrong: radio without Wi-Fi, full favorites, a saved network that is gone, an update that needs the charger. An open network whose name is marked as UTF-8 can be joined. The Wi-Fi page no longer keeps an old error while it is connected. (#109)
+- Pause while a song still starts keeps that song. When the start switched the equalizer to its output, as on a fresh install, or the screen's timeout was changed meanwhile, it went back to the song before. Joining or forgetting a saved network that is gone no longer shows the raw words of the Wi-Fi program. Moving titles in skins stay smooth after days without a restart. (#108)
 - Mosaic, a new skin: tiles of bone and orange on black, with the time and the volume in large figures and the spectrum as stacked squares. Diagonal stripes mark a pause. (#107)
 - Visualizer, in Now Playing's menu: shapes on orbits round the cover, and hexagons through which the beat spreads. Select changes between them, Back leaves. While music plays the screen stays on for 5 minutes there, unless Battery Saver is on. After the patterns of HYPE by Joshua Davis. (#106)
 - The Winamp skin shows the spectrum under the clock, as the original did. Skins get a new element for it, `visual`: a spectrum or a waveform of the music as heard. It is measured only while it is on screen. (#105)
+
+## Image S, 27 December 2026
+
+**On a Y2:** not installed yet.
+
 - Sync Music leaves the next song alone too, not only the one that plays. Removed while open, it kept the card writable until the next song change. (#103)
 - Songs played and songs skipped are noted for the computer they were synced from, and handed over at the next sync. (#101)
 

@@ -556,6 +556,8 @@ pub enum WifiProblem {
     NoAddress,
     NoInternetNames,
     NetworkNotFound,
+    /// The saved network was already gone.
+    NotSaved,
     Other,
 }
 

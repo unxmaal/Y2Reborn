@@ -2914,6 +2914,7 @@ fn wifi_off_absent_and_failed_states_offer_one_useful_action() {
         (WifiProblem::NoAddress, "couldn't get a network address"),
         (WifiProblem::NoInternetNames, "name lookup"),
         (WifiProblem::NetworkNotFound, "Network not found"),
+        (WifiProblem::NotSaved, "no longer saved"),
     ] {
         ui.wifi.problem = Some(problem);
         assert!(pages::wifi_status_line(&ui).unwrap().contains(words));

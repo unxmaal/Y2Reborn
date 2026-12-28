@@ -770,9 +770,12 @@ pub fn friendly_error(error: &str) -> String {
         "The update couldn't be verified. Nothing was changed."
     } else if e.contains("kernel") || e.contains("compatib") || e.contains("incompatible") {
         "This needs a system update from a computer."
-    } else if e.contains("exactly_one") || e.contains("channel") || e.contains("url") {
+    } else if e.contains("exactly_one") || e.contains("channel") || e.contains("_url") {
         "Software updates are installed using a computer."
-    } else if e.contains("clock") || e.contains("tls") || e.contains("network") {
+    } else if ["clock", "tls", "network", "urlopen"]
+        .iter()
+        .any(|w| e.contains(w))
+    {
         "Connect to Wi-Fi to check for updates."
     } else if e.contains("update_in_progress") {
         // Y2Linux 8.44: a check or download already holds the update (the daily check, say).
@@ -791,9 +794,13 @@ pub fn friendly_error(error: &str) -> String {
 pub const INSTALL_UNKNOWN: &str =
     "The player may still restart for this. Wait a minute, then look again.";
 
-fn install_error(error: &str) -> String {
+pub fn install_error(error: &str) -> String {
     if error == "timeout" || UNREAD.contains(&error) {
         return INSTALL_UNKNOWN.into();
+    }
+    // The owner's words are chosen from the reason.
+    if update_problem(error) != UpdateProblem::Other {
+        return error.into();
     }
     friendly_error(error)
 }
@@ -2501,6 +2508,10 @@ mod tests {
         assert!(friendly_error("dhcp_timeout").contains("network address"));
         assert!(friendly_error("dns_unavailable").contains("name lookup"));
         assert!(friendly_error("update_in_progress").contains("already running"));
+        assert!(friendly_error("release_URL_without_tag").contains("using a computer"));
+        for lost in ["<urlopen error timed out>", "curl ended by a signal"] {
+            assert!(!friendly_error(lost).contains("computer"), "{lost}");
+        }
         let raw = friendly_error("org.bluez.Error.Failed private details");
         assert!(!raw.contains("org.bluez") && !raw.contains("private"));
     }

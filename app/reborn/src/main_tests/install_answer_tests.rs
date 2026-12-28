@@ -24,3 +24,28 @@ fn a_refusal_reads_as_before() {
         assert_eq!(install_refusal(error), text);
     }
 }
+
+#[test]
+fn a_refusal_keeps_its_reason_on_the_way_to_the_owner() {
+    for (code, text) in [
+        (
+            "update_needs_charger_or_half_battery",
+            "Connect the charger or charge to half first",
+        ),
+        ("signature_invalid", "The update couldn't be verified"),
+        (
+            "update_maintenance_required",
+            "This player needs a computer to update",
+        ),
+        (
+            "something_new",
+            "The update couldn't start. Nothing was changed.",
+        ),
+    ] {
+        assert_eq!(
+            install_refusal(&client::install_error(code)),
+            text,
+            "{code}"
+        );
+    }
+}
