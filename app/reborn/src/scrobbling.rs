@@ -34,9 +34,10 @@ pub enum Reply {
     Token(Result<(String, String), lastfm::Error>),
     /// From the password sign-in (`polled` false) or the approval poll.
     Session(Result<lastfm::Session, lastfm::Error>, bool),
-    Flushed(Result<u32, lastfm::Error>),
+    /// With the session it was sent with.
+    Flushed(Result<u32, lastfm::Error>, lastfm::Session),
     /// For the play (queue occurrence, play number) it announced.
-    NowPlaying(Result<(), lastfm::Error>, (u64, u64)),
+    NowPlaying(Result<(), lastfm::Error>, (u64, u64), lastfm::Session),
 }
 
 pub struct LastFm {
@@ -85,6 +86,15 @@ impl LastFm {
             announce_retried: false,
             replies: channel(),
         }
+    }
+    /// `sent` is no longer valid: whether that ends the session of now.
+    fn revoked(&mut self, sent: &lastfm::Session) -> bool {
+        let ends = self.session.as_ref() == Some(sent);
+        if ends {
+            let _ = lastfm::invalidate_session(&self.session_path);
+            self.session = None;
+        }
+        ends
     }
     /// An account to send to (and a key to send with).
     pub fn connected(&self) -> bool {
@@ -448,7 +458,7 @@ impl Runtime {
         };
         let queue = self.scrobble_queue.clone();
         self.lastfm.flushing = self.lastfm_spawn("lastfm-send", move || {
-            Reply::Flushed(lastfm::flush(&client, &session, &queue, now_unix))
+            Reply::Flushed(lastfm::flush(&client, &session, &queue, now_unix), session)
         });
         if !self.lastfm.flushing {
             self.lastfm.next_flush = now + lastfm::backoff_spread(0);
@@ -491,7 +501,7 @@ impl Runtime {
             return;
         };
         let _ = self.lastfm_spawn("lastfm-now", move || {
-            Reply::NowPlaying(client.now_playing(&session, &play), key)
+            Reply::NowPlaying(client.now_playing(&session, &play), key, session)
         });
     }
     fn lastfm_reply(&mut self, reply: Reply) {
@@ -558,7 +568,7 @@ impl Runtime {
                     }
                 }
             }
-            Reply::Flushed(result) => {
+            Reply::Flushed(result, sent) => {
                 self.lastfm.flushing = false;
                 self.lastfm.waiting = self.scrobble_queue.len();
                 match result {
@@ -573,11 +583,9 @@ impl Runtime {
                             json!({"accepted": accepted, "waiting": self.lastfm.waiting}),
                         );
                     }
-                    Err(lastfm::Error::InvalidSession) => {
+                    Err(lastfm::Error::InvalidSession) if self.lastfm.revoked(&sent) => {
                         // Revoked on last.fm: stop sending, keep the plays
                         // for this account's next sign-in.
-                        let _ = lastfm::invalidate_session(&self.lastfm.session_path);
-                        self.lastfm.session = None;
                         self.ui.flash("Sign in to Last.fm again");
                         self.log.emit(
                             Level::Warn,
@@ -603,10 +611,8 @@ impl Runtime {
                     }
                 }
             }
-            Reply::NowPlaying(result, key) => match result {
-                Err(lastfm::Error::InvalidSession) => {
-                    let _ = lastfm::invalidate_session(&self.lastfm.session_path);
-                    self.lastfm.session = None;
+            Reply::NowPlaying(result, key, sent) => match result {
+                Err(lastfm::Error::InvalidSession) if self.lastfm.revoked(&sent) => {
                     self.ui.flash("Sign in to Last.fm again");
                 }
                 // Once more for the same play, a little later.
@@ -627,6 +633,25 @@ impl Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_old_session_s_refusal_leaves_the_new_one() {
+        let root = std::env::temp_dir().join(format!("reborn-revoked-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let [old, new] = ["old", "new"].map(|name| lastfm::Session {
+            name: name.into(),
+            key: format!("{name}-key"),
+        });
+        let mut l = LastFm::load(&root);
+        lastfm::save_session(&l.session_path, &new).unwrap();
+        l.session = Some(new.clone());
+        assert!(!l.revoked(&old));
+        assert!(l.session.as_ref() == Some(&new));
+        assert!(lastfm::load_session(&l.session_path) == Some(new.clone()));
+        assert!(l.revoked(&new));
+        assert!(l.session.is_none() && lastfm::load_session(&l.session_path).is_none());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn now_playing_is_announced_per_play_and_again_after_a_pause() {

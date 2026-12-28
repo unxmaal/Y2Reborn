@@ -1658,8 +1658,10 @@ impl MainLoop {
             let asked = !rt.scanner.owes() && std::mem::take(&mut rt.scan_asked);
             // A no-op scan must not rematerialize the resident catalog or
             // invalidate its cached navigation rows. Deletions alone count.
+            // One that could not be read at the start is read now.
+            let unread = !self.initial_library_ready && rt.query.is_none();
             let refresh_catalog = match &result {
-                Ok(stats) => stats.rescanned != 0 || stats.removed != 0,
+                Ok(stats) => unread || stats.rescanned != 0 || stats.removed != 0,
                 Err(_) => true,
             };
             // The playlist files the scan met: Playlists need not walk the
