@@ -11,7 +11,9 @@ use reborn_core::{Action, AppModel, Effect, Screen, BANDS};
 use reborn_graphics::{Quad, Tex, Warp};
 use std::f32::consts::{PI, TAU};
 
+/// The chosen pattern; none: each song brings the next one.
 const HEXAGONS: &str = "hexagons";
+const ORBITS: &str = "orbits";
 const BLACK: u32 = 0x0000_00FF;
 const CENTRE: [f32; 2] = [WIDTH / 2., HEIGHT / 2.];
 /// The round cover's radius.
@@ -25,11 +27,19 @@ impl Ui {
         if key != "visualizer" || m.screen != Screen::NowPlaying {
             return None;
         }
+        self.visual_opened();
         Self::go(m, Screen::Visualizer, "");
         Some(Effect::None)
     }
 
-    /// Select shows the other one.
+    fn shows_hexagons(&self, m: &AppModel) -> bool {
+        match m.navigation.filter.as_str() {
+            "" => self.visual_songs(m) % 2 == 1,
+            chosen => chosen == HEXAGONS,
+        }
+    }
+
+    /// Select shows the other one, and that stays.
     pub(crate) fn visualizer_action(&mut self, m: &mut AppModel, action: Action) -> Option<Effect> {
         if m.screen != Screen::Visualizer || !self.page_takes_keys(m) {
             return None;
@@ -37,8 +47,8 @@ impl Ui {
         if action != Action::Select {
             return None;
         }
-        let hexagons = m.navigation.filter == HEXAGONS;
-        m.navigation.filter = if hexagons { "" } else { HEXAGONS }.into();
+        let hexagons = self.shows_hexagons(m);
+        m.navigation.filter = if hexagons { ORBITS } else { HEXAGONS }.into();
         Some(Effect::None)
     }
 }
@@ -49,7 +59,7 @@ pub(crate) fn draw(c: &mut Canvas, ui: &Ui, m: &AppModel, has_art: bool) {
     c.animated |= ui.wave_levels().is_some() || v.moves();
     c.rect(0., 0., WIDTH, HEIGHT, BLACK);
     let accent = ui.cover_accent();
-    if m.navigation.filter == HEXAGONS {
+    if ui.shows_hexagons(m) {
         hexagons(c, &v, accent);
     } else {
         orbits(c, m, &v, accent, has_art);
