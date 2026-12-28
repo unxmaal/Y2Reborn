@@ -64,7 +64,11 @@ fn each_song_brings_the_next_pattern_until_one_is_chosen() {
     assert_eq!(ui.draw(&m, &[], false).len(), hexagons, "none for a moment");
     m.queue = playing().queue;
     song(&mut m, "/b");
-    assert_eq!(ui.draw(&m, &[], false).len(), hexagons, "the same one again");
+    assert_eq!(
+        ui.draw(&m, &[], false).len(),
+        hexagons,
+        "the same one again"
+    );
     // Select goes on from what is shown, and that stays.
     ui.action(&mut m, &[], Action::Select);
     for path in ["/b", "/c", "/d"] {
@@ -78,7 +82,11 @@ fn each_song_brings_the_next_pattern_until_one_is_chosen() {
     ui.visualizer_menu(&mut m, "visualizer");
     assert_eq!(ui.draw(&m, &[], false).len(), orbits, "opened again");
     song(&mut m, "/e");
-    assert_eq!(ui.draw(&m, &[], false).len(), hexagons, "and by itself again");
+    assert_eq!(
+        ui.draw(&m, &[], false).len(),
+        hexagons,
+        "and by itself again"
+    );
 }
 
 #[test]
