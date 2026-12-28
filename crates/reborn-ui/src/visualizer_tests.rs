@@ -17,8 +17,10 @@ fn playing() -> AppModel {
 }
 
 fn loud(ui: &mut Ui) {
-    let mut heard = Spectrum::default();
-    heard.bands = [0.9; BANDS];
+    let heard = Spectrum {
+        bands: [0.9; BANDS],
+        ..Default::default()
+    };
     ui.set_heard(Some(Levels::default()));
     ui.set_spectrum(Some(heard));
 }
