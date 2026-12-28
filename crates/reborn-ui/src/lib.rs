@@ -68,6 +68,7 @@ mod views_storage;
 mod views_system;
 pub mod views_videos;
 mod visual;
+mod visualizer;
 pub mod whats_new;
 
 use reborn_core::{

@@ -61,6 +61,8 @@ pub fn draw(ui: &Ui, m: &AppModel, tracks: &[Track], has_art: bool) -> Vec<Quad>
     }
     overlays(&mut c, ui, m, tracks);
     crate::motion::apply(ui, m, &mut c);
+    ui.skin_animated.set(c.animated);
+    ui.skin_visual.set(c.visual);
     c.finish()
 }
 
@@ -75,6 +77,7 @@ fn native_screen(
 ) {
     match m.screen {
         Screen::Lyrics => crate::lyrics::draw(c, ui, m),
+        Screen::Visualizer => crate::visualizer::draw(c, ui, m, has_art),
         Screen::WhatsNew => crate::whats_new::draw(c, ui),
         Screen::NowPlaying if m.current().is_some_and(Track::is_video) => {
             if let Some(film) = m.current() {
@@ -146,7 +149,7 @@ fn layout_keys(m: &AppModel, page: Option<&Page>, empty: bool) -> &'static [&'st
         };
     }
     match m.screen {
-        Screen::Lyrics | Screen::WhatsNew => &[],
+        Screen::Lyrics | Screen::Visualizer | Screen::WhatsNew => &[],
         Screen::NowPlaying if m.current().is_some() => &["now_playing"],
         Screen::Home => &["home", "list"],
         // Customize > Cover Flow: albums and audiobooks alike (8.36).
@@ -336,6 +339,11 @@ pub(crate) fn film_playing(m: &AppModel) -> bool {
     m.screen == Screen::NowPlaying && m.current().is_some_and(Track::is_video)
 }
 
+/// Drawn alike under every skin and in Reborn Light.
+pub(crate) fn own_colours(m: &AppModel) -> bool {
+    film_playing(m) || m.screen == Screen::Visualizer
+}
+
 fn skinned(ui: &Ui, skin: &Skin, m: &AppModel, tracks: &[Track], has_art: bool) -> Vec<Quad> {
     ui.skin_animated.set(false);
     ui.skin_visual.set(false);
@@ -391,7 +399,7 @@ fn skinned(ui: &Ui, skin: &Skin, m: &AppModel, tracks: &[Track], has_art: bool) 
         }
         None => {
             native_screen(&mut c, ui, m, tracks, has_art, interactive);
-            if !film_playing(m) {
+            if !own_colours(m) {
                 skin::remap(&mut c, start, &skin.palette, ui.cover_accent());
             }
         }
@@ -866,6 +874,7 @@ fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
         Screen::Artist => "Artist".into(),
         Screen::NowPlaying => "Now Playing".into(),
         Screen::Lyrics => "Lyrics".into(),
+        Screen::Visualizer => "Visualizer".into(),
         Screen::WhatsNew => "What's New".into(),
         Screen::Queue => "Up Next".into(),
         Screen::TrackInfo => "Song Info".into(),

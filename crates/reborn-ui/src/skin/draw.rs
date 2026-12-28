@@ -874,7 +874,7 @@ fn spectrum(c: &mut Canvas, b: Bx, v: &Visual, colors: [u32; 3], cap: Option<u32
             let h = (high - from).min(tall);
             if h >= 1. {
                 let y = b.y + b.h - from - h;
-                c.rect(x, y, wide, h, mix(foot, head, h / tall));
+                c.rect(x, y, wide, h, crate::theme::mix_rgba(foot, head, h / tall));
                 c.fade_from_bottom(x, y, wide, h, foot);
             }
         }
@@ -883,15 +883,6 @@ fn spectrum(c: &mut Canvas, b: Bx, v: &Visual, colors: [u32; 3], cap: Option<u32
             c.rect(x, y, wide, 2., color);
         }
     }
-}
-
-/// `a` turning into `b` as `t` goes from 0 to 1 (RGBA).
-fn mix(a: u32, b: u32, t: f32) -> u32 {
-    let part = |shift: u32| {
-        let (a, b) = ((a >> shift & 0xFF) as f32, (b >> shift & 0xFF) as f32);
-        ((a + (b - a) * t).round() as u32) << shift
-    };
-    part(24) | part(16) | part(8) | part(0)
 }
 
 /// The waveform as one line: each step reaches from its own height to the next.

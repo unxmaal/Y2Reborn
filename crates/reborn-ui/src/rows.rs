@@ -2,7 +2,7 @@
 use crate::*;
 
 impl Ui {
-    fn playing_rows(&self, m: &AppModel, tracks: &[Track]) -> Vec<Item> {
+    pub(crate) fn playing_rows(&self, m: &AppModel, tracks: &[Track]) -> Vec<Item> {
         let Some(current) = m.current() else {
             return vec![];
         };
@@ -49,6 +49,7 @@ impl Ui {
             self.favorite_row(m, tracks, self.current_index(m, tracks)),
             Item::new("Add to Playlist…", "add_playlist"),
             Item::new("Lyrics", "lyrics"),
+            Item::new("Visualizer", "visualizer"),
             // Back to where the music came from (#25, #60): the Go to
             // row of that place, Go to Album's for a playlist or folder.
             match self.origin_label(m) {

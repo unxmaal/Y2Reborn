@@ -10,7 +10,7 @@ impl Ui {
         self.flow.borrow_mut().end_frame();
         // Each screen is recoloured before the slide keeps it, so a slide into or out of a film
         // recolours only the other screen.
-        if self.light && self.skin.is_none() && !screens::film_playing(m) {
+        if self.light && self.skin.is_none() && !screens::own_colours(m) {
             crate::light::apply(&mut frame);
         }
         let frame = if self.ui_motion {

@@ -8174,7 +8174,7 @@ fn now_playing_go_rows(ui: &mut Ui, m: &mut AppModel) -> Vec<(String, String)> {
     let tracks = m.library.tracks.clone();
     let rows = ui.modal_rows_public(m, &tracks);
     ui.model_action(m, Action::Back);
-    assert_eq!(rows.len(), 10, "{rows:?}");
+    assert_eq!(rows.len(), 11, "{rows:?}");
     rows.into_iter()
         .filter(|r| r.label.starts_with("Go to"))
         .map(|r| (r.label, r.key))
@@ -8371,7 +8371,7 @@ fn every_menu_lists_its_shared_actions_in_one_order() {
     // Now Playing leaves the whole list to Up Next.
     let mut m = app(Screen::NowPlaying);
     let now = menu_labels(&mut ui, &mut m);
-    assert_eq!(now.len(), 10, "{now:?}");
+    assert_eq!(now.len(), 11, "{now:?}");
     assert!(!now.iter().any(|l| l.contains("as Playlist")));
     // An album, a playlist and a playlist's song.
     let mut m = app(Screen::Albums);
