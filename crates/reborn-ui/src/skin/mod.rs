@@ -624,6 +624,15 @@ pub(crate) enum El {
         y: f32,
         look: IndicatorLook,
     },
+    /// The music's spectrum or waveform as heard now.
+    Visual {
+        b: Bx,
+        scope: bool,
+        color: Paint,
+        top: Paint,
+        bottom: Paint,
+        peak: Option<Paint>,
+    },
     Native {
         part: NativePart,
         dx: f32,

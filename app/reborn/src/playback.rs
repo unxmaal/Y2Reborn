@@ -475,6 +475,9 @@ impl Playback {
     pub fn heard(&self) -> Option<Levels> {
         crate::meter::heard_now(&self.levels)
     }
+    pub fn spectrum(&self) -> Option<reborn_core::Spectrum> {
+        crate::meter::spectrum_now(&self.levels)
+    }
     /// The queue entries that could not be opened and were gone past.
     pub fn unopened(&self) -> std::collections::HashSet<QueueEntryId> {
         let unopened = self.unopened.lock();

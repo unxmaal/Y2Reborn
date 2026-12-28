@@ -835,6 +835,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             m.output = AudioOutput::Bluetooth("AA".into());
         }
     );
+    let sound = |loud: f32| {
+        let mut s = reborn_ui::Spectrum::default();
+        for (i, band) in s.bands.iter_mut().enumerate() {
+            let hills = (i as f32 * 1.7).sin() * 0.2 + (i as f32 * 0.6).cos() * 0.15;
+            *band = (loud - i as f32 * 0.02 + hills).clamp(0., 1.);
+        }
+        for (i, point) in s.wave.iter_mut().enumerate() {
+            let x = i as f32;
+            *point = loud * ((x * 0.35).sin() * 0.6 + (x * 1.3).sin() * 0.3);
+        }
+        Some(s)
+    };
     // 8.38: the wave with loud music (bass and highs), and quiet music.
     case!(
         "14e-now-playing-loud",
@@ -846,6 +858,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 mid: 0.9,
                 high: 0.8,
             }));
+            ui.set_spectrum(sound(0.8));
         }
     );
     case!(
@@ -858,6 +871,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 mid: 0.25,
                 high: 0.1,
             }));
+            ui.set_spectrum(sound(0.25));
         }
     );
     // 8.37 (#29): a sleep timer running, then its picker.

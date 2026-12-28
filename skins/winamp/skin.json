@@ -1697,6 +1697,18 @@
     "color": "lcd_dim"
    },
    {
+    "type": "visual",
+    "x": 22,
+    "y": 84,
+    "w": 152,
+    "h": 32,
+    "style": "spectrum",
+    "color": "#D6B521",
+    "top": "#EF3110",
+    "bottom": "#18C608",
+    "peak": "#B7B7C8"
+   },
+   {
     "type": "text",
     "x": 22,
     "y": 112,

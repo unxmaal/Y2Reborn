@@ -130,6 +130,8 @@ struct Spec {
     frames: Option<f32>,
     fps: Option<f32>,
     fill_mode: Option<String>,
+    style: Option<String>,
+    peak: Option<String>,
     scroll: Option<bool>,
     pan: Option<bool>,
     /// Fields this Reborn does not know (warned about, then left out).
@@ -200,7 +202,9 @@ impl Spec {
             fps,
             scroll,
             pan,
-            fill_mode
+            fill_mode,
+            style,
+            peak
         )
     }
 }
@@ -245,6 +249,9 @@ pub(super) fn fields(kind: &str) -> Option<&'static [&'static str]> {
             "fill_image",
             "slice",
             "fill_mode",
+        ],
+        "visual" => &[
+            "x", "y", "w", "h", "style", "color", "top", "bottom", "peak",
         ],
         "art" => &["x", "y", "size", "source", "radius", "spin", "pan"],
         "list" => &[
@@ -609,6 +616,24 @@ impl Compiler<'_> {
                 top: self.paint(&required(&e.top, "top")?, &at)?,
                 bottom: self.paint(&required(&e.bottom, "bottom")?, &at)?,
             },
+            "visual" => {
+                let color = required(&e.color, "color")?;
+                let or = |v: &Option<String>| self.paint(v.as_ref().unwrap_or(&color), &at);
+                El::Visual {
+                    b: bx()?,
+                    scope: match e.style.as_deref().unwrap_or("spectrum") {
+                        "spectrum" => false,
+                        "scope" => true,
+                        other => {
+                            return Err(format!("{at}: style \"{other}\" is spectrum or scope"))
+                        }
+                    },
+                    color: self.paint(&color, &at)?,
+                    top: or(&e.top)?,
+                    bottom: or(&e.bottom)?,
+                    peak: e.peak.as_deref().map(|p| self.paint(p, &at)).transpose()?,
+                }
+            }
             "image" => {
                 let name = required(&e.image, "image")?;
                 let mut src = self.picture(&name, &at)?;
@@ -980,6 +1005,7 @@ fn centre(el: &El) -> (f32, f32) {
         | El::Picture { b, .. }
         | El::Text { b, .. }
         | El::Bar { b, .. }
+        | El::Visual { b, .. }
         | El::Art { b, .. }
         | El::List { b, .. } => middle(b),
         El::Icon { x, y, size, .. } => (x + size / 2., y + size / 2.),

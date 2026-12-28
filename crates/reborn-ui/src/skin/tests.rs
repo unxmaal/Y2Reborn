@@ -1312,6 +1312,7 @@ fn the_guides_example_skins_together_use_every_part_of_the_engine() {
         "text",
         "icon",
         "bar",
+        "visual",
         "art",
         "list",
         "group",
@@ -1349,6 +1350,8 @@ fn the_guides_example_skins_together_use_every_part_of_the_engine() {
         "bar.value=level_bass",
         "bar.value=level_mid",
         "bar.value=level_high",
+        "visual.style=spectrum",
+        "visual.style=scope",
         "art.source=current",
         "art.source=row",
         "list.source=rows",
@@ -2032,6 +2035,43 @@ fn bars_show_the_music_as_heard() {
     }));
     assert_eq!(widths(&ui), [75., 25., 50., 75.]);
     assert!(ui.animating(), "a meter moves while music is heard");
+}
+
+#[test]
+fn a_visual_shows_the_spectrum_and_the_waveform_as_heard() {
+    let skin = compile_test(
+        r##"{"now_playing": [
+          {"type": "visual", "x": 0, "y": 0, "w": 152, "h": 32, "color": "#FF0000", "peak": "#00FF00"},
+          {"type": "visual", "style": "scope", "x": 0, "y": 100, "w": 152, "h": 32, "color": "#0000FF"}
+        ]}"##,
+    )
+    .unwrap();
+    let mut ui = skinned(skin);
+    let m = model(Screen::NowPlaying);
+    assert!(!ui.shows_spectrum(), "nothing drawn yet");
+    let quads = ui.draw(&m, &[], false);
+    assert!(ui.shows_spectrum() && !ui.animating(), "shown, and at rest");
+    assert!(coloured(&quads, 0xFF00_00FF).is_empty() && coloured(&quads, 0x00FF_00FF).is_empty());
+    let line = coloured(&quads, 0x0000_FFFF);
+    assert!(
+        line.len() == 76 && line.iter().all(|q| q.h == 2.),
+        "a flat line"
+    );
+    let mut heard = crate::Spectrum::default();
+    (heard.bands[0], heard.bands[18]) = (1., 0.25);
+    heard.wave[10] = 1.;
+    ui.set_spectrum(Some(heard));
+    let quads = ui.draw(&m, &[], false);
+    let feet = coloured(&quads, 0xFF00_00FF);
+    assert!(feet.iter().any(|q| q.x == 0. && q.y == 0.), "to the top");
+    assert!(feet.iter().any(|q| q.x == 144. && q.y == 24. && q.h == 8.));
+    assert_eq!(coloured(&quads, 0x00FF_00FF).len(), 2, "a cap on each");
+    assert!(coloured(&quads, 0x0000_FFFF).iter().any(|q| q.h > 10.));
+    assert!(ui.animating(), "it moves while music is heard");
+    let bad = trouble(
+        r##"{"list": [{"type": "visual", "w": 9, "h": 9, "color": "text", "style": "lava"}]}"##,
+    );
+    assert!(bad.contains("is spectrum or scope"), "{bad}");
 }
 
 /// A skin made for a newer Reborn loads here: what this one does not know is left out, with a
