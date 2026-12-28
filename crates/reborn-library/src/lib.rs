@@ -3838,7 +3838,7 @@ mod ingest_regression_tests {
         assert_eq!(metrics.rescanned, 1);
         assert_eq!(rows().len(), 1);
         db.shutdown(Duration::from_secs(5)).unwrap();
-        fs::remove_dir_all(root).unwrap();
+        let _ = fs::remove_dir_all(root);
     }
     #[test]
     fn genre_is_stored_and_a_pre_genre_library_reads_it_once() {
@@ -3895,7 +3895,7 @@ mod ingest_regression_tests {
         assert_eq!(scan(&db).reused, 1);
         assert_eq!(genres(&db), ["Ambient"]);
         db.shutdown(Duration::from_secs(5)).unwrap();
-        fs::remove_dir_all(root).unwrap();
+        let _ = fs::remove_dir_all(root);
     }
     #[test]
     fn the_year_is_read_from_the_date_tag_and_a_pre_year_library_reads_it_once() {
@@ -3959,7 +3959,7 @@ mod ingest_regression_tests {
         assert_eq!(scan(&db).reused, 1);
         assert_eq!(years(&db), [2024]);
         db.shutdown(Duration::from_secs(5)).unwrap();
-        fs::remove_dir_all(root).unwrap();
+        let _ = fs::remove_dir_all(root);
     }
     #[test]
     fn series_revision_rereads_only_the_audiobooks() {
@@ -4030,7 +4030,7 @@ mod ingest_regression_tests {
         assert_eq!((first.rescanned, first.reused), (1, 1), "the book only");
         assert_eq!(series(&db), tagged);
         db.shutdown(Duration::from_secs(5)).unwrap();
-        fs::remove_dir_all(root).unwrap();
+        let _ = fs::remove_dir_all(root);
     }
     #[test]
     fn extractor_revision_refreshes_old_rows_once_without_a_library_rebuild() {
@@ -4094,7 +4094,7 @@ mod ingest_regression_tests {
         assert_eq!(result.rescanned, 0);
         assert_eq!((result.failures, result.unreadable), (0, 1));
         db.shutdown(Duration::from_secs(5)).unwrap();
-        fs::remove_dir_all(root).unwrap();
+        let _ = fs::remove_dir_all(root);
     }
     #[test]
     fn same_size_and_mtime_replacement_is_rejected_during_parse() {
@@ -4116,7 +4116,7 @@ mod ingest_regression_tests {
         assert_eq!(before.len(), after.len());
         assert_eq!(file_mtime(&before), file_mtime(&after));
         assert!(!same_file(&before, &after));
-        fs::remove_dir_all(root).unwrap();
+        let _ = fs::remove_dir_all(root);
     }
 }
 

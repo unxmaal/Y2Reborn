@@ -2226,8 +2226,8 @@ fn moving_texts_set_off_together_and_wait_for_the_longest() {
     let mut m = super::draw::Marquees::default();
     let (short, long) = (130., 400.);
     // Drawn together each frame (a tenth of a second here), as one screen draws its lines.
-    let mut now = 0f32;
-    let mut frame = |until: f32| {
+    let mut now = 0f64;
+    let mut frame = |until: f64| {
         let mut shown = (0., 0.);
         while now <= until + 1e-3 {
             shown = (m.shift(1, short, now), m.shift(2, long, now));
@@ -2246,7 +2246,7 @@ fn moving_texts_set_off_together_and_wait_for_the_longest() {
     );
     assert!(b > a && b < long);
     // The next round starts both together, once the longest has come round.
-    let round = 2. + long / 30.;
+    let round = 2. + f64::from(long) / 30.;
     assert_eq!(frame(round + 0.5), (0., 0.));
     let (a, b) = frame(round + 3.);
     assert!((a - 30.).abs() <= 3. && a == b, "together again: {a} {b}");
@@ -2439,4 +2439,25 @@ fn see_through_text_counts_as_the_colour_it_shows() {
         .warnings
         .iter()
         .all(|w| !w.contains("text on bg")));
+}
+
+#[test]
+fn moving_texts_glide_as_evenly_after_two_weeks_as_after_a_minute() {
+    for days in [0., 14.] {
+        let mut m = super::draw::Marquees::default();
+        let start: f64 = days * 86_400.;
+        m.shift(1, 400., start);
+        let mut last = 0f32;
+        // Fifteen pictures a second, two pixels each once the rest is over.
+        for frame in 1..=75 {
+            let now = start + f64::from(frame) / 15.;
+            let shift = m.shift(1, 400., now);
+            assert!(
+                (0. ..=3.).contains(&(shift - last)),
+                "day {days}, picture {frame}: from {last} to {shift}"
+            );
+            last = shift;
+        }
+        assert!((88. ..=92.).contains(&last), "day {days}: {last}");
+    }
 }

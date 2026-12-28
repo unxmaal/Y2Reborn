@@ -265,3 +265,52 @@ fn a_new_screen_timeout_is_still_saved() {
     same.rt.abandon_pending_reconfiguration();
     assert!(!same.rt.dirty.checkpoint_due(), "nothing to save");
 }
+
+#[test]
+fn a_pause_while_a_song_starts_keeps_the_chosen_song() {
+    // The start itself hands the equalizer to its output; the screen's timeout is no sound.
+    type Change = fn(&mut Player);
+    let changes: [(&str, Change, usize); 4] = [
+        ("nothing", |_| {}, 1),
+        (
+            "equalizer",
+            |p| {
+                p.rt.model.settings.eq_output = None;
+                p.rt.listening
+                    .pending_reconfiguration
+                    .as_mut()
+                    .unwrap()
+                    .previous
+                    .settings
+                    .eq_output = None;
+                assert!(!p.rt.follow_output_eq());
+                assert!(p.rt.model.settings.eq_output.is_some());
+            },
+            1,
+        ),
+        (
+            "timeout",
+            |p| p.rt.model.settings.screen_timeout_seconds += 30,
+            1,
+        ),
+        (
+            "output",
+            |p| p.rt.model.output = AudioOutput::Bluetooth(PEER.into()),
+            0,
+        ),
+    ];
+    for (name, change, song) in changes {
+        let mut p = playing(&format!("rollback-pause-{name}"));
+        p.rt.follow_output_eq();
+        p.rt.listening.pending_reconfiguration = Some(PendingReconfiguration {
+            previous: p.rt.model.clone(),
+            dirty_before: p.rt.dirty,
+            generation: p.rt.model.generation,
+        });
+        p.rt.model.queue_position = 1;
+        change(&mut p);
+        p.rt.effect(Effect::TogglePlayback).unwrap();
+        assert_eq!(p.rt.model.queue_position, song, "{name}");
+        assert!(p.rt.listening.pending_reconfiguration.is_none(), "{name}");
+    }
+}

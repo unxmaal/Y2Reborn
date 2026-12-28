@@ -1026,3 +1026,26 @@ fn without_root_and_the_radio_daemon_the_switch_is_left_alone_and_a_scan_says_it
     let kept = fs::read_to_string(&fixture.paths.preference);
     assert_eq!(kept.unwrap(), "0\n");
 }
+
+#[test]
+fn a_saved_network_that_is_gone_is_told_in_plain_words() {
+    for command in [Command::Saved(0), Command::Forget(0)] {
+        let fixture = Fixture::served();
+        fixture.does(|request| match request {
+            Request::Select { .. } | Request::Remove { .. } => Does::Fails("rejected"),
+            other => usual(other),
+        });
+        let worker = Worker::start(&fixture);
+        let listed = || {
+            let lists = |r: &&Request| **r == Request::ListNetworks;
+            fixture.asked().iter().filter(lists).count()
+        };
+        until("the first list", || listed() > 0);
+        let before = listed();
+        worker.commands.send(command).unwrap();
+        worker.tells("the reason", |s| {
+            s.error.as_deref() == Some("This network is no longer saved")
+        });
+        assert!(listed() > before, "the list is read again");
+    }
+}

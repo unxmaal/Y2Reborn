@@ -105,7 +105,7 @@ fn sleep_barrier_drains_fifo_work_and_refuses_an_open_transaction() {
     );
     db.shutdown(Duration::from_secs(2)).unwrap();
     drop(c);
-    fs::remove_dir_all(root).unwrap();
+    let _ = fs::remove_dir_all(root);
 }
 #[test]
 fn fifty_thousand_catalog_has_no_cap_or_duplicate_boundary_rows() {
@@ -137,7 +137,7 @@ fn fifty_thousand_catalog_has_no_cap_or_duplicate_boundary_rows() {
     );
     assert_eq!(validate(&c).unwrap()["tracks"], 50_000);
     drop(c);
-    fs::remove_dir_all(root).unwrap();
+    let _ = fs::remove_dir_all(root);
 }
 #[test]
 fn unchanged_presence_and_sources_do_not_mutate_persistent_rows() {
@@ -180,7 +180,7 @@ fn unchanged_presence_and_sources_do_not_mutate_persistent_rows() {
         1
     );
     drop(c);
-    fs::remove_dir_all(root).unwrap();
+    let _ = fs::remove_dir_all(root);
 }
 #[test]
 fn same_path_on_replacement_media_does_not_reuse_or_prune_old_card() {
@@ -203,7 +203,7 @@ fn same_path_on_replacement_media_does_not_reuse_or_prune_old_card() {
     assert!(tracks.iter().any(|t| t.source_id == "one" && !t.online));
     assert!(tracks.iter().any(|t| t.source_id == "two" && t.online));
     drop(c);
-    fs::remove_dir_all(root).unwrap();
+    let _ = fs::remove_dir_all(root);
 }
 #[test]
 fn sqlite_full_rolls_back_whole_batch_and_leaves_usable_library() {
@@ -234,7 +234,7 @@ fn sqlite_full_rolls_back_whole_batch_and_leaves_usable_library() {
     let c = open(&root.join("library.db")).unwrap();
     assert_eq!(count(&c), 1);
     drop(c);
-    fs::remove_dir_all(root).unwrap();
+    let _ = fs::remove_dir_all(root);
 }
 #[test]
 fn additive_migration_failure_rolls_back_and_is_not_quarantined() {
@@ -276,7 +276,7 @@ fn additive_migration_failure_rolls_back_and_is_not_quarantined() {
         .to_string_lossy()
         .contains("corrupt")));
     drop(c);
-    fs::remove_dir_all(root).unwrap();
+    let _ = fs::remove_dir_all(root);
 }
 #[test]
 fn malformed_numeric_row_reports_error_without_destroying_other_rows() {
@@ -292,7 +292,7 @@ fn malformed_numeric_row_reports_error_without_destroying_other_rows() {
     batch(&mut c, vec![fixture(1, "one")], 2).unwrap();
     assert_eq!(catalog(&mut c).unwrap().len(), 2);
     drop(c);
-    fs::remove_dir_all(root).unwrap();
+    let _ = fs::remove_dir_all(root);
 }
 #[test]
 fn query_plans_seek_browse_identity_and_temp_presence_indexes() {
@@ -318,7 +318,7 @@ fn query_plans_seek_browse_identity_and_temp_presence_indexes() {
     assert!(prune.contains("sqlite_autoindex_tracks_1"));
     assert!(prune.contains("INTEGER PRIMARY KEY"));
     drop(c);
-    fs::remove_dir_all(root).unwrap();
+    let _ = fs::remove_dir_all(root);
 }
 #[test]
 fn crash_child() {
@@ -361,7 +361,7 @@ fn process_death_during_update_recovers_committed_library_on_restart() {
     assert_eq!(catalog(&mut c).unwrap()[0].title, "Same title");
     assert_eq!(validate(&c).unwrap()["quick_check"], "ok");
     drop(c);
-    fs::remove_dir_all(root).unwrap();
+    let _ = fs::remove_dir_all(root);
 }
 #[test]
 fn interrupted_scan_keeps_published_rows_and_retry_can_prune() {
@@ -389,7 +389,7 @@ fn interrupted_scan_keeps_published_rows_and_retry_can_prune() {
     assert!(finish(&mut c, &source("one"), true).unwrap().verified);
     assert_eq!(count(&c), 1);
     drop(c);
-    fs::remove_dir_all(root).unwrap();
+    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
@@ -463,7 +463,7 @@ fn schema_enforces_source_foreign_keys_and_preserves_connection_policy() {
     assert!(c.execute("UPDATE tracks SET title=NULL", []).is_err());
     assert_eq!(catalog(&mut c).unwrap()[0].title, "Same title");
     drop(c);
-    fs::remove_dir_all(root).unwrap();
+    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
@@ -487,7 +487,7 @@ fn uuid_to_cid_upgrade_preserves_offline_rows_and_saved_queue_identity() {
     assert_ne!(new_row.id, saved.id);
     assert_ne!(new_row.source_id, saved.source_id);
     drop(c);
-    fs::remove_dir_all(root).unwrap();
+    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
@@ -505,7 +505,7 @@ fn resident_catalog_counts_offline_rows_towards_unchanged_capacity() {
     );
     assert_eq!(count(&c), MAX_LIBRARY_TRACKS as i64 + 1);
     drop(c);
-    fs::remove_dir_all(root).unwrap();
+    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
@@ -545,7 +545,7 @@ fn prepared_scanner_rejects_usb_and_rebuild_work_until_restore() {
     assert!(scanner.scan(vec![]).is_err());
     scanner.stop();
     db.shutdown(Duration::from_secs(5)).unwrap();
-    fs::remove_dir_all(root).unwrap();
+    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
@@ -600,7 +600,7 @@ fn the_published_catalog_lists_one_album_under_one_album_artist() {
     );
     drop(c);
     db.shutdown(Duration::from_secs(5)).unwrap();
-    fs::remove_dir_all(root).unwrap();
+    let _ = fs::remove_dir_all(root);
 }
 
 /// 0.1 s of silence with a title.
