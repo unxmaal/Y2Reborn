@@ -80,14 +80,21 @@ impl Runtime {
                 Effect::TogglePlayback => {
                     // A song change keeps the chosen song, paused; an output
                     // or codec change still goes back to what worked.
+                    let eq_output = self.eq_output();
                     let song_change =
                         self.listening
                             .pending_reconfiguration
                             .as_ref()
                             .is_some_and(|p| {
+                                let now = &self.model.settings;
+                                // The start hands over the equalizer itself, and the
+                                // screen's timeout changes no sound.
+                                let mut then = p.previous.settings.clone();
+                                then.follow_output_eq(eq_output);
+                                then.screen_timeout_seconds = now.screen_timeout_seconds;
                                 p.previous.output == self.model.output
-                                    && serde_json::to_value(&p.previous.settings).ok()
-                                        == serde_json::to_value(&self.model.settings).ok()
+                                    && serde_json::to_value(&then).ok()
+                                        == serde_json::to_value(now).ok()
                             });
                     if song_change {
                         self.listening.pending_reconfiguration = None;

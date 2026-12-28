@@ -273,6 +273,7 @@ impl Paths {
 pub const NO_RADIO_SERVICE: &str = "Wi-Fi radio service unavailable";
 const NOT_READY: &str = "Wi-Fi interface is not ready";
 const REJECTED: &str = "wpa_supplicant rejected operation";
+const NOT_SAVED: &str = "This network is no longer saved";
 const UNREACHABLE: &str = "wpa_supplicant is not reachable";
 const BUSY: &str = "Wi-Fi service is busy";
 /// The request may have been done.
@@ -1306,6 +1307,14 @@ fn poll_interval(state: &str, since_command: Duration) -> Duration {
     }
 }
 
+/// A saved network is refused only when it is no longer there.
+fn gone(error: String) -> String {
+    match error == REJECTED {
+        true => NOT_SAVED.to_owned(),
+        false => error,
+    }
+}
+
 fn run(log: Observer, rx: Receiver<Command>, et: SyncSender<Status>, paths: Paths) {
     let mut current = Status::default();
     let mut scan: Option<Scan> = None;
@@ -1417,20 +1426,20 @@ fn run(log: Observer, rx: Receiver<Command>, et: SyncSender<Status>, paths: Path
                     .map(|n| n.ssid.clone())
                     .unwrap_or_default();
                 attempts += 1;
-                PendingJoin::start(&paths, attempts, &ssid, None, Some(network), false).map(
-                    |pending| {
-                        current.join = Some(Join {
-                            attempt: pending.attempt,
-                            ssid,
-                            outcome: JoinOutcome::Checking,
-                            unsaved: false,
-                        });
-                        join = Some(pending);
-                    },
-                )
+                let started =
+                    PendingJoin::start(&paths, attempts, &ssid, None, Some(network), false);
+                started.map_err(gone).map(|pending| {
+                    current.join = Some(Join {
+                        attempt: pending.attempt,
+                        ssid,
+                        outcome: JoinOutcome::Checking,
+                        unsaved: false,
+                    });
+                    join = Some(pending);
+                })
             }
             Command::Forget(id) => Control::at(&paths).and_then(|c| {
-                c.request(&Request::Remove { id })?;
+                c.request(&Request::Remove { id }).map_err(gone)?;
                 save(&c)
             }),
         };

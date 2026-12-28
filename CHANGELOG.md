@@ -8,6 +8,9 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- Pause while a song still starts keeps that song. When the start switched the equalizer to its output, as on a fresh install, or the screen's timeout was changed meanwhile, it went back to the song before. (#108)
+- Joining or forgetting a saved network that is gone says so in plain words. (#108)
+- Moving titles in skins stay smooth after days without a restart. (#108)
 - Mosaic, a new skin: tiles of bone and orange on black, with the time and the volume in large figures and the spectrum as stacked squares. Diagonal stripes mark a pause. (#107)
 - Visualizer, in Now Playing's menu: shapes on orbits round the cover, and hexagons through which the beat spreads. Select changes between them, Back leaves. While music plays the screen stays on for 5 minutes there, unless Battery Saver is on. After the patterns of HYPE by Joshua Davis. (#106)
 - The Winamp skin shows the spectrum under the clock, as the original did. Skins get a new element for it, `visual`: a spectrum or a waveform of the music as heard. It is measured only while it is on screen. (#105)

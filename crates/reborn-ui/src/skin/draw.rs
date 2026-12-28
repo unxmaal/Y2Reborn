@@ -977,8 +977,9 @@ fn turn(quads: &mut [Quad], t: Turn, ox: f32, oy: f32) {
 fn pan_art(c: &mut Canvas, start: usize) {
     const VIEW: f32 = 0.8;
     let t = clock();
-    let wander = |period: f32, offset: f32| {
-        (1. - VIEW) * 0.5 * (1. + (t / period * std::f32::consts::TAU + offset).sin())
+    let wander = |period: f64, offset: f64| {
+        let swing = (t / period * std::f64::consts::TAU + offset).sin();
+        (1. - VIEW) * 0.5 * (1. + swing as f32)
     };
     let unit = |v: f32| (v * reborn_graphics::CROP_UNIT).round() as u16;
     let crop = [
@@ -1043,12 +1044,12 @@ const MARQUEE_GAP: f32 = 48.;
 #[derive(Default)]
 pub(super) struct Marquees {
     /// Per text: when it appeared, when it was last drawn, and its travel (width and gap).
-    texts: std::collections::HashMap<u64, (f32, f32, f32)>,
+    texts: std::collections::HashMap<u64, (f64, f64, f32)>,
 }
 
 impl Marquees {
     /// How far text `key`, which travels `travel` pixels a round, has slid at `now` (seconds).
-    pub(super) fn shift(&mut self, key: u64, travel: f32, now: f32) -> f32 {
+    pub(super) fn shift(&mut self, key: u64, travel: f32, now: f64) -> f32 {
         // Gone for a second: shown again, it starts over.
         self.texts.retain(|_, (_, seen, _)| now - *seen < 1.);
         let entry = self.texts.entry(key).or_insert((now, now, travel));
@@ -1060,11 +1061,11 @@ impl Marquees {
             .texts
             .values()
             .filter(|(_, seen, _)| now - *seen < 0.5)
-            .fold((0f32, 0f32), |(s, l), (since, _, t)| {
+            .fold((0f64, 0f32), |(s, l), (since, _, t)| {
                 (s.max(*since), l.max(*t))
             });
         let round = MARQUEE_REST + longest / MARQUEE_SPEED;
-        let phase = (now - start).max(0.) % round;
+        let phase = ((now - start).max(0.) % f64::from(round)) as f32;
         ((phase - MARQUEE_REST).max(0.) * MARQUEE_SPEED)
             .min(travel)
             .round()
@@ -1076,8 +1077,8 @@ thread_local! {
     static MARQUEES: std::cell::RefCell<Marquees> = Default::default();
 }
 
-fn clock() -> f32 {
-    started().elapsed().as_secs_f32()
+fn clock() -> f64 {
+    started().elapsed().as_secs_f64()
 }
 
 fn started() -> Instant {
