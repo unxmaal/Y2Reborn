@@ -36,7 +36,7 @@ fn progress_comes_first_and_one_ending_last() {
         bytes: 900,
     };
     assert_eq!(next(&mut sync), Said::Progress(progress));
-    sync.playing(None);
+    sync.playing(None, None);
     let report = Report {
         added: 25,
         kept: vec!["Music/a.mp3".into()],
@@ -106,9 +106,9 @@ fn a_program_deaf_to_cancel_is_killed() {
 #[test]
 fn the_song_that_plays_is_named_safely() {
     let mut sync = start(
-        r#"read -r line; [ "$line" = '{"playing":"Music/a \"b\"\n.mp3"}' ] && echo '{"result":"done"}'"#,
+        r#"read -r line; [ "$line" = '{"next":"Music/c.mp3","playing":"Music/a \"b\"\n.mp3"}' ] && echo '{"result":"done"}'"#,
     );
-    sync.playing(Some("Music/a \"b\"\n.mp3"));
+    sync.playing(Some("Music/a \"b\"\n.mp3"), Some("Music/c.mp3"));
     assert_eq!(outcome(&mut sync), Outcome::Done(Report::default()));
 }
 
@@ -118,7 +118,7 @@ fn a_program_that_does_not_read_holds_nobody_up() {
     sync.grace = Duration::ZERO;
     let begun = Instant::now();
     for _ in 0..3000 {
-        sync.playing(Some(&"a".repeat(200)));
+        sync.playing(Some(&"a".repeat(200)), None);
     }
     assert!(begun.elapsed() < Duration::from_secs(10));
 }

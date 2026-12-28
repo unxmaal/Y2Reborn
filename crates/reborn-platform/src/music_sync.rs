@@ -159,9 +159,10 @@ impl MusicSync {
         }
     }
 
-    /// The song that plays, as a path below the synced folder: it is left alone.
-    pub fn playing(&mut self, path: Option<&str>) {
-        self.tell(&serde_json::json!({ "playing": path }).to_string());
+    /// The song that plays and the one opened after it, as paths below the synced folder: both are
+    /// left alone. A removed song that is still open keeps the card writable.
+    pub fn playing(&mut self, path: Option<&str>, next: Option<&str>) {
+        self.tell(&serde_json::json!({ "playing": path, "next": next }).to_string());
     }
 
     fn tell(&mut self, line: &str) {
