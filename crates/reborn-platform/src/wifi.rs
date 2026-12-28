@@ -1016,9 +1016,10 @@ fn status() -> Status {
     status_at(&Paths::default())
 }
 fn status_at(paths: &Paths) -> Status {
-    status_with_inventory(paths, None)
+    status_with_inventory(paths, None, true)
 }
-fn status_with_inventory(paths: &Paths, cached: Option<&Status>) -> Status {
+/// The networks of `known` are taken over as long as nothing changed, unless asked `fresh`.
+fn status_with_inventory(paths: &Paths, known: Option<&Status>, fresh: bool) -> Status {
     let mut s = Status {
         enabled: paths.power().unwrap_or(false),
         ..Default::default()
@@ -1081,14 +1082,20 @@ fn status_with_inventory(paths: &Paths, cached: Option<&Status>) -> Status {
                 // Discovery is explicit. Reading the same scan/saved inventory
                 // every status tick adds control traffic without finding new APs.
                 // Refresh on user operations, association changes and every 30 s.
-                if let Some(old) = cached.filter(|old| {
-                    old.state == s.state
+                if let Some(old) = known.filter(|old| {
+                    !fresh
+                        && old.state == s.state
                         && old.ssid == s.ssid
                         && old.association_id == s.association_id
                 }) {
                     s.networks = old.networks.clone();
                     s.saved = old.saved.clone();
                 } else {
+                    // One that is not answered stays as it was.
+                    if let Some(known) = known {
+                        s.networks = known.networks.clone();
+                        s.saved = known.saved.clone();
+                    }
                     if let Ok(found) = c.request(&Request::ScanResults).and_then(|s| networks(&s)) {
                         s.networks = found;
                     }
@@ -1475,8 +1482,7 @@ fn run(log: Observer, rx: Receiver<Command>, et: SyncSender<Status>, paths: Path
         }
         if explicit || refresh.elapsed() >= Duration::from_secs(3) {
             let inventory_due = explicit || inventory_refresh.elapsed() >= Duration::from_secs(30);
-            let mut s =
-                status_with_inventory(&paths, if inventory_due { None } else { Some(&current) });
+            let mut s = status_with_inventory(&paths, Some(&current), inventory_due);
             if inventory_due {
                 inventory_refresh = Instant::now();
             }
@@ -2272,7 +2278,7 @@ mod tests {
         let first = status_at(&fake.paths);
         assert_eq!(first.networks.len(), 1);
         fake.requests.lock().unwrap().clear();
-        let next = status_with_inventory(&fake.paths, Some(&first));
+        let next = status_with_inventory(&fake.paths, Some(&first), false);
         assert_eq!(next.state, "DISCONNECTED");
         assert_eq!(next.networks[0].ssid, "Home");
         assert_eq!(*fake.requests.lock().unwrap(), ["PING", "STATUS"]);
@@ -2282,7 +2288,7 @@ mod tests {
             ..first
         };
         fake.requests.lock().unwrap().clear();
-        status_with_inventory(&fake.paths, Some(&stale));
+        status_with_inventory(&fake.paths, Some(&stale), false);
         assert!(fake
             .requests
             .lock()
@@ -2304,6 +2310,22 @@ mod tests {
             .unwrap()
             .iter()
             .any(|s| s == "LIST_NETWORKS"));
+    }
+    #[test]
+    fn a_list_that_is_not_answered_stays_as_it_was() {
+        let silent = Supplicant::new("FAIL\n".into());
+        silent.paths.radio(true, false).unwrap();
+        let home = Network {
+            ssid: "Home".into(),
+            ..Default::default()
+        };
+        let known = Status {
+            state: "DISCONNECTED".into(),
+            networks: vec![home],
+            ..Default::default()
+        };
+        let next = status_with_inventory(&silent.paths, Some(&known), true);
+        assert_eq!(next.networks.len(), 1);
     }
     #[test]
     fn a_radio_left_off_is_polled_slowly_until_someone_asks() {

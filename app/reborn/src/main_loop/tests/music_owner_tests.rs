@@ -111,6 +111,23 @@ fn no_scan_of_internal_storage_starts_while_the_owner_is_put_right() {
 }
 
 #[test]
+fn a_library_that_could_not_be_read_is_read_after_the_scan() {
+    let mut p = player("library-unread");
+    start(&mut p);
+    settle(&mut p);
+    // The next start: the scan finds nothing new, and the first reading failed.
+    p.rt.model.library.tracks.clear();
+    p.main.initial_library_ready = false;
+    let (answer, asked) = std::sync::mpsc::sync_channel(1);
+    answer.send(Err("database is locked".into())).unwrap();
+    p.rt.query = Some(asked);
+    p.main.query_results(&mut p.rt);
+    p.rt.effect(Effect::ScanLibrary).unwrap();
+    settle(&mut p);
+    assert_eq!(library(&p), ["1.wav"]);
+}
+
+#[test]
 fn the_waiting_scan_runs_once_when_it_ends() {
     for (end, changed) in [("Ready", 7), ("Ready", 0), ("Incomplete", 0)] {
         let mut p = player("owner-ends");
