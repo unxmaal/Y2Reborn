@@ -1,7 +1,7 @@
 //! Battery Saver (Y2Linux power plan 2026-11, phase 5; Android's Battery Saver): a dimmer screen
 //! that turns off sooner and no animation, on request or automatically on a low battery. The music
 //! itself never changes. Settings → Display → Battery Saver.
-use crate::{platform::ChargingState, AppModel, BRIGHTNESS_MIN};
+use crate::{platform::ChargingState, AppModel, PlaybackState, Screen, BRIGHTNESS_MIN};
 use serde::{Deserialize, Serialize};
 
 /// At or below this percentage on the battery, Automatic turns the saver on.
@@ -10,6 +10,8 @@ pub const SAVER_PERCENT: u8 = 15;
 pub const SAVER_BRIGHTNESS: u8 = 30;
 /// The longest the screen stays on without a button press while the saver is on.
 pub const SAVER_TIMEOUT_SECONDS: u32 = 15;
+/// The shortest it stays on while a visualizer moves with the music.
+pub const VISUALIZER_TIMEOUT_SECONDS: u32 = 300;
 
 /// When the saver is on. Automatic by default: it changes nothing until the battery is low.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -74,11 +76,20 @@ impl AppModel {
     }
 
     /// The screen's timeout in seconds (0 = never): at most `SAVER_TIMEOUT_SECONDS` while the saver
-    /// is on, Never included.
+    /// is on, Never included; at least `VISUALIZER_TIMEOUT_SECONDS` while a visualizer runs.
     pub fn effective_screen_timeout(&self) -> u32 {
         let chosen = self.settings.screen_timeout_seconds;
+        let runs = self.screen == Screen::Visualizer
+            && matches!(
+                self.playback,
+                PlaybackState::Playing | PlaybackState::Buffering
+            );
         if !self.battery_saver_active() {
-            chosen
+            if runs && chosen != 0 {
+                chosen.max(VISUALIZER_TIMEOUT_SECONDS)
+            } else {
+                chosen
+            }
         } else if chosen == 0 {
             SAVER_TIMEOUT_SECONDS
         } else {
@@ -128,6 +139,27 @@ mod tests {
         m.settings.battery_saver = BatterySaver::Off;
         assert_eq!(m.effective_brightness(), 10);
         assert_eq!(m.effective_screen_timeout(), 0);
+    }
+
+    #[test]
+    fn a_running_visualizer_keeps_the_screen_on_for_five_minutes() {
+        let mut m = model(BatterySaver::Off, Some(50), ChargingState::OnBattery);
+        m.screen = Screen::Visualizer;
+        assert_eq!(m.effective_screen_timeout(), 60, "nothing plays");
+        for playback in [PlaybackState::Playing, PlaybackState::Buffering] {
+            m.playback = playback;
+            assert_eq!(m.effective_screen_timeout(), 300, "{playback:?}");
+        }
+        for (chosen, want) in [(600, 600), (0, 0)] {
+            m.settings.screen_timeout_seconds = chosen;
+            assert_eq!(m.effective_screen_timeout(), want, "longer stays longer");
+        }
+        m.settings.screen_timeout_seconds = 60;
+        m.settings.battery_saver = BatterySaver::On;
+        assert_eq!(m.effective_screen_timeout(), SAVER_TIMEOUT_SECONDS);
+        m.settings.battery_saver = BatterySaver::Off;
+        m.screen = Screen::NowPlaying;
+        assert_eq!(m.effective_screen_timeout(), 60, "only the visualizer");
     }
 
     #[test]

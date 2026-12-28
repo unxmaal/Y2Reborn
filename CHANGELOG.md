@@ -8,7 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
-- Visualizer, in Now Playing's menu: shapes on orbits round the cover, and hexagons through which the beat spreads. Select changes between them, Back leaves. After the patterns of HYPE by Joshua Davis. (#106)
+- Visualizer, in Now Playing's menu: shapes on orbits round the cover, and hexagons through which the beat spreads. Select changes between them, Back leaves. While music plays the screen stays on for 5 minutes there, unless Battery Saver is on. After the patterns of HYPE by Joshua Davis. (#106)
 - The Winamp skin shows the spectrum under the clock, as the original did. Skins get a new element for it, `visual`: a spectrum or a waveform of the music as heard. It is measured only while it is on screen. (#105)
 - Sync Music leaves the next song alone too, not only the one that plays. Removed while open, it kept the card writable until the next song change. (#103)
 - Songs played and songs skipped are noted for the computer they were synced from, and handed over at the next sync. (#101)
