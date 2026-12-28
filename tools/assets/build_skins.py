@@ -47,12 +47,10 @@ for k in MISSING:
     FONTS[k] = str(next(iter(sorted(OUT.glob(f"*/fonts/{k}.ttf"))), FONTS[k]))
 LICENCES = {
     "OpenSans": ROOT / "assets/fonts/OpenSans-OFL.txt",
-    "Noto": Path("/usr/share/licenses/noto-fonts/LICENSE"),
+    "Noto": ROOT / "assets/fonts/Noto-OFL.txt",
     "PixelifySans": ROOT / "assets/fonts/pixelify/PixelifySans-OFL.txt",
     "Jost": ROOT / "assets/fonts/jost/Jost-OFL.txt",
 }
-if not LICENCES["Noto"].exists():
-    LICENCES["Noto"] = OUT / "terminal/fonts/Noto-OFL.txt"
 # The characters a skin font carries (reborn-ui skin::atlas::charset).
 # Latin with accents, Greek and Cyrillic as most languages write it (Y2Reborn #221: names in
 # Cyrillic were drawn in Reborn's font next to the skin's).
