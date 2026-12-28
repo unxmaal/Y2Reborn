@@ -781,16 +781,20 @@ impl Shelf {
     }
     /// Where `book` continues: (part index, position) with the rewind, the
     /// start for a new or finished book. A place within 5 s of a part's end
-    /// continues at the next part.
+    /// continues at the next part. A part with another ending is the same part.
     pub fn resume(&self, book: &Book, tracks: &[Track], now: i64) -> (usize, u64) {
         let Some((_, p)) = self.find(book, tracks).filter(|(_, p)| !p.finished) else {
             return (0, 0);
         };
         let at = |same: &dyn Fn(&Track) -> bool| book.parts.iter().position(|&i| same(&tracks[i]));
         let part = at(&|t| t.path == p.part_path)
-            .or_else(|| at(&|t| t.filename == p.part_name && t.size == p.part_size));
+            .or_else(|| at(&|t| t.filename == p.part_name && t.size == p.part_size))
+            .or_else(|| at(&|t| t.path.with_extension("") == p.part_path.with_extension("")));
         let Some(part) = part else {
-            return (0, 0);
+            // Its file is gone: the part that followed it.
+            let gone = p.part_path.to_string_lossy();
+            let after = at(&|t| natural(&t.path.to_string_lossy(), &gone).is_gt());
+            return (after.unwrap_or(0), 0);
         };
         let length = tracks[book.parts[part]].duration_ms;
         if length > 0 && p.position_ms + 5_000 >= length && part + 1 < book.parts.len() {
@@ -1146,6 +1150,30 @@ mod tests {
         );
         shelf.forget(&renamed, &moved);
         assert!(shelf.books.is_empty());
+    }
+
+    #[test]
+    fn a_place_outlives_its_file() {
+        let part = |n: &str| file(&format!("/m/Audiobooks/B/{n}"));
+        let tracks = ["1.mp3", "2.mp3", "10.mp3"].map(part).to_vec();
+        let book = books(&tracks).remove(0);
+        let mut shelf = Shelf::default();
+        shelf.record(&book, &tracks, 1, 40_000, 1.0, 1_000);
+        let resume = |names: &[&str]| {
+            let tracks: Vec<_> = names.iter().map(|n| part(n)).collect();
+            shelf.resume(&books(&tracks).remove(0), &tracks, 1_001)
+        };
+        assert_eq!(
+            resume(&["1.mp3", "2.m4a", "10.mp3"]),
+            (1, 35_000),
+            "encoded anew"
+        );
+        assert_eq!(
+            resume(&["1.mp3", "10.mp3"]),
+            (1, 0),
+            "deleted: the part after it"
+        );
+        assert_eq!(resume(&["1.mp3"]), (0, 0), "nothing after it");
     }
 
     /// Two books of a fixed-length rip: "01.mp3" has the same size in both.
