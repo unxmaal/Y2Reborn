@@ -41,13 +41,18 @@ impl Network {
     pub fn password_required(&self) -> Option<bool> {
         if self.security.contains("PSK") {
             Some(true)
-        } else if self.security.is_empty()
-            || self.security == "[ESS]"
-            || self.security == "[WPS][ESS]"
-        {
+        } else if self.harmless_flags() {
             Some(false)
         } else {
             None
+        }
+    }
+    /// None of its flags speaks of encryption or a login; one nobody knows might.
+    fn harmless_flags(&self) -> bool {
+        let known = |f: &str| matches!(f, "[ESS" | "[UTF-8" | "[WPS") || f.starts_with("[WPS-");
+        match self.security.strip_suffix(']') {
+            Some(flags) => flags.split(']').all(known),
+            None => self.security.is_empty(),
         }
     }
     /// Why the player cannot join this network, when it cannot (`password_required` is None).

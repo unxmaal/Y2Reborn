@@ -326,6 +326,11 @@ fn radios_off_for_idle_come_back_after_a_restart() {
     p.rt.recall_idle();
     assert_eq!((p.rt.wifi_idle_off, p.rt.bt_idle_off), (true, false));
     p.rt.idle_restore_after_restart();
+    // The owner's own switch in the dark: nothing speaks for them later.
+    p.rt.wifi_idle_off = true;
+    p.rt.note_idle();
+    let _ = p.rt.effect(Effect::WifiPower);
+    p.rt.recall_idle();
     assert_eq!((p.rt.wifi_idle_off, p.rt.bt_idle_off), (false, false));
     assert!(!note.exists());
 }

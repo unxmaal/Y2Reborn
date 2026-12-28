@@ -1069,3 +1069,35 @@ fn an_old_refusal_is_no_problem_while_connected() {
     );
     assert_eq!(problem(&status(gone, "")), Some(WifiProblem::NotSaved));
 }
+
+#[test]
+fn an_open_network_with_harmless_flags_is_open() {
+    let needs = |security: &str| {
+        let security = security.into();
+        Network {
+            security,
+            ..Network::default()
+        }
+        .password_required()
+    };
+    for open in [
+        "",
+        "[ESS]",
+        "[WPS][ESS]",
+        "[ESS][UTF-8]",
+        "[WPS-PBC][ESS][UTF-8]",
+    ] {
+        assert_eq!(needs(open), Some(false), "{open}");
+    }
+    for other in [
+        "[WEP][ESS]",
+        "[WPA2--CCMP][ESS]",
+        "[WPA2-EAP-CCMP][ESS][UTF-8]",
+        "[OWE-TRANS][ESS]",
+        "[NEW][ESS]",
+        "ESS",
+    ] {
+        assert_eq!(needs(other), None, "{other}");
+    }
+    assert_eq!(needs("[WPA2-PSK-CCMP][ESS][UTF-8]"), Some(true));
+}
