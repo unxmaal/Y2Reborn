@@ -114,6 +114,42 @@ fn list() -> Vec<(Request, Value, Option<&'static str>, u64)> {
             150,
         ),
         (
+            TailnetStatus,
+            json!({"op": "tailnet_status"}),
+            Some("tailnet status"),
+            10,
+        ),
+        (
+            TailnetOn { minutes: None },
+            json!({"op": "tailnet_on"}),
+            Some("tailnet on"),
+            20,
+        ),
+        (
+            TailnetOn { minutes: Some(60) },
+            json!({"op": "tailnet_on", "minutes": 60}),
+            Some("tailnet on --minutes 60"),
+            20,
+        ),
+        (
+            TailnetOff,
+            json!({"op": "tailnet_off"}),
+            Some("tailnet off"),
+            20,
+        ),
+        (
+            TailnetLogin,
+            json!({"op": "tailnet_login"}),
+            Some("tailnet login"),
+            35,
+        ),
+        (
+            TailnetLogout,
+            json!({"op": "tailnet_logout"}),
+            Some("tailnet logout"),
+            35,
+        ),
+        (
             UpdateSource {
                 from: UpdateFrom::Fork,
             },
@@ -393,7 +429,10 @@ fn an_extra_field_is_refused() {
         }
         // A field left out, except the one that may be.
         let fields = json.as_object().unwrap();
-        for key in fields.keys().filter(|key| *key != "sequence") {
+        for key in fields
+            .keys()
+            .filter(|key| !["sequence", "minutes"].contains(&key.as_str()))
+        {
             let less: Map<String, Value> = fields
                 .iter()
                 .filter(|(other, _)| *other != key)
@@ -429,7 +468,7 @@ fn no_text_reaches_a_command_line() {
         standard high --aac-quality --sbc-abr --aac-abr --ldac-abr on off sleep request \
         internal-media setup --confirm-shown media repair write --holder reborn --seconds \
         --release usb-sd-disk bench-storage --volume /data --size-mib --operations bench-library \
-        --tracks time-set source --source fork upstream";
+        --tracks time-set source --source fork upstream tailnet --minutes login logout";
     for (request, _, _, _) in list() {
         for word in request.command().unwrap_or_default() {
             let known = WORDS.split_whitespace().any(|w| w == word);
@@ -468,6 +507,8 @@ fn no_text_reaches_a_command_line() {
         json!({"op": "report_save", "to": "/data"}),
         json!({"op": "report_save", "to": "sd --topic"}),
         json!({"op": "usb_sd_disk", "on": "on"}),
+        json!({"op": "tailnet_on", "minutes": "60"}),
+        json!({"op": "tailnet_login", "server": "https://example.com"}),
         json!({"op": "media_write", "release": "--holder"}),
         json!({"op": "codec", "setting": {"ldac_quality": "high --sbc-abr"}}),
         json!({"op": "codec", "setting": {"--ldac-quality": "high"}}),

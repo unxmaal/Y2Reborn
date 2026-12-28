@@ -17,6 +17,12 @@ pub fn screen(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interacti
     let focus = m.navigation.focus.min(page.rows.len().saturating_sub(1));
     match m.screen {
         Screen::Settings => root(c, ui, &page, focus, interactive),
+        Screen::Wifi if pages::tailnet::address(ui, m).is_some() => {
+            tailnet_code(c, ui, m, &page, interactive && focus == 0)
+        }
+        Screen::Wifi if m.navigation.filter == crate::TAILNET => {
+            group_page(c, ui, m, &page, focus, interactive, 38.)
+        }
         Screen::Wifi => radio(c, ui, m, &page, focus, interactive, Radio::Wifi),
         Screen::Bluetooth if m.navigation.filter == pages::BT_CODECS => {
             group_page(c, ui, m, &page, focus, interactive, 38.)
@@ -95,6 +101,33 @@ fn sign_in_code(c: &mut Canvas, ui: &Ui, page: &Page, focus: usize, interactive:
     );
 }
 
+/// The Tailscale sign-in: its address as a QR code, and in letters for who has no camera.
+fn tailnet_code(c: &mut Canvas, ui: &Ui, m: &AppModel, page: &Page, selected: bool) {
+    let Some(address) = pages::tailnet::address(ui, m) else {
+        return;
+    };
+    let code = crate::qr::encode(address.0.as_bytes());
+    // Down to the button.
+    let room = HEIGHT - 66. - 46.;
+    let width = WIDTH - 8. - code.as_ref().map_or(240., |code| beside(code, room));
+    let letters = |face| text::wrap(face, &address.0, width, 8);
+    let whole = letters(Face::R13).concat() == address.0;
+    let face = if whole { Face::R13 } else { Face::R11 };
+    let letters = letters(face);
+    let mut lines = vec![("Scan the code, or open", Face::R13, color::MUTED)];
+    lines.extend(letters.iter().map(|l| (l.as_str(), face, color::TEXT)));
+    lines.push(("Then come back here.", Face::R13, color::MUTED));
+    code_page(
+        c,
+        code,
+        room,
+        "Sign in to Tailscale",
+        &lines,
+        page,
+        selected,
+    );
+}
+
 /// Wi-Fi Share: the address as a QR code, the address and the code in letters beside it, Stop
 /// Sharing below.
 fn share_code(c: &mut Canvas, ui: &Ui, page: &Page, focus: usize, interactive: bool) {
@@ -127,8 +160,23 @@ fn share_code(c: &mut Canvas, ui: &Ui, page: &Page, focus: usize, interactive: b
     );
 }
 
-/// A QR code on the left (at most `room` wide: a short address has few, large modules, and the
-/// text starts at 240), a title and lines on the right, the page's first row as a button below.
+/// A module's edge in a code of at most `room`, with the quiet zone of four modules around it.
+fn module(code: &crate::qr::Code, room: f32) -> f32 {
+    (room / (code.size as f32 + 8.)).floor().max(2.)
+}
+
+/// Where the text beside a code starts: at 240, or further right of a wide one.
+fn beside(code: &crate::qr::Code, room: f32) -> f32 {
+    let right = 24. + module(code, room) * (code.size as f32 + 8.);
+    if right > 236. {
+        right + 10.
+    } else {
+        240.
+    }
+}
+
+/// A QR code on the left (at most `room` wide: a short address has few, large modules), a title
+/// and lines on the right, the page's first row as a button below.
 fn code_page(
     c: &mut Canvas,
     code: Option<crate::qr::Code>,
@@ -138,8 +186,9 @@ fn code_page(
     page: &Page,
     selected: bool,
 ) {
+    let tx = code.as_ref().map_or(240., |code| beside(code, room));
     if let Some(code) = code {
-        let module = (room / (code.size as f32 + 8.)).floor().max(2.);
+        let module = module(&code, room);
         let side = module * (code.size as f32 + 8.);
         let (x0, y0) = (24., 46.);
         // Near-black and near-white: a skin's palette remap changes pure
@@ -168,7 +217,6 @@ fn code_page(
             }
         }
     }
-    let tx = 240.;
     let mut y = 58.;
     c.text(tx, y, title, Face::S17, color::TEXT);
     y += 30.;
@@ -225,6 +273,7 @@ fn root(c: &mut Canvas, ui: &Ui, page: &Page, focus: usize, interactive: bool) {
     let tile = |key: &str| match key {
         "bluetooth" => (0x3E82FFFF, Icon::Bluetooth),
         "wifi" => (0x3CBE78FF, Icon::Wifi),
+        "tailnet" => (0x6E7BE6FF, Icon::Broadcast),
         "audio" => (0xFF6E5AFF, Icon::Speaker),
         "display" => (0xFFBE3CFF, Icon::Sun),
         "customize" => (0x2EB8C8FF, Icon::Sliders),

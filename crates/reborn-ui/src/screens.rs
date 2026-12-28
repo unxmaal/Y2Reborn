@@ -266,6 +266,9 @@ pub(crate) fn skin_layout<'s>(
     if m.screen == Screen::LastFm && ui.lastfm.approval.is_some() {
         return None;
     }
+    if m.screen == Screen::Wifi && crate::pages::tailnet::address(ui, m).is_some() {
+        return None;
+    }
     // So is Wi-Fi Share's address with its code, and the drawing of the player's buttons.
     if (m.screen == Screen::SettingsLibrary && !ui.share.address.is_empty())
         || crate::buttons_page::face(m).is_some()
@@ -844,7 +847,7 @@ fn in_settings(screen: Screen) -> bool {
 }
 
 /// The title of `screen` with the navigation filter `filter`.
-fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
+pub(crate) fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
     match screen {
         Screen::Home => String::new(),
         Screen::Music => "Music".into(),
@@ -879,6 +882,7 @@ fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
         Screen::Queue => "Up Next".into(),
         Screen::TrackInfo => "Song Info".into(),
         Screen::Settings => "Settings".into(),
+        Screen::Wifi if filter == crate::TAILNET => "Tailscale".into(),
         Screen::Wifi => "Wi-Fi".into(),
         Screen::Radio if filter == crate::RADIO_INTERNET => "Internet Radio".into(),
         Screen::Radio => "Radio".into(),

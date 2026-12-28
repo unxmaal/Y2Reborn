@@ -97,6 +97,9 @@ impl Ui {
                     ConfirmAction::ResetSettings => Effect::ResetSettings,
                     ConfirmAction::ForgetAllWifi => Effect::ForgetAllWifi,
                     ConfirmAction::ForgetAllBluetooth => Effect::ForgetAllBluetooth,
+                    ConfirmAction::SignOutTailnet => {
+                        Effect::Tailnet(reborn_core::TailnetRequest::SignOut)
+                    }
                     ConfirmAction::ClearCache => Effect::ClearCache,
                     ConfirmAction::DeletePlaylist => match self.playlists.target.take() {
                         Some(path) => {

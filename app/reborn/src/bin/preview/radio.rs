@@ -149,6 +149,74 @@ fn share_cases(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel,
     ]
 }
 
+/// Settings with the Tailscale row, and its page in each of its states.
+pub fn tailnet_cases(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel, Setup)> {
+    use reborn_core::{ConfirmAction, Modal, TailnetRequest};
+    use reborn_ui::{SignInAddress, TailnetView};
+    fn online(left: Option<i64>) -> TailnetView {
+        TailnetView::Online {
+            name: "y2.tail12345.ts.net".into(),
+            address: "100.101.102.103".into(),
+            left,
+        }
+    }
+    fn sign_in(url: &str) -> TailnetView {
+        TailnetView::SignIn(Some(SignInAddress(url.into())))
+    }
+    let page = || at(Screen::Wifi, reborn_ui::TAILNET);
+    vec![
+        case(
+            "69k-settings-tailscale",
+            at(Screen::Settings, ""),
+            |ui, m| {
+                ui.tailnet = TailnetView::Off;
+                m.navigation.focus = reborn_ui::TAILNET_ROW;
+            },
+        ),
+        case("69l-tailscale-off", page(), |ui, _| {
+            ui.tailnet = TailnetView::Off
+        }),
+        case("69m-tailscale-switching-on", page(), |ui, _| {
+            ui.tailnet = TailnetView::Working(TailnetRequest::On(None))
+        }),
+        case("69n-tailscale-no-wifi", page(), |ui, _| {
+            ui.tailnet = TailnetView::NoWifi
+        }),
+        case("69o-tailscale-starting", page(), |ui, _| {
+            ui.tailnet = TailnetView::Starting
+        }),
+        case("69p-tailscale-code", page(), |ui, _| {
+            ui.tailnet = sign_in("https://login.tailscale.com/a/0123456789abcdef")
+        }),
+        case("69pa-tailscale-short-code", page(), |ui, _| {
+            ui.tailnet = sign_in("https://login.tailscale.com/a/0123456789ab")
+        }),
+        case("69q-tailscale-longest-code", page(), |ui, _| {
+            let long = format!("https://a.example.com/register/{}", "Wm0aQk".repeat(31));
+            ui.tailnet = sign_in(&long[..reborn_platform::tailnet::ADDRESS_LIMIT])
+        }),
+        case("69r-tailscale-approval", page(), |ui, _| {
+            ui.tailnet = TailnetView::Approval
+        }),
+        case("69s-tailscale-connected-hour", page(), |ui, _| {
+            ui.tailnet = online(Some(42))
+        }),
+        case("69t-tailscale-connected", page(), |ui, _| {
+            ui.tailnet = online(None)
+        }),
+        case("69u-tailscale-sign-out", page(), |ui, m| {
+            ui.tailnet = online(None);
+            m.navigation.modal = Some(Modal::Confirm(ConfirmAction::SignOutTailnet));
+        }),
+        case("69v-tailscale-left-untold", page(), |ui, _| {
+            ui.tailnet = TailnetView::LeftUntold
+        }),
+        case("69w-tailscale-failed", page(), |ui, _| {
+            ui.tailnet = TailnetView::Failed("no_login_address".into())
+        }),
+    ]
+}
+
 /// Settings → Library → Sync Music in each of its states.
 fn sync_cases(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel, Setup)> {
     use reborn_ui::{SyncDone, SyncStep, SyncView};

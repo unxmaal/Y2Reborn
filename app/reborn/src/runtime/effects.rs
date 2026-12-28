@@ -160,6 +160,7 @@ impl Runtime {
             }
             Effect::CancelDownload => client::abort_download(),
             Effect::Sync(request) => self.sync_request(request),
+            Effect::Tailnet(request) => self.tailnet_request(request),
             Effect::Radio(request) => self.radio(request)?,
             Effect::LastFm(request) => self.lastfm_request(request)?,
             Effect::SetScrobbleLog(on) => {

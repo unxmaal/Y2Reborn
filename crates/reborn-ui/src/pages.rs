@@ -6,6 +6,7 @@
 mod library;
 mod radio;
 mod sync;
+pub(crate) mod tailnet;
 use crate::{
     components::output_label, BluetoothDeviceView, Item, NetworkView, RowKind, Ui, WifiStatus,
 };
@@ -213,6 +214,7 @@ fn page_of(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
         Screen::NowPlaying => Page::default(),
         Screen::TrackInfo => track_info(m, tracks),
         Screen::Settings => settings(ui, m, tracks),
+        Screen::Wifi if m.navigation.filter == crate::TAILNET => tailnet::page(ui),
         Screen::Wifi => radio_firmware(m, "Wi-Fi").unwrap_or_else(|| wifi(ui)),
         Screen::Radio => radio::radio_menu(ui, m.navigation.filter == crate::RADIO_INTERNET),
         Screen::RadioStations => radio::radio_stations(ui),
@@ -398,7 +400,7 @@ fn settings(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
         }
         summary => summary,
     };
-    Page::rows(vec![
+    let mut page = Page::rows(vec![
         row("Bluetooth", "bluetooth", ui.bluetooth_summary()).with_kind(RowKind::Chevron),
         row("Wi-Fi", "wifi", ui.wifi_summary()).with_kind(RowKind::Chevron),
         row("Sound", "audio", eq).with_kind(RowKind::Chevron),
@@ -417,7 +419,12 @@ fn settings(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
         .with_kind(RowKind::Chevron),
         row("Battery", "battery", battery_summary(m)).with_kind(RowKind::Chevron),
         row("System", "update", update).with_kind(RowKind::Chevron),
-    ])
+    ]);
+    if let Some(state) = tailnet::summary(ui) {
+        let tailnet = row("Tailscale", "tailnet", state).with_kind(RowKind::Chevron);
+        page.rows.insert(crate::TAILNET_ROW, tailnet);
+    }
+    page
 }
 
 /// Settings > Last.fm: sign-in (a QR code while it runs), the account's

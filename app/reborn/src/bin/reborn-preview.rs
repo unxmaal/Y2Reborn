@@ -1879,6 +1879,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         m.navigation.focus = 1;
     });
     cases.extend(preview_radio::fm_cases(at));
+    cases.extend(preview_radio::tailnet_cases(at));
     case!("61-radio-no-wifi", at(Screen::Radio, ""), |ui, _| ui
         .radio
         .online =
