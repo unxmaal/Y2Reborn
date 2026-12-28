@@ -33,7 +33,9 @@ const HELP: &[Help] = &[
     help(
         "tailnet",
         "Your own private network: reach this player from your other devices.",
-        "Tailscale joins your own devices to one private network, wherever they are. While it is on and the player has Wi-Fi, they can reach the player. It is off until you switch it on, and asks you to sign in the first time.",
+        "Tailscale joins your own devices to one private network, wherever they are. \
+         While it is on and the player has Wi-Fi, they can reach the player. \
+         It is off until you switch it on, and asks you to sign in the first time.",
     ),
     help(
         "audio",
