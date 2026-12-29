@@ -22,9 +22,9 @@ use std::time::{Duration, Instant};
 /// Identifies radio entries in the play queue (`Track::source_id`).
 pub const SOURCE_ID: &str = reborn_core::RADIO_SOURCE;
 const CURL: &str = "/usr/bin/curl";
-const USER_AGENT: &str = concat!("Y2Reborn/", env!("CARGO_PKG_VERSION"));
+pub(crate) const USER_AGENT: &str = concat!("Y2Reborn/", env!("CARGO_PKG_VERSION"));
 
-fn curl() -> String {
+pub(crate) fn curl() -> String {
     std::env::var("REBORN_CURL").unwrap_or_else(|_| CURL.into())
 }
 
