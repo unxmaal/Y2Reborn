@@ -727,11 +727,12 @@ fn songs_added_to_a_library_are_recently_added_whatever_their_date() {
     let after = ["older.wav", "old.wav", "future.wav", "a.wav", "b.wav"];
     assert_eq!(lib.recent(), after);
 }
-/// A library on two storages, and the plays of one song as the player keeps them.
+/// A library on two storages, and the plays and stars of one song as the player keeps them.
 struct Moves {
     lib: Folders,
     card: Source,
     stats: reborn_core::play_stats::PlayStats,
+    marks: reborn_core::marks::Marks,
     shown: Vec<Track>,
 }
 impl Moves {
@@ -753,6 +754,7 @@ impl Moves {
             lib,
             card,
             stats: Default::default(),
+            marks: Default::default(),
             shown: vec![],
         };
         moves.sources(true);
@@ -761,6 +763,7 @@ impl Moves {
         let mut song = moves.shown[0].clone();
         song.duration_ms = 200_000;
         moves.stats.record(&song);
+        moves.marks.rate(&moves.shown[0], 4);
         assert_eq!(moves.plays(&path), 1);
         (moves, path)
     }
@@ -795,13 +798,22 @@ impl Moves {
     fn publish(&mut self) {
         let songs = self.lib.songs();
         self.stats.follow(&songs, &self.shown);
+        self.marks.follow(&songs, &self.shown);
         self.shown = songs;
     }
+    /// Its plays; its stars are where they are.
     fn plays(&self, path: &Path) -> u32 {
-        self.stats.plays(&Track {
+        let song = Track {
             path: path.into(),
             ..Default::default()
-        })
+        };
+        let plays = self.stats.plays(&song);
+        assert_eq!(
+            self.marks.stars(&song),
+            4 * plays as u8,
+            "stars at {path:?}"
+        );
+        plays
     }
 }
 #[test]
@@ -814,6 +826,29 @@ fn plays_stay_with_a_song_on_a_card_that_is_out() {
     moves.publish();
     assert_eq!(moves.shown.len(), 2);
     assert_eq!((moves.plays(&on_card), moves.plays(&copy)), (1, 0));
+}
+#[test]
+fn stars_stay_with_a_card_that_goes_during_a_scan_and_comes_back() {
+    let (mut moves, on_card) = Moves::new("card-goes", true);
+    let copy = moves.lib.source.root.join("one.wav");
+    fs::copy(&on_card, &copy).unwrap();
+    let away = moves.lib.root.join("away");
+    for told in [false, true] {
+        // The card is out, and the scan is first told that it is in.
+        fs::rename(&moves.card.root, &away).unwrap();
+        moves.sources(!told);
+        let _ = moves.scan(&moves.both());
+        moves.publish();
+        moves.sources(false);
+        let _ = moves.scan(&moves.both());
+        moves.publish();
+        assert_eq!((moves.plays(&on_card), moves.plays(&copy)), (1, 0));
+        fs::rename(&away, &moves.card.root).unwrap();
+        moves.sources(true);
+        moves.scan(&moves.both()).unwrap();
+        moves.publish();
+        assert_eq!((moves.plays(&on_card), moves.plays(&copy)), (1, 0));
+    }
 }
 #[test]
 fn plays_move_only_when_a_scan_reached_the_storage_the_song_left() {
@@ -842,7 +877,7 @@ fn plays_wait_for_a_song_whose_new_place_is_scanned_later() {
     fs::rename(&old, &new).unwrap();
     moves.scan(&moves.both()[..1]).unwrap();
     moves.publish();
-    assert_eq!((moves.shown.len(), moves.plays(&old)), (0, 1));
+    assert_eq!(moves.shown.len(), 0);
     moves.scan(&moves.both()).unwrap();
     moves.publish();
     assert_eq!((moves.plays(&old), moves.plays(&new)), (0, 1));

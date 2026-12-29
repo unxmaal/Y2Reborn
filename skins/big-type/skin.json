@@ -1440,6 +1440,18 @@
     "y": 302,
     "size": 24,
     "color": "yellow"
+   },
+   {
+    "type": "text",
+    "if": "rated",
+    "x": 320,
+    "y": 304,
+    "w": 110,
+    "h": 20,
+    "text": "{stars}",
+    "font": "R17",
+    "color": "yellow",
+    "align": "right"
    }
   ],
   "home": [

@@ -342,30 +342,41 @@ impl Ui {
     }
 
     /// The menu of an Up Next row (hold Select).
-    pub(crate) fn up_next_menu(&self, m: &AppModel, key: Option<&str>) -> Vec<Item> {
+    pub(crate) fn up_next_menu(
+        &self,
+        m: &AppModel,
+        tracks: &[Track],
+        key: Option<&str>,
+    ) -> Vec<Item> {
         let Some(key) = key else {
             return vec![];
         };
+        let rating = Self::rating_row(m, tracks, self.menu_song(m, tracks, key));
         if key.starts_with("hist:") {
-            return vec![
+            let mut rows = vec![
                 Item::new("Play Next", "play_next"),
                 Item::new("Add to Queue", "add_queue"),
+            ];
+            rows.extend(rating);
+            rows.extend([
                 Item::new("Add to Playlist…", "add_playlist"),
                 Item::new("Go to Album", "go_album"),
                 Item::new("Go to Artist", "go_artist"),
-            ];
+            ]);
+            return rows;
         }
         let Some(index) = Self::entry_of(m, key).and_then(|id| m.entry_index(id)) else {
             return vec![];
         };
         // The song playing holds what acts on the whole list.
         if index == m.queue_position {
-            let mut rows = vec![
+            let mut rows = Vec::from_iter(rating);
+            rows.extend([
                 Item::new("Add to Playlist…", "add_playlist"),
                 Item::new("Go to Album", "go_album"),
                 Item::new("Go to Artist", "go_artist"),
                 Item::new("Save Up Next as Playlist…", "save_queue"),
-            ];
+            ]);
             if m.queued_count() > 0 {
                 rows.push(Item::new("Clear Queue", "clear_queued"));
             }
@@ -387,6 +398,9 @@ impl Ui {
         rows.extend([
             Item::new("Move", "queue_move"),
             Item::new("Remove from Queue", "queue_remove"),
+        ]);
+        rows.extend(rating);
+        rows.extend([
             Item::new("Add to Playlist…", "add_playlist"),
             Item::new("Go to Album", "go_album"),
             Item::new("Go to Artist", "go_artist"),

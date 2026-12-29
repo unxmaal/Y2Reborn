@@ -2258,6 +2258,18 @@
     "w": 456,
     "h": 2,
     "color": "bg"
+   },
+   {
+    "type": "text",
+    "if": "rated",
+    "x": 358,
+    "y": 310,
+    "w": 100,
+    "h": 20,
+    "text": "{stars}",
+    "font": "R13",
+    "color": "text",
+    "align": "right"
    }
   ],
   "home": [

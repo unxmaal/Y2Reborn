@@ -7,6 +7,7 @@ impl Runtime {
         // Where the playing audiobook is, with every session checkpoint.
         self.save_book();
         self.write_shelf();
+        self.write_marks();
         self.dirty.mark_persistence();
         if self.listening.playback.has_pending_start()
             || self.listening.pending_reconfiguration.is_some()

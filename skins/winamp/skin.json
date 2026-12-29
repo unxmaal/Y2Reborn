@@ -1881,6 +1881,18 @@
     "y": 68,
     "size": 16,
     "color": "lcd"
+   },
+   {
+    "type": "text",
+    "if": "rated",
+    "x": 190,
+    "y": 115,
+    "w": 100,
+    "h": 20,
+    "text": "{stars}",
+    "font": "R13",
+    "color": "lcd",
+    "align": "center"
    }
   ],
   "home": [

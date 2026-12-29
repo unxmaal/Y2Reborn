@@ -484,6 +484,7 @@ impl Runtime {
                 self.turn_off(true)?;
             }
             Effect::Checkpoint => self.checkpoint(),
+            Effect::SaveSoon => self.save_marks_soon(),
         };
         Ok(())
     }

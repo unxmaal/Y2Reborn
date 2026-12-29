@@ -167,6 +167,7 @@ fn go_on(p: &mut Player) {
     // Long enough for a play to count.
     m.library.tracks[0].duration_ms = 200_000;
     m.play_stats.record(&m.library.tracks[0]);
+    m.marks.rate(&m.library.tracks[0], 4);
     m.sleep_timer = Some(reborn_core::SleepTimer {
         choice: reborn_core::SleepChoice::EndOfItem,
         until: None,
@@ -184,6 +185,7 @@ fn assert_kept(p: &Player, volume: u8) {
     assert!(m.screen_off);
     assert_eq!(m.sources.len(), 1);
     assert_eq!(m.play_stats.plays(&m.library.tracks[0]), 1);
+    assert_eq!(m.marks.stars(&m.library.tracks[0]), 4);
     assert!(m.sleep_timer.is_some());
     assert_eq!(m.settings.screen_timeout_seconds, 17);
     assert_eq!(m.output, AudioOutput::Bluetooth(PEER.into()));

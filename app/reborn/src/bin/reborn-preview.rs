@@ -1107,6 +1107,61 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ui.model_action(m, Action::Select);
         }
     );
+    // Star ratings (y2r-qnwh.10).
+    let rated = |m: &mut AppModel| {
+        for (track, stars) in m
+            .library
+            .tracks
+            .clone()
+            .iter()
+            .zip([4, 5, 0, 3, 1, 2].into_iter().cycle())
+        {
+            m.marks.rate(track, stars);
+        }
+        if let Some(playing) = m.current().cloned() {
+            m.marks.rate(&playing, 4);
+        }
+    };
+    case!(
+        "14k-now-playing-rated",
+        at(Screen::NowPlaying, ""),
+        move |ui, m| {
+            ui.accent = orange;
+            m.settings.shuffle = true;
+            rated(m);
+        }
+    );
+    case!(
+        "18d-now-playing-menu-rated",
+        at(Screen::NowPlaying, ""),
+        move |ui, m| {
+            ui.accent = orange;
+            rated(m);
+            ui.model_action(m, Action::Select);
+        }
+    );
+    case!(
+        "18e-rating-picker",
+        at(Screen::NowPlaying, ""),
+        move |ui, m| {
+            ui.accent = orange;
+            rated(m);
+            ui.model_action(m, Action::ContextMenu);
+            let tracks = m.library.tracks.clone();
+            assert!(ui.focus_menu_row(m, &tracks, "rating"));
+            ui.model_action(m, Action::Select);
+        }
+    );
+    case!("10d-songs-rated", at(Screen::Tracks, ""), move |ui, m| {
+        ui.accent = teal;
+        rated(m);
+        m.navigation.focus = 2;
+    });
+    case!("09c-album-rated", at(Screen::Album, album), move |ui, m| {
+        ui.accent = teal;
+        rated(m);
+        m.navigation.focus = 3;
+    });
     case!("19-play-error", at(Screen::NowPlaying, ""), move |ui, _| {
         ui.accent = orange;
         ui.flash("Can't play Intro.flac");
