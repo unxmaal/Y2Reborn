@@ -956,6 +956,9 @@ pub(crate) fn empty_copy(m: &AppModel) -> (&'static str, &'static str, Option<&'
         );
     }
     let filter = m.navigation.filter.as_str();
+    if let Some((title, text)) = crate::smart_ui::empty(m, filter) {
+        return (title, text, None);
+    }
     if m.screen == Screen::Tracks && filter == crate::play_options::TOP_RATED {
         return (
             "No Top Songs Yet",
@@ -995,6 +998,13 @@ pub(crate) fn list_tile(key: &str) -> (u32, Icon) {
         "list:most:played" | "list:top:played" => (0xFF5C7AFF, Icon::Trend),
         "list:top:rated" => (0xFFC14DFF, Icon::StarOn),
         "list:never:played" => (0x6EA0FFFF, Icon::Eye),
+        "smart_new" | "smart_add" => (0xFF6FAEFF, Icon::Plus),
+        "smart_delete" => (0xFF5C7AFF, Icon::Close),
+        "smart_keep" => (0x5CCB7AFF, Icon::Check),
+        key if key.starts_with("list:own:") => (0x5CCB7AFF, Icon::Note),
+        key if key.starts_with("list:unread:") => (0xFFC14DFF, Icon::Warning),
+        key if key.starts_with("smart_rule:") => (0x6EA0FFFF, Icon::Search),
+        key if key.starts_with("smart_") => (0x9AA0AAFF, Icon::Sliders),
         _ => (0x5CCB7AFF, Icon::Folder),
     }
 }

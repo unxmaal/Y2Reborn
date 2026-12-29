@@ -223,7 +223,8 @@ fn the_smart_playlists_open_from_playlists_and_follow_plays_and_stars() {
             "Recently Added",
             "Recently Played",
             "Top 25 Most Played",
-            "Never Played"
+            "Never Played",
+            "New Smart Playlist",
         ]
     );
     // A row that is no playlist has no menu.
