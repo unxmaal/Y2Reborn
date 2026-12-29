@@ -1315,8 +1315,8 @@ impl PlayingReturn {
 }
 /// The click on each wheel step (#67), on the headphones or the speaker, opened for the clicks when
 /// no song holds them; never on Bluetooth (its delay would part the click from the step). Off until
-/// chosen. On is while no music plays (#77) and keeps 9.2.4's name `when_paused`; Always is over the
-/// music too, and reads as On in the versions from 9.2.5 to 9.3.73.
+/// chosen. On is while no music plays (#77) and keeps 9.2.4's name `when_paused`; Always is over
+/// the music too, and reads as On in the versions from 9.2.5 to 9.3.73.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum WheelClick {
     #[default]

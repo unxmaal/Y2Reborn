@@ -310,8 +310,8 @@ fn a_stalled_main_loop_never_starves_the_headphones_at_a_song_change() {
     assert_eq!(stalled_across_a_song_change("stall", stall), 0);
 }
 
-/// While the wheel ticks over music the queue is short, so that a tick is heard soon, but never dry:
-/// not at a song change either.
+/// While the wheel ticks over music the queue is short, so that a tick is heard soon, but never
+/// dry: not at a song change either.
 #[test]
 fn clicks_over_music_are_heard_soon_and_starve_nothing() {
     let folder = Folder::new("clicks-over");

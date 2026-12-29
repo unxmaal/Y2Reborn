@@ -1,6 +1,6 @@
 //! Long titles: in Reborn's own look the focused row's and Now Playing's lines that are cut, in a
-//! skin its texts with `scroll`. They slide through `ROUNDS` times and then stay cut. Frames are drawn only while one slides; in a rest
-//! `Canvas::next_picture` says when the next slide begins.
+//! skin its texts with `scroll`. They slide through `ROUNDS` times and then stay cut. Frames are
+//! drawn only while one slides; in a rest `Canvas::next_picture` says when the next slide begins.
 use crate::{
     canvas::Canvas,
     text::{self, Face},
