@@ -307,10 +307,10 @@
    },
    {
     "type": "indicators",
-    "x": 434,
+    "x": 436,
     "y": 9,
     "size": 16,
-    "gap": 4,
+    "gap": 3,
     "color": "text",
     "dim": "dim",
     "charge": "success"

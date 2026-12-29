@@ -70,6 +70,11 @@ impl Ui {
             self.notice_until = None;
             changed = true;
         }
+        // A look from the dark ends in the dark (`lock_glance_over`), without the page under it.
+        if !self.lock_glance && self.lock_page.is_some_and(|until| now >= until) {
+            self.lock_page = None;
+            changed = true;
+        }
         if self.volume_until.is_some_and(|until| now >= until) {
             self.volume_until = None;
             changed = true;

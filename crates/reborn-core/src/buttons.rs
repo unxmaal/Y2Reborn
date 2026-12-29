@@ -911,6 +911,8 @@ impl Layout {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ButtonContext {
     pub layout: Layout,
+    /// In the dark every button and the wheel light the screen (`Settings::buttons_wake`).
+    pub lights: bool,
     /// Menus or Now Playing (the dark is the router's own knowledge).
     pub layer: Layer,
     /// A page that always answers as Reborn Default: the button pages themselves, the Quick

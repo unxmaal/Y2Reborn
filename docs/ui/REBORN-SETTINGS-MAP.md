@@ -59,6 +59,7 @@ Settings                     (a line under the places says what the one in focus
 │  ├ Playback                Gapless Playback · Crossfade ›
 │  └ Output                  Headphone Jack / Bluetooth devices · Speaker · Headphone Level › · DAC Filter ›
 ├ Display & Skin             Brightness card · Screen Off After › · Back to Now Playing › · Skin › · Smooth Scrolling
+│                            · Buttons Light Screen
 ├ Buttons & Wheel            Buttons › · Hold Time › · Fast Scrolling › · Wheel Click › · Haptics ›
 │                            · Lists Wrap Around ›
 │  ├ Buttons                 Layout › · In Menus › · On Now Playing › · Screen Off › · Save/Discard
@@ -183,9 +184,10 @@ control is also where it always was in Settings; anything added here must be a q
 has its place in the tree (seven tiles fill the panel, eight with Buttons).
 
 **Lock** is the Hold switch the Y2 does not have: every button and the wheel do nothing, with the screen on
-or off, until Power is held. A press on a lit screen says how to unlock. Power stays free: short for the
-screen, held to unlock, held on to turn the player off, and the hardware's reset. A locked press is no
-activity, so it keeps neither the screen nor the player awake. The lock is not saved: a start unlocks.
+or off, until Power is pressed three times within 1.2 s; the same three presses lock, from any page. A lock
+stands in the status bar. One press of Power shows the lock screen for four seconds (then dark again, if it
+was dark), held on it turns the player off, and the hardware's reset stays. A locked press is no activity, so
+it keeps neither the screen nor the player awake; a lit screen goes dark after its usual time. The lock is not saved: a start unlocks.
 Buttons on headphones and Bluetooth remotes keep working. It is the one row without a place in Settings.
 The Pocket layout is the lighter form: it lasts, only for the dark, and leaves Play/Pause and the volume.
 Code: `crates/reborn-ui/src/quick_menu.rs` (rows, actions), `views_quick.rs` (the panel).
