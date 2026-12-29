@@ -110,6 +110,7 @@ impl Runtime {
         self.dark_since = None;
         self.wifi_glance |= self.wifi_idle_off;
         self.bt_glance |= self.bt_idle_off;
+        self.power_sleep_at = None;
         self.wifi_idle_restore();
         // The platform may have switched the radio during a sleep.
         let _ = self.send_wifi(wifi::Command::Refresh);

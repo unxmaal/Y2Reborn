@@ -136,6 +136,7 @@ impl Runtime {
                 | Effect::ConfirmPairing(_)
                 | Effect::MarkMoment
                 | Effect::ScreenSleep
+                | Effect::PowerSleep
                 | Effect::ScreenWake
                 | Effect::SetScreenTimeout(_)
         ) {
@@ -283,6 +284,7 @@ impl Runtime {
                 .try_send(bluetooth::Command::Confirm(ok))
                 .map_err(|_| "Bluetooth busy")?,
             Effect::ScreenSleep => self.on_screen_sleep()?,
+            Effect::PowerSleep => self.on_power_sleep()?,
             Effect::ScreenWake => self.on_screen_wake()?,
             Effect::SetReplayGain(mode) => {
                 self.model.settings.replay_gain = mode;
@@ -393,6 +395,10 @@ impl Runtime {
             }
             Effect::SetSmoothScrolling(on) => {
                 self.model.settings.smooth_scrolling = on;
+                self.checkpoint();
+            }
+            Effect::SetButtonsWake(on) => {
+                self.model.settings.buttons_wake = on;
                 self.checkpoint();
             }
             Effect::SetBookFinished(key, finished) => self.set_book_finished(&key, finished)?,

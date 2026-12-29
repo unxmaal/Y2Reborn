@@ -2014,9 +2014,9 @@
    },
    {
     "type": "text",
-    "x": 60,
+    "x": 134,
     "y": 0,
-    "w": 360,
+    "w": 212,
     "h": 32,
     "text": "{sheet_title}",
     "font": "bartitle",
@@ -2028,9 +2028,9 @@
    },
    {
     "type": "text",
-    "x": 104,
+    "x": 134,
     "y": 0,
-    "w": 272,
+    "w": 212,
     "h": 32,
     "text": "{sheet_title}",
     "font": "bartitle",

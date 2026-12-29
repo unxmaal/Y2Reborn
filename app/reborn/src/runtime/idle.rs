@@ -104,7 +104,9 @@ impl Runtime {
     /// jack or the speaker (power plan 2026-12, 3c); the saved switch is untouched and a screen
     /// wake powers it up again.
     pub(crate) fn bluetooth_idle_tick(&mut self) {
-        self.bt_glance &= !self.looked_long() && !self.bt_state.devices.iter().any(|d| d.connected);
+        let its_page = self.dark_since.is_none()
+            && matches!(self.model.screen, Screen::Bluetooth | Screen::Pairing | Screen::Output);
+        self.bt_glance &= !its_page && !self.looked_long() && !self.bt_state.devices.iter().any(|d| d.connected);
         let Some(since) = self.dark_since else {
             return;
         };
@@ -498,6 +500,7 @@ impl Runtime {
         !self.headless
             && self.model.screen_off
             && !self.sleep_prepared
+            && self.power_sleep_at.is_none()
             && !self.audible()
             && !self.working()
             && self.model.platform.busy.is_none()

@@ -18,6 +18,7 @@ impl Runtime {
         self.podcasts_tick();
         self.sound_tick();
         self.buttons_trial_tick();
+        self.power_tick();
         // Before the film's: both use one texture.
         self.photos_tick();
         self.video_tick();

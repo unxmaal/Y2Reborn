@@ -24,6 +24,7 @@ pub use glyph_cache::{
 };
 pub mod keyboard;
 mod light;
+mod lock_page;
 pub mod lyrics;
 mod maskdata;
 mod motion;
@@ -598,6 +599,10 @@ pub struct Ui {
     pub(crate) adjusting_brightness: bool,
     /// Every button but Power is locked (Quick Menu > Lock). Never saved: a start unlocks.
     pub locked: bool,
+    /// Until when the lock screen is up.
+    pub lock_page: Option<Instant>,
+    /// The lock screen came up in the dark, which returns after it.
+    pub lock_glance: bool,
     pub clocks: clocks::Clocks,
     /// The buttons that are down, and whether the lock took their press.
     pub(crate) lock_presses: HashMap<reborn_core::PhysicalControl, bool>,
@@ -1440,6 +1445,8 @@ pub(crate) fn timeout_label(seconds: u32) -> String {
 #[cfg(test)]
 #[path = "../../../app/reborn/tests/common/cpu_time.rs"]
 mod cpu_time;
+#[cfg(test)]
+mod lock_page_tests;
 #[cfg(test)]
 mod monkey_tests;
 #[cfg(test)]

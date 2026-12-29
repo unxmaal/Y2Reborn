@@ -125,6 +125,10 @@ pub(crate) fn status_cluster(c: &mut Canvas, ui: &Ui, m: &AppModel, tint: u32, r
         c.icon(Icon::Wifi, right - step / 2. + 3., 18., radio, color::TEXT);
         right -= step;
     }
+    if ui.locked {
+        c.icon(Icon::Lock, right - step / 2. + 3., 18., icon, color::TEXT);
+        right -= step;
+    }
     if let Some(time) = ui.clock(m) {
         let w = text::width(clock, &time);
         right -= w + 2.;
