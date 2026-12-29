@@ -49,9 +49,7 @@ function comment(matches) {
     '',
     ...lines,
     '',
-    'If one of them is the same thing, please add your comment there and close this one. '
-      + "Ideas that were asked before and won't be built are listed in "
-      + '[this page](https://github.com/SchulzCode/Y2Linux/blob/main/docs/NOT-PLANNED.md).',
+    'If one of them is the same thing, please add your comment there and close this one.',
   ].join('\n');
 }
 
@@ -61,7 +59,7 @@ async function run({ github, context }) {
   const words = keywords(issue.title);
   if (words.length < 2) return;
   const found = new Map();
-  for (const repo of ['SchulzCode/Y2Linux', 'SchulzCode/Y2Reborn']) {
+  for (const repo of ['Y2Linux', 'Y2Reborn'].map((name) => `${context.repo.owner}/${name}`)) {
     // Any of the words, in titles; the scoring decides what fits.
     const q = `repo:${repo} is:issue in:title ${words.slice(0, 6).join(' OR ')}`;
     const result = await github.rest.search.issuesAndPullRequests({ q, per_page: 30 });
