@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- Groundwork for photos, not used by any page yet: JPEG up to 50 megapixels, PNG and WebP up to 12 are decoded small in a process of their own with 128 MB at most, turned as the camera was held; a photo that is broken or too large costs only itself. HEIC is recognized and refused (#145)
 - A skin whose title, picture strip or drifting cover never stops moving comes to rest one minute after a pause or the last button press, so that the screen is no longer redrawn; it goes on with play, a button or when the screen is lit. While music plays nothing changes. (#143)
 - Groundwork for podcast feeds, not used by any page yet: a reader for RSS, Atom and OPML with limits on everything it reads, and a download that shows a feed's address in no log, error or process list, checks every redirect and never lets a feed lead into the home network. (#142)
 - The list of places in audiobooks and podcast episodes no longer grows without end: with more than 2,000 of them the player forgets the finished episodes heard longest ago whose files are deleted. Places in books, in episodes heard half and in files that still exist are never removed, and neither is any on a card that is out. (#141)

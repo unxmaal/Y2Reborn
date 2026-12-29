@@ -70,7 +70,7 @@ impl Helpers {
 }
 
 /// A 32-bit length, then as many bytes; one longer than `most` is refused unread.
-fn read_frame(input: &mut impl Read, most: u32) -> io::Result<Vec<u8>> {
+pub(crate) fn read_frame(input: &mut impl Read, most: u32) -> io::Result<Vec<u8>> {
     let mut length = [0; 4];
     input.read_exact(&mut length)?;
     let length = u32::from_le_bytes(length);
@@ -81,7 +81,7 @@ fn read_frame(input: &mut impl Read, most: u32) -> io::Result<Vec<u8>> {
     input.read_exact(&mut body)?;
     Ok(body)
 }
-fn write_frame(output: &mut impl Write, body: &[u8]) -> io::Result<()> {
+pub(crate) fn write_frame(output: &mut impl Write, body: &[u8]) -> io::Result<()> {
     let length = u32::try_from(body.len()).map_err(io::Error::other)?;
     output.write_all(&[&length.to_le_bytes(), body].concat())?;
     output.flush()
@@ -193,19 +193,22 @@ impl Helper {
     }
     /// Kill and reap it; how it ended, when it was dead already.
     fn end(&mut self) -> Option<ExitStatus> {
-        let mut child = self.child.take()?;
-        let _ = child.kill();
-        let until = Instant::now() + Duration::from_secs(1);
-        while Instant::now() < until {
-            if let Ok(Some(status)) = child.try_wait() {
-                return Some(status);
-            }
-            thread::sleep(Duration::from_millis(1));
-        }
-        // Stuck in a read of a dead card: reaped when the kernel lets go of it.
-        let _ = thread::Builder::new().spawn(move || child.wait());
-        None
+        end_child(self.child.take()?)
     }
+}
+/// Kill and reap a helper; how it ended, when it was dead already.
+pub(crate) fn end_child(mut child: Child) -> Option<ExitStatus> {
+    let _ = child.kill();
+    let until = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < until {
+        if let Ok(Some(status)) = child.try_wait() {
+            return Some(status);
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    // Stuck in a read of a dead card: reaped when the kernel lets go of it.
+    let _ = thread::Builder::new().spawn(move || child.wait());
+    None
 }
 impl Drop for Helper {
     fn drop(&mut self) {

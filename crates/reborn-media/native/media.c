@@ -1736,7 +1736,7 @@ static int decode_art(enum AVCodecID id, AVCodecParameters *params,
     struct SwsContext *scale = art_scaler(frame, side, side);
     if (!scale) r = AVERROR(ENOMEM);
     else {
-      uint8_t *dest[] = {out}; int stride[] = {side * 4};
+      uint8_t *dest[4] = {out}; int stride[4] = {side * 4};
       r = sws_scale(scale, (const uint8_t *const *)frame->data, frame->linesize,
           0, frame->height, dest, stride);
       sws_freeContext(scale);
@@ -1978,8 +1978,8 @@ int rb_media_logo_file(const char *path, uint8_t *out, int side) {
     struct SwsContext *scale = art_scaler(frame, w, h);
     if (!scale) r = AVERROR(ENOMEM);
     else {
-      uint8_t *dest[] = {out + ((size_t)((side - h) / 2) * side + (side - w) / 2) * 4};
-      int stride[] = {side * 4};
+      uint8_t *dest[4] = {out + ((size_t)((side - h) / 2) * side + (side - w) / 2) * 4};
+      int stride[4] = {side * 4};
       r = sws_scale(scale, (const uint8_t *const *)frame->data, frame->linesize,
           0, frame->height, dest, stride);
       sws_freeContext(scale);
@@ -2029,7 +2029,7 @@ int rb_media_image_file(const char *path, uint8_t *out, int max_w, int max_h,
         frame->width, frame->height, AV_PIX_FMT_RGBA, SWS_POINT, NULL, NULL, NULL);
     if (!scale) r = AVERROR(ENOMEM);
     else {
-      uint8_t *dest[] = {out}; int stride[] = {frame->width * 4};
+      uint8_t *dest[4] = {out}; int stride[4] = {frame->width * 4};
       r = sws_scale(scale, (const uint8_t *const *)frame->data, frame->linesize,
           0, frame->height, dest, stride);
       sws_freeContext(scale);

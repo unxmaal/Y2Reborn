@@ -4,6 +4,7 @@ fn main() {
     for source in [
         "native/media.c",
         "native/video.c",
+        "native/photo.c",
         "native/seek_index.c",
         "native/seek_index.h",
     ] {
@@ -49,6 +50,7 @@ fn main() {
     build
         .file("native/media.c")
         .file("native/video.c")
+        .file("native/photo.c")
         .file("native/seek_index.c")
         .flag("-std=c11")
         .flag("-fPIC")
