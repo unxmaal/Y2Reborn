@@ -1979,9 +1979,15 @@ fn settings_has_eight_places_and_each_setting_has_one_home() {
     select_key(&mut ui, &mut m, "display");
     assert_eq!(
         keys(&ui, &m),
-        ["brightness", "screen_timeout", "theme", "smooth_scrolling"]
+        [
+            "brightness",
+            "screen_timeout",
+            "choose:playing_return",
+            "theme",
+            "smooth_scrolling"
+        ]
     );
-    m.navigation.focus = 3;
+    m.navigation.focus = 4;
     assert!(hint(&ui, &m).starts_with("Lists glide"));
     ui.model_action(&mut m, Action::Back);
 

@@ -8,8 +8,8 @@ use crate::buttons_page::parse;
 use crate::pages::{row, Page};
 use crate::{RowKind, Ui};
 use reborn_core::{
-    AlbumOrder, AlbumView, AppModel, ArtistAlbums, ArtistsList, Effect, Haptics, WheelClick,
-    WrapAround,
+    AlbumOrder, AlbumView, AppModel, ArtistAlbums, ArtistsList, Effect, Haptics, PlayingReturn,
+    WheelClick, WrapAround,
 };
 
 /// The navigation filters of Customize's pages.
@@ -173,6 +173,36 @@ fn choices(m: &AppModel, setting: &str) -> Option<(&'static str, Vec<Choice>)> {
             })
             .into(),
         ),
+        "playing_return" => (
+            "Back to Now Playing",
+            [
+                (
+                    PlayingReturn::Off,
+                    "Off",
+                    "A list stays until you leave it.",
+                ),
+                (
+                    PlayingReturn::HalfMinute,
+                    "After 30 Seconds",
+                    "Without a button press, while music plays. Back returns to the list.",
+                ),
+                (
+                    PlayingReturn::Minute,
+                    "After 1 Minute",
+                    "Without a button press, while music plays. Back returns to the list.",
+                ),
+                (
+                    PlayingReturn::FiveMinutes,
+                    "After 5 Minutes",
+                    "Without a button press, while music plays. Back returns to the list.",
+                ),
+            ]
+            .map(|(v, name, meaning)| {
+                let chosen = s.playing_return == v;
+                choice(name, meaning, chosen, Effect::SetPlayingReturn(v))
+            })
+            .into(),
+        ),
         "artist_albums" => (
             "Artist's Albums",
             [
@@ -221,7 +251,7 @@ fn choices(m: &AppModel, setting: &str) -> Option<(&'static str, Vec<Choice>)> {
 }
 
 /// The name of a picker setting's current choice, for its row.
-fn current(m: &AppModel, setting: &str) -> &'static str {
+pub(crate) fn current(m: &AppModel, setting: &str) -> &'static str {
     choices(m, setting)
         .and_then(|(_, all)| all.into_iter().find(|c| c.chosen))
         .map_or("", |c| c.name)

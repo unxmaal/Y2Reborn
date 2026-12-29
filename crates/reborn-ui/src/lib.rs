@@ -27,6 +27,7 @@ mod maskdata;
 mod motion;
 pub mod pages;
 mod play_options;
+mod playing_return;
 pub mod playlist_index;
 mod playlists_ui;
 pub mod qr;
