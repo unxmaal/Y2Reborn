@@ -4090,6 +4090,10 @@ mod ingest_regression_tests {
         .unwrap();
         assert_eq!(scan(&db), (1, 1));
         assert_eq!(songs(&db), read);
+        // Tags of an older revision are read again as well.
+        db.execute_test_sql("UPDATE tracks SET tags_revision=0;".into())
+            .unwrap();
+        assert_eq!(scan(&db), (2, 0));
         db.shutdown(Duration::from_secs(5)).unwrap();
         let _ = fs::remove_dir_all(root);
     }
