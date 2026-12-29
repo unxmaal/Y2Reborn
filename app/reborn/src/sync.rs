@@ -298,8 +298,8 @@ impl Runtime {
             let paired = s.places.program.is_file() && s.places.pairing().is_file();
             (paired, s.places.last())
         });
-        if paired != self.ui.sync_paired {
-            self.ui.sync_paired = paired;
+        if paired != self.model.sync_paired {
+            self.model.sync_paired = paired;
             self.dirty.mark_render();
         }
         if paired && self.ui.sync == SyncView::Hidden {

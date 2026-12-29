@@ -405,12 +405,12 @@ fn home_knows_a_pairing_made_while_the_player_runs() {
             p.rt.model.screen = screen;
             p.rt.sync_tick();
         }
-        p.rt.ui.sync_paired
+        p.rt.model.sync_paired
     };
     assert!(!home(&mut p));
     std::fs::write(&pairing, "{}").unwrap();
     p.rt.sync_tick();
-    assert!(!p.rt.ui.sync_paired, "no look at the disk in every pass");
+    assert!(!p.rt.model.sync_paired, "no look at the disk in every pass");
     assert!(home(&mut p));
     assert_eq!(p.rt.ui.sync, SyncView::Ready { last: None });
     std::fs::remove_file(&pairing).unwrap();

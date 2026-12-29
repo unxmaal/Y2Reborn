@@ -11326,7 +11326,7 @@ fn sync_music_can_stand_on_home_once_paired() {
     let (mut ui, mut m) = (Ui::default(), app(Screen::HomeMenu));
     let has = |ui: &Ui, m: &AppModel, key: &str| ui.rows(m, &[]).iter().any(|r| r.key == key);
     assert!(!has(&ui, &m, "home_pin:sync_music"));
-    ui.sync_paired = true;
+    m.sync_paired = true;
     ui.sync = crate::SyncView::Ready { last: None };
     assert!(has(&ui, &m, "home_pin:sync_music"));
     m.screen = Screen::Home;
@@ -11341,7 +11341,7 @@ fn sync_music_can_stand_on_home_once_paired() {
     assert!(has(&ui, &m, "sync_start"));
     ui.model_action(&mut m, Action::Back);
     assert_eq!(m.screen, Screen::Home);
-    ui.sync_paired = false;
+    m.sync_paired = false;
     assert!(!has(&ui, &m, "sync_music"));
 }
 
