@@ -218,8 +218,8 @@ const HELP: &[Help] = &[
         "With the screen off, any button or the wheel lights it. Off: only Power does.",
         "Play/Pause, Previous, Next and the volume also do their work; the others only light the \
          screen. Off, they work with the screen dark and only Power lights it, which saves battery \
-         in a pocket; the button layout Pocket does the same. Three short presses of Power lock all \
-         buttons.",
+         in a pocket; the button layout Pocket does the same. Three short presses of Power lock \
+         all buttons.",
     ),
     // ------------------------------------------------------------------ Battery
     help(

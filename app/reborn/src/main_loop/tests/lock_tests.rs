@@ -234,7 +234,8 @@ fn the_sleep_waits_until_no_third_press_can_follow() {
 
 #[test]
 fn a_sleep_that_is_due_is_not_asked_for_when_things_changed() {
-    let changes: [(&str, fn(&mut Player), bool); 4] = [
+    type Change = fn(&mut Player);
+    let changes: [(&str, Change, bool); 4] = [
         ("nothing", |_| (), true),
         ("lit", |p| p.rt.model.screen_off = false, false),
         ("asleep", |p| p.rt.sleep_prepared = true, false),
