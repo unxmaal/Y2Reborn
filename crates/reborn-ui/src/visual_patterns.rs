@@ -25,22 +25,35 @@ pub(crate) fn blocks(c: &mut Canvas, ui: &Ui, v: &Visual, accent: u32) {
     let size = BLOCK - BLOCK_GAP;
     let left = ((WIDTH - BLOCK * BANDS as f32 + BLOCK_GAP) / 2.).round();
     let foot = ((HEIGHT + BLOCK * STACK as f32 - BLOCK_GAP) / 2.).round() - size;
+    let hues: [u32; STACK] = std::array::from_fn(|step| {
+        let up = step as f32 / (STACK - 1) as f32;
+        match up < 0.5 {
+            true => mix(low, middle, up * 2.),
+            false => mix(middle, high, up * 2. - 1.),
+        }
+    });
+    let steps = |level: f32| (level * STACK as f32).round() as usize;
+    let full = v.bars.iter().map(|bar| steps(*bar)).min().unwrap_or(0);
+    let (x, y) = (
+        |band| left + BLOCK * band as f32,
+        |step| foot - BLOCK * step as f32,
+    );
+    // The dark blocks: a strip for each row that has any, cut by the gaps between the columns.
+    let wide = BLOCK * BANDS as f32 - BLOCK_GAP;
+    for (step, hue) in hues.into_iter().enumerate().skip(full) {
+        c.rect(left, y(step), wide, size, mix(BLACK, hue, 0.1));
+    }
+    let tall = BLOCK * STACK as f32;
+    for band in 1..BANDS {
+        c.rect(x(band) - BLOCK_GAP, y(STACK - 1), BLOCK_GAP, tall, BLACK);
+    }
     for (band, (bar, peak)) in v.bars.iter().zip(v.caps).enumerate() {
-        let steps = |level: f32| (level * STACK as f32).round() as usize;
         let (lit, top) = (steps(*bar), steps(peak));
-        for step in 0..STACK {
-            let up = step as f32 / (STACK - 1) as f32;
-            let hue = match up < 0.5 {
-                true => mix(low, middle, up * 2.),
-                false => mix(middle, high, up * 2. - 1.),
-            };
-            let tint = match step {
-                _ if step < lit => hue,
-                _ if step + 1 == top => cap,
-                _ => mix(BLACK, hue, 0.1),
-            };
-            let (x, y) = (left + BLOCK * band as f32, foot - BLOCK * step as f32);
-            c.rect(x, y, size, size, tint);
+        for (step, hue) in hues.into_iter().enumerate().take(lit) {
+            c.rect(x(band), y(step), size, size, hue);
+        }
+        if top > lit {
+            c.rect(x(band), y(top - 1), size, size, cap);
         }
     }
 }
@@ -113,7 +126,7 @@ pub(crate) fn convex(p: &[[f32; 2]; 4]) -> bool {
     (0..4).all(|i| turn(i) > 0.) || (0..4).all(|i| turn(i) < 0.)
 }
 
-const WIDE: usize = 28;
+const WIDE: usize = 24;
 const TALL: usize = 12;
 /// The fire moves on this often a second.
 const FLICKER: f32 = 1. / 30.;
@@ -249,13 +262,13 @@ pub(crate) fn tunnel(c: &mut Canvas, v: &Visual, accent: u32) {
     }
 }
 
-const STARS: usize = 180;
+const STARS: usize = 150;
 
 /// A flight through stars; the beat gives it speed, and each star listens to a band.
 pub(crate) fn stars(c: &mut Canvas, v: &Visual, accent: u32) {
     let [cx, cy] = CENTRE;
     let (cool, warm) = (turned(accent, -0.9), turned(accent, 0.6));
-    c.glow(cx, cy, 150., 110., mix(BLACK, accent, 0.05 + 0.25 * v.push));
+    c.glow(cx, cy, 120., 90., mix(BLACK, accent, 0.05 + 0.25 * v.push));
     for i in 0..STARS {
         let part = |salt: u32| {
             let mut n = (i as u32 + 1).wrapping_mul(0x9E37_79B1) ^ salt.wrapping_mul(0x85EB_CA77);
