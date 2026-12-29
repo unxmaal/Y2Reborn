@@ -53,6 +53,7 @@ fn the_ticks_run_in_the_old_order() {
             "sound_tick",
             "buttons_trial_tick",
             "power_tick",
+            "photos_tick",
             "video_tick",
             "tell_restored",
         ]

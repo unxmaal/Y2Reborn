@@ -20,6 +20,7 @@ Reborn has no installer of its own: it is part of the Y2Linux image.
 | Bluetooth | Headphones and cars with SBC, AAC and LDAC. |
 | Radio | Internet radio from radio-browser.info with favorites and imported station lists. FM radio on Y2 revisions whose hardware receives it. |
 | Spoken word | Audiobooks and podcasts, subscribed to or copied, with chapters, a saved position and a speed per book from 0.75 to 2×. |
+| Photos | JPEG, PNG and WebP in albums, a grid and full screen, with a slideshow that runs beside the music. |
 | Appearance | 23 skins, and others copied onto the player as folders. |
 | Controls | Every button except Power, and every turn of the wheel, can be given another command. |
 
@@ -35,6 +36,7 @@ The picture compares the two, together with the system each belongs to, as of 29
 - [Star ratings](#star-ratings) and [smart playlists](#smart-playlists)
 - [Podcasts, subscribed to or from a folder](#podcasts)
 - [Visualizers](#visualizer)
+- [Photos](#photos)
 - [A stopwatch and a timer](#stopwatch-and-timer)
 - [A lock for the buttons](#lock)
 - Lists by composer and by compilation, and covers that turn over in [Cover Flow](#cover-flow)
@@ -151,6 +153,18 @@ tags. Timed lyrics follow the music. Reborn does not search the internet for the
 
 Choose Visualizer in Now Playing's menu. Each song brings the next pattern; Select changes it at once and keeps it until
 the page is left.
+
+### Photos
+
+Copy pictures into a folder named `Photos` on internal storage or the SD card. Folders in it are albums, and so are those a
+camera made under `DCIM` on the card. Photos then appears on Home.
+
+In an album the wheel chooses a photo and Select opens it. There the wheel goes to the next one, and Select starts or stops
+the slideshow. Time per Photo in the album's menu sets 5, 10 or 20 seconds. The slideshow keeps the screen on, ends 30 minutes
+after the last button, and does not run while the battery is low or Battery Saver is on.
+
+JPEG files up to 50 megapixels are shown (24 if progressive), PNG and WebP up to 12. HEIC photos, the iPhone's usual format,
+cannot be shown; export them as JPEG. The player only reads the pictures.
 
 ### Stopwatch and timer
 

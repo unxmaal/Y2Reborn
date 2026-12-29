@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import random
 from pathlib import Path
 
@@ -72,6 +73,27 @@ def cover(seed: int, size: int = 160, rounded: float = 0.085) -> Image.Image:
     return im
 
 
+def photo(seed: int, width: int, height: int) -> Image.Image:
+    """A landscape for a photo page: sky, a sun and hills."""
+    rng = random.Random(seed)
+    w, h = width * 2, height * 2
+    sky, haze = rng.choice([((70, 130, 200), (220, 230, 235)), ((40, 40, 90), (240, 150, 100)), ((120, 170, 190), (250, 225, 180))])
+    im = Image.new("RGB", (w, h))
+    d = ImageDraw.Draw(im)
+    for y in range(h):
+        t = min(1, y / (h * 0.6))
+        d.line([(0, y), (w, y)], fill=tuple(int(a * (1 - t) + b * t) for a, b in zip(sky, haze)))
+    x, y, r = rng.uniform(0.15, 0.85) * w, rng.uniform(0.12, 0.35) * h, 0.06 * w
+    d.ellipse([x - r, y - r, x + r, y + r], fill=(255, 244, 214))
+    ground = rng.choice([(52, 92, 66), (60, 78, 104), (120, 92, 60)])
+    for layer in range(4):
+        level, waves = h * (0.5 + 0.13 * layer), [(rng.uniform(1, 5), rng.uniform(0, 6)) for _ in range(3)]
+        top = [(px, level + h * 0.05 * sum(math.sin(f * px / w * 3 + p) for f, p in waves)) for px in range(0, w + 8, 8)]
+        shade = 1.45 - 0.3 * layer
+        d.polygon([(0, h), *top, (w, h)], fill=tuple(min(255, int(c * shade)) for c in ground))
+    return im.resize((width, height), Image.Resampling.LANCZOS).convert("RGBA")
+
+
 def solve(rows: list[list[float]], rhs: list[float]) -> list[float] | None:
     """Gaussian elimination for the 8x8 perspective system."""
     n = len(rhs)
@@ -124,6 +146,9 @@ class Rasterizer:
         return ImageChops.multiply(region, Image.new("RGBA", (w, h), rgba(quad["color"])))
 
     def cover_for(self, key: int, size: int, rounded: bool = True) -> Image.Image:
+        # reborn-preview's photos: square, whatever covers are.
+        if key >> 40 == 1:
+            return photo(key & 0xFF, 128, 128).resize((size, size), Image.Resampling.BILINEAR)
         if (key, rounded) not in self.covers:
             self.covers[key, rounded] = cover(key >> 8 if key else 0, rounded=0.085 if rounded else 0.0)
         return self.covers[key, rounded].resize((size, size), Image.Resampling.BILINEAR)
@@ -201,6 +226,8 @@ class Rasterizer:
             cover = self.cover_for(tex["Thumb"], w, rounded=not self.square_covers)
             layer = cropped(cover, quad).resize((w, h))
             layer.putalpha(ImageChops.multiply(layer.getchannel("A"), Image.new("L", (w, h), tint[3])))
+        elif tex == "Video":
+            layer = photo(7, w, h)
         elif tex == "Skin":
             if quad["src"][2] == 0 or quad["src"][3] == 0:
                 return

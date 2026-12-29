@@ -385,6 +385,7 @@ fn home_menu_switches_pin_and_unpin_from_library() {
             "home_show:music",
             "home_audiobooks",
             "home_show:videos",
+            "home_show:photos",
             "home_pin:artists",
             "home_pin:albums",
             "home_pin:tracks",
@@ -401,26 +402,27 @@ fn home_menu_switches_pin_and_unpin_from_library() {
     );
     assert_eq!(rows[1].kind, crate::RowKind::Toggle(true));
     assert_eq!(rows[2].kind, crate::RowKind::Toggle(true), "Videos");
-    assert_eq!(rows[3].kind, crate::RowKind::Toggle(false));
-    assert_eq!(rows[11].kind, crate::RowKind::Toggle(true));
-    m.navigation.focus = 3;
+    assert_eq!(rows[3].kind, crate::RowKind::Toggle(true), "Photos");
+    assert_eq!(rows[4].kind, crate::RowKind::Toggle(false));
+    assert_eq!(rows[12].kind, crate::RowKind::Toggle(true));
+    m.navigation.focus = 4;
     assert_eq!(
         ui.action(&mut m, &tracks, Action::Select),
         Effect::SetHomePin("artists".into(), true)
     );
     m.settings.pin_home("artists", true);
-    assert_eq!(ui.rows(&m, &tracks)[3].kind, crate::RowKind::Toggle(true));
+    assert_eq!(ui.rows(&m, &tracks)[4].kind, crate::RowKind::Toggle(true));
     assert_eq!(
         ui.action(&mut m, &tracks, Action::Select),
         Effect::SetHomePin("artists".into(), false)
     );
-    m.navigation.focus = 11;
+    m.navigation.focus = 12;
     assert_eq!(
         ui.action(&mut m, &tracks, Action::Select),
         Effect::SetHomeShown("radio".into(), false)
     );
     m.settings.show_on_home("radio", false);
-    assert_eq!(ui.rows(&m, &tracks)[9].kind, crate::RowKind::Toggle(false));
+    assert_eq!(ui.rows(&m, &tracks)[10].kind, crate::RowKind::Toggle(false));
     assert_eq!(
         ui.action(&mut m, &tracks, Action::Select),
         Effect::SetHomeShown("radio".into(), true)
@@ -10657,7 +10659,7 @@ fn home_menu_moves_a_place_and_home_follows_its_order() {
     };
     assert_eq!(order.last().map(String::as_str), Some("music"));
     m.settings.home_order = order;
-    let home: Vec<_> = crate::pages::home_rows(&m.settings, (false, false))
+    let home: Vec<_> = crate::pages::home_rows(&m.settings, (false, false), false)
         .into_iter()
         .map(|r| r.key)
         .collect();

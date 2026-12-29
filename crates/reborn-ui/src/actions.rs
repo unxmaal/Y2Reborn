@@ -33,6 +33,7 @@ impl Ui {
             .lyrics_action(m, action)
             .or_else(|| self.whats_new_action(m, action))
             .or_else(|| self.visualizer_action(m, action))
+            .or_else(|| self.photos_action(m, action))
             .unwrap_or_else(|| self.action_inner(m, tracks, action));
         if matches!(effect, Effect::AdjustVolume(_)) {
             self.volume_wheel = matches!(
@@ -579,6 +580,9 @@ impl Ui {
             Self::back(m);
             return Effect::None;
         }
+        if self.select_photos(m, key) {
+            return Effect::None;
+        }
         if key.starts_with(crate::views_books::SERIES) {
             Self::go(m, Screen::Audiobooks, key);
             return Effect::None;
@@ -850,7 +854,7 @@ impl Ui {
             };
         }
         if let Some(effect) = self.setting(m, key) {
-            Self::keep_home_focus(m, tracks, &effect);
+            self.keep_home_focus(m, tracks, &effect);
             return effect;
         }
         match m.screen {
