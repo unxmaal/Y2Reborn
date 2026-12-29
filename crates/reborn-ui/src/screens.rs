@@ -137,6 +137,12 @@ fn native_screen(
     }
 }
 
+fn shows_covers(m: &AppModel) -> bool {
+    match m.screen {
+        Screen::Albums | Screen::Audiobooks => crate::cover_flow(m),
+        _ => crate::cover_turn::turned(m).is_some(),
+    }
+}
 /// The skin layout names for the current screen, most specific first.
 fn layout_keys(m: &AppModel, page: Option<&Page>, empty: bool) -> &'static [&'static str] {
     let paged = page.is_some_and(|p| p.hero.is_some() || !p.facts.is_empty());
@@ -153,15 +159,14 @@ fn layout_keys(m: &AppModel, page: Option<&Page>, empty: bool) -> &'static [&'st
         Screen::Lyrics | Screen::Visualizer | Screen::WhatsNew => &[],
         Screen::NowPlaying if m.current().is_some() => &["now_playing"],
         Screen::Home => &["home", "list"],
-        // Customize > Cover Flow: albums and audiobooks alike (8.36).
-        Screen::Albums | Screen::Audiobooks if crate::cover_flow(m) && !empty => &["cover_flow"],
+        // Browsing > Cover Flow: albums and audiobooks alike (8.36), and a cover turned over.
+        _ if !empty && shows_covers(m) => &["cover_flow"],
         Screen::Albums => &["albums", "list"],
         Screen::Artists => &["artists", "list"],
         Screen::Genres => &["genres", "list"],
         Screen::Tracks => &["songs", "list"],
         Screen::Search => &["search", "list"],
         Screen::Folders => &["folders", "list"],
-        Screen::Album if crate::cover_turn::turned(m).is_some() => &["cover_flow"],
         Screen::Album => &["album", "list"],
         Screen::Artist => &["artist", "list"],
         Screen::Queue => &["queue", "list"],
