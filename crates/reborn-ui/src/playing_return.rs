@@ -46,6 +46,7 @@ impl Ui {
             || self.pairing.is_some()
             || self.alert.is_some()
             || self.update_run
+            || crate::photos::one_here(m)
             || self.power_hold.is_some()
             || self.home_moving.is_some()
             || self.playlists.moving.is_some()

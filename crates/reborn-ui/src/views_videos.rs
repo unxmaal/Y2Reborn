@@ -59,9 +59,13 @@ impl Ui {
     /// The Videos rows, made once per library.
     pub(crate) fn with_video_rows<R>(
         &self,
+        m: &AppModel,
         tracks: &[Track],
         read: impl FnOnce(&[Item]) -> R,
     ) -> R {
+        if crate::photos::here(m) {
+            return self.photos.with_items(m, read);
+        }
         let library = crate::library_stamp(tracks);
         if self
             .video_rows

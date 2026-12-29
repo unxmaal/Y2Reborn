@@ -24,7 +24,7 @@ use serde::Deserialize;
 use std::{collections::HashMap, path::PathBuf};
 
 pub use compile::{compile, relative_name};
-pub(crate) use draw::{draw_layout, remap, Scene, Sheet};
+pub(crate) use draw::{draw_layout, remap, two_words, Scene, Sheet};
 
 /// The only format version this Reborn reads.
 pub const FORMAT: u32 = 1;

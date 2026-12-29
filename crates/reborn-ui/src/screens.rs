@@ -55,6 +55,7 @@ pub fn draw(ui: &Ui, m: &AppModel, tracks: &[Track], has_art: bool) -> Vec<Quad>
         return c.finish();
     }
     // The keyboard covers the whole screen: the screen under it is not drawn.
+    ui.photos.draws(m);
     if ui.keyboard.is_none() {
         native_screen(&mut c, ui, m, tracks, has_art, interactive);
     }
@@ -280,6 +281,7 @@ pub(crate) fn skin_layout<'s>(
     if (m.screen == Screen::SettingsLibrary && !ui.share.address.is_empty())
         || crate::buttons_page::face(m).is_some()
         || film_playing(m)
+        || crate::photos::own_page(ui, m)
     {
         return None;
     }
@@ -351,7 +353,7 @@ pub(crate) fn film_playing(m: &AppModel) -> bool {
 
 /// Drawn alike under every skin and in Reborn Light.
 pub(crate) fn own_colours(m: &AppModel) -> bool {
-    film_playing(m) || m.screen == Screen::Visualizer
+    film_playing(m) || m.screen == Screen::Visualizer || crate::photos::one_here(m)
 }
 
 fn skinned(ui: &Ui, skin: &Skin, m: &AppModel, tracks: &[Track], has_art: bool) -> Vec<Quad> {
@@ -381,6 +383,7 @@ fn skinned(ui: &Ui, skin: &Skin, m: &AppModel, tracks: &[Track], has_art: bool) 
     }
     let start = c.draw.len();
     let mut keys: &[&str] = &[];
+    ui.photos.draws(m);
     match skin_layout(skin, ui, m, tracks) {
         Some((_, layout, page)) => {
             let empty = m.screen == Screen::Albums && ui.row_count(m, tracks) == 0;
@@ -405,6 +408,9 @@ fn skinned(ui: &Ui, skin: &Skin, m: &AppModel, tracks: &[Track], has_art: bool) 
             };
             skin::draw_layout(&mut c, &scene, layout);
         }
+        None if crate::photos::grid_here(m) && skin.layout(KEYBOARD).is_some() => {
+            photo_grid(&mut c, ui, skin, m, tracks, interactive);
+        }
         None => {
             native_screen(&mut c, ui, m, tracks, has_art, interactive);
             if !own_colours(m) {
@@ -425,6 +431,52 @@ fn skinned(ui: &Ui, skin: &Skin, m: &AppModel, tracks: &[Track], has_art: bool) 
     ui.title_slides.set(c.title_slides);
     ui.skin_next_picture.set(c.next_picture);
     c.finish()
+}
+
+/// Every skin has its title bar over a page of Reborn's for the keyboard.
+const KEYBOARD: &str = "keyboard";
+
+fn photo_grid(
+    c: &mut Canvas,
+    ui: &Ui,
+    skin: &Skin,
+    m: &AppModel,
+    tracks: &[Track],
+    interactive: bool,
+) {
+    let title = crate::photos::title(ui, m);
+    let body = |c: &mut Canvas| {
+        let at = c.draw.len();
+        c.rect(0., 0., WIDTH, HEIGHT, color::BG);
+        crate::photos::grid(c, ui, m, interactive);
+        skin::remap(c, at, &skin.palette, ui.cover_accent());
+    };
+    let scene = Scene {
+        ui,
+        m,
+        tracks,
+        skin,
+        has_art: false,
+        interactive,
+        page: None,
+        sheet: Some(Sheet {
+            title: &title,
+            body: "",
+            rows: &[],
+            focus: 0,
+            danger: false,
+        }),
+        message: None,
+        opacity: 1.,
+        native: Some(&body),
+        keys: &[],
+        label_end: Default::default(),
+        rows: Default::default(),
+        trial_focus: None,
+    };
+    if let Some(layout) = skin.layout(KEYBOARD) {
+        skin::draw_layout(c, &scene, layout);
+    }
 }
 
 /// `overlays` for a skin: its sheet, dialog, toast and volume layouts where
@@ -506,7 +558,7 @@ fn skinned_overlays(
         ));
     } else if let Some(k) = &ui.keyboard {
         let at = c.draw.len();
-        match skin.layout("keyboard") {
+        match skin.layout(KEYBOARD) {
             // The skin's title bar over Reborn's keys in the skin's colours.
             Some(layout) => {
                 let title = k.purpose.title();
@@ -973,6 +1025,7 @@ pub(crate) fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
             .or_else(|| crate::views_books::parse_series(filter).map(|(_, name)| name))
             .unwrap_or("Audiobooks")
             .into(),
+        Screen::Videos if filter.starts_with("photo") => "Photos".into(),
         Screen::Videos => "Videos".into(),
         Screen::Book if filter.starts_with(reborn_core::books::EPISODE) => "Episode".into(),
         Screen::Book => "Audiobook".into(),
