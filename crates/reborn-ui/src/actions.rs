@@ -84,6 +84,11 @@ impl Ui {
         if !m.screen_off {
             self.normalize(m, tracks);
         }
+        // From a press before the timer's end: no music into its tone.
+        let transport = [Action::PlayPause, Action::NextTrack, Action::PreviousTrack];
+        if self.timer_rings() && transport.contains(&action) {
+            return Effect::None;
+        }
         // The one-step update owns the screen until it restarts the player
         // or ends; Select is its Cancel while the download runs.
         if self.update_run {
@@ -711,10 +716,20 @@ impl Ui {
                 .get(index)
                 .map_or(Effect::None, |f| Effect::ImportEqProfile(f.path.clone()));
         }
+        if m.screen == Screen::DateTime {
+            if let Some(effect) = crate::clocks::select(self, m, key) {
+                return effect;
+            }
+        }
         if key == "date_time" {
             // From the clock as it reads now.
             date_time::begin(self, m);
             Self::go(m, Screen::DateTime, "");
+            return Effect::None;
+        }
+        if key == "clock_by_hand" {
+            date_time::begin(self, m);
+            Self::go(m, Screen::DateTime, date_time::BY_HAND);
             return Effect::None;
         }
         if key.starts_with("date_") && date_time::network_time(m) {

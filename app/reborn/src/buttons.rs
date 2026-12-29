@@ -9,6 +9,9 @@ impl Runtime {
     /// Whether the lock takes this press; on a lit screen it says so. It is no activity: a button
     /// pressed in a pocket keeps neither the screen nor the player awake, and does not click.
     pub(crate) fn locked_out(&mut self, input: NormalizedInput) -> bool {
+        if self.timer_takes(input) {
+            return true;
+        }
         if !self.ui.lock_takes(input) {
             return false;
         }

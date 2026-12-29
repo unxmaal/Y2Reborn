@@ -7,6 +7,7 @@ mod buttons_page;
 mod canvas;
 mod catalog;
 pub mod charge;
+pub mod clocks;
 mod clusters;
 mod components;
 mod cover_turn;
@@ -594,6 +595,7 @@ pub struct Ui {
     pub(crate) adjusting_brightness: bool,
     /// Every button but Power is locked (Quick Menu > Lock). Never saved: a start unlocks.
     pub locked: bool,
+    pub clocks: clocks::Clocks,
     /// The buttons that are down, and whether the lock took their press.
     pub(crate) lock_presses: HashMap<reborn_core::PhysicalControl, bool>,
     /// The Fast Scrolling card that follows the wheel until Select or Back.
@@ -823,6 +825,8 @@ pub enum Alert {
     BatteryLow,
     /// The wheel's click and the haptics, offered once on Home.
     Feel,
+    /// The timer ended after this long.
+    TimerOver { length: String },
 }
 
 pub(crate) const FEEL_TITLE: &str = "Feel the Buttons?";
@@ -872,6 +876,7 @@ fn shelf(key: &str) -> Option<(Screen, &str)> {
     match key {
         COMPOSERS => Some((Screen::Artists, key)),
         COMPILATIONS => Some((Screen::Albums, key)),
+        clocks::STOPWATCH | clocks::TIMER => Some((Screen::DateTime, key)),
         _ => None,
     }
 }

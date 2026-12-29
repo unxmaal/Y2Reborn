@@ -34,7 +34,7 @@ fn wave(rate: u32) -> Vec<f64> {
         .collect()
 }
 
-fn full_scale(format: PcmFormat) -> f64 {
+pub(super) fn full_scale(format: PcmFormat) -> f64 {
     match format {
         PcmFormat::S16LE => f64::from(i16::MAX),
         PcmFormat::S24LE => 8_388_607.0,

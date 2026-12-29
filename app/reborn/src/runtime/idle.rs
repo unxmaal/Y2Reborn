@@ -271,6 +271,7 @@ impl Runtime {
                 ..Need::open(AwakeReason::HeadsetPause)
             }),
             charger.then(|| Need::open(AwakeReason::ChargerHold)),
+            self.timer_need(),
         ]
         .into_iter()
         .flatten()
@@ -303,7 +304,14 @@ impl Runtime {
             return;
         }
         self.ui.power_history.get_or_insert_with(read);
-        self.ui.kept_awake_by = self.need_in_the_dark(Instant::now()).map(|w| w.as_str());
+        let why = self.need_in_the_dark(Instant::now());
+        // The system's record knows no timer: there it is a task.
+        let timer = why == Some(AwakeReason::Busy) && self.timer_need().is_some();
+        self.ui.kept_awake_by = if timer {
+            Some("timer")
+        } else {
+            why.map(|why| why.as_str())
+        };
     }
 
     pub(crate) fn wifi_wanted(&self, now: Instant) -> bool {
@@ -324,6 +332,7 @@ impl Runtime {
     fn working(&self) -> bool {
         self.listening.playback.has_pending_start()
             || self.listening.sound.next().is_some()
+            || self.ringing()
             || self.listening.pending_reconfiguration.is_some()
             || self.model.library.scanning
             || self.query.is_some()
@@ -474,7 +483,9 @@ impl Runtime {
     /// Wi-Fi's idle power-down, the end of a held pause and the sleep timer.
     pub(crate) fn dark_timers(&self) -> impl Iterator<Item = Instant> {
         let now = Instant::now();
-        let sleep = self.dark_since.and_then(|dark| {
+        let clock = self.timer_due(now);
+        let sleep = self.dark_since.filter(|_| self.timer_need().is_none());
+        let sleep = sleep.and_then(|dark| {
             let at = dark::automatic_sleep_at(
                 dark,
                 self.last_activity,
@@ -500,7 +511,7 @@ impl Runtime {
             .held_since
             .map(|since| since + self.hold_limit());
         let timer = self.model.sleep_timer.and_then(|timer| timer.until);
-        [sleep, wifi, hold, timer].into_iter().flatten()
+        [sleep, wifi, hold, timer, clock].into_iter().flatten()
     }
 
     /// Present the battery and announce a worsening low-battery level once.
@@ -548,6 +559,7 @@ impl Runtime {
         json!({"status":status,"health":self.log.health(),"metrics":self.log.metrics(),"recent_errors":self.log.events(20,None,Some(Level::Warn),None),"resource_usage":fs::read_to_string("/proc/self/status").unwrap_or_default(),"kernel_events":self.kernel_events.lock().map(|v|v.clone()).unwrap_or_default()})
     }
     pub(crate) fn play_control(&mut self, a: PlaybackAction) -> Result<(), String> {
+        self.silence_timer();
         self.with_model_action(|runtime| runtime.play_control_inner(a))
     }
     pub(crate) fn play_control_inner(&mut self, a: PlaybackAction) -> Result<(), String> {

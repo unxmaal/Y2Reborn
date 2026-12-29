@@ -3,19 +3,19 @@ use super::*;
 use reborn_platform::sound::{Guest, Quiet};
 
 #[derive(Default)]
-struct Seen {
-    admitted: Vec<Result<(), String>>,
-    sounding: bool,
+pub(super) struct Seen {
+    pub(super) admitted: Vec<Result<(), String>>,
+    pub(super) sounding: bool,
     last: Option<Instant>,
-    quiet: Vec<Quiet>,
+    pub(super) quiet: Vec<Quiet>,
     outputs: usize,
-    stuck: bool,
-    released: usize,
+    pub(super) stuck: bool,
+    pub(super) released: usize,
 }
 #[derive(Clone, Default)]
-struct Stand(Arc<Mutex<Seen>>);
+pub(super) struct Stand(Arc<Mutex<Seen>>);
 impl Stand {
-    fn see(&self) -> std::sync::MutexGuard<'_, Seen> {
+    pub(super) fn see(&self) -> std::sync::MutexGuard<'_, Seen> {
         self.0.lock().unwrap()
     }
 }
@@ -52,7 +52,7 @@ impl Guest for Stand {
 }
 
 /// A guest that came while a song played.
-fn with_guest(name: &str) -> (Player, Stand) {
+pub(super) fn with_guest(name: &str) -> (Player, Stand) {
     let mut p = Player::new(name, &[20, 20], 0, RepeatMode::Off, false);
     p.until(1, 200);
     let guest = Stand::default();
@@ -114,7 +114,7 @@ fn a_song_that_still_starts_is_the_one_kept() {
 }
 
 /// Whether music started again: there is no real output here, so the start itself fails.
-fn went_on(p: &Player) -> bool {
+pub(super) fn went_on(p: &Player) -> bool {
     p.rt.model.last_error.is_some()
 }
 

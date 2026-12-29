@@ -3,6 +3,7 @@ mod artwork;
 mod background;
 mod books;
 mod buttons;
+mod clocks;
 mod dark;
 mod diagnostics;
 mod eq_files;

@@ -294,11 +294,27 @@ fn page_of(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
         }
         Screen::Customize => crate::customize::page(ui, m),
         Screen::TimeZone => Page::rows(crate::time_zone::rows(ui, m)),
+        Screen::DateTime if crate::clocks::is_clock(&m.navigation.filter) => {
+            crate::clocks::page(ui, &m.navigation.filter)
+        }
+        Screen::DateTime if m.navigation.filter == crate::date_time::BY_HAND => {
+            let mut page = Page::rows(crate::date_time::rows(ui, m));
+            page.status = Some(crate::date_time::hint(m).into());
+            page
+        }
         Screen::DateTime => {
             // Settings v2: the time zone is part of the clock (it was a row of its own on System).
             let mut rows = vec![row("Time Zone", "time_zone", crate::time_zone::summary(m))
                 .with_kind(RowKind::Chevron)];
-            rows.extend(crate::date_time::rows(ui, m));
+            rows.push(
+                row(
+                    "Set by Hand",
+                    "clock_by_hand",
+                    crate::date_time::summary(ui, m),
+                )
+                .with_kind(RowKind::Chevron),
+            );
+            rows.extend(crate::clocks::entries(ui));
             let mut page = Page::rows(rows);
             page.status = Some(crate::date_time::hint(m).into());
             page

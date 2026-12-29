@@ -12,6 +12,7 @@ fn reason(key: &str) -> &'static str {
         "busy" => "A task",
         "headset_pause" => "Paused headphones",
         "charger_hold" => "A cable",
+        "timer" => "The timer",
         "recent_activity" => "Recent use",
         "retry_wait" => "A refused sleep",
         "requested" => "Going to sleep",

@@ -393,7 +393,9 @@ fn home_menu_switches_pin_and_unpin_from_library() {
             "home_pin:folders",
             "home_show:playlists",
             "home_show:radio",
-            "home_show:search"
+            "home_show:search",
+            "home_pin:stopwatch",
+            "home_pin:timer"
         ]
     );
     assert_eq!(rows[1].kind, crate::RowKind::Toggle(true));
@@ -1777,9 +1779,14 @@ fn date_and_time_are_set_by_hand_from_system() {
     assert_eq!(row.secondary, "12 Oct 2026, 11:41");
     select_key(&mut ui, &mut m, "date_time");
     assert_eq!(m.screen, Screen::DateTime);
+    assert_eq!(
+        labels(&ui, &m),
+        ["Time Zone", "Set by Hand", "Stopwatch", "Timer"]
+    );
+    select_key(&mut ui, &mut m, "clock_by_hand");
     let draw = drawn_text(&ui.draw(&m, &m.library.tracks, false));
     assert!(
-        draw.contains("Date & Time") && draw.contains("October"),
+        draw.contains("Set by Hand") && draw.contains("October"),
         "{draw}"
     );
     // A field opens its picker at the current value; the wheel steps it.
@@ -1809,21 +1816,23 @@ fn date_and_time_are_set_by_hand_from_system() {
         .into_iter()
         .map(|r| r.secondary)
         .collect();
-    // Settings v2: the time zone is the page's first row.
-    assert_eq!(values, ["Berlin", "2026", "October", "12", "14:40", ""]);
+    assert_eq!(values, ["2026", "October", "12", "14:40", ""]);
     // Busy with another task: nothing is sent.
     m.platform.busy = Some(PlatformTask::Refresh);
     assert_eq!(select_key(&mut ui, &mut m, "date_set"), Effect::None);
     assert_eq!(m.screen, Screen::DateTime);
     m.platform.busy = None;
-    // 14:40 in Berlin (summer time) is 12:40 UTC; back on System.
+    // 14:40 in Berlin (summer time) is 12:40 UTC; back on Date & Time.
     assert_eq!(
         select_key(&mut ui, &mut m, "date_set"),
         Effect::Platform(PlatformTask::SetClock(1_791_763_200 + 12 * 3600 + 40 * 60))
     );
-    assert_eq!(m.screen, Screen::Update);
+    assert_eq!(
+        (m.screen, m.navigation.filter.as_str()),
+        (Screen::DateTime, "")
+    );
     // Before the build date: refused here already.
-    select_key(&mut ui, &mut m, "date_time");
+    select_key(&mut ui, &mut m, "clock_by_hand");
     select_key(&mut ui, &mut m, "date_field:month");
     m.navigation.modal_focus = 0;
     ui.model_action(&mut m, Action::Select);
@@ -4415,6 +4424,75 @@ fn low_battery_raises_one_dialog_per_level_and_ok_acknowledges_it() {
     assert_eq!(ui.alert, Some(Alert::BatteryLow), "recharged and low again");
 }
 
+#[test]
+fn the_timers_alert_is_over_every_skin_and_page_and_closes_once() {
+    let mut ui = radios();
+    let mut m = app(Screen::NowPlaying);
+    m.navigation.modal = Some(Modal::QuickMenu);
+    m.platform.battery.level = LowBattery::Low;
+    ui.show_timer_over("1 h 30 min".into());
+    ui.observe(&m);
+    assert!(ui.timer_rings(), "not replaced by the battery's");
+    let draw = drawn_text(&ui.draw(&m, &m.library.tracks, false));
+    assert!(
+        draw.contains("Timer Ended") && draw.contains("1 h 30 min"),
+        "{draw}"
+    );
+    // A press from before the end is let go now: it starts nothing and closes nothing.
+    for action in [
+        Action::Select,
+        Action::Back,
+        Action::Home,
+        Action::PlayPause,
+        Action::NextTrack,
+        Action::PreviousTrack,
+    ] {
+        assert_eq!(ui.model_action(&mut m, action), Effect::None, "{action:?}");
+        assert!(ui.timer_rings() && m.navigation.modal == Some(Modal::QuickMenu));
+    }
+    ui.close_timer_alert(&m);
+    ui.observe(&m);
+    assert_eq!(ui.alert, Some(Alert::BatteryLow), "said after it");
+}
+
+#[test]
+fn the_stopwatch_and_timer_pages_count_and_open_from_home() {
+    let mut ui = radios();
+    let mut m = app(Screen::Home);
+    m.settings.pin_home("timer", true);
+    m.settings.pin_home("stopwatch", true);
+    select_key(&mut ui, &mut m, "stopwatch");
+    assert_eq!(m.screen, Screen::DateTime);
+    assert_eq!(labels(&ui, &m), ["Start"]);
+    ui.clocks.now = 1_000;
+    select_key(&mut ui, &mut m, "stopwatch_toggle");
+    ui.clocks.now = 62_000;
+    select_key(&mut ui, &mut m, "stopwatch_lap");
+    assert_eq!(labels(&ui, &m), ["Stop", "Lap", "Lap 1"]);
+    assert_eq!(row(&ui, &m, "stopwatch_toggle").secondary, "1:01");
+    ui.clocks.now = 70_000;
+    select_key(&mut ui, &mut m, "stopwatch_toggle");
+    assert_eq!(labels(&ui, &m), ["Continue", "Reset", "Lap 1"]);
+    select_key(&mut ui, &mut m, "stopwatch_reset");
+    assert_eq!(labels(&ui, &m), ["Start"]);
+    ui.model_action(&mut m, Action::Back);
+    assert_eq!(m.screen, Screen::Home);
+    select_key(&mut ui, &mut m, "timer");
+    assert_eq!(crate::screens::screen_title(&m), "Timer");
+    assert!(hint(&ui, &m).contains("stays awake") && hint(&ui, &m).contains("restart"));
+    let choices = labels(&ui, &m);
+    assert_eq!(
+        (choices[0].as_str(), choices.last().unwrap().as_str()),
+        ("1 min", "24 h")
+    );
+    select_key(&mut ui, &mut m, "timer_set:90");
+    ui.clocks.now += 1_500;
+    assert_eq!(row(&ui, &m, "timer_stop").secondary, "1:29:59");
+    assert!(hint(&ui, &m).contains("stays awake") && hint(&ui, &m).contains("restart"));
+    select_key(&mut ui, &mut m, "timer_stop");
+    assert!(ui.clocks.timer.is_none());
+}
+
 /// Y2Reborn #238: the critical banner stays only until its alert is dismissed (and while the
 /// player shuts down); afterwards each lower percentage shows it briefly, so it no longer hides
 /// the song's progress from 10 % down to 5 %.
@@ -4467,6 +4545,12 @@ fn bluetooth_pairing_shows_progress_and_a_failure_offers_try_again() {
     // The request fails.
     ui.bluetooth.problem = Some("Couldn't complete that.".into());
     ui.bt_busy.as_mut().unwrap().3 = Instant::now() - Duration::from_secs(2);
+    let busy = ui.bt_busy.clone();
+    ui.show_timer_over("5 min".into());
+    ui.observe(&m);
+    assert!(ui.timer_rings(), "the timer's end stays");
+    ui.close_timer_alert(&m);
+    ui.bt_busy = busy;
     ui.observe(&m);
     assert!(matches!(ui.alert, Some(Alert::BluetoothFailed { .. })));
     assert!(ui.bluetooth_busy().is_none());
@@ -10509,15 +10593,16 @@ fn home_menu_moves_a_place_and_home_follows_its_order() {
         m.navigation.modal.is_none(),
         "no menu: the place is carried"
     );
-    for _ in 0..12 {
+    let last = reborn_core::home::HOME_PLACES.len() - 1;
+    for _ in 0..last {
         ui.model_action(&mut m, Action::WheelClockwise(1));
     }
     assert_eq!(
-        keys(&ui, &m)[12],
+        keys(&ui, &m)[last],
         "home_show:music",
         "drawn at its new place"
     );
-    assert_eq!(m.navigation.focus, 12);
+    assert_eq!(m.navigation.focus, last);
     let Effect::SetHomeOrder(order) = ui.model_action(&mut m, Action::Select) else {
         panic!("Select places it");
     };

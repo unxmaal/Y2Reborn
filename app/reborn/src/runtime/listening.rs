@@ -28,6 +28,9 @@ pub(crate) struct Listening {
     pub(crate) headphones: Option<bool>,
     /// The player has the sound, or one guest; none yet.
     pub(crate) sound: reborn_platform::sound::Sound,
+    /// The end of the timer, until its alert is closed.
+    pub(crate) ring: Option<clocks::Ring>,
+    pub(crate) tone_open: playback::tone::Open,
     /// Paused in place since (the open pipeline is held, see `Playback::hold`).
     pub(crate) held_since: Option<Instant>,
     /// Playback restarts once at the model's song and place at this moment
@@ -77,6 +80,8 @@ impl Listening {
             jack_pending: None,
             headphones: None,
             sound: Default::default(),
+            ring: None,
+            tone_open: playback::tone::alsa(),
             held_since: None,
             seek_until: None,
             seek_run: None,
