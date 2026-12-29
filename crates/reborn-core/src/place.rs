@@ -103,17 +103,24 @@ impl AppModel {
             return Err(io::Error::other("place too large"));
         }
         // One size, written in place: no new file, no rename, one flush.
+        let beside = path_beside(path);
+        let new = !beside.exists();
         let file = fs::OpenOptions::new()
             .write(true)
             .create(true)
             .truncate(false)
             .mode(0o600)
-            .open(path_beside(path))?;
+            .open(&beside)?;
         file.write_all_at(
             format!("{text:<width$}\n", width = PLACE_BYTES - 1).as_bytes(),
             0,
         )?;
-        file.sync_data()
+        file.sync_data()?;
+        // A new file's name is on disk with its folder.
+        match beside.parent().filter(|_| new) {
+            Some(folder) => fs::File::open(folder)?.sync_all(),
+            None => Ok(()),
+        }
     }
 
     /// The queue's songs whose playing makes the history out of `then`.

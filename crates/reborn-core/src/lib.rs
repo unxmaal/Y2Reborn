@@ -3108,10 +3108,11 @@ mod saved_position_tests {
         m.checkpoint(&folder.session()).unwrap();
         let (ino, size, s, ns) = session_stamp(&folder.session()).unwrap();
         for (position, ms) in [(0, 90_000), (1, 1_000)] {
-            let text = format!(
-                "{{\"session\":[{ino},{size},{s},{ns}],\"queue_position\":{position},\"track_id\":{},\"ms\":90000}}",
-                position + 1
-            );
+            let text = serde_json::json!({
+                "session": [ino as i64, size as i64, s, ns],
+                "queue_position": position, "track_id": position + 1, "ms": 90_000,
+            })
+            .to_string();
             fs::write(folder.0.join("position.json"), text).unwrap();
             let restored = AppModel::restore(&folder.session()).unwrap();
             assert_eq!((restored.queue_position, restored.position_ms), (0, ms));
