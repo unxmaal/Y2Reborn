@@ -45,7 +45,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 - A genre leads to its artists, then to their albums in that genre. All Albums, All Songs and Shuffle All stand above the artists. A genre of one artist opens its albums at once, and an artist with one album in the genre opens that album. (#128)
 - In Cover Flow, Select turns the cover over in its place: its songs are on the back, the wheel picks one, Select plays it and Back turns the cover again. Settings > Library > Browsing > Cover Flow has the choice between this, the album's page and Off. It turns at once, without moving, with Smooth Scrolling off or in Battery Saver. (#129)
 - Music has Composers and Compilations where songs are tagged so. A composer opens their albums and songs, the search finds composers, and a Smart Playlist can ask for one. Compilations lists the albums marked as one or by Various Artists, and Artists List > Without Compilations leaves out artists who are on nothing else. The tags of all songs are read once more for this in the background; the library stays usable meanwhile. (#130)
-- The tests of moving titles, covers and pictures no longer depend on how busy the computer is. Nothing in the player changed. (#150)
+- The tests of moving titles, covers and pictures, and of a short stall of Bluetooth sound, no longer depend on how busy the computer is. Nothing in the player changed. (#150)
 - The readme is rewritten: what the player is, what this fork adds and in one picture how it compares with upstream, then installing, using, each feature, and development last. (#147)
 
 ## Image T, 28 December 2026
