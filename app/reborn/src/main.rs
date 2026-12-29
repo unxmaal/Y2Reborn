@@ -660,6 +660,17 @@ fn frame_gap(gliding: bool) -> Duration {
     }
 }
 
+/// The loop's wait while a title slides: at most until its next frame at the calm rate. A frame
+/// more than one gap overdue means that nobody draws (an app has the screen): no hurry then.
+fn title_interval(interval: Duration, slides: bool, since_frame: Duration) -> Duration {
+    let gap = frame_gap(false);
+    if slides && since_frame <= gap * 2 {
+        interval.min(gap.saturating_sub(since_frame))
+    } else {
+        interval
+    }
+}
+
 /// Input readiness wakes immediately; the bounded timeout services asynchronous
 /// workers. Dirty frames use a start-to-start budget rather than adding the
 /// entire GPU/presentation cost to a fresh delay.

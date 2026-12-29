@@ -23,10 +23,11 @@ impl Ui {
 
     /// What moved on the last screen is forgotten before any way of drawing the next one, one
     /// that leaves early too: a flag left standing keeps the main loop drawing.
-    fn nothing_moves_until<T>(&self, draw: impl FnOnce() -> T) -> T {
+    pub(crate) fn nothing_moves_until<T>(&self, draw: impl FnOnce() -> T) -> T {
         self.spinner_drawn.set(false);
         self.skin_animated.set(false);
         self.skin_visual.set(false);
+        self.title_slides.set(false);
         self.skin_next_picture.set(None);
         draw()
     }
@@ -123,11 +124,13 @@ mod tests {
         let ui = Ui::default();
         ui.skin_animated.set(true);
         ui.skin_visual.set(true);
+        ui.title_slides.set(true);
         ui.skin_next_picture.set(Some(Instant::now()));
         assert!(ui.animating() && ui.shows_spectrum());
         ui.nothing_moves_until(|| ());
         assert!(!ui.animating(), "nothing moves, so nothing is drawn again");
         assert!(!ui.shows_spectrum());
+        assert!(!ui.titles_sliding(), "no title is on the screen");
         // What the drawing itself sets stays.
         ui.nothing_moves_until(|| ui.skin_animated.set(true));
         assert!(ui.animating());
