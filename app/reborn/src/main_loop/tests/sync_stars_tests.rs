@@ -86,6 +86,18 @@ fn off_nothing_is_asked_told_or_taken() {
 }
 
 #[test]
+fn switched_off_again_the_next_sync_is_without_them() {
+    let (mut p, set) = wanted("off-again", &program("", DONE));
+    assert!(!done(&mut p));
+    p.rt.effect(Effect::SetSyncStars(false)).unwrap();
+    assert!(!done(&mut p));
+    let calls = read(&set, "calls");
+    let calls: Vec<_> = calls.lines().collect();
+    assert!(calls.len() == 3 && calls[1].contains(" --stars "));
+    assert!(!calls[2].contains(" --stars "));
+}
+
+#[test]
 fn the_player_tells_what_the_listener_said_and_takes_what_comes() {
     let answer = [
         came("Music/a.mp3", 30, "80"),
