@@ -8,6 +8,15 @@ skins. Written in Rust, it decodes with FFmpeg, draws with OpenGL ES on the Y2's
   <img src="docs/images/reborn-hero.png" alt="Reborn's Home screen, Now Playing with its progress wave, and Cover Flow" width="100%">
 </p>
 
+## This fork
+
+This is a fork of [SchulzCode/Y2Reborn](https://github.com/SchulzCode/Y2Reborn). It has no public releases; the links below lead
+to upstream's. What it changes is in the [changelog](CHANGELOG.md), and this is where the two stand:
+
+<p align="center">
+  <img src="docs/images/fork-features.png" alt="Two boxes of features side by side, upstream and this fork. Both: Cover Flow, audiobooks, lyrics, internet and FM radio, Bluetooth, equalizer, sleep timer, Last.fm, skins. Only upstream: skin store, app store, app sandbox, app toolkit. Only this fork: star ratings, smart playlists, a podcasts folder, visualizers, stopwatch and timer, Hold lock, Tailscale access, updates over SSH, a player without root, container builds." width="100%">
+</p>
+
 > **Reborn comes with Y2Linux.** It has no installer of its own: install Y2Linux from its
 > **[latest release](https://github.com/SchulzCode/Y2Linux/releases/latest)** with the
 > [install guide](https://github.com/SchulzCode/Y2Linux/blob/main/docs/INSTALL.md), and Reborn updates together with
