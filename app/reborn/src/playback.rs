@@ -500,7 +500,7 @@ impl Playback {
             generation,
             message: output::STREAM_STOPPED.into(),
         };
-        self.event_sender.send(PlaybackEvent::Core(event)).unwrap();
+        let _ = self.event_sender.send(PlaybackEvent::Core(event));
     }
     /// The Bluetooth output of `generation` took no more sound and did not come back.
     pub fn output_stopped(&self, generation: u64) -> bool {
