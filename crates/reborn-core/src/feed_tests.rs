@@ -61,7 +61,6 @@ fn what_is_no_feed_is_none() {
     ] {
         assert_eq!(read(bad.as_bytes()), None, "{bad}");
     }
-    assert_eq!(read(&vec![b' '; MAX_BYTES + 1]), None);
 }
 
 #[test]
@@ -77,10 +76,12 @@ fn length_depth_and_number_have_limits() {
     assert_eq!(read(many.as_bytes()).unwrap().episodes.len(), MAX_EPISODES);
     let deep = format!("<rss><channel>{}{item}", "<a>".repeat(100_000));
     assert!(read(deep.as_bytes()).unwrap().episodes.is_empty());
+    let large = format!("{RSS}{}", " ".repeat(MAX_BYTES));
+    assert_eq!(read(large.as_bytes()).unwrap().episodes.len(), 2);
     let long = format!("<rss><channel><title>{}</title>", "ä".repeat(100_000));
     let title = read(long.as_bytes()).unwrap().title;
     assert_eq!(title.chars().count(), MAX_NAME);
-    let far = format!("https://a.example/{}", "a".repeat(MAX_URL));
+    let far = format!("https://a.example/{}", "a".repeat(MAX_VALUE));
     let far = format!(r#"<rss><channel><item><enclosure url="{far}"/></item>"#);
     assert!(read(far.as_bytes()).unwrap().episodes.is_empty());
 }
@@ -112,6 +113,7 @@ fn only_web_addresses_count() {
     ] {
         assert!(!web_address(bad), "{bad}");
     }
+    assert!(!web_address(&format!("https://a/{}", "x".repeat(MAX_URL))));
 }
 
 #[test]

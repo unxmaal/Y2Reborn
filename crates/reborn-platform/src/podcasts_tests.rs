@@ -54,7 +54,7 @@ fn wanted(url: &str) -> Wanted<'_> {
         typed: None,
         etag: "",
         most: 1000,
-        long: false,
+        episode: true,
     }
 }
 fn get(net: Net, wanted: &Wanted) -> (Result<Got, Failure>, Vec<u8>) {
@@ -181,7 +181,7 @@ fn what_the_server_says_becomes_a_reason() {
     );
     assert_eq!(
         (read, bytes.len()),
-        (Err(Failure::TooBig), 0),
+        (Err(Failure::TooBig), 10),
         "without curl's help"
     );
     let free = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -192,6 +192,39 @@ fn what_the_server_says_becomes_a_reason() {
         let url = format!("http://{host}/");
         assert_eq!(get(NET, &wanted(&url)).0, Err(Failure::NotFound), "{host}");
     }
+}
+
+#[test]
+fn of_a_large_feed_the_first_part_is_read() {
+    let long = to(&format!("/big?{}", "s".repeat(5000)));
+    let page = "200 OK\r\nETag: x".to_owned();
+    let (port, asked) = server(vec![
+        ("/f", long, vec![]),
+        (
+            "/f2",
+            page,
+            [[b'a'; 1000].as_slice(), &[b'b'; 900_000]].concat(),
+        ),
+    ]);
+    let feed = |path: &str| {
+        let url = format!("http://out.test:{port}{path}");
+        let wanted = Wanted {
+            episode: false,
+            ..wanted(&url)
+        };
+        get(NET, &wanted)
+    };
+    let (got, bytes) = feed("/f2");
+    let got = got.unwrap();
+    assert_eq!((got.etag.as_str(), got.bytes), ("x", 1000));
+    assert_eq!(bytes, [b'a'; 1000]);
+    assert_eq!(feed("/f").0, Err(Failure::Refused(404)));
+    let asked = asked.lock().unwrap();
+    assert!(asked[0].contains("Accept-Encoding: ") && asked[0].contains("gzip"));
+    assert!(
+        asked[2].contains(&"s".repeat(5000)),
+        "a long address is followed"
+    );
 }
 
 #[test]

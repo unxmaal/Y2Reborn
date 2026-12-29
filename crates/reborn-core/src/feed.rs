@@ -2,11 +2,12 @@
 //! length, depth and number has a limit, and what is broken or cut off gives what was read.
 use crate::clock;
 
-/// A larger feed is not read.
+/// The most that is read of a feed; the newest episodes stand first.
 pub const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_EPISODES: usize = 200;
 pub const MAX_FEEDS: usize = 100;
-pub const MAX_URL: usize = 2048;
+/// Longer texts, and addresses in feeds and lists, are cut or left out.
+const MAX_VALUE: usize = 2048;
 const MAX_DEPTH: usize = 32;
 const MAX_NAME: usize = 200;
 const MAX_ID: usize = 500;
@@ -30,6 +31,9 @@ pub struct Episode {
     pub seconds: Option<u32>,
 }
 
+/// The signed addresses servers send the player on to are longer than those in feeds.
+pub const MAX_URL: usize = 8000;
+
 /// An http or https address of a sensible length, without a blank in it.
 pub fn web_address(url: &str) -> bool {
     let rest = ["http://", "https://"].iter().find_map(|scheme| {
@@ -40,6 +44,10 @@ pub fn web_address(url: &str) -> bool {
     rest.is_some_and(|r| !r.is_empty() && !r.starts_with(['/', '?', '#']))
         && url.len() <= MAX_URL
         && !url.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+fn feed_address(url: &str) -> bool {
+    url.len() <= MAX_VALUE && web_address(url)
 }
 
 /// One line for the screen: no control or direction characters, at most `MAX_NAME` letters.
@@ -222,10 +230,7 @@ fn letters(bytes: &[u8]) -> String {
 
 /// The feed in `bytes`; `None` when it is none (a web page, a list, rubbish).
 pub fn read(bytes: &[u8]) -> Option<Feed> {
-    if bytes.len() > MAX_BYTES {
-        return None;
-    }
-    let text = letters(bytes);
+    let text = letters(&bytes[..bytes.len().min(MAX_BYTES)]);
     let mut feed = Feed::default();
     let mut open: Vec<String> = Vec::new();
     let mut episode: Option<Episode> = None;
@@ -258,8 +263,8 @@ pub fn read(bytes: &[u8]) -> Option<Feed> {
                 }
             }
             Token::Text(text, as_is) => {
-                if value.len() <= MAX_URL {
-                    let part: String = text.chars().take(MAX_URL).collect();
+                if value.len() <= MAX_VALUE {
+                    let part: String = text.chars().take(MAX_VALUE).collect();
                     value.push_str(&if as_is { part } else { plain(&part) });
                 }
             }
@@ -295,7 +300,7 @@ fn enclosure(e: &mut Episode, name: &str, attributes: &str) {
     let kind = kind.trim().to_ascii_lowercase();
     let url = attribute(attributes, address).unwrap_or_default();
     let other = ["image/", "video/", "text/"];
-    if e.url.is_empty() && web_address(url.trim()) && !other.iter().any(|k| kind.starts_with(k)) {
+    if e.url.is_empty() && feed_address(url.trim()) && !other.iter().any(|k| kind.starts_with(k)) {
         e.url = url.trim().to_owned();
         e.bytes = attribute(attributes, "length").and_then(|l| l.trim().parse().ok());
         e.bytes = e.bytes.filter(|&b| b > 0);
@@ -433,7 +438,7 @@ pub fn list(bytes: &[u8]) -> Vec<(String, String)> {
     let text = letters(bytes);
     let mut add = |name: String, url: &str| {
         let url = url.trim();
-        if found.len() < MAX_FEEDS && web_address(url) && !found.iter().any(|(_, u)| u == url) {
+        if found.len() < MAX_FEEDS && feed_address(url) && !found.iter().any(|(_, u)| u == url) {
             found.push((name, url.to_owned()));
         }
     };

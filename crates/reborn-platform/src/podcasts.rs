@@ -109,8 +109,8 @@ pub struct Wanted<'a> {
     /// What the server called the last version.
     pub etag: &'a str,
     pub most: u64,
-    /// An episode may take long; it only must not stand still.
-    pub long: bool,
+    /// All of it or nothing, however long it takes. Else a feed: its first `most` bytes do.
+    pub episode: bool,
 }
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Got {
@@ -269,7 +269,7 @@ pub fn fetch(
         let answer = ask(
             command,
             &config(&url, to, wanted.etag),
-            wanted.most,
+            wanted,
             &mut body,
             cancel,
             progress,
@@ -330,12 +330,13 @@ fn settings(command: &mut Command, wanted: &Wanted) {
         .args(["-q", "--silent", "--globoff", "--fail", "--noproxy", "*"])
         .args(["--proto", "=http,https", "--connect-timeout", "10"])
         .args(["--user-agent", crate::radio::USER_AGENT])
-        .args(["--max-filesize", &wanted.most.to_string()])
         .args(["--write-out", answer]);
-    if wanted.long {
-        command.args(["--speed-limit", "500", "--speed-time", "30"]);
+    if wanted.episode {
+        command
+            .args(["--speed-limit", "500", "--speed-time", "30"])
+            .args(["--max-filesize", &wanted.most.to_string()]);
     } else {
-        command.args(["--max-time", "60"]);
+        command.args(["--max-time", "60", "--compressed"]);
     }
     command
         .args(["--config", "-"])
@@ -348,7 +349,7 @@ fn settings(command: &mut Command, wanted: &Wanted) {
 fn ask(
     mut command: Command,
     config: &str,
-    most: u64,
+    wanted: &Wanted,
     body: &mut Body,
     cancel: &Cancel,
     progress: &mut dyn FnMut(u64),
@@ -368,12 +369,11 @@ fn ask(
         let _ = stdin.write_all(config.as_bytes());
         (out, told)
     };
-    let read = pour(&mut out, most, body, progress);
-    if let (Err(_), Some(child)) = (&read, &mut cancel.inner().1) {
-        let _ = child.kill();
-    }
+    let read = pour(&mut out, wanted.most, body, progress);
+    // Curl still says what the server answered when nobody takes the rest.
+    drop(out);
     let mut text = String::new();
-    let _ = told.by_ref().take(8192).read_to_string(&mut text);
+    let _ = told.by_ref().take(64 * 1024).read_to_string(&mut text);
     drop(told);
     let (stopped, child) = {
         let mut inner = cancel.inner();
@@ -383,12 +383,16 @@ fn ask(
     if stopped {
         return Err(Failure::Cancelled);
     }
-    let bytes = read?;
+    let (bytes, cut) = match read {
+        Err(Failure::TooBig) if !wanted.episode => (wanted.most, true),
+        read => (read?, false),
+    };
     let mut lines = text.lines().map(str::trim);
     let mut line = || lines.next().unwrap_or("").to_owned();
     let (code, etag, next) = (line().parse().unwrap_or(0), line(), line());
     match status.and_then(|s| s.code()) {
         Some(0) => {}
+        Some(23) if cut => {}
         Some(6) => return Err(Failure::NotFound),
         Some(7) => return Err(Failure::NoAnswer),
         Some(22) => return Err(Failure::Refused(code)),
@@ -426,11 +430,12 @@ fn pour(
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(_) => return Err(Failure::CutOff),
         };
-        bytes += n as u64;
-        if bytes > most {
+        let room = most.saturating_sub(bytes).min(n as u64) as usize;
+        body.add(&buffer[..room]).map_err(|_| Failure::Storage)?;
+        if room < n {
             return Err(Failure::TooBig);
         }
-        body.add(&buffer[..n]).map_err(|_| Failure::Storage)?;
+        bytes += n as u64;
         progress(bytes);
     }
 }
