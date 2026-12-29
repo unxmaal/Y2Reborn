@@ -370,7 +370,7 @@ impl Runtime {
     }
 
     /// Sleep is off for good and nobody used the player for hours: save and power off (once a run).
-    fn power_off_without_sleep(&mut self, unused_seconds: u64) {
+    pub(crate) fn power_off_without_sleep(&mut self, unused_seconds: u64) {
         let platform = &self.model.platform;
         if self.sleepless_off_asked
             || self.alarm_keeps_on()

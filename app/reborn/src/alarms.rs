@@ -469,7 +469,7 @@ impl Runtime {
         }
     }
 
-    fn start_song(&mut self, alarm: usize, way: &Way) {
+    pub(crate) fn start_song(&mut self, alarm: usize, way: &Way) {
         let members = self.ui.alarm_songs(&self.model, alarm);
         let there = |i: &usize| {
             let track = self.model.library.tracks.get(*i);

@@ -186,6 +186,38 @@ fn wave(frame: u64, rate: u32) -> f64 {
 mod tests {
     use super::*;
 
+    /// Keeps the loudest sample.
+    struct Taken(u16);
+    impl AudioSink for Taken {
+        fn parameters(&self) -> reborn_audio::Parameters {
+            reborn_audio::Parameters {
+                rate: 44_100,
+                period: 512,
+                buffer: 4096,
+                format: PcmFormat::S16LE,
+                channels: 2,
+                hardware_mixer_gain_db: None,
+                device: "test".into(),
+                fallback: false,
+                fallback_reason: String::new(),
+                hp_level_live: None,
+                level_raised: false,
+            }
+        }
+        fn write(&mut self, pcm: &[u8]) -> Result<usize, String> {
+            for s in pcm.as_chunks::<2>().0 {
+                self.0 = self.0.max(i16::from_le_bytes(*s).unsigned_abs());
+            }
+            Ok(pcm.len() / 4)
+        }
+        fn discard(&mut self) -> Result<(), String> {
+            Ok(())
+        }
+        fn delay(&self) -> u64 {
+            0
+        }
+    }
+
     #[test]
     fn the_tone_beeps_follows_the_volume_and_never_clips() {
         let peak = |gain: f64| {
@@ -211,6 +243,18 @@ mod tests {
         assert!(levels.is_sorted() && levels[0] > 0.0 && levels[0] < LEVEL / 10.0);
         assert!((levels[20] - LEVEL).abs() < 1e-9 && (rises.level_at(99.0) - LEVEL).abs() < 1e-9);
         assert!((Shape::TIMER.level_at(0.0) - LEVEL).abs() < 1e-9);
+        let loudest = |rise| {
+            let mut out = Taken(0);
+            let shape = Shape {
+                length: Duration::from_secs(1),
+                rise: Duration::from_secs(rise),
+                ..Shape::TIMER
+            };
+            let (volume, stop) = (AtomicU8::new(100), AtomicBool::new(false));
+            play(&mut out, shape, &volume, &stop).unwrap();
+            out.0
+        };
+        assert!(loudest(20) < loudest(0) / 4, "it begins softly");
         let silent = (0.4 * 44_100.0) as u64;
         assert!((silent..44_100).all(|f| wave(f, 44_100) == 0.0));
     }

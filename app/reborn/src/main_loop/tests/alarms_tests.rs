@@ -349,6 +349,23 @@ fn a_player_that_cannot_sleep_stays_on_for_an_alarm_within_a_day() {
 }
 
 #[test]
+fn hours_without_sleep_do_not_switch_it_off_before_an_alarm() {
+    use reborn_core::platform::{SleepPhase, SleepProblem};
+    for alarm in [true, false] {
+        let mut s = evening("alarm-sleepless-off");
+        s.p.rt.headless = true;
+        if !alarm {
+            s.p.rt.model.alarms.remove(0, EVENING);
+        }
+        let sleep = &mut s.p.rt.model.platform.snapshot.sleep;
+        sleep.phase = SleepPhase::SleepRefused;
+        sleep.problem = Some(SleepProblem::RetriesExhausted);
+        s.p.rt.power_off_without_sleep(1 << 20);
+        assert_eq!(s.p.rt.sleepless_off_asked, !alarm);
+    }
+}
+
+#[test]
 fn select_snoozes_when_let_go_and_stops_when_held_never_both() {
     let mut s = evening("alarm-select");
     s.at(SEVEN);
@@ -401,6 +418,59 @@ fn after_three_snoozes_only_stop_ends_it() {
     s.input(N::Press(C::Select));
     s.input(N::LongPress(C::Select));
     assert!(!s.rings());
+    assert_eq!(s.p.rt.model.alarms.snoozed_until(), None);
+    assert!(!s.p.rt.model.alarms.no_more_snoozing(), "the next one may");
+}
+
+#[test]
+fn a_missed_one_is_told_when_the_screen_is_lit() {
+    let mut s = evening("alarm-told-lit");
+    s.p.rt.model.alarms.unanswered(EVENING - 60);
+    s.at(EVENING + 1);
+    assert!(s.p.rt.ui.alert.is_none() && s.p.rt.model.screen_off);
+    s.p.rt.model.screen_off = false;
+    s.at(EVENING + 2);
+    assert!(matches!(s.p.rt.ui.alert, Some(Alert::AlarmMissed { .. })));
+}
+
+/// Dark and quiet, it sleeps through nothing: not while the chip is asked, not shortly before.
+#[test]
+fn a_dark_player_wakes_for_it_and_does_not_sleep_shortly_before() {
+    let mut s = evening("alarm-dark-timers");
+    let long_ago = Instant::now()
+        .checked_sub(Duration::from_secs(600))
+        .unwrap();
+    s.p.rt.dark_since = Some(long_ago);
+    s.p.rt.last_activity = long_ago;
+    s.p.rt.wifi_state.enabled = false;
+    let first = |s: &Set| {
+        let left = |at: Instant| at.saturating_duration_since(Instant::now());
+        s.p.rt.dark_timers().map(left).min().unwrap().as_secs()
+    };
+    assert!(first(&s) < 60, "the automatic sleep");
+    s.at(SEVEN - 100);
+    assert!((95..=100).contains(&first(&s)), "{}", first(&s));
+}
+
+#[test]
+fn it_waits_for_the_chips_answer_before_it_is_quiet() {
+    let mut s = evening("alarm-asking");
+    s.p.rt.boot_fade = 0;
+    assert!(s.p.rt.dark_and_quiet());
+    let (answer, wait) = std::sync::mpsc::channel::<()>();
+    let wait = Mutex::new(wait);
+    s.p.rt.listening.alarm.set_chip = Arc::new(move |_| {
+        let _ = wait.lock().unwrap().recv();
+        Ok(())
+    });
+    s.p.rt.model.alarms.put(Some(0), Alarm::new(6, 0), EVENING);
+    s.p.rt.alarms_tick();
+    assert!(!s.p.rt.dark_and_quiet());
+    assert!(s.p.rt.sleep_objection().is_some());
+    answer.send(()).unwrap();
+    s.settle();
+    assert!(s.p.rt.dark_and_quiet());
+    s.p.rt.listening.alarm.set_chip = Arc::new(|_| Ok(()));
 }
 
 #[test]
@@ -520,9 +590,11 @@ fn the_motor_pulses_unless_it_is_off() {
 #[test]
 fn the_timer_gives_way_and_a_headphone_button_snoozes() {
     let mut s = evening("alarm-timer");
+    s.p.rt.headless = true;
     s.p.rt.ui.show_timer_over("5 min".into());
     s.at(SEVEN);
     assert!(s.rings());
+    assert_eq!(s.p.rt.ui.notice, "The timer ended");
     assert!(s.p.rt.silence_timer());
     assert!(!s.rings() && s.p.rt.model.alarms.snoozed_until().is_some());
 }
@@ -592,7 +664,14 @@ fn the_song_chosen_plays_softly_first_and_ends_with_the_answer() {
     let (mut s, _) = with_song("alarm-song");
     s.at(SEVEN);
     let plays = |p: &Player| p.rt.model.playback == PlaybackState::Playing;
-    passes(&mut s.p, "song", plays);
+    let loudest = std::cell::Cell::new(0);
+    passes(&mut s.p, "song", |p| {
+        if p.rt.listening.playback.has_pending_start() {
+            loudest.set(loudest.get().max(p.rt.sink_volume()));
+        }
+        plays(p)
+    });
+    assert!(loudest.get() < 10, "it starts softly: {}", loudest.get());
     assert!(s.p.rt.sink_volume() < 10, "softly");
     s.p.run(Duration::from_millis(200));
     assert!(s.rings() && opened(&s) == 0, "no tone beside it");
@@ -628,6 +707,52 @@ fn music_that_played_makes_way_and_stays_paused() {
     passes(&mut s.p, "closed", closed);
     s.p.run(Duration::from_millis(200));
     assert_eq!(s.p.rt.model.playback, PlaybackState::Paused);
+}
+
+/// The player itself plays the song, so it never goes where only the tone may.
+#[test]
+fn a_song_plays_only_where_the_player_plays() {
+    let (mut s, _) = with_song("alarm-song-way");
+    let mut way = s.p.rt.alarm_way(Instant::now());
+    s.p.rt.start_song(0, &way);
+    assert!(s.p.rt.listening.playback.has_pending_start());
+    s.p.rt.pause();
+    let (mut s, _) = with_song("alarm-song-speaker");
+    way.speaker = !way.speaker;
+    s.p.rt.start_song(0, &way);
+    assert!(!s.p.rt.listening.playback.has_pending_start());
+}
+
+#[test]
+fn a_song_that_is_gone_makes_way_for_the_next_of_the_playlist() {
+    use reborn_core::playlist::{Playlist, PlaylistEntry};
+    let (mut s, path) = with_song("alarm-song-next");
+    let mut gone = s.p.rt.model.library.tracks[0].clone();
+    gone.path = path.with_file_name("gone.flac");
+    let list = path.with_file_name("Morning.m3u8");
+    let entry = |path: &Path| PlaylistEntry {
+        location: path.to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    let entries = vec![entry(&gone.path), entry(&path)];
+    s.p.rt.model.library.tracks.insert(0, gone);
+    s.p.rt.ui.playlists.set_lists(vec![Playlist {
+        path: list.clone(),
+        name: "Morning".into(),
+        entries,
+        ..Default::default()
+    }]);
+    let (path, name) = (list.to_string_lossy().into_owned(), "Morning".into());
+    let alarm = Alarm {
+        sound: Sound::Playlist { path, name },
+        ..Alarm::new(7, 0)
+    };
+    s.p.rt.model.alarms.put(Some(0), alarm, EVENING);
+    assert_eq!(s.p.rt.ui.alarm_songs(&s.p.rt.model, 0), [0, 1]);
+    s.at(SEVEN);
+    let plays = |p: &Player| p.rt.model.playback == PlaybackState::Playing;
+    passes(&mut s.p, "the second", plays);
+    assert!(s.rings() && opened(&s) == 0);
 }
 
 #[test]

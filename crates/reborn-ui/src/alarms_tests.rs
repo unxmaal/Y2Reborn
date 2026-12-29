@@ -73,6 +73,22 @@ fn the_page_and_the_chip_agree_on_the_next_one() {
 }
 
 #[test]
+fn a_song_on_a_card_that_is_out_is_none_to_ring_with() {
+    let (ui, mut m) = with(&[]);
+    m.library.tracks[0].online = true;
+    let path = m.library.tracks[0].path.to_string_lossy().into_owned();
+    let title = "Song".into();
+    let alarm = Alarm {
+        sound: Sound::Song { path, title },
+        ..Alarm::new(7, 0)
+    };
+    m.alarms.put(None, alarm, EVENING).unwrap();
+    assert_eq!(ui.alarm_songs(&m, 0), [0]);
+    m.library.tracks[0].online = false;
+    assert!(ui.alarm_songs(&m, 0).is_empty());
+}
+
+#[test]
 fn the_page_says_when_none_can_ring() {
     let (mut ui, mut m) = with(&[Alarm::new(7, 0)]);
     let status = |ui: &Ui, m: &AppModel| page(ui, m, LIST).status.unwrap();
