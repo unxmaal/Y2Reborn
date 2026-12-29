@@ -1193,6 +1193,13 @@ fn track_matches(track: &Track, filter: &str) -> bool {
     if !track.is_music() {
         return false;
     }
+    let filter = match artist_genre(filter) {
+        Some(genre) if !in_genre(track, genre) => return false,
+        Some(_) => filter
+            .split_once(IN_GENRE)
+            .map_or(filter, |(names, _)| names),
+        None => filter,
+    };
     if let Some(value) = filter.strip_prefix("artist:") {
         // One of its artists (#38); the whole tag still matches, as a page
         // saved before the split restores it.
@@ -1248,11 +1255,26 @@ pub(crate) fn album_parts(filter: &str) -> Option<(&str, &str, Option<&str>)> {
         parts.next().and_then(|g| g.strip_prefix("genre:")),
     ))
 }
-/// The artist an Artist page shows, from its filter.
+/// The artist an Artist page shows, from its filter ("artist:NAME", opened from a genre
+/// "\u{1f}genre:GENRE" after it, as an album's).
 pub(crate) fn artist_of_filter(filter: &str) -> Option<&str> {
-    filter
+    let name = filter
         .strip_prefix("artist:")
-        .or_else(|| filter.strip_prefix("albumartist:"))
+        .or_else(|| filter.strip_prefix("albumartist:"))?;
+    Some(name.split_once(IN_GENRE).map_or(name, |(name, _)| name))
+}
+/// The genre an artist's page was opened from: it shows that genre's albums only.
+pub(crate) fn artist_genre(filter: &str) -> Option<&str> {
+    artist_of_filter(filter)?;
+    filter.split_once(IN_GENRE).map(|(_, genre)| genre)
+}
+const IN_GENRE: &str = "\u{1f}genre:";
+pub(crate) fn genre_label(genre: &str) -> &str {
+    if genre.is_empty() {
+        "No Genre"
+    } else {
+        genre
+    }
 }
 /// What Up Next calls a collection played from the screen showing it.
 /// The page on screen as the origin of what it plays (#25, #60).

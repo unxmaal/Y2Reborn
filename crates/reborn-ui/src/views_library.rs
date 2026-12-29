@@ -671,7 +671,8 @@ fn fly_in(c: &mut Canvas, rows: std::ops::Range<usize>, cover_at: usize, rest_at
 }
 
 fn artist_page(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactive: bool) {
-    components::status_bar(c, ui, m, "Artist", true);
+    let genre = crate::artist_genre(&m.navigation.filter).map(crate::genre_label);
+    components::status_bar(c, ui, m, genre.unwrap_or("Artist"), true);
     let count = ui.row_count(m, tracks);
     let focus = m.navigation.focus.min(count.saturating_sub(1));
     let head = tracks

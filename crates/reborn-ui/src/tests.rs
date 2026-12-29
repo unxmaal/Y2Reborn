@@ -4588,6 +4588,149 @@ fn genres_open_their_albums_then_all_songs_or_one_album() {
     }
 }
 
+/// Nine songs, three an album, all Jazz but the last: Ann has two albums, Ben one; Ann's third is
+/// partly Rock.
+fn jazz_of_two() -> AppModel {
+    let mut m = app(Screen::Genres);
+    let first = m.library.tracks[0].clone();
+    m.library.tracks = (0..12)
+        .map(|i| {
+            let (album, artist) = [
+                ("One", "Ann"),
+                ("Two", "Ann"),
+                ("Three", "Ben"),
+                ("Four", "Ann"),
+            ][i / 3];
+            let mut t = first.clone();
+            t.id = i as i64;
+            t.path = format!("/music/{i}.mp3").into();
+            (t.title, t.album) = (format!("Song {i}"), album.into());
+            (t.artist, t.album_artist) = (artist.into(), artist.into());
+            t.genre = if i < 9 { "Jazz" } else { "Rock" }.into();
+            t
+        })
+        .collect();
+    m
+}
+
+#[test]
+fn a_genre_leads_to_its_artists_then_their_albums_in_it() {
+    let mut m = jazz_of_two();
+    let tracks = m.library.tracks.clone();
+    let mut ui = radios();
+    let labels = |ui: &Ui, m: &AppModel| -> Vec<String> {
+        let rows = ui.rows(m, &tracks);
+        rows.iter()
+            .map(|r| format!("{}|{}", r.label, r.secondary))
+            .collect()
+    };
+    let at = |m: &AppModel| (m.screen, m.navigation.filter.clone());
+    ui.action(&mut m, &tracks, Action::Select);
+    assert_eq!(at(&m), (Screen::Artists, "genre:Jazz".into()));
+    assert_eq!(screens::screen_title(&m), "Jazz");
+    assert_eq!(
+        labels(&ui, &m),
+        [
+            "All Albums|3 albums",
+            "All Songs|9 songs",
+            "Shuffle All|",
+            "Ann|2 albums",
+            "Ben|1 album"
+        ]
+    );
+    // An artist with two albums in it: the artist's page, Jazz only.
+    m.navigation.focus = 3;
+    ui.action(&mut m, &tracks, Action::Select);
+    assert_eq!(
+        at(&m),
+        (Screen::Artist, "artist:Ann\u{1f}genre:Jazz".into())
+    );
+    assert_eq!(crate::source_label(&m), "Ann");
+    let albums: Vec<_> = ui
+        .rows(&m, &tracks)
+        .iter()
+        .skip(2)
+        .map(|r| r.label.clone())
+        .collect();
+    assert_eq!(albums, ["One", "Two"]);
+    assert_eq!(ui.filtered_indices(&m, &tracks), [0, 1, 2, 3, 4, 5]);
+    let text = drawn_text(&ui.draw(&m, &tracks, false));
+    assert!(text.contains("Jazz") && !text.contains("genre:"), "{text}");
+    m.navigation.focus = 2;
+    ui.action(&mut m, &tracks, Action::Select);
+    assert_eq!(
+        at(&m),
+        (Screen::Album, "album:Ann\u{1f}One\u{1f}genre:Jazz".into())
+    );
+    // Back twice: at Ann again.
+    ui.action(&mut m, &tracks, Action::Back);
+    ui.action(&mut m, &tracks, Action::Back);
+    assert_eq!((m.screen, m.navigation.focus), (Screen::Artists, 3));
+    // One album: no page with a single cover to choose.
+    m.navigation.focus = 4;
+    ui.action(&mut m, &tracks, Action::Select);
+    assert_eq!(
+        at(&m),
+        (Screen::Album, "album:Ben\u{1f}Three\u{1f}genre:Jazz".into())
+    );
+    ui.action(&mut m, &tracks, Action::Back);
+    assert_eq!((m.screen, m.navigation.focus), (Screen::Artists, 4));
+    // The rows above the artists.
+    for (row, to) in [(0, Screen::Albums), (1, Screen::Tracks)] {
+        m.navigation.focus = row;
+        ui.action(&mut m, &tracks, Action::Select);
+        assert_eq!(at(&m), (to, "genre:Jazz".into()));
+        ui.action(&mut m, &tracks, Action::Back);
+    }
+    m.navigation.focus = 2;
+    let Effect::PlayCollection { members, .. } = ui.action(&mut m, &tracks, Action::Select) else {
+        panic!("Shuffle All plays the genre");
+    };
+    assert_eq!(members.len(), 9);
+}
+
+#[test]
+fn a_genre_of_one_artist_opens_its_albums_and_artists_stay_as_they_were() {
+    let mut m = jazz_of_two();
+    let tracks = m.library.tracks.clone();
+    let mut ui = radios();
+    m.navigation.focus = 1;
+    ui.action(&mut m, &tracks, Action::Select);
+    assert_eq!(m.screen, Screen::Albums);
+    assert_eq!(m.navigation.filter, "genre:Rock");
+    // Album artists alone, and a group's menu names the artist.
+    m.settings.artists_list = reborn_core::ArtistsList::AlbumArtists;
+    (m.screen, m.navigation.filter) = (Screen::Artists, "genre:Jazz".into());
+    let ann = ui.rows(&m, &tracks)[3].key.clone();
+    assert_eq!(ann, "albumartist:Ann\u{1f}genre:Jazz");
+    assert_eq!(Ui::group_label(&m, &ann), "Ann");
+    assert_eq!(ui.group_members(&m, &tracks, &ann).len(), 6);
+    // Artists of the whole library: no rows above, every album, no shortcut.
+    m.navigation.filter.clear();
+    let rows = ui.rows(&m, &tracks);
+    assert_eq!(rows[0].secondary, "3 albums");
+    m.navigation.focus = 1;
+    ui.action(&mut m, &tracks, Action::Select);
+    assert_eq!(
+        (m.screen, m.navigation.filter.as_str()),
+        (Screen::Artist, "albumartist:Ben")
+    );
+}
+
+#[test]
+fn the_rows_above_a_genres_artists_have_no_letter() {
+    let mut m = jazz_of_two();
+    (m.screen, m.navigation.filter) = (Screen::Artists, "genre:Jazz".into());
+    let ui = radios();
+    let tracks = m.library.tracks.clone();
+    ui.rows(&m, &tracks);
+    let mut c = ui.catalog.borrow_mut();
+    let letters: Vec<_> = (0..5)
+        .map(|i| c.letter(&tracks, i, Screen::Artists, false))
+        .collect();
+    assert_eq!(letters, [None, None, None, Some('A'), Some('B')]);
+}
+
 #[test]
 fn home_with_genres_fits_the_screen() {
     let ui = radios();

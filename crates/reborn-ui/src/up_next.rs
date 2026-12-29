@@ -699,6 +699,7 @@ impl Ui {
             return crate::folder_name(m, folder);
         }
         let name = key.split_once(':').map_or(key, |(_, n)| n);
+        let name = crate::artist_of_filter(key).unwrap_or(name);
         if key.starts_with("genre:") && name.is_empty() {
             return "No Genre".into();
         }
