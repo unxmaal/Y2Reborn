@@ -518,7 +518,10 @@ mod sleep_owner_tests {
         let owner = fs::File::create(&path).unwrap();
         assert!(!sleep_owner_at(&path).unwrap());
         owner.lock().unwrap();
+        // As a child that another test is just starting holds it.
+        let _child = owner.try_clone().unwrap();
         assert!(sleep_owner_at(&path).unwrap());
+        owner.unlock().unwrap();
         drop(owner);
         assert!(!sleep_owner_at(&path).unwrap());
         fs::remove_file(path).unwrap();
