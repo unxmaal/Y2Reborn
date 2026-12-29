@@ -259,3 +259,7 @@ impl Ui {
         Some(Effect::Podcast(request))
     }
 }
+
+#[cfg(test)]
+#[path = "podcasts_tests.rs"]
+mod tests;
