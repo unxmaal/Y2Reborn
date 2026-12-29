@@ -296,8 +296,8 @@ python3 tools/preview/render_previews.py OUT --output PNG_DIR
 
 ### Contribute
 
-Read [CONTRIBUTING](CONTRIBUTING.md) and Y2Linux's
-[coding standard](https://github.com/unxmaal/Y2Linux/blob/main/docs/CODING-STANDARD.md).
+Pull requests of any kind and size are welcome, without an issue or approval first. See [CONTRIBUTING](CONTRIBUTING.md) and
+Y2Linux's [coding standard](https://github.com/unxmaal/Y2Linux/blob/main/docs/CODING-STANDARD.md).
 
 ### Source tree
 
