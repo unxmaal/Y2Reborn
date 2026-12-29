@@ -10,6 +10,7 @@ mod countries;
 mod entries_passed;
 pub mod eq;
 pub mod fast_scroll;
+pub mod feed;
 pub use fast_scroll::FastScroll;
 pub mod home;
 pub use home::{HOME_HIDEABLE, HOME_PINNABLE};
