@@ -227,7 +227,7 @@ pub fn twelve_hour(zone: &str) -> bool {
 }
 
 // Howard Hinnant's civil-date algorithms.
-fn days_from(year: i32, month: u8, day: u8) -> i64 {
+pub(crate) fn days_from(year: i32, month: u8, day: u8) -> i64 {
     let y = i64::from(year) - i64::from(month <= 2);
     let era = y.div_euclid(400);
     let yoe = y - era * 400;

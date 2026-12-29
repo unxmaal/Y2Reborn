@@ -127,7 +127,7 @@ impl Ui {
 
     pub(crate) fn visual_now(&self) -> Visual {
         let mut visual = self.visual.borrow_mut();
-        let now = Instant::now();
+        let now = crate::titles::now();
         let last = visual.at.replace(now).unwrap_or(now);
         let seconds = now.duration_since(last).as_secs_f32().min(0.25);
         visual.step(seconds);

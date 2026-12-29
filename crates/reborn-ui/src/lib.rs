@@ -642,6 +642,7 @@ pub struct Ui {
     /// The skin's last frame showed something that moves all the time, so the next one differs.
     pub(crate) skin_animated: std::cell::Cell<bool>,
     pub(crate) skin_visual: std::cell::Cell<bool>,
+    pub(crate) rest: skin::rest::Rest,
     /// A title slid in the last frame (`titles`).
     pub(crate) title_slides: std::cell::Cell<bool>,
     /// When a sprite sheet of the skin's last frame shows its next picture (Y2Reborn #141).

@@ -6,6 +6,7 @@ use super::{
     ListSource, Moves, NativePart, Node, Paint, Palette, Scroll, Seg, Skin, Sliced, Turn, Var,
     LAYOUTS,
 };
+use crate::titles::Endless;
 use crate::visual::Visual;
 use crate::{
     canvas::{Canvas, Icon, Moving, RowMark},
@@ -997,9 +998,10 @@ fn turn(quads: &mut [Quad], t: Turn, ox: f32, oy: f32) {
 /// When the skin was loaded: sprite sheets step from here (#141).
 /// A closer view of the cover drifting slowly across it (`pan`): four fifths of the picture,
 /// its corner wandering over the rest on two unrelated periods so the path rarely repeats.
-fn pan_art(c: &mut Canvas, start: usize) {
+fn pan_art(c: &mut Canvas, s: &Scene, start: usize) {
     const VIEW: f32 = 0.8;
-    let t = clock();
+    let (moved, moves) = clock(s);
+    let t = moved.as_secs_f64();
     let wander = |period: f64, offset: f64| {
         let swing = (t / period * std::f64::consts::TAU + offset).sin();
         (1. - VIEW) * 0.5 * (1. + swing as f32)
@@ -1018,12 +1020,21 @@ fn pan_art(c: &mut Canvas, start: usize) {
             panned = true;
         }
     }
-    c.animated |= panned;
+    c.animated |= panned && moves;
 }
 
 /// Moving text (`scroll`, #165) that is too long for its box slides as Reborn's own titles do, on
 /// the same clock (`titles`). False while it rests: it is drawn cut then.
-fn marquee(c: &mut Canvas, w: &Writer, value: &str, b: Bx, cy: f32, how: Moves, tint: u32) -> bool {
+/// `b.y` is the middle of its line.
+fn marquee(
+    c: &mut Canvas,
+    s: &Scene,
+    w: &Writer,
+    value: &str,
+    b: Bx,
+    how: Moves,
+    tint: u32,
+) -> bool {
     let clean: String = value
         .chars()
         .filter(|c| !c.is_control())
@@ -1033,22 +1044,30 @@ fn marquee(c: &mut Canvas, w: &Writer, value: &str, b: Bx, cy: f32, how: Moves, 
     if how == Moves::No || width <= b.w || b.w <= 0. {
         return false;
     }
-    let key = (&clean, b.x.to_bits(), cy.to_bits());
-    let Some(by) = c.slides(key, width, how == Moves::Always) else {
+    let endless = (how == Moves::Always).then(|| Endless {
+        until: s.ui.skin_moves_until(s.m),
+    });
+    let woken = endless.as_ref().map(|_| s.ui.rest.woken.get());
+    let key = (&clean, b.x.to_bits(), b.y.to_bits(), woken);
+    let Some(by) = c.slides(key, width, endless) else {
         return false;
     };
     let start = c.draw.len();
     for x in [b.x - by, b.x - by + width + crate::titles::GAP] {
         if x < b.x + b.w {
-            w.draw(c, x.round(), cy + w.mid(), &clean, tint);
+            w.draw(c, x.round(), b.y + w.mid(), &clean, tint);
         }
     }
     c.clip_x(start, b.x, b.x + b.w);
     true
 }
 
-fn clock() -> f64 {
-    started().elapsed().as_secs_f64()
+/// How long the skin has moved, its rests left out; and whether it moves now.
+fn clock(s: &Scene) -> (Duration, bool) {
+    let now = crate::titles::now();
+    let end = s.ui.skin_moves_until(s.m).filter(|end| *end <= now);
+    let moved = end.unwrap_or(now).duration_since(started());
+    (moved.saturating_sub(s.ui.rest.rested.get()), end.is_none())
 }
 
 fn started() -> Instant {
@@ -1056,12 +1075,12 @@ fn started() -> Instant {
     *START.get_or_init(Instant::now)
 }
 
-/// Pictures shown so far at `fps` a second, and when the next one is due.
-fn picture_step(fps: f32) -> (u64, Instant) {
-    let step = (started().elapsed().as_secs_f64() * f64::from(fps)) as u64;
+/// Pictures shown so far at `fps` a second, and how long after `moved` the next one is due.
+fn picture_step(fps: f32, moved: Duration) -> (u64, Duration) {
+    let step = (moved.as_secs_f64() * f64::from(fps)) as u64;
     let next = Duration::from_secs_f64((step + 1) as f64 / f64::from(fps));
     // A microsecond later, so rounding never shows the same picture again.
-    (step, started() + next + Duration::from_micros(1))
+    (step, next.saturating_sub(moved) + Duration::from_micros(1))
 }
 
 /// Reborn's icon, or the skin's picture for it (`icons`, #164), tinted like the icon: a white
@@ -1191,9 +1210,13 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
         } => {
             let mut src = *src;
             if let Some((n, fps)) = frames {
-                let (step, next) = picture_step(*fps);
+                let (moved, moves) = clock(s);
+                let (step, wait) = picture_step(*fps, moved);
+                let next = crate::titles::now() + wait;
                 src[0] += src[2] * (step % u64::from(*n)) as u16;
-                c.next_picture = Some(c.next_picture.map_or(next, |at| at.min(next)));
+                if moves {
+                    c.next_picture = Some(c.next_picture.map_or(next, |at| at.min(next)));
+                }
             }
             picture(c, src, *slice, at(*b, ox, oy), s.paint(*tint));
         }
@@ -1269,7 +1292,7 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
                 };
                 // The last line holds all that is left: it slides, or is cut.
                 let last = i + 1 == shown.len();
-                if last && marquee(c, &w, l, b, cy, *scroll, color) {
+                if last && marquee(c, s, &w, l, Bx { y: cy, ..b }, *scroll, color) {
                     if row.is_some() && only(Var::Label) {
                         s.label_end.set(Some(b.x + b.w));
                     }
@@ -1487,7 +1510,7 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
                 spin_art(c, s, start, b, *spin, *radius);
             }
             if *pan {
-                pan_art(c, start);
+                pan_art(c, s, start);
             }
         }
         El::List {

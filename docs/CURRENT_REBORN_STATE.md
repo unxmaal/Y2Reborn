@@ -97,6 +97,13 @@ for untagged songs too (`Counted::play` is `None` for those, so they are not scr
 keeps each song's play count and last play as a sequence number by path (a rescan keeps it, at most 5 000 songs),
 saved to `state/play-stats.json` at each counted play; the catalog's stamp carries its generation.
 
+## Skins at rest while paused (this fork, y2r-ro3o)
+
+`skin::rest`: what a skin keeps moving (`scroll` `always`, `frames`, `pan`) ends `MOVES_FOR` (60 s) after the pause or
+the last key and goes on where it stood with play, a key or a lit screen. An element that moves by itself takes its
+time from `clock` in `skin/draw.rs`. `titles::tests::paused_and_at_rest_no_skin_asks_for_a_frame` draws every skin of
+the repository paused.
+
 ## Star ratings (this fork, y2r-qnwh.10)
 
 `marks::Marks` keeps 0 to 5 stars by the song's path in `state/song-marks.json`, never in the song's file; it is
