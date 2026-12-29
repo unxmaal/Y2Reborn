@@ -278,6 +278,7 @@ pub struct Playback {
     upcoming: Arc<Mutex<Option<Upcoming>>>,
     /// Entries the decoder could not open and went past.
     unopened: Unopened,
+    stopped: Arc<AtomicU64>,
     cancel: Option<Cancel>,
     pending_start: Option<PendingStart>,
     sink_released: bool,
@@ -410,7 +411,9 @@ impl Playback {
             .map_err(|e| e.to_string())?
             .thread()
             .clone();
+        let stopped = Arc::new(AtomicU64::new(0));
         let output_worker = SinkWorker {
+            stopped: stopped.clone(),
             al,
             sr,
             pr,
@@ -454,6 +457,7 @@ impl Playback {
             click_spec,
             upcoming,
             unopened,
+            stopped,
             cancel: None,
             pending_start: None,
             sink_released: true,
@@ -488,6 +492,20 @@ impl Playback {
         crate::meter::spectrum_now(&self.levels)
     }
     /// The queue entries that could not be opened and were gone past.
+    /// As the sink thread gives up a Bluetooth stream.
+    #[cfg(test)]
+    pub(crate) fn stop_output(&self, generation: u64) {
+        self.stopped.store(generation, Ordering::Release);
+        let event = Event::PlaybackError {
+            generation,
+            message: output::STREAM_STOPPED.into(),
+        };
+        self.event_sender.send(PlaybackEvent::Core(event)).unwrap();
+    }
+    /// The Bluetooth output of `generation` took no more sound and did not come back.
+    pub fn output_stopped(&self, generation: u64) -> bool {
+        self.stopped.load(Ordering::Acquire) == generation
+    }
     pub fn unopened(&self) -> std::collections::HashSet<QueueEntryId> {
         let unopened = self.unopened.lock();
         unopened.unwrap_or_else(|e| e.into_inner()).clone()

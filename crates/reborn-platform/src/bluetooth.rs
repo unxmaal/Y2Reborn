@@ -108,6 +108,12 @@ impl Status {
             .ok_or("BlueALSA playback PCM not ready; retry after connection completes".into())
     }
 
+    /// See the function of the same name.
+    pub fn stream_stopped(&self, address: &str) -> Option<bool> {
+        let running = self.playback_pcm(address).ok()?.running?;
+        Some(!running)
+    }
+
     /// The codec actually negotiated for `path`'s playback transport.
     pub fn active_codec(&self, path: &str) -> Option<String> {
         self.pcms
@@ -724,8 +730,19 @@ pub fn playback_pcm_lease(address: &str) -> Result<Option<StreamLease>, String> 
     }
 }
 
+/// Whether BlueALSA stopped the stream to `address` that the player still holds open, as it does when
+/// the headphones or the car suspend it; None: not known. Waits a moment at most.
+pub fn stream_stopped(address: &str) -> Option<bool> {
+    let state = state_within(Duration::from_millis(300)).ok()?;
+    status_from(&state).stream_stopped(address)
+}
+
 fn current() -> Result<radiod::Bluetooth, String> {
-    match ask(&Request::State)? {
+    state_within(Duration::from_secs(5))
+}
+
+fn state_within(wait: Duration) -> Result<radiod::Bluetooth, String> {
+    match crate::radiod::ask_within(&Request::State, wait)? {
         Message::State(state) => Ok(state.bluetooth),
         Message::Reply(reply) => Err(reply.reason.unwrap_or_else(|| "refused".into())),
     }

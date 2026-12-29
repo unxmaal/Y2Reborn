@@ -27,6 +27,8 @@ pub(super) struct SinkWorker {
     pub(super) audio_state: Arc<Mutex<serde_json::Value>>,
     pub(super) meter: crate::meter::Meter,
     pub(super) factory: SinkFactory,
+    /// The generation whose Bluetooth output was given up (`Playback::output_stopped`).
+    pub(super) stopped: Arc<AtomicU64>,
 }
 
 impl SinkWorker {
@@ -498,6 +500,8 @@ impl SinkWorker {
                         );
                         *offset += n * block.format.bytes_per_frame();
                         st.last_progress = Instant::now();
+                        st.looked = None;
+                        st.since_reopen = since_reopen(st.since_reopen, n, st.rate);
                         if !st.started {
                             st.started = true;
                             if let Ok(mut value) = self.audio_state.lock() {
@@ -535,17 +539,8 @@ impl SinkWorker {
                     }
                     if *offset >= block.data.len() {
                         st.pending = None;
-                    } else if st.write_stuck() {
-                        emit(
-                            &self.et,
-                            Event::PlaybackError {
-                                generation: st.generation,
-                                message: "audio write made no progress for 3s".into(),
-                            },
-                        );
-                        st.sink = None;
-                        st.pending = None;
-                        st.forget_clicks();
+                    } else {
+                        self.stalled(st);
                     }
                 }
                 Err(e) => {
@@ -773,6 +768,93 @@ impl SinkWorker {
         }
     }
 
+    /// The sink took nothing. A wired one fails after `WRITE_STUCK`. A Bluetooth stream the far side
+    /// stopped shows no error: BlueALSA ends its encoder and leaves our pipe full. It is opened
+    /// again, which asks for a new start, and only once: a car that stops it again means it.
+    fn stalled(&mut self, st: &mut Playing) {
+        let stuck = st.write_stuck();
+        let Some((spec, _)) = (st.open_spec.clone()).filter(|(spec, _)| keeps_queued_audio(spec))
+        else {
+            if stuck {
+                self.give_up(st, "audio write made no progress for 3s".into());
+            }
+            return;
+        };
+        let stalled = st.last_progress.elapsed();
+        if stalled < STALL_LOOK || st.looked.is_some_and(|at| at.elapsed() < STALL_LOOK) {
+            return;
+        }
+        let stopped = st.sink.as_ref().and_then(|s| s.stopped());
+        self.al.emit(
+            Level::Warn,
+            "audio",
+            "stream_stalled",
+            "The Bluetooth stream takes no audio",
+            Some(st.correlation),
+            json!({"stalled_ms":stalled.as_millis() as u64,"stopped_by_far_side":stopped,
+                "reopened_before":st.since_reopen.is_some()}),
+        );
+        st.looked = Some(Instant::now());
+        // A pause or another song came meanwhile: the next pass sees to it.
+        if (stopped != Some(true) && !stuck)
+            || self.sink_hold.load(Ordering::Acquire)
+            || self.se.load(Ordering::Acquire) != st.generation
+        {
+            return;
+        }
+        let asked = Instant::now();
+        let opened = if st.since_reopen.is_some() {
+            Err("stopped again".into())
+        } else {
+            // BlueALSA lets one client in: the old one goes first.
+            st.sink = None;
+            self.open_sink(&spec, st.correlation)
+        };
+        let took = asked.elapsed().as_millis() as u64;
+        match opened {
+            Ok(sink) => {
+                self.al.add("bluetooth_reopened", 1.);
+                self.al.emit(
+                    Level::Warn,
+                    "audio",
+                    "stream_reopened",
+                    "The Bluetooth stream was started again",
+                    Some(st.correlation),
+                    json!({"took_ms":took}),
+                );
+                st.sink = Some(sink);
+                st.last_progress = Instant::now();
+                st.looked = None;
+                st.since_reopen = Some(0);
+            }
+            Err(e) => {
+                self.al.emit(
+                    Level::Error,
+                    "audio",
+                    "stream_given_up",
+                    &e,
+                    Some(st.correlation),
+                    json!({"took_ms":took}),
+                );
+                self.stopped.store(st.generation, Ordering::Release);
+                self.give_up(st, STREAM_STOPPED.into());
+            }
+        }
+    }
+
+    fn give_up(&self, st: &mut Playing, message: String) {
+        emit(
+            &self.et,
+            Event::PlaybackError {
+                generation: st.generation,
+                message,
+            },
+        );
+        st.sink = None;
+        st.pending = None;
+        st.forget_clicks();
+    }
+
     /// Before a song's change or end is told: its position must not follow that.
     fn forget_position(&self) {
         if let Ok(mut position) = self.position.lock() {
@@ -890,7 +972,28 @@ pub(super) struct Playing {
     correlation: u64,
     generation: u64,
     sink: Option<Box<dyn AudioSink>>,
+    /// The last look at a Bluetooth stream that takes nothing.
+    looked: Option<Instant>,
+    /// Frames written since the stream was opened again; None: that may be done (again).
+    since_reopen: Option<u64>,
 }
+
+/// A Bluetooth stream that takes nothing is looked at this often. The radio link alone stalled up to
+/// 461 ms in a car.
+const STALL_LOOK: Duration = Duration::from_millis(500);
+
+/// `frames` more went out: after `REOPEN_AGAIN` of them a new stall is a new one.
+fn since_reopen(so_far: Option<u64>, frames: usize, rate: u32) -> Option<u64> {
+    so_far
+        .map(|n| n + frames as u64)
+        .filter(|n| *n < REOPEN_AGAIN.as_secs() * u64::from(rate))
+}
+
+/// What the listener reads when the stream did not come back.
+pub(super) const STREAM_STOPPED: &str = "Bluetooth sound stopped. Press Play.";
+
+/// So much sound has to go out before a stopped Bluetooth stream is opened again once more.
+pub(super) const REOPEN_AGAIN: Duration = Duration::from_secs(5);
 
 /// How long the sink may take no audio while a block waits before playback fails.
 pub(super) const WRITE_STUCK: Duration = Duration::from_secs(3);
@@ -920,6 +1023,8 @@ impl Playing {
             kept: None,
             stop_seen: None,
             queue_empty: false,
+            looked: None,
+            since_reopen: None,
         }
     }
     /// Take the next block to write. The no-progress clock starts here, not at the last write:
