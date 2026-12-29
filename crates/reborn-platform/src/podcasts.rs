@@ -501,6 +501,7 @@ pub fn save(
         Ok(Download {
             path,
             bytes: got.bytes,
+            ..Default::default()
         })
     })();
     if saved.is_err() {

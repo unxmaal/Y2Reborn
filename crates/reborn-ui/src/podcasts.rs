@@ -65,7 +65,7 @@ fn question_rows(what: &str) -> Vec<Item> {
         _ => (
             "Keep the File",
             "Delete the File",
-            "Addresses readable on the card",
+            "It holds your podcast addresses",
         ),
     };
     vec![
@@ -148,7 +148,7 @@ impl PodcastsView {
             let name = list.file_name().unwrap_or_default().to_string_lossy();
             rows.push(
                 Item::new(format!("Add All in {name}"), format!("podcast_list:{n}"))
-                    .with_secondary("Addresses readable on the card"),
+                    .with_secondary("List of podcasts"),
             );
         }
         if !self.shows.is_empty() {

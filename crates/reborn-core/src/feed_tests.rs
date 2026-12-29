@@ -229,3 +229,31 @@ fn broken_feeds_do_no_harm() {
         "{read_some}: the mutations break too much"
     );
 }
+
+#[test]
+fn an_address_is_no_name() {
+    for (name, kept) in [
+        ("https://a.example/f?k=s3cret", false),
+        ("Tea at http://a.example/s3cret", false),
+        ("a.example/s3cret/feed", false),
+        ("me:s3cret@a.example", false),
+        ("a.example?k=s3cret", true),
+        ("Why?", true),
+        ("AC/DC and Others", true),
+        ("Mr. Tea", true),
+        ("tea.example", true),
+    ] {
+        let kept = kept && !name.contains("s3cret");
+        let opml = format!("<opml><outline text='{name}' xmlUrl='https://a.example/1'/></opml>");
+        let want = if kept { name } else { "" };
+        assert_eq!(list(opml.as_bytes())[0].0, want, "list: {name}");
+        let feed = format!(
+            "<rss><channel><title>{name}</title><item><guid>1</guid>\
+             <enclosure url='https://a.example/1.mp3'/></item></channel></rss>"
+        );
+        assert_eq!(read(feed.as_bytes()).unwrap().title, want, "feed: {name}");
+    }
+    let opml = "<opml><outline text='https://a.example/s' title='Tea' \
+                xmlUrl='https://a.example/s'/></opml>";
+    assert_eq!(list(opml.as_bytes())[0].0, "Tea");
+}

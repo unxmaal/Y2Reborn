@@ -507,6 +507,7 @@ fn only_what_the_player_wrote_is_deleted() {
     let file = |name: &str, bytes| Download {
         path: folder.join(name),
         bytes,
+        ..Default::default()
     };
     std::fs::write(folder.join("own.mp3"), "12345").unwrap();
     std::fs::write(folder.join("changed.mp3"), "123456").unwrap();

@@ -108,6 +108,7 @@ fn player(name: &str) -> (Player, Served) {
             lent: || false,
         }
     });
+    fs::write(p.root.join("clock"), r#"{"tls_ready":true}"#).unwrap();
     p.rt.wifi_state = online();
     p.rt.model.platform.snapshot.storage.sd = SdCard::Absent;
     p.rt.model.library.scanning = false;
@@ -199,6 +200,10 @@ fn a_subscribed_episode_is_downloaded_and_the_radio_let_go() {
     assert_eq!((state.downloads().count(), state.told), (1, true));
     p.rt.podcasts_tick();
     assert!(p.rt.model.library.scanning, "the library learns of it");
+    assert!(
+        p.rt.ui.notice.contains("deleted after a day"),
+        "still there"
+    );
     get(&mut p, "tea", "tea 2");
     settle(&mut p);
     assert_eq!(served.count("tea2.mp3"), 1, "not twice");
@@ -344,6 +349,13 @@ fn heard(p: &mut Player, finished: bool, days: i64) {
     heard_file(p, file, finished, days);
 }
 fn heard_file(p: &mut Player, file: Download, finished: bool, days: i64) {
+    PODCASTS.with_borrow_mut(|s| {
+        let feeds = s.subs.as_mut().unwrap().feeds.iter_mut();
+        let own = feeds
+            .flat_map(|f| &mut f.episodes)
+            .filter_map(|e| e.file.as_mut());
+        own.for_each(|d| d.at -= 10 * 86_400);
+    });
     let mut track = p.rt.model.library.tracks[0].clone();
     track.id = 100 + p.rt.model.library.tracks.len() as i64;
     track.filename = file.path.file_name().unwrap().to_string_lossy().into();
@@ -386,6 +398,132 @@ fn only_own_downloads_heard_a_day_ago_go_and_only_if_wanted() {
         assert_eq!(files(&p).len(), left, "{name}: {:?}", files(&p));
         assert!(files(&p).contains(&"mine.mp3".to_owned()));
         assert_eq!(saved(&p).downloads().count(), left - 1, "{name}");
+    }
+}
+
+#[test]
+fn nothing_goes_for_its_age_while_the_clock_is_not_set() {
+    let (mut p, served) = player("pod-clock");
+    add(&mut p, &served, "tea");
+    get(&mut p, "tea", "tea 1");
+    settle(&mut p);
+    let at = saved(&p).downloads().next().unwrap().at;
+    assert!(at > 1_700_000_000, "it is written when it came: {at}");
+    heard(&mut p, true, 2);
+    fs::write(p.root.join("clock"), r#"{"tls_ready":false}"#).unwrap();
+    open(&mut p);
+    settle(&mut p);
+    assert_eq!(files(&p).len(), 1);
+    fs::write(p.root.join("clock"), r#"{"tls_ready":true}"#).unwrap();
+    // Heard on the day 1970 began.
+    let shelf = &mut p.rt.model.library.shelf.books;
+    let right = shelf.values().next().unwrap().updated;
+    shelf.values_mut().for_each(|b| b.updated = 60);
+    open(&mut p);
+    settle(&mut p);
+    assert_eq!(files(&p).len(), 1);
+    let shelf = &mut p.rt.model.library.shelf.books;
+    shelf.values_mut().for_each(|b| b.updated = right);
+    open(&mut p);
+    settle(&mut p);
+    assert!(files(&p).is_empty());
+}
+
+#[test]
+fn the_progress_is_shown_without_building_the_shows_again() {
+    let (mut p, served) = player("pod-progress");
+    add(&mut p, &served, "tea");
+    open(&mut p);
+    settle(&mut p);
+    served.held.store(true, SeqCst);
+    get(&mut p, "tea", "tea 1");
+    p.rt.podcasts_tick();
+    // A mark that a new building of the shows would take away.
+    p.rt.ui.podcasts.shows[0].name = "mark".into();
+    let before = p.rt.ui.podcasts.revision;
+    let state = |p: &Player| p.rt.ui.podcasts.shows[0].episodes[1].state.clone();
+    p.rt.ui.podcasts.shows[0].episodes[1].state = None;
+    let end = Instant::now() + Duration::from_secs(20);
+    while state(&p).is_none() {
+        assert!(Instant::now() < end);
+        p.rt.podcasts_tick();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(state(&p).unwrap(), "0 of 3 MB");
+    assert_eq!(p.rt.ui.podcasts.shows[0].name, "mark");
+    assert_eq!(p.rt.ui.podcasts.revision, before + 1);
+    served.held.store(false, SeqCst);
+    settle(&mut p);
+    assert_eq!(
+        (p.rt.ui.podcasts.shows[0].name.as_str(), state(&p)),
+        ("tea", None)
+    );
+}
+
+/// `cargo test --release ... podcasts_measured -- --ignored --nocapture`
+#[test]
+#[ignore = "a measurement"]
+fn podcasts_measured() {
+    let (mut p, _served) = player("pod-large");
+    let mut track = p.rt.model.library.tracks[0].clone();
+    let path = |n: usize| {
+        PathBuf::from(format!(
+            "/media/sd/Music/Artist {}/Album/{n:06}.mp3",
+            n % 900
+        ))
+    };
+    p.rt.model.library.tracks = (0..120_000)
+        .map(|n| {
+            (track.id, track.size, track.path) = (n as i64, n as u64, path(n));
+            track.clone()
+        })
+        .collect();
+    let mut subs = Subscriptions::default();
+    for f in 0..100 {
+        let url = format!("https://a.example/{f}");
+        let key = subs.subscribe(&format!("Show {f}"), &url).unwrap();
+        subs.get_mut(&key).unwrap().episodes = (0..200)
+            .map(|n| reborn_core::subscriptions::Known {
+                id: format!("{f}-{n}"),
+                title: format!("An episode with a title of some length, number {n}"),
+                url: format!("https://a.example/{f}/{n}.mp3"),
+                file: (f == 0 && n < 60).then(|| Download {
+                    path: path(119_000 + n),
+                    bytes: 119_000 + n as u64,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .collect();
+    }
+    for d in subs.downloads() {
+        let place = Progress {
+            part_path: d.path.clone(),
+            part_name: String::new(),
+            part_size: 0,
+            position_ms: 1,
+            updated: 1_700_000_000,
+            heard: 1,
+            finished: true,
+            speed: 1.0,
+        };
+        let shelf = &mut p.rt.model.library.shelf;
+        shelf.books.insert(d.path.display().to_string(), place);
+    }
+    PODCASTS.with_borrow_mut(|s| s.subs = Some(subs));
+    for _ in 0..3 {
+        let start = Instant::now();
+        assert_eq!(p.rt.played_podcasts().len(), 60);
+        let heard = start.elapsed();
+        let start = Instant::now();
+        p.rt.show_podcasts();
+        let shows = start.elapsed();
+        let start = Instant::now();
+        p.rt.show_podcast_progress();
+        eprintln!(
+            "heard {heard:?}, all shows {shows:?}, progress {:?}",
+            start.elapsed()
+        );
     }
 }
 
@@ -473,6 +611,9 @@ fn without_room_heard_downloads_go_first_and_then_nothing_is_fetched() {
     assert_eq!((served.count("tea2.mp3"), files(&p).len()), (0, 1));
     heard(&mut p, true, 0);
     get(&mut p, "tea", "tea 2");
+    p.rt.podcasts_tick();
+    let known = PODCASTS.with_borrow(|s| s.subs.as_ref().unwrap().downloads().count());
+    assert_eq!(known, 1, "the thread deletes it, not the main loop");
     settle(&mut p);
     assert_eq!(
         (served.count("tea2.mp3"), files(&p).len()),
@@ -486,7 +627,7 @@ fn a_download_stops_when_something_else_fills_the_storage() {
     static ASKED: AtomicUsize = AtomicUsize::new(0);
     let (mut p, served) = player("pod-filling");
     add(&mut p, &served, "tea");
-    // Enough at the start, where it is asked twice, a byte too little when the first piece is written.
+    // Enough at the start, where it is asked twice, a byte too little at the first piece.
     PODCASTS.with_borrow_mut(|s| {
         s.places.free = |_| Ok([600_000_000, 499_999_999][ASKED.fetch_add(1, SeqCst) / 2 % 2])
     });
@@ -665,9 +806,39 @@ fn a_card_is_written_in_its_window_and_left_when_it_goes() {
         heard_file(&mut p, file, true, 2);
     }
     REFUSED.store(true, SeqCst);
+    p.rt.ui.notice.clear();
+    let asked = |served: &Served| served.count("/tea?");
+    let before = asked(&served);
+    PODCASTS.with_borrow_mut(|s| s.subs.as_mut().unwrap().asked = 0);
     open(&mut p);
     settle(&mut p);
     assert_eq!((on_card(), files(&p).len()), (1, 0), "no window, no change");
+    assert_eq!(p.rt.ui.notice, "", "nobody asked for it");
+    assert_eq!(
+        asked(&served),
+        before + 1,
+        "the feeds are asked all the same"
+    );
+    // With the computer, or out: not even asked for.
+    REFUSED.store(false, SeqCst);
+    let windows = OPEN.load(SeqCst);
+    PODCASTS.with_borrow_mut(|s| s.places.lent = || true);
+    open(&mut p);
+    settle(&mut p);
+    PODCASTS.with_borrow_mut(|s| s.places.lent = || false);
+    p.rt.model.sources.last_mut().unwrap().online = false;
+    open(&mut p);
+    settle(&mut p);
+    p.rt.model.sources.last_mut().unwrap().online = true;
+    assert_eq!((on_card(), OPEN.load(SeqCst)), (1, windows));
+    assert_eq!(p.rt.ui.notice, "");
+    // Asked for by the owner, it is told, and a feed that waits is still asked.
+    REFUSED.store(true, SeqCst);
+    let own = saved(&p).downloads().next().unwrap().path.clone();
+    ask(&mut p, PodcastRequest::Delete(own));
+    ask(&mut p, PodcastRequest::Update);
+    settle(&mut p);
+    assert_eq!((on_card(), asked(&served)), (1, before + 2));
     REFUSED.store(false, SeqCst);
     p.rt.model.library.shelf.books.clear();
     // A card that is out says nothing about its files; one deleted by hand can be fetched again.

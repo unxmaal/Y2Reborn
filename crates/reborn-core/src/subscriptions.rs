@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 pub const MAX_BYTES: usize = 4 * 1024 * 1024;
 const HOUR: i64 = 3600;
 const DAY: i64 = 24 * HOUR;
+/// 2020: an earlier time comes from a clock that was not set.
+const CLOCK_SET: i64 = 1_577_836_800;
 const MAX_FOLDER: usize = 60;
 const MAX_ETAG: usize = 200;
 
@@ -53,6 +55,8 @@ pub struct Known {
 pub struct Download {
     pub path: PathBuf,
     pub bytes: u64,
+    /// Unix seconds when it was whole.
+    pub at: i64,
 }
 
 // An address must not get into a log by way of `{:?}`.
@@ -182,9 +186,11 @@ impl Subscriptions {
         episodes.filter_map(|e| e.file.as_ref())
     }
     /// The downloads finished more than a day ago. `finished` says when, and nothing for one that
-    /// is starred, heard half or not at all.
+    /// is starred, heard half or not at all; a time before the download is from a wrong clock.
     pub fn played(&self, now: i64, finished: impl Fn(&Path) -> Option<i64>) -> Vec<Download> {
-        let old = |d: &&Download| finished(&d.path).is_some_and(|at| now - at > DAY);
+        let old = |d: &&Download| {
+            finished(&d.path).is_some_and(|at| at >= d.at.max(CLOCK_SET) && now - at > DAY)
+        };
         self.downloads().filter(old).cloned().collect()
     }
     /// The file at `path` is deleted, or is not the player's any more.

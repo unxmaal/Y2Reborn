@@ -113,27 +113,27 @@ clock.
 
 ### Podcasts
 
-Subscribe to a show in one of two ways, both under Music > Podcasts:
+Shows are added under Music › Podcasts in one of two ways:
 
-- **Add Podcast**: type the address of its feed.
-- **Add All in ...**: put a list of feeds (OPML, or a text file with one address a line) into a folder named `Podcasts`,
-  on internal storage or the SD card. Anyone with the card can read the addresses in it, so the player offers to delete
-  the list afterwards.
+- **Add Podcast**: type the address of the show's feed.
+- **Add All in ...**: appears when a list of feeds (OPML, or a text file with one address per line) lies in the folder
+  `Podcasts` on internal storage or the SD card. Afterwards the player offers to delete the list, because its addresses
+  can be read by anyone who has the card.
 
-A show lists the episodes on the player and those in its feed. Choose one to download it over Wi-Fi, choose it again to
-stop. Opening Podcasts looks for new episodes when Wi-Fi is connected and an hour has passed since the last time; **Look
-for New Episodes** does it at once. The player downloads nothing by itself and does not switch Wi-Fi on for it.
+A show lists the episodes on the player and those in its feed. Selecting one downloads it over Wi-Fi; selecting it again
+stops the download. Opening Podcasts checks the feeds when Wi-Fi is connected and the last check was an hour ago, and
+**Look for New Episodes** checks at once. Nothing is downloaded and Wi-Fi is not switched on automatically.
 
-A download you have heard to its end is deleted a day later, the next time you open Podcasts. Starred episodes and files
-you copied yourself stay. **Heard Downloads** switches this off. 500 MB always stay free.
+Downloads that were finished are deleted after a day; **Heard Downloads** switches that off. Starred episodes and copied
+files stay. A download stops before less than 500 MB are free.
 
-Your own files work too: one folder for each show in the folder `Podcasts`.
+Copied files work too, with one folder for each show:
 
 ```text
 Podcasts/Name of the Show/Episode 12.mp3
 ```
 
-They appear beside the others. Each show lists its episodes with the newest first. An episode keeps its position, speed
+Each show lists its episodes with the newest first. An episode keeps its position, speed
 and chapters, and is left out of the music lists and of shuffle.
 
 ### Audiobooks

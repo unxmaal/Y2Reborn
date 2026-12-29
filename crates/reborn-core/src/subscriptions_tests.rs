@@ -23,6 +23,7 @@ fn file(path: &str) -> Option<Download> {
     Some(Download {
         path: path.into(),
         bytes: 5,
+        at: 0,
     })
 }
 
@@ -115,28 +116,34 @@ fn the_file_stays_small_and_no_download_is_forgotten() {
 
 #[test]
 fn only_a_download_finished_a_day_ago_goes() {
+    const T: i64 = 1_700_000_000;
     let mut all = Subscriptions::default();
     let key = all.subscribe("Tea", "https://a.example/").unwrap();
     let s = all.get_mut(&key).unwrap();
     s.merge(
-        news((0..4).map(|n| episode(&n.to_string(), n)).collect()),
+        news((0..5).map(|n| episode(&n.to_string(), n)).collect()),
         "",
     );
-    for (e, path) in s.episodes.iter_mut().zip(["/new", "/yesterday", "/half"]) {
+    let files = ["/new", "/yesterday", "/half", "/no-clock", "/before"];
+    for (e, path) in s.episodes.iter_mut().zip(files) {
         e.file = file(path);
     }
+    // Heard "before" it was there: that clock was wrong.
+    s.episodes[4].file.as_mut().unwrap().at = T + 8 * DAY;
     let finished = |path: &Path| match path.to_str() {
-        Some("/new") => Some(9 * DAY),
-        Some("/yesterday" | "/owners") => Some(9 * DAY - 1),
+        Some("/new") => Some(T + 9 * DAY),
+        Some("/yesterday" | "/owners") => Some(T + 9 * DAY - 1),
+        Some("/no-clock") => Some(60),
+        Some("/before") => Some(T + 7 * DAY),
         _ => None,
     };
     assert_eq!(
-        all.played(10 * DAY, finished),
+        all.played(T + 10 * DAY, finished),
         [file("/yesterday").unwrap()]
     );
     all.let_go(Path::new("/yesterday"));
-    assert!(all.played(10 * DAY, finished).is_empty());
-    assert_eq!(all.downloads().count(), 2);
+    assert!(all.played(T + 10 * DAY, finished).is_empty());
+    assert_eq!(all.downloads().count(), 4);
 }
 
 #[test]
