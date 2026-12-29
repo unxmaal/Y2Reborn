@@ -11315,6 +11315,11 @@ fn the_daily_check_asks_the_first_time_only() {
     assert_eq!(daily(&ui, &m), (RowKind::Toggle(true), true));
     let off = select_key(&mut ui, &mut m, "update_daily");
     assert_eq!(off, task(DailyCheck::Off));
+    // While it switches the row stays a stop, or the selection went on to What's New.
+    m.platform.busy = Some(PlatformTask::UpdateDaily(DailyCheck::Off));
+    let rows = pages::page(&ui, &m, &[]).rows;
+    assert!(rows.iter().any(|r| r.key == "update_daily" && r.enabled));
+    m.platform.busy = None;
     m.platform.snapshot.update.daily_on = false;
     let on = select_key(&mut ui, &mut m, "update_daily");
     assert_eq!(on, task(DailyCheck::On));

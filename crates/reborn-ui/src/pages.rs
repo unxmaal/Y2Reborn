@@ -1766,12 +1766,12 @@ fn update_status(ui: &Ui, m: &AppModel) -> Page {
         if let Some(source) = u.sources.iter().find(|s| s.chosen && u.sources.len() > 1) {
             page.rows.push(disabled(
                 row("Updates From", "update_source", source.title.clone()),
-                u.can_check && m.platform.busy.is_none(),
+                u.can_check,
             ));
         }
         page.rows.push(disabled(
             row("Check Every Day", "update_daily", "").with_kind(RowKind::Toggle(u.daily_on)),
-            m.platform.snapshot.enabled("ota") && m.platform.busy.is_none(),
+            m.platform.snapshot.enabled("ota"),
         ));
         // They tell what the daily check found.
         page.rows.push(disabled(
