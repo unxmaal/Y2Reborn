@@ -389,6 +389,7 @@ impl Ui {
                 Self::go(m, Screen::SettingsLibrary, crate::SYNC);
                 Effect::None
             }
+            "sync_stars" => Effect::SetSyncStars(!m.settings.sync_stars),
             "sync_start" => Effect::Sync(SyncRequest::Start),
             "sync_confirm" => Effect::Sync(SyncRequest::StartWithRemovals),
             "sync_new_card" => Effect::Sync(SyncRequest::StartOnNewCard),

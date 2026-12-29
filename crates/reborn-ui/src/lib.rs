@@ -450,6 +450,8 @@ pub struct SyncDone {
     pub deferred: u64,
     pub stale: bool,
     pub scanning: bool,
+    /// The star ratings were wanted and did not go through.
+    pub stars_failed: bool,
 }
 
 /// Settings → Library → Sync Music; `Hidden` where the sync program is not installed.

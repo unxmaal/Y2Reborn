@@ -27,6 +27,7 @@ pub mod scrobble;
 pub mod sd_window;
 pub mod share;
 pub mod sound;
+pub mod stars;
 pub mod storage;
 pub mod tailnet;
 pub mod whats_new;

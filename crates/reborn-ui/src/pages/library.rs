@@ -8,7 +8,7 @@ pub(super) fn page(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
         return share(ui);
     }
     if m.navigation.filter == crate::SYNC {
-        return super::sync::page(ui);
+        return super::sync::page(ui, m);
     }
     // Short enough for the value column; the root row counts the songs too.
     let scan = if m.library.scanning {
