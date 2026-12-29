@@ -4,7 +4,7 @@ use std::{fs, os::unix::fs::MetadataExt, path::PathBuf};
 struct Folder(PathBuf);
 impl Folder {
     fn new(name: &str) -> Self {
-        let root = std::env::temp_dir().join(format!("reborn-place-{name}-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("reborn-place-{name}"));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         Self(root)
