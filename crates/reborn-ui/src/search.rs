@@ -29,6 +29,7 @@ struct Artist {
 pub struct Index {
     stamp: Option<crate::LibraryStamp>,
     artists: Vec<Artist>,
+    composers: Vec<Artist>,
     /// (the album's tracks, the first standing for it; album and album
     /// artist folded; the album name's length in that text).
     albums: Vec<(Vec<u32>, String, usize)>,
@@ -52,6 +53,8 @@ pub struct Results {
     pub artists: Vec<(String, usize, usize)>,
     /// A track of each album (album and album artist are taken from it).
     pub albums: Vec<usize>,
+    /// As the artists.
+    pub composers: Vec<(String, usize, usize)>,
     pub songs: Vec<usize>,
 }
 
@@ -125,14 +128,21 @@ impl Index {
         // Artists: name -> (cover track, albums).
         type Entry<'a> = (usize, std::collections::BTreeSet<&'a str>, Vec<u32>);
         let mut artists: BTreeMap<&str, Entry> = BTreeMap::new();
+        let mut composers: BTreeMap<&str, Entry> = BTreeMap::new();
         // Albums: (album, album artist) -> (first track, tracks).
         let mut albums: BTreeMap<(&str, &str), (usize, Vec<u32>)> = BTreeMap::new();
         for (i, t) in tracks.iter().enumerate() {
             // One artist per name of a joined or "feat." tag (#38).
-            for artist in t.artists().into_iter().filter(|a| !a.is_empty()) {
-                let entry = artists
-                    .entry(artist)
-                    .or_insert((i, Default::default(), vec![]));
+            let names = t.artists().into_iter().filter(|a| !a.is_empty());
+            for (list, name) in names
+                .map(|n| (0, n))
+                .chain(t.composers().into_iter().map(|n| (1, n)))
+            {
+                let entry = [&mut artists, &mut composers][list].entry(name).or_insert((
+                    i,
+                    Default::default(),
+                    vec![],
+                ));
                 if !tracks[entry.0].artwork && t.artwork {
                     entry.0 = i;
                 }
@@ -147,18 +157,22 @@ impl Index {
                     .push(i as u32);
             }
         }
-        self.artists = artists
-            .into_iter()
-            .map(|(name, (art, albums, tracks))| Artist {
-                name: name.to_owned(),
-                folded: fold(name),
-                art,
-                albums: albums.len(),
-                tracks,
-            })
-            .collect();
-        self.artists
-            .sort_by_cached_key(|a| sort_key_folded(a.folded.clone(), SortAs::Artist));
+        let listed = |names: BTreeMap<&str, Entry>| {
+            let mut names: Vec<Artist> = names
+                .into_iter()
+                .map(|(name, (art, albums, tracks))| Artist {
+                    name: name.to_owned(),
+                    folded: fold(name),
+                    art,
+                    albums: albums.len(),
+                    tracks,
+                })
+                .collect();
+            names.sort_by_cached_key(|a| sort_key_folded(a.folded.clone(), SortAs::Artist));
+            names
+        };
+        self.artists = listed(artists);
+        self.composers = listed(composers);
         let mut albums: Vec<(usize, Vec<u32>, String, usize)> = albums
             .into_values()
             .map(|(i, members)| {
@@ -202,14 +216,21 @@ impl Index {
         // Offline tracks (an SD card taken out) and audiobook parts are left
         // out at reading time.
         let online = |i: usize| tracks.get(i).is_some_and(|t| t.is_music());
-        Results {
-            artists: by_closeness(
+        let people = |found: &mut dyn Iterator<Item = &Artist>| {
+            by_closeness(
                 found
-                    .artists
-                    .iter()
-                    .map(|&a| &self.artists[a as usize])
                     .filter(|a| online(a.art) || a.tracks.iter().any(|&i| online(i as usize)))
                     .map(|a| (close.of(&a.folded), (a.name.clone(), a.art, a.albums))),
+            )
+        };
+        let blank = folded.trim().is_empty();
+        Results {
+            artists: people(&mut found.artists.iter().map(|&a| &self.artists[a as usize])),
+            composers: people(
+                &mut self
+                    .composers
+                    .iter()
+                    .filter(|c| !blank && words_match(&folded, &c.folded)),
             ),
             // An album stands as its first song that plays, as an artist is
             // kept while any of its songs is online: a stale offline copy

@@ -873,8 +873,10 @@ pub(crate) fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
     match screen {
         Screen::Home => String::new(),
         Screen::Music => "Music".into(),
-        Screen::Albums | Screen::Artists => match filter.strip_prefix("genre:") {
-            Some(genre) => crate::genre_label(genre).into(),
+        Screen::Albums | Screen::Artists => match crate::part_name(filter) {
+            Some(name) => name.into(),
+            None if filter == crate::COMPOSERS => "Composers".into(),
+            None if filter == crate::COMPILATIONS => "Compilations".into(),
             None if screen == Screen::Artists => "Artists".into(),
             None => "Albums".into(),
         },

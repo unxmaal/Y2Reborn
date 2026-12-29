@@ -52,6 +52,22 @@ fn make(ui: &mut Ui, m: &mut AppModel, steps: &[&str]) -> Effect {
 }
 
 #[test]
+fn a_rule_can_ask_for_one_of_a_songs_composers() {
+    let (mut ui, mut m) = setup();
+    for t in m.library.tracks.iter_mut().take(5) {
+        t.composer = "Bach; Busoni".into();
+    }
+    make(
+        &mut ui,
+        &mut m,
+        &["New Smart Playlist", "Composer", "Is", "Busoni"],
+    );
+    let rows = ui.playlist_rows(&m, &m.library.tracks);
+    assert_eq!(rows[0].secondary, "5 songs");
+    assert_eq!(rows[1].label, "Composer is Busoni");
+}
+
+#[test]
 fn a_list_is_made_in_four_presses_and_shows_its_songs() {
     let (mut ui, mut m) = setup();
     let saved = make(

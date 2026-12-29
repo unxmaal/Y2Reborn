@@ -659,6 +659,7 @@ impl Ui {
             Screen::Folders => "Go to Folder",
             Screen::Search => "Go to Search",
             Screen::Tracks if origin.filter.starts_with("genre:") => "Go to Genre",
+            Screen::Tracks if origin.filter.starts_with("composer:") => "Go to Composer",
             Screen::Tracks if origin.filter.is_empty() => "Go to Songs",
             _ => return None,
         })

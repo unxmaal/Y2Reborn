@@ -9,6 +9,7 @@ use crate::{
     screens::{screen_title, title_for},
     text::{self, Face},
     theme::{alpha, color, fade, mix, HEIGHT, WIDTH},
+    views_library::row_sign,
     Item, Ui,
 };
 use reborn_core::{AppModel, Screen, Track};
@@ -150,6 +151,10 @@ fn covers(c: &mut Canvas, ui: &Ui, tracks: &[Track], row: &Row, centre: Centre) 
             .push(warp(tex, src, r, [tint & !0xff, tint & !0xff, top, top]));
         let at = c.draw.len();
         c.draw.push(warp(tex, src, corners, [tint; 4]));
+        if let (Tex::Solid, Some(icon)) = (tex, row_sign(&item.key)) {
+            let ink = mix(ui.accent() & !0xff | u32::from(a), color::BG, 1. - level);
+            sign_on(c, icon, corners, ink);
+        }
         if index == row.focus {
             focus_quad = Some(at);
         }
@@ -178,6 +183,26 @@ fn covers(c: &mut Canvas, ui: &Ui, tracks: &[Track], row: &Row, centre: Centre) 
         }
     }
     focus_quad
+}
+
+/// A sign in the middle of a cover's place, turned as the cover is.
+fn sign_on(c: &mut Canvas, icon: crate::canvas::Icon, corners: [[f32; 2]; 4], ink: u32) {
+    const SIGN: f32 = 0.36;
+    let from = c.draw.len();
+    c.icon(icon, 0., 0., SIGN * flow::SIZE, ink);
+    let at = |u: f32, v: f32| {
+        let [a, b, c, d] = corners;
+        [0, 1].map(|i| (a[i] * (1. - u) + b[i] * u) * (1. - v) + (d[i] * (1. - u) + c[i] * u) * v)
+    };
+    let (near, far) = (0.5 - SIGN / 2., 0.5 + SIGN / 2.);
+    for q in &mut c.draw[from..] {
+        *q = warp(
+            q.tex,
+            q.src,
+            [at(near, near), at(far, near), at(far, far), at(near, far)],
+            [ink; 4],
+        );
+    }
 }
 
 /// The songs on a cover's back, in place at 1, on their way before; unseen before half way.

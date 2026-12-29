@@ -269,6 +269,63 @@ def make_series() -> list[str]:
     return ["book-series.mp3", "book-series.m4b"]
 
 
+def with_popm(path: Path, rating: int) -> None:
+    """Add the POPM frame FFmpeg cannot write to the ID3v2.3 tag of an MP3."""
+    data = path.read_bytes()
+    size = sum((b & 0x7F) << s for b, s in zip(data[6:10], (21, 14, 7, 0)))
+    body = b"Windows Media Player 9 Series\0" + bytes([rating]) + bytes(4)
+    frame = b"POPM" + len(body).to_bytes(4, "big") + bytes(2) + body
+    size += len(frame)
+    head = data[:6] + bytes((size >> s) & 0x7F for s in (21, 14, 7, 0))
+    path.write_bytes(head + frame + data[10:])
+
+
+def with_explicit_mark(path: Path) -> None:
+    """Add iTunes' mark of explicit songs (rtng), which FFmpeg reads as "rating" and cannot write,
+    to an M4A whose index stands at its end."""
+    data = bytearray(path.read_bytes())
+    value = (17).to_bytes(4, "big") + b"data" + (21).to_bytes(4, "big") + bytes(4) + b"\x01"
+    atom = (8 + len(value)).to_bytes(4, "big") + b"rtng" + value
+    at = 0
+    for name in (b"moov", b"udta", b"meta", b"ilst"):
+        at = data.index(name, at)
+        size = int.from_bytes(data[at - 4:at], "big") + len(atom)
+        data[at - 4:at] = size.to_bytes(4, "big")
+    data[at + 4:at + 4] = atom
+    path.write_bytes(data)
+
+
+def make_credits() -> list[str]:
+    """Songs with a composer, a compilation mark and a rating (y2r-qnwh.8, .9, .19), each as its
+    format has them; the M4A's "rating" is FFmpeg's name for the mark of explicit songs."""
+    source = ["-f", "lavfi", "-i", "sine=frequency=350:sample_rate=22050:duration=1",
+              "-af", "volume=0.04", "-ac", "1", "-metadata", "title=Credits",
+              "-metadata", "artist=Guest", "-metadata", "album=Mixed",
+              "-metadata", "composer=Bach, Johann Sebastian;Busoni",
+              "-metadata", "compilation=1", "-fflags", "+bitexact"]
+    run(*source, "-c:a", "libmp3lame", "-b:a", "24k", "-id3v2_version", "3",
+        str(OUT / "credits.mp3"))
+    with_popm(OUT / "credits.mp3", 196)
+    run(*source, "-metadata", "RATING=60", "-c:a", "flac", str(OUT / "credits.flac"))
+    run(*source, "-metadata", "FMPS_RATING=0.5", "-c:a", "libopus", "-b:a", "16k",
+        str(OUT / "credits.opus"))
+    run(*source, "-c:a", "aac", "-b:a", "24k", str(OUT / "credits.m4a"))
+    with_explicit_mark(OUT / "credits.m4a")
+    return ["credits.mp3", "credits.flac", "credits.opus", "credits.m4a"]
+
+
+def update_credits() -> None:
+    """Write only the credits specimens and record them in the manifest."""
+    names = make_credits()
+    path = OUT / "manifest.json"
+    manifest = json.loads(path.read_text())
+    for name in names:
+        data = (OUT / name).read_bytes()
+        manifest["files"][name] = {"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
+    manifest["credits_cases"] = {"generator_ffmpeg_version": ffmpeg_version(), "files": names}
+    path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+
+
 def update_series() -> None:
     """Write only the series specimens and record them in the manifest."""
     names = make_series()
@@ -429,6 +486,8 @@ if __name__ == "__main__":
 
     if sys.argv[1:] == ["--series"]:
         update_series()
+    elif sys.argv[1:] == ["--credits"]:
+        update_credits()
     elif sys.argv[1:] == ["--books"]:
         update_books()
     elif sys.argv[1:] == ["--covers"]:

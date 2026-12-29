@@ -127,8 +127,11 @@ typedef struct {
   uint32_t info_runs;
   /* An audiobook's series and its place in it (Y2Linux #144). */
   char series[512], series_part[64];
+  char composer[512], compilation[8], rating[32];
+  /* What `rating` counts in: 1 plain, 2 a fraction, 3 MP4 (rating.rs). */
+  uint32_t rating_scale;
 } RbMetadata;
-_Static_assert(sizeof(RbMetadata) == 4912, "RbMetadata ABI");
+_Static_assert(sizeof(RbMetadata) == 5464, "RbMetadata ABI");
 
 #define RB_EQ_BANDS 20
 typedef struct {
@@ -201,12 +204,13 @@ typedef struct {
   char *video_path;
 } RbMedia;
 
-static const char *tag(RbMedia *m, const char *key) {
-  AVDictionaryEntry *e = av_dict_get(m->f->metadata, key, NULL, 0);
+static const char *tag_flags(RbMedia *m, const char *key, int flags) {
+  AVDictionaryEntry *e = av_dict_get(m->f->metadata, key, NULL, flags);
   if (!e || !*e->value)
-    e = av_dict_get(m->f->streams[m->stream]->metadata, key, NULL, 0);
+    e = av_dict_get(m->f->streams[m->stream]->metadata, key, NULL, flags);
   return e ? e->value : "";
 }
+static const char *tag(RbMedia *m, const char *key) { return tag_flags(m, key, 0); }
 static int parse_tag_number(const char *s, double minimum, double maximum,
                             double *value, int allow_db) {
   if (!s || !*s || !value)
@@ -1285,6 +1289,15 @@ static void extract_metadata(RbMedia *m, RbMetadata *meta) {
   if (!*part)
     part = alias(m, "mvin", "movement");
   text(meta->series_part, sizeof(meta->series_part), part);
+  /* FFmpeg has no name for ID3v2.2's TCM. */
+  text(meta->composer, sizeof(meta->composer), alias(m, "composer", "tcm"));
+  text(meta->compilation, sizeof(meta->compilation), tag(m, "compilation"));
+  /* Picard and Quod Libet write "RATING:who" as a fraction. */
+  const char *fraction = tag(m, "fmps_rating");
+  if (!*fraction)
+    fraction = tag_flags(m, "rating:", AV_DICT_IGNORE_SUFFIX);
+  meta->rating_scale = *fraction ? 2 : strstr(m->f->iformat->name, "mp4") ? 3 : 1;
+  text(meta->rating, sizeof(meta->rating), *fraction ? fraction : tag(m, "rating"));
   text(meta->codec, sizeof(meta->codec), avcodec_get_name(p->codec_id));
   /* A film names both codecs, picture first ("h264/aac"): the library tells films by the "/". */
   if (m->video_path)

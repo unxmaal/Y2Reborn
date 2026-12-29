@@ -38,11 +38,16 @@ pub const SCHEMA_VERSION: i64 = 1;
 /// (Y2Linux #144), re-read for books only (`books_only_reread`). Every older row re-reads
 /// its tags once, in the background at the scanner's usual speed.
 const METADATA_REVISION: i64 = 7;
+/// The tags read since then have a stamp of their own (`tags_revision`, and in `tags_mtime` the
+/// file time they were read at), so an older Reborn, which comes back after a failed update,
+/// still finds every row current; what it reads anew keeps an old time here and is read again.
+/// 1: composer, compilation, rating.
+const TAGS_REVISION: i64 = 1;
 /// Which files a walk takes (1: films too). A quick scan trusts a volume's folder records only
 /// when they were written under the same rules: `VOLUME_REVISION` is kept with them, so the
 /// first scan after this changes walks every folder once and finds the files left out before.
 const WALK_REVISION: i64 = 1;
-const VOLUME_REVISION: i64 = METADATA_REVISION | WALK_REVISION << 16;
+const VOLUME_REVISION: i64 = METADATA_REVISION | WALK_REVISION << 16 | TAGS_REVISION << 32;
 pub const MAX_LIBRARY_TRACKS: usize = 250_000;
 pub const CATALOG_PAGE_SIZE: usize = 512;
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -256,6 +261,18 @@ fn open(path: &Path) -> Result<Connection, OpenFailure> {
         )
         .map_err(|e| classify_open_error(e, OpenStage::Migration))?;
     }
+    if !has_column(&c, "tags_revision")? {
+        c.execute_batch(
+            "BEGIN IMMEDIATE;
+             ALTER TABLE tracks ADD COLUMN composer TEXT NOT NULL DEFAULT '';
+             ALTER TABLE tracks ADD COLUMN compilation INTEGER NOT NULL DEFAULT 0;
+             ALTER TABLE tracks ADD COLUMN tag_rating INTEGER;
+             ALTER TABLE tracks ADD COLUMN tags_mtime INTEGER NOT NULL DEFAULT 0;
+             ALTER TABLE tracks ADD COLUMN tags_revision INTEGER NOT NULL DEFAULT 0;
+             COMMIT;",
+        )
+        .map_err(|e| classify_open_error(e, OpenStage::Migration))?;
+    }
     // Additive like year: the scan that first met each song (Recently Added); older rows stay at 0.
     if !has_column(&c, "added")? {
         c.execute_batch("ALTER TABLE tracks ADD COLUMN added INTEGER NOT NULL DEFAULT 0;")
@@ -392,11 +409,14 @@ fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Track> {
         book: false,
         own_album_artist: None,
         added: r.get(23)?,
+        composer: r.get(24)?,
+        compilation: r.get(25)?,
+        tag_rating: r.get(26)?,
     };
     track.book = reborn_core::books::is_book(&track);
     Ok(track)
 }
-const SELECT:&str="SELECT t.id,t.source_id,t.path,t.filename,t.size,t.mtime,t.title,t.artist,t.album,t.album_artist,t.track,t.disc,t.duration_ms,t.codec,t.sample_rate,t.channels,t.bitrate,t.artwork,s.online,t.genre,t.year,t.series,t.series_part,t.added FROM tracks t JOIN sources s ON s.id=t.source_id";
+const SELECT:&str="SELECT t.id,t.source_id,t.path,t.filename,t.size,t.mtime,t.title,t.artist,t.album,t.album_artist,t.track,t.disc,t.duration_ms,t.codec,t.sample_rate,t.channels,t.bitrate,t.artwork,s.online,t.genre,t.year,t.series,t.series_part,t.added,t.composer,t.compilation,t.tag_rating FROM tracks t JOIN sources s ON s.id=t.source_id";
 fn list(c: &Connection, f: &Filter) -> Result<Vec<Track>, String> {
     let mut sql = format!("{SELECT} WHERE t.deleted=0");
     // Keep values bound, but expose actual predicates to SQLite so it can seek
@@ -465,7 +485,7 @@ fn probe(
     let ids = {
         let mut q = tx
             .prepare_cached(&format!(
-                "SELECT t.id FROM scan_candidates c LEFT JOIN tracks t ON t.source_id=?1 AND t.path=c.path AND t.size=c.size AND t.mtime=c.mtime AND t.deleted=0 AND t.metadata_revision={METADATA_REVISION} ORDER BY c.position"
+                "SELECT t.id FROM scan_candidates c LEFT JOIN tracks t ON t.source_id=?1 AND t.path=c.path AND t.size=c.size AND t.mtime=c.mtime AND t.deleted=0 AND t.metadata_revision={METADATA_REVISION} AND t.tags_revision={TAGS_REVISION} AND t.tags_mtime=t.mtime ORDER BY c.position"
             ))
             .map_err(err)?;
         let rows = q
@@ -802,12 +822,16 @@ fn batch_tracked(
 ) -> Result<(), String> {
     let tx = c.transaction().map_err(err)?;
     {
-        let mut q=tx.prepare_cached("INSERT INTO tracks(source_id,path,filename,size,mtime,title,artist,album,album_artist,track,disc,duration_ms,codec,sample_rate,channels,bitrate,artwork,seen,metadata_revision,genre,year,series,series_part,added) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24) ON CONFLICT(source_id,path) DO UPDATE SET filename=excluded.filename,size=excluded.size,mtime=excluded.mtime,title=excluded.title,artist=excluded.artist,album=excluded.album,album_artist=excluded.album_artist,track=excluded.track,disc=excluded.disc,duration_ms=excluded.duration_ms,codec=excluded.codec,sample_rate=excluded.sample_rate,channels=excluded.channels,bitrate=excluded.bitrate,artwork=excluded.artwork,seen=excluded.seen,metadata_revision=excluded.metadata_revision,genre=excluded.genre,year=excluded.year,series=excluded.series,series_part=excluded.series_part,added=CASE WHEN tracks.deleted<>0 THEN excluded.added ELSE tracks.added END,deleted=0 WHERE tracks.deleted<>0 OR tracks.metadata_revision IS NOT excluded.metadata_revision OR
+        let mut q=tx.prepare_cached("INSERT INTO tracks(source_id,path,filename,size,mtime,title,artist,album,album_artist,track,disc,duration_ms,codec,sample_rate,channels,bitrate,artwork,seen,metadata_revision,genre,year,series,series_part,added,composer,compilation,tag_rating,tags_mtime,tags_revision) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?5,?28) ON CONFLICT(source_id,path) DO UPDATE SET filename=excluded.filename,size=excluded.size,mtime=excluded.mtime,title=excluded.title,artist=excluded.artist,album=excluded.album,album_artist=excluded.album_artist,track=excluded.track,disc=excluded.disc,duration_ms=excluded.duration_ms,codec=excluded.codec,sample_rate=excluded.sample_rate,channels=excluded.channels,bitrate=excluded.bitrate,artwork=excluded.artwork,seen=excluded.seen,metadata_revision=excluded.metadata_revision,genre=excluded.genre,year=excluded.year,series=excluded.series,series_part=excluded.series_part,composer=excluded.composer,compilation=excluded.compilation,tag_rating=excluded.tag_rating,tags_mtime=excluded.tags_mtime,tags_revision=excluded.tags_revision,added=CASE WHEN tracks.deleted<>0 THEN excluded.added ELSE tracks.added END,deleted=0 WHERE tracks.deleted<>0 OR tracks.metadata_revision IS NOT excluded.metadata_revision OR
  tracks.filename IS NOT excluded.filename OR tracks.size IS NOT excluded.size OR tracks.mtime IS NOT excluded.mtime OR
  tracks.title IS NOT excluded.title OR tracks.artist IS NOT excluded.artist OR tracks.album IS NOT excluded.album OR
  tracks.album_artist IS NOT excluded.album_artist OR tracks.track IS NOT excluded.track OR tracks.disc IS NOT excluded.disc OR
  tracks.duration_ms IS NOT excluded.duration_ms OR tracks.codec IS NOT excluded.codec OR tracks.sample_rate IS NOT excluded.sample_rate OR
- tracks.channels IS NOT excluded.channels OR tracks.bitrate IS NOT excluded.bitrate OR tracks.artwork IS NOT excluded.artwork OR tracks.genre IS NOT excluded.genre OR tracks.year IS NOT excluded.year OR tracks.series IS NOT excluded.series OR tracks.series_part IS NOT excluded.series_part").map_err(err)?;
+ tracks.channels IS NOT excluded.channels OR tracks.bitrate IS NOT excluded.bitrate OR tracks.artwork IS NOT excluded.artwork OR tracks.genre IS NOT excluded.genre OR tracks.year IS NOT excluded.year OR tracks.series IS NOT excluded.series OR tracks.series_part IS NOT excluded.series_part OR
+ tracks.composer IS NOT excluded.composer OR
+ tracks.compilation IS NOT excluded.compilation OR tracks.tag_rating IS NOT excluded.tag_rating OR
+ tracks.tags_mtime IS NOT excluded.tags_mtime OR
+ tracks.tags_revision IS NOT excluded.tags_revision").map_err(err)?;
         let mut presence = tx.prepare_cached("INSERT OR IGNORE INTO scan_seen SELECT id FROM tracks WHERE source_id=?1 AND path=?2").map_err(err)?;
         if let Some(new) = tracks.first().filter(|t| t.added > 0) {
             tx.execute(
@@ -841,7 +865,11 @@ fn batch_tracked(
                 t.year,
                 t.series,
                 t.series_part,
-                t.added
+                t.added,
+                t.composer,
+                t.compilation,
+                t.tag_rating,
+                TAGS_REVISION
             ])
             .map_err(err)?;
             if mark_seen {
@@ -1793,11 +1821,17 @@ fn read_tags(path: &Path, before: Option<&fs::Metadata>) -> TagRead {
     let parsed = MediaFile::open(path, cancel);
     let elapsed_us = started.elapsed().as_micros() as u64;
     match parsed {
-        Ok(mut media) => TagRead::Parsed {
-            metadata: Box::new(std::mem::take(&mut media.metadata)),
-            elapsed_us,
-            changed: changed_since(path, before),
-        },
+        Ok(mut media) => {
+            let mut metadata = Box::new(std::mem::take(&mut media.metadata));
+            if metadata.codec == "mp3" && metadata.tag_rating.is_none() {
+                metadata.tag_rating = reborn_media::id3_rating(path);
+            }
+            TagRead::Parsed {
+                metadata,
+                elapsed_us,
+                changed: changed_since(path, before),
+            }
+        }
         Err(error) => TagRead::Failed { error, elapsed_us },
     }
 }
@@ -2059,6 +2093,9 @@ impl ScanBatch<'_, '_> {
                     year: year_of(&m.date),
                     series: m.series.trim().to_owned(),
                     series_part: m.series_part.trim().to_owned(),
+                    composer: m.composer.trim().to_owned(),
+                    compilation: m.compilation,
+                    tag_rating: m.tag_rating,
                     // Not stored: `from_row` derives it when the catalog loads.
                     book: false,
                     own_album_artist: None,
@@ -4070,6 +4107,164 @@ mod ingest_regression_tests {
         assert_eq!(scan(&db).rescanned, 1, "re-read once");
         assert_eq!(scan(&db).reused, 1);
         assert_eq!(years(&db), [2024]);
+        db.shutdown(Duration::from_secs(5)).unwrap();
+        let _ = fs::remove_dir_all(root);
+    }
+    #[test]
+    fn credits_come_to_an_older_library_and_an_older_reborn_still_finds_it_current() {
+        let root = std::env::temp_dir().join(format!("reborn-credits-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir(&root).unwrap();
+        let log = Observer::new(&root.join("logs")).unwrap();
+        let source = Source {
+            id: "internal".into(),
+            kind: MediaSource::Internal,
+            root: root.clone(),
+            online: true,
+            mount: "fixture".into(),
+            mount_id: None,
+        };
+        for name in ["credits.mp3", "credits.flac"] {
+            fs::copy(fixture(name), root.join(name)).unwrap();
+        }
+        let songs = |db: &Database| -> Vec<(i64, String, bool, Option<u8>)> {
+            let filter = Filter {
+                limit: 10,
+                ..Filter::default()
+            };
+            let found = db.list(filter).unwrap();
+            let mut all = found.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+            all.sort_by_key(|t| t.id);
+            all.into_iter()
+                .map(|t| (t.id, t.composer, t.compilation, t.tag_rating))
+                .collect()
+        };
+        let scan = |db: &Database| {
+            let never = AtomicBool::new(false);
+            let sources = std::slice::from_ref(&source);
+            let done = scan_sources_with_identity(db, sources, &log, &never, |_| true).unwrap();
+            (done.rescanned, done.reused)
+        };
+        let open = || {
+            let db = Database::spawn(root.join("library.sqlite"), log.clone()).unwrap();
+            db.sources(vec![source.clone()]).unwrap();
+            db
+        };
+        let db = open();
+        assert_eq!(scan(&db), (2, 0));
+        let read = songs(&db);
+        let composer = "Bach, Johann Sebastian;Busoni";
+        assert!(read.iter().all(|(_, c, part, _)| c == composer && *part));
+        let ratings: std::collections::BTreeSet<_> = read.iter().map(|s| s.3).collect();
+        assert_eq!(ratings, [Some(60), Some(80)].into());
+        // The library of the version before.
+        db.execute_test_sql(
+            "ALTER TABLE tracks DROP COLUMN composer; ALTER TABLE tracks DROP COLUMN compilation;
+             ALTER TABLE tracks DROP COLUMN tag_rating; ALTER TABLE tracks DROP COLUMN tags_mtime;
+             ALTER TABLE tracks DROP COLUMN tags_revision;"
+                .into(),
+        )
+        .unwrap();
+        db.shutdown(Duration::from_secs(5)).unwrap();
+        let db = open();
+        let before: Vec<_> = songs(&db);
+        let ids = |songs: &[(i64, String, bool, Option<u8>)]| -> Vec<i64> {
+            songs.iter().map(|s| s.0).collect()
+        };
+        assert_eq!(
+            ids(&before),
+            ids(&read),
+            "every song is there before the scan"
+        );
+        assert!(before
+            .iter()
+            .all(|s| s.1.is_empty() && !s.2 && s.3.is_none()));
+        assert_eq!(scan(&db), (2, 0), "read once more");
+        assert_eq!(
+            songs(&db),
+            read,
+            "the same rows, so playlists and counts keep them"
+        );
+        assert_eq!(scan(&db), (0, 2));
+        // An older Reborn trusts the rows of its own revision, and here it finds no other.
+        db.execute_test_sql(
+            "CREATE TEMP TABLE one(n CHECK(n=0));
+             INSERT INTO one SELECT count(*) FROM tracks WHERE metadata_revision<>7;"
+                .into(),
+        )
+        .unwrap();
+        // It read one song anew, whose file had changed: these columns are older than the file.
+        db.execute_test_sql(
+            "UPDATE tracks SET composer='Before',tags_mtime=tags_mtime-1
+             WHERE filename LIKE '%.mp3';"
+                .into(),
+        )
+        .unwrap();
+        assert_eq!(scan(&db), (1, 1));
+        assert_eq!(songs(&db), read);
+        // Tags of an older revision are read again as well.
+        db.execute_test_sql("UPDATE tracks SET tags_revision=0;".into())
+            .unwrap();
+        assert_eq!(scan(&db), (2, 0));
+        db.shutdown(Duration::from_secs(5)).unwrap();
+        let _ = fs::remove_dir_all(root);
+    }
+    /// What the tags read once more cost a large library (`--ignored --nocapture`, SONGS=20000).
+    #[test]
+    #[ignore = "a measurement"]
+    fn credits_upgrade_cost() {
+        let songs: usize = std::env::var("SONGS").map_or(2_000, |n| n.parse().unwrap());
+        let root = std::env::temp_dir().join(format!("reborn-credits-cost-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir(&root).unwrap();
+        let log = Observer::new(&root.join("logs")).unwrap();
+        let source = Source {
+            id: "internal".into(),
+            kind: MediaSource::Internal,
+            root: root.join("music"),
+            online: true,
+            mount: "fixture".into(),
+            mount_id: None,
+        };
+        for i in 0..songs {
+            let folder = source.root.join(format!("{}", i / 12));
+            fs::create_dir_all(&folder).unwrap();
+            let name = ["credits.mp3", "credits.flac"][i % 2];
+            fs::copy(fixture(name), folder.join(format!("{i}-{name}"))).unwrap();
+        }
+        let written = || -> u64 {
+            let io = fs::read_to_string("/proc/self/io").unwrap();
+            let line = io.lines().find_map(|l| l.strip_prefix("wchar: "));
+            line.unwrap().parse().unwrap()
+        };
+        let path = root.join("library.sqlite");
+        let size = || fs::metadata(&path).unwrap().len();
+        let step = |name: &str, db: &Database| {
+            let (at, before) = (Instant::now(), written());
+            let never = AtomicBool::new(false);
+            let sources = std::slice::from_ref(&source);
+            let done = scan_sources_with_identity(db, sources, &log, &never, |_| true).unwrap();
+            println!(
+                "COST {name}: {} read, {} kept, {:.1} s, {} KB written, library {} KB",
+                done.rescanned,
+                done.reused,
+                at.elapsed().as_secs_f32(),
+                (written() - before) / 1024,
+                size() / 1024
+            );
+        };
+        let db = Database::spawn(path.clone(), log.clone()).unwrap();
+        db.sources(vec![source.clone()]).unwrap();
+        step("new library", &db);
+        step("nothing changed", &db);
+        db.execute_test_sql(
+            "UPDATE tracks SET composer='',compilation=0,tag_rating=NULL,tags_mtime=0,
+             tags_revision=0;"
+                .into(),
+        )
+        .unwrap();
+        step("upgrade", &db);
+        step("nothing changed", &db);
         db.shutdown(Duration::from_secs(5)).unwrap();
         let _ = fs::remove_dir_all(root);
     }

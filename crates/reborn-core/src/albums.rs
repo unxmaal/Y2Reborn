@@ -11,6 +11,9 @@ use std::{collections::HashMap, path::Path};
 
 /// The album artist of a compilation (the name players and taggers use).
 pub const VARIOUS_ARTISTS: &str = "Various Artists";
+fn is_various(name: &str) -> bool {
+    ["various artists", "various", "va", "v.a."].contains(&fold(name).as_str())
+}
 
 /// Within one folder of one storage (its `CD 1`, `CD 2` folders included), the songs of one album title share one
 /// album artist (`album_artist`). A song whose album artist changed keeps its
@@ -32,10 +35,16 @@ pub fn unify_album_artists(tracks: &mut [Track]) {
             .or_default()
             .push(i);
     }
-    let mut changes: Vec<(Vec<usize>, String)> = albums
-        .into_values()
-        .filter_map(|songs| album_artist(tracks, &songs).map(|name| (songs, name)))
-        .collect();
+    let mut compilations = vec![];
+    let mut changes: Vec<(Vec<usize>, String)> = vec![];
+    for songs in albums.into_values() {
+        let name = album_artist(tracks, &songs);
+        let flagged = songs.iter().any(|&i| tracks[i].compilation);
+        if flagged || name.as_deref().is_some_and(is_various) {
+            compilations.extend_from_slice(&songs);
+        }
+        changes.extend(name.map(|name| (songs, name)));
+    }
     // Without an album title: no album to keep together, but not one mix of everyone's songs
     // either: each under its own artist.
     for i in untitled {
@@ -44,6 +53,9 @@ pub fn unify_album_artists(tracks: &mut [Track]) {
                 changes.push((vec![i], artist));
             }
         }
+    }
+    for i in compilations {
+        tracks[i].compilation = true;
     }
     for (songs, name) in changes {
         for i in songs {
@@ -155,6 +167,23 @@ mod tests {
         // Once more (the next library publish) changes nothing.
         unify_album_artists(&mut tracks);
         assert_eq!(tracks[0].own_album_artist.as_deref(), Some(""));
+    }
+
+    #[test]
+    fn a_whole_album_is_a_compilation_by_one_mark_or_by_various_artists() {
+        let mut tracks = vec![
+            song("Hits", "1", "A", "Hits", "A"),
+            song("Hits", "2", "A", "Hits", "A"),
+            song("Mix", "3", "A", "Mix", ""),
+            song("Mix", "4", "B", "Mix", ""),
+            song("Old", "5", "C", "Old", "VA"),
+            song("Own", "6", "C", "Own", "C"),
+            song("Loose", "7", "C", "", "Various Artists"),
+        ];
+        tracks[1].compilation = true;
+        unify_album_artists(&mut tracks);
+        let marked: Vec<bool> = tracks.iter().map(|t| t.compilation).collect();
+        assert_eq!(marked, [true, true, true, true, true, false, false]);
     }
 
     #[test]

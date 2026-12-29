@@ -14,6 +14,7 @@ fn song(n: usize) -> Track {
         title: format!("Song {n}"),
         artist: ["Ana", "Ben", "Ánna"][n % 3].into(),
         genre: genres[n % 4].into(),
+        composer: ["Bach, J. S.; Busoni", "", "Lennon/McCartney"][n % 3].into(),
         year: 1980 + (n % 40) as u16,
         duration_ms: 60_000 + 1000 * (n as u64 * 37 % 400),
         size: 1_000_000 * (1 + n as u64 % 9),
@@ -109,6 +110,14 @@ fn rules_name_the_songs_a_plain_reading_names() {
     assert_eq!(
         shelf.songs(text_rule("genre", "contains", "ÉLEC")),
         want(&|n, _| n % 4 == 3)
+    );
+    assert_eq!(
+        shelf.songs(text_rule("composer", "is", "busoni")),
+        want(&|n, _| n % 3 == 0)
+    );
+    assert_eq!(
+        shelf.songs(text_rule("composer", "isNot", "McCartney")),
+        want(&|n, _| n % 3 < 2)
     );
 }
 

@@ -48,6 +48,7 @@ pub const SECTION_PREVIEW: usize = 4;
 pub enum Section {
     Artists,
     Albums,
+    Composers,
     Playlists,
     Audiobooks,
     Songs,
@@ -57,6 +58,7 @@ impl Section {
         match self {
             Self::Artists => "artists",
             Self::Albums => "albums",
+            Self::Composers => "composers",
             Self::Playlists => "playlists",
             Self::Audiobooks => "audiobooks",
             Self::Songs => "songs",
@@ -66,6 +68,7 @@ impl Section {
         match self {
             Self::Artists => "Artists",
             Self::Albums => "Albums",
+            Self::Composers => "Composers",
             Self::Playlists => "Playlists",
             Self::Audiobooks => "Audiobooks",
             Self::Songs => "Songs",
@@ -75,6 +78,7 @@ impl Section {
         [
             Self::Artists,
             Self::Albums,
+            Self::Composers,
             Self::Playlists,
             Self::Audiobooks,
             Self::Songs,
@@ -171,7 +175,7 @@ type Stamp = (
     crate::LibraryStamp,
     Screen,
     String,
-    reborn_core::ArtistsList,
+    crate::ListedArtists,
     (reborn_core::AlbumOrder, reborn_core::ArtistAlbums),
     // The play history, for the lists made from it (Recently Played, Most Played): no other
     // list changes when a song is counted.
@@ -182,7 +186,7 @@ type Stamp = (
 type WholeKey = (
     crate::LibraryStamp,
     Screen,
-    reborn_core::ArtistsList,
+    crate::ListedArtists,
     (reborn_core::AlbumOrder, reborn_core::ArtistAlbums),
 );
 impl Catalog {
@@ -220,6 +224,7 @@ impl Catalog {
         let parts: Vec<String> = [
             (results.artists.len(), "artist", "artists"),
             (results.albums.len(), "album", "albums"),
+            (results.composers.len(), "composer", "composers"),
             (playlists.len(), "playlist", "playlists"),
             (books.len(), "audiobook", "audiobooks"),
             (results.songs.len(), "song", "songs"),
@@ -230,6 +235,7 @@ impl Catalog {
         .collect();
         self.found = results.artists.len()
             + results.albums.len()
+            + results.composers.len()
             + playlists.len()
             + books.len()
             + results.songs.len();
@@ -260,6 +266,17 @@ impl Catalog {
         self.section(only, Section::Artists, artists, None);
         let albums = results.albums.into_iter().map(Row::SearchAlbum).collect();
         self.section(only, Section::Albums, albums, None);
+        let composers = results
+            .composers
+            .into_iter()
+            .map(|(name, i, albums)| {
+                let mut item = Item::new(name.clone(), format!("composer:{name}"))
+                    .with_secondary(crate::components::count(albums, "album", "albums"));
+                item.art = Some(i);
+                Row::Item(item)
+            })
+            .collect();
+        self.section(only, Section::Composers, composers, None);
         self.section(
             only,
             Section::Playlists,
@@ -384,7 +401,7 @@ impl Catalog {
             crate::library_stamp(tracks),
             m.screen,
             m.navigation.filter.clone(),
-            m.settings.artists_list,
+            who_is_listed(m),
             (m.settings.album_order, m.settings.artist_albums),
             crate::play_options::follows(m, &m.navigation.filter),
         );
@@ -403,7 +420,7 @@ impl Catalog {
             (
                 crate::library_stamp(tracks),
                 m.screen,
-                m.settings.artists_list,
+                who_is_listed(m),
                 (m.settings.album_order, m.settings.artist_albums),
             )
         });
@@ -425,7 +442,7 @@ impl Catalog {
         let key = (
             crate::library_stamp(tracks),
             screen,
-            m.settings.artists_list,
+            who_is_listed(m),
             (m.settings.album_order, m.settings.artist_albums),
         );
         if self.whole.iter().any(|(k, _)| *k == key) {
@@ -478,15 +495,16 @@ impl Catalog {
                 }
                 // A genre's album view opens with all of its songs, then
                 // Shuffle (as on an album page; user request).
-                if m.navigation.filter.starts_with("genre:") && !albums.is_empty() {
+                let filter = &m.navigation.filter;
+                let part = crate::part_name(filter).map(|_| filter);
+                if part.is_some() && !albums.is_empty() {
                     self.genre_songs(m, tracks);
                 }
-                // A genre's album opens on that genre's songs (#50).
-                let genre = m.navigation.filter.strip_prefix("genre:");
+                // A genre's or composer's album opens on their songs (#50).
                 for ((album, artist), (i, t, year)) in albums {
                     let mut item = album_item(album, artist, i, t, year);
-                    if let Some(genre) = genre {
-                        item.key = format!("{}\u{1f}genre:{genre}", item.key);
+                    if let Some(part) = part {
+                        item.key = format!("{}\u{1f}{part}", item.key);
                     }
                     self.push(item);
                 }
@@ -530,7 +548,10 @@ impl Catalog {
                 // or only album artists (Customize > Artists, #41).
                 let album_artists =
                     m.settings.artists_list == reborn_core::ArtistsList::AlbumArtists;
-                let prefix = if album_artists {
+                let composers = m.navigation.filter == crate::COMPOSERS;
+                let prefix = if composers {
+                    "composer"
+                } else if album_artists {
                     "albumartist"
                 } else {
                     "artist"
@@ -539,6 +560,8 @@ impl Catalog {
                 let filter = &m.navigation.filter;
                 let genre = filter.strip_prefix("genre:");
                 let mut all = BTreeSet::new();
+                let guests = !composers && hides_guests(m);
+                let mut own = BTreeSet::new();
                 for (i, t) in tracks
                     .iter()
                     .enumerate()
@@ -547,7 +570,15 @@ impl Catalog {
                     if genre.is_some() {
                         all.insert((t.album.as_str(), t.album_artist.as_str()));
                     }
-                    for artist in listed_artists(m, t) {
+                    let names = if composers {
+                        t.composers()
+                    } else {
+                        listed_artists(m, t)
+                    };
+                    for artist in names {
+                        if guests && !t.compilation {
+                            own.insert(artist);
+                        }
                         let entry =
                             artists
                                 .entry(artist)
@@ -559,7 +590,10 @@ impl Catalog {
                         }
                     }
                 }
-                let mut artists: Vec<_> = artists.into_iter().collect();
+                let mut artists: Vec<_> = artists
+                    .into_iter()
+                    .filter(|(name, _)| !guests || own.contains(name))
+                    .collect();
                 artists.sort_by_cached_key(|(artist, _)| artist_key(artist));
                 if !all.is_empty() {
                     let albums = crate::components::count(all.len(), "album", "albums");
@@ -895,12 +929,19 @@ pub(crate) const ALL_ALBUMS: &str = "all_albums";
 pub(crate) const ALL_SONGS: &str = "all_songs";
 
 /// The artists a song is listed under: each of its own, or its album artist alone (#38, #41).
-fn listed_artists<'a>(m: &AppModel, t: &'a Track) -> Vec<&'a str> {
+pub(crate) fn listed_artists<'a>(m: &AppModel, t: &'a Track) -> Vec<&'a str> {
     if m.settings.artists_list == reborn_core::ArtistsList::AlbumArtists {
         vec![crate::album_artist_of(t)]
     } else {
         t.artists()
     }
+}
+pub(crate) fn who_is_listed(m: &AppModel) -> crate::ListedArtists {
+    (m.settings.artists_list, m.settings.compilation_artists)
+}
+/// Whether Artists leaves out those who are on compilations only.
+pub(crate) fn hides_guests(m: &AppModel) -> bool {
+    who_is_listed(m) == (reborn_core::ArtistsList::All, false)
 }
 /// Whether all songs of the genre `key` are listed under one artist.
 pub(crate) fn one_artist(m: &AppModel, tracks: &[Track], key: &str) -> bool {
@@ -933,9 +974,9 @@ fn page_detail(
     whole: Option<&(String, usize, &str)>,
 ) -> String {
     let songs = match whole {
-        Some((_, total, genre)) => format!(
+        Some((_, total, part)) => format!(
             "{} · {} of {total} songs",
-            if genre.is_empty() { "No Genre" } else { genre },
+            crate::part_name(part).unwrap_or_default(),
             ids.len()
         ),
         None => crate::components::count(ids.len(), "song", "songs"),

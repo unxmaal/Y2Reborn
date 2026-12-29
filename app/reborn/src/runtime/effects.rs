@@ -362,8 +362,9 @@ impl Runtime {
                 self.model.settings.buttons = *buttons;
                 self.checkpoint();
             }
-            Effect::SetArtistsList(list) => {
+            Effect::SetArtistsList(list, compilation_artists) => {
                 self.model.settings.artists_list = list;
+                self.model.settings.compilation_artists = compilation_artists;
                 self.checkpoint();
             }
             Effect::SetWrapAround(wrap) => {
