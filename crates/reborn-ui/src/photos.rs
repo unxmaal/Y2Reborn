@@ -30,9 +30,11 @@ const ALBUM_ROW: &str = "photo_album:";
 const COLUMNS: usize = 5;
 const LINES: usize = 3;
 const PAGE: usize = COLUMNS * LINES;
-const CELL: f32 = 88.;
-const GAP: f32 = 6.;
-const TOP: f32 = 48.;
+const CELL: f32 = 86.;
+const GAP: f32 = 5.;
+/// The chosen one's frame stays on the screen, and off the rail.
+const LEFT: f32 = 7.;
+const TOP: f32 = 50.;
 const BLACK: u32 = 0x0000_00FF;
 
 const CAPTION: Duration = Duration::from_millis(2500);
@@ -508,7 +510,7 @@ pub(crate) fn grid(c: &mut Canvas, ui: &Ui, m: &AppModel, interactive: bool) {
     let count = album.photos.len();
     let focus = m.navigation.focus.min(count.saturating_sub(1));
     let first = scroll(m.navigation.scroll, focus);
-    let left = ((WIDTH - COLUMNS as f32 * (CELL + GAP) + GAP) / 2.).floor() - 3.;
+    let left = LEFT;
     ui.photos.wanted.borrow_mut().extend(
         (first..(first + 2 * PAGE).min(count)).filter(|i| !ui.thumb_resident(album.photos[*i].key)),
     );
@@ -535,9 +537,9 @@ pub(crate) fn grid(c: &mut Canvas, ui: &Ui, m: &AppModel, interactive: bool) {
         }
         let y = TOP + LINES as f32 * (CELL + GAP) + 13.;
         let count = format!("{} of {count}", focus + 1);
-        let room = WIDTH - 2. * left - text::width(Face::R13, &count) - 16.;
+        let room = WIDTH - 4. * left - text::width(Face::R13, &count) - 16.;
         c.text_mid(left, y, room, &photo.name, Face::R13, color::TEXT);
-        c.text_mid_right(WIDTH - left - 6., y, &count, Face::R13, color::MUTED);
+        c.text_mid_right(WIDTH - 23., y, &count, Face::R13, color::MUTED);
     }
     let height = LINES as f32 * (CELL + GAP) - GAP;
     let (lines, at) = (count.div_ceil(COLUMNS), first / COLUMNS);
@@ -552,7 +554,7 @@ fn thumb(c: &mut Canvas, ui: &Ui, photo: &Photo, x: f32, y: f32, size: f32) {
         });
         return;
     }
-    c.rect(x, y, size, size, components::placeholder_color(photo.key));
+    c.rect(x, y, size, size, color::GLASS);
     let middle = (x + size / 2., y + size / 2.);
     if !ui.photos.failed.contains_key(&photo.key) {
         return;

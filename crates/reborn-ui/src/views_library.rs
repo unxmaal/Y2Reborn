@@ -895,8 +895,12 @@ pub(crate) fn folder_list(
                 } else {
                     Icon::Folder
                 };
-                c.icon(icon, 36., y + 25., 24., 0x6EA0FFFF);
-                c.text_mid(64., y + 25., 310., &row.label, Face::R15, color::TEXT);
+                let (mark, name) = match row.enabled {
+                    true => (0x6EA0FFFF, color::TEXT),
+                    false => (color::DIM, color::DIM),
+                };
+                c.icon(icon, 36., y + 25., 24., mark);
+                c.text_mid(64., y + 25., 310., &row.label, Face::R15, name);
                 // Counted once when the folder opened, not every frame.
                 c.text_mid_right(WIDTH - 36., y + 25., &row.secondary, Face::R11, color::DIM);
             }
