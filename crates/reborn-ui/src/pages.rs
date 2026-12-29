@@ -1823,10 +1823,10 @@ pub(crate) fn unseen_failure(m: &AppModel) -> Option<&reborn_core::platform::Fai
     failed.filter(|_| !m.settings.update_failure_seen)
 }
 
-/// "1.1.0 (number 23103)": what the page and the computer's tools call a release.
+/// "1.1.0 (23103)": what the page and the computer's tools call a release.
 fn release_name(failed: &reborn_core::platform::FailedUpdate) -> String {
     match &failed.version {
-        Some(version) => format!("{} (number {})", short_version(version), failed.sequence),
+        Some(version) => format!("{} ({})", short_version(version), failed.sequence),
         None => format!("number {}", failed.sequence),
     }
 }
@@ -1907,7 +1907,7 @@ fn update_page(ui: &Ui, m: &AppModel) -> Page {
         return Page::hero(
             "Update Didn't Work",
             format!(
-                "The last update did not work. The previous version was restored. Failed: {}.",
+                "The previous version was restored. Failed: {}.",
                 release_name(failed)
             ),
         )
@@ -2034,9 +2034,9 @@ fn update_page(ui: &Ui, m: &AppModel) -> Page {
                 "Not Enough Space for the Update",
                 match u.space_needed_mb {
                     Some(mb) => format!(
-                        "The player cleared what it could, but the update needs {mb} MB of system space. Your music is not affected. Connect the player to a computer to update."
+                        "It needs {mb} MB of system space. Your music is not affected. Connect the player to a computer to update."
                     ),
-                    None => "The player cleared what it could. Your music is not affected. Connect the player to a computer to update.".into(),
+                    None => "Your music is not affected. Connect the player to a computer to update.".into(),
                 },
             )
             .with_rows(vec![check]),

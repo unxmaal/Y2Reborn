@@ -566,6 +566,9 @@ impl Ui {
                     // A real answer either way, so the question is not asked again.
                     rows[0] = Item::new("No Thanks", "decline");
                 }
+                if action == ConfirmAction::Platform(PlatformTask::UpdateCancel) {
+                    rows[0] = Item::new("Keep Update", "cancel");
+                }
                 if action == ConfirmAction::KeepButtons {
                     rows[0] = Item::new("Undo", "cancel");
                 }

@@ -11325,6 +11325,85 @@ fn the_daily_check_asks_the_first_time_only() {
     assert_eq!(on, task(DailyCheck::On));
 }
 
+/// While the installed version is read or a check runs, the last answer is not shown as this one.
+#[test]
+fn the_update_card_is_neutral_while_nothing_is_known() {
+    use reborn_core::platform::{FailedUpdate, UpdateProblem};
+    let mut m = software_update();
+    use crate::{canvas::Icon, theme::color};
+    let neutral = (color::MUTED, Icon::Info);
+    for phase in [
+        UpdatePhase::UpToDate,
+        UpdatePhase::Available {
+            version: "1.1.2".into(),
+        },
+        UpdatePhase::Failed(UpdateProblem::Other),
+    ] {
+        m.platform.snapshot.update.phase = phase;
+        m.platform.snapshot.observed = true;
+        m.platform.busy = None;
+        assert_ne!(views_settings::update_tone(&m), neutral);
+        m.platform.busy = Some(PlatformTask::UpdateCheck);
+        assert_eq!(views_settings::update_tone(&m), neutral);
+        m.platform.busy = None;
+        m.platform.snapshot.observed = false;
+        assert_eq!(views_settings::update_tone(&m), neutral);
+    }
+    // Nor does the notice of an update that went back colour a running check.
+    m.platform.snapshot.observed = true;
+    m.platform.snapshot.update.went_back = Some(FailedUpdate::default());
+    assert_eq!(views_settings::update_tone(&m).0, color::WARNING);
+    m.platform.busy = Some(PlatformTask::UpdateCheck);
+    assert_eq!(views_settings::update_tone(&m), neutral);
+}
+
+/// The card has room for two lines under its title; a third touched its edge.
+#[test]
+fn the_update_card_holds_its_text() {
+    use reborn_core::platform::{FailedUpdate, UpdateProblem};
+    let ui = radios();
+    let mut m = software_update();
+    let lines = |ui: &Ui, m: &AppModel| {
+        let body = pages::page(ui, m, &[]).hero.expect("a hero").body;
+        (text::wrap(text::Face::R11, &body, 360., 9).len(), body)
+    };
+    m.platform.snapshot.update.phase = UpdatePhase::Failed(UpdateProblem::NotEnoughSpace);
+    for needed in [None, Some(212), Some(12_345)] {
+        m.platform.snapshot.update.space_needed_mb = needed;
+        let (count, body) = lines(&ui, &m);
+        assert!(count <= 2, "{body}");
+        assert!(body.contains("music is not affected") && body.contains("computer"));
+        assert!(needed.is_none_or(|mb| body.contains(&format!("{mb} MB"))));
+    }
+    let failed = FailedUpdate {
+        sequence: 23104,
+        version: Some("1.0.0-beta.9.3.43".into()),
+    };
+    m.platform.snapshot.update.went_back = Some(failed);
+    let (count, body) = lines(&ui, &m);
+    assert_eq!(count, 1, "{body}");
+}
+
+/// "Cancel" beside "Cancel Update" said the same twice.
+#[test]
+fn cancelling_an_update_offers_to_keep_it() {
+    let ui = radios();
+    let mut m = software_update();
+    m.platform.snapshot.update.can_cancel = true;
+    m.navigation.modal = Some(Modal::Confirm(ConfirmAction::Platform(
+        PlatformTask::UpdateCancel,
+    )));
+    let rows = ui.modal_rows(&m, &[]);
+    let rows: Vec<_> = rows
+        .iter()
+        .map(|r| (r.label.as_str(), r.key.as_str()))
+        .collect();
+    assert_eq!(
+        rows,
+        [("Keep Update", "cancel"), ("Cancel Update", "confirm")]
+    );
+}
+
 /// An update that went back is said once, with its number, and that release is not offered as news.
 #[test]
 fn an_update_that_went_back_is_said_once_and_asked_about_again() {
@@ -11349,7 +11428,7 @@ fn an_update_that_went_back_is_said_once_and_asked_about_again() {
         m.platform.snapshot.enabled = ota;
         let (words, first) = text(&ui, &m);
         assert!(
-            words.contains("The last update did not work. The previous version was restored."),
+            words.contains("Update Didn't Work The previous version was restored. Failed:"),
             "{words}"
         );
         assert!(
@@ -11365,7 +11444,7 @@ fn an_update_that_went_back_is_said_once_and_asked_about_again() {
     );
     m.settings.update_failure_seen = true;
     let (words, _) = text(&ui, &m);
-    assert!(!words.contains("did not work"), "{words}");
+    assert!(!words.contains("Didn't Work"), "{words}");
     // The same release on offer.
     let u = &mut m.platform.snapshot.update;
     u.phase = UpdatePhase::Available {
