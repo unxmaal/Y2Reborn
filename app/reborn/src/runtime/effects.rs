@@ -175,6 +175,10 @@ impl Runtime {
                 self.model.settings.scrobble_log = on;
                 self.checkpoint();
             }
+            Effect::SetSyncStars(on) => {
+                self.model.settings.sync_stars = on;
+                self.checkpoint();
+            }
             Effect::SetUpdateNotices(on) => self.set_update_notices(on),
             Effect::FetchWhatsNew => self.fetch_whats_new(),
             Effect::SetWhatsNewAfterUpdate(on) => self.set_whats_new_after_update(on),

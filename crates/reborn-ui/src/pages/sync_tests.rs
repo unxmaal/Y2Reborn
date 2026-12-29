@@ -6,7 +6,7 @@ fn shown(view: SyncView) -> (String, String, Vec<String>) {
         sync: view,
         ..Ui::default()
     };
-    let page = page(&ui);
+    let page = page(&ui, &AppModel::default());
     let hero = page.hero.unwrap();
     let rows = page.rows.into_iter().map(|row| row.key).collect();
     (hero.title, hero.body, rows)
@@ -76,6 +76,7 @@ fn a_finished_sync_says_what_it_left() {
         deferred: 1,
         stale: false,
         scanning: true,
+        stars_failed: false,
     };
     let said = "1 song added, 2 removed. The song that plays is updated next time. \
                 1 file changed on the card and left alone.";
@@ -84,4 +85,27 @@ fn a_finished_sync_says_what_it_left() {
         shown(SyncView::Done(SyncDone::default())).1,
         "Everything is up to date."
     );
+}
+
+#[test]
+fn star_ratings_are_synced_when_switched_on() {
+    let ui = Ui {
+        sync: SyncView::Ready { last: None },
+        ..Ui::default()
+    };
+    let mut m = AppModel::default();
+    let kind = |m: &AppModel| page(&ui, m).rows.remove(1).kind;
+    assert_eq!(kind(&m), RowKind::Toggle(false));
+    m.settings.sync_stars = true;
+    assert_eq!(kind(&m), RowKind::Toggle(true));
+    let done = |stars_failed| {
+        shown(SyncView::Done(SyncDone {
+            stars_failed,
+            ..Default::default()
+        }))
+    };
+    assert_eq!(done(false).1, "Everything is up to date.");
+    assert!(done(true)
+        .1
+        .ends_with(" The star ratings could not be synced."));
 }
