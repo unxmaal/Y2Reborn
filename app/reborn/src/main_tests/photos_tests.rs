@@ -146,7 +146,7 @@ fn a_card_that_is_asked_for_is_let_go_before_the_platform_hears_of_it() {
         p.rt.model.sources[0].kind = MediaSource::SdCard("card".into());
         grid(&mut p);
         until(&mut p, "half a grid", |_| small(&h) == 7);
-        ask(&mut p, task.clone());
+        ask(&mut p, task);
         assert_eq!(alive(&h), 0, "{task:?}: nothing holds a file");
         STATE.with_borrow(|s| assert!(s.looking.is_none()));
         // While the platform is at it, nothing opens the card again.

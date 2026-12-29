@@ -411,9 +411,8 @@ impl Runtime {
         let gone = STATE.with_borrow_mut(|state| {
             (state.leaving, state.seen) = (true, None);
             // Both hear it before one is waited for.
-            let look = state.looking.take().map(|look| {
+            let look = state.looking.take().inspect(|look| {
                 look.stop.store(true, Ordering::Relaxed);
-                look
             });
             let worker = state.worker.take().is_none_or(|w| w.end(until));
             look.is_none_or(|look| closed(&look.found, until)) && worker
