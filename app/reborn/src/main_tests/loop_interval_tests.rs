@@ -74,8 +74,18 @@ fn a_sliding_title_is_drawn_at_the_calm_rate_paused_or_playing() {
     let ms = Duration::from_millis;
     for resting in [ms(250), ms(50)] {
         assert_eq!(title_interval(resting, true, ms(4)), ms(30));
-        assert_eq!(title_interval(resting, true, ms(90)), ms(0));
+        assert_eq!(title_interval(resting, true, ms(40)), ms(0));
         assert_eq!(title_interval(resting, false, ms(4)), resting);
     }
     assert_eq!(title_interval(ms(8), true, ms(4)), ms(8));
+}
+
+#[test]
+fn a_title_that_nobody_draws_never_keeps_the_loop_from_waiting() {
+    let ms = Duration::from_millis;
+    for resting in [ms(250), ms(50)] {
+        for since in [ms(90), ms(1_000), Duration::from_secs(3_600)] {
+            assert_eq!(title_interval(resting, true, since), resting);
+        }
+    }
 }
