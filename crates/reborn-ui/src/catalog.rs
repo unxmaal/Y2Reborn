@@ -50,6 +50,7 @@ pub enum Section {
     Albums,
     Playlists,
     Audiobooks,
+    Podcasts,
     Songs,
 }
 impl Section {
@@ -59,6 +60,7 @@ impl Section {
             Self::Albums => "albums",
             Self::Playlists => "playlists",
             Self::Audiobooks => "audiobooks",
+            Self::Podcasts => "podcasts",
             Self::Songs => "songs",
         }
     }
@@ -68,6 +70,7 @@ impl Section {
             Self::Albums => "Albums",
             Self::Playlists => "Playlists",
             Self::Audiobooks => "Audiobooks",
+            Self::Podcasts => "Podcasts",
             Self::Songs => "Songs",
         }
     }
@@ -77,6 +80,7 @@ impl Section {
             Self::Albums,
             Self::Playlists,
             Self::Audiobooks,
+            Self::Podcasts,
             Self::Songs,
         ]
         .into_iter()
@@ -208,6 +212,7 @@ impl Catalog {
                 .filter(|b| named(&format!("{} {}", b.title, b.author)))
                 .collect()
         };
+        let (episodes, books): (Vec<_>, Vec<_>) = books.into_iter().partition(|b| b.show.is_some());
         let playlists: Vec<Item> = if blank {
             vec![]
         } else {
@@ -222,6 +227,7 @@ impl Catalog {
             (results.albums.len(), "album", "albums"),
             (playlists.len(), "playlist", "playlists"),
             (books.len(), "audiobook", "audiobooks"),
+            (episodes.len(), "episode", "episodes"),
             (results.songs.len(), "song", "songs"),
         ]
         .into_iter()
@@ -232,6 +238,7 @@ impl Catalog {
             + results.albums.len()
             + playlists.len()
             + books.len()
+            + episodes.len()
             + results.songs.len();
         self.summary = if parts.is_empty() {
             "No matches".into()
@@ -280,6 +287,13 @@ impl Catalog {
             })
             .collect();
         self.section(only, Section::Audiobooks, books, None);
+        let episode = |book: reborn_core::books::Book| {
+            let mut item = Item::new(book.title, format!("book:{}", book.key));
+            (item.secondary, item.art) = (book.author, book.art);
+            Row::Item(item)
+        };
+        let episodes = episodes.into_iter().map(episode).collect();
+        self.section(only, Section::Podcasts, episodes, None);
         let play_all = (results.songs.len() > 1).then(|| {
             Item::new("Play All", SEARCH_PLAY_ALL).with_secondary(crate::components::count(
                 results.songs.len(),

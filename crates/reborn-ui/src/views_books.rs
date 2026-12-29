@@ -71,6 +71,11 @@ impl Ui {
     pub(crate) fn books(&self, tracks: &[Track]) -> Vec<Book> {
         self.with_books(tracks, <[Book]>::to_vec)
     }
+    pub(crate) fn episode_count(&self, tracks: &[Track]) -> usize {
+        self.with_books(tracks, |books| {
+            books.iter().filter(|b| b.show.is_some()).count()
+        })
+    }
     pub(crate) fn book(&self, tracks: &[Track], key: &str) -> Option<Book> {
         self.with_books(tracks, |books| books.iter().find(|b| b.key == key).cloned())
     }
@@ -208,6 +213,15 @@ pub(crate) fn status(m: &AppModel, tracks: &[Track], book: &Book) -> String {
 /// What `status` says of a book not finished: where the listener is in its
 /// chapters `l`, else its author and length.
 fn place_line(book: &Book, l: &Listening, at: Option<(usize, u64)>) -> String {
+    if book.show.is_some() {
+        let progress = at.and_then(|(part, position)| l.progress(part, position));
+        return match progress.filter(|(_, total)| *total > 0) {
+            Some((done, total)) => format!("{} left", length(total.saturating_sub(done))),
+            None if at.is_some() => "Started".into(),
+            None if book.duration_ms > 0 => length(book.duration_ms),
+            None => String::new(),
+        };
+    }
     match at {
         Some((part, position)) => {
             let chapter = l.chapter_at(part, position).map_or(1, |c| c + 1);
@@ -249,6 +263,35 @@ pub(crate) fn parse_series(filter: &str) -> Option<(&str, &str)> {
     filter.strip_prefix(SERIES)?.split_once('\u{1f}')
 }
 
+/// The filter of the list of shows.
+pub(crate) const PODCASTS: &str = "podcasts";
+/// A show's row and page are a series' with this before the key: an older Reborn that reads a
+/// session saved there knows the form and shows an empty page.
+const SHOW: &str = "show:";
+
+/// The shows A to Z, each with its new episodes and all of them.
+fn show_rows(m: &AppModel, tracks: &[Track], all: &[Book]) -> Vec<Item> {
+    let mut shows: std::collections::BTreeMap<&str, (Item, usize, usize)> = Default::default();
+    for b in all {
+        let Some(show) = &b.show else { continue };
+        let (item, new, count) = shows.entry(&show.key).or_insert_with(|| {
+            let key = format!("{SERIES}{SHOW}{}\u{1f}{}", show.key, show.name);
+            (Item::new(show.name.clone(), key), 0, 0)
+        });
+        item.art = item.art.or(b.art);
+        *new += usize::from(standing(m, tracks, b).0 == 1);
+        *count += 1;
+    }
+    let row = |(mut item, new, count): (Item, usize, usize)| {
+        item.secondary = components::count(count, "episode", "episodes");
+        if new > 0 {
+            item.secondary = format!("{new} new · {}", item.secondary);
+        }
+        item
+    };
+    shows.into_values().map(row).collect()
+}
+
 /// Its place among the last heard and the date of that, the newest first.
 type Recent = std::cmp::Reverse<(u64, i64)>;
 
@@ -277,7 +320,14 @@ fn book_item(m: &AppModel, tracks: &[Track], b: &Book) -> Item {
 /// its page lists its books in series order.
 pub(crate) fn book_rows(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Vec<Item> {
     let all = ui.books(tracks);
+    if m.navigation.filter == PODCASTS {
+        return show_rows(m, tracks, &all);
+    }
     if let Some((key, _)) = parse_series(&m.navigation.filter) {
+        if let Some(show) = key.strip_prefix(SHOW) {
+            let list = books::episodes(tracks, &all, show);
+            return list.into_iter().map(|b| book_item(m, tracks, b)).collect();
+        }
         return books::series_books(&all, key)
             .into_iter()
             .map(|b| book_item(m, tracks, b))
@@ -286,7 +336,7 @@ pub(crate) fn book_rows(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Vec<Item> {
     let grouped = m.settings.audiobook_series;
     let mut rows: Vec<((u8, Recent, String), Item)> = vec![];
     let mut series: std::collections::HashMap<&str, usize> = Default::default();
-    for b in &all {
+    for b in all.iter().filter(|b| b.show.is_none()) {
         let (group, recent) = standing(m, tracks, b);
         let order = (group, std::cmp::Reverse(recent), String::new());
         match b.series.as_ref().filter(|_| grouped) {
@@ -409,7 +459,8 @@ pub(crate) fn book_page(
     interactive: bool,
 ) {
     let accent = ui.accent();
-    components::status_bar(c, ui, m, "Audiobook", true);
+    let title = crate::screens::screen_title(m);
+    components::status_bar(c, ui, m, &title, true);
     let Some(book) = ui.book(tracks, &m.navigation.filter) else {
         c.text_center(
             240.,

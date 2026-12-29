@@ -247,6 +247,9 @@ impl Ui {
                         format!("Playlist · {}", item.secondary)
                     }
                     _ if item.secondary == "Audiobook" => item.secondary,
+                    _ if item.key.contains(reborn_core::books::EPISODE) => {
+                        format!("Podcast · {}", item.secondary)
+                    }
                     _ => format!("Audiobook · {}", item.secondary),
                 };
                 item

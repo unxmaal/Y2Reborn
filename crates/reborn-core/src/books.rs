@@ -126,6 +126,8 @@ fn show_marker(path: &Path) -> Option<usize> {
         .position(|c| PODCASTS.contains(&fold(&c.as_os_str().to_string_lossy()).as_str()))
 }
 
+/// What the key of an episode begins with.
+pub const EPISODE: &str = "podcast|";
 /// Whether `track` is a podcast episode: a book of one file, listed under its show.
 pub fn is_episode(track: &Track) -> bool {
     !track.is_radio() && show_marker(&track.path).is_some()
@@ -159,8 +161,12 @@ fn identity(track: &Track) -> (String, std::path::PathBuf, bool) {
     let parent = track.path.parent().unwrap_or(Path::new("")).to_path_buf();
     let mark = marker(&track.path);
     let depth = parent.components().count();
-    // Directly in the Audiobooks folder, or an episode: a book of its own.
-    if mark.is_some_and(|m| m + 1 == depth) && !is_m4b(&track.path) || is_episode(track) {
+    if is_episode(track) {
+        let key = format!("{EPISODE}{}|{}", track.source_id, track.path.display());
+        return (key, parent, true);
+    }
+    // Directly in the Audiobooks folder: a book of its own.
+    if mark.is_some_and(|m| m + 1 == depth) && !is_m4b(&track.path) {
         return (
             format!("{}|{}", track.source_id, track.path.display()),
             parent,

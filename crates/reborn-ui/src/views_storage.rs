@@ -18,6 +18,7 @@ use std::ops::Range;
 
 const MUSIC: u32 = 0x6EA0FFFF;
 const BOOKS: u32 = 0xE8A23CFF;
+const PODCASTS: u32 = 0xF0708CFF;
 const VIDEOS: u32 = 0xB48CFFFF;
 const OTHER: u32 = 0x8A90A0FF;
 
@@ -318,6 +319,7 @@ fn entries(kinds: &Kinds, other: u64) -> Vec<Entry> {
         detail: detail(count, share, timed),
     };
     let (music, books, videos) = (&kinds.music, &kinds.books, &kinds.videos);
+    let podcasts = &kinds.podcasts;
     let mut list = vec![
         kind(
             "Music",
@@ -331,6 +333,13 @@ fn entries(kinds: &Kinds, other: u64) -> Vec<Entry> {
             BOOKS,
             books,
             components::count(books.count, "book", "books"),
+            true,
+        ),
+        kind(
+            "Podcasts",
+            PODCASTS,
+            podcasts,
+            components::count(podcasts.count, "episode", "episodes"),
             true,
         ),
         kind(
