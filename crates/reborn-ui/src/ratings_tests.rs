@@ -91,3 +91,23 @@ fn a_station_has_no_rating() {
     let rows = ui.modal_rows_public(&m, &[]);
     assert!(!rows.is_empty() && rows.iter().all(|r| r.key != ROW));
 }
+
+#[test]
+fn stars_are_given_with_the_time_only_once_the_clock_is_set() {
+    for set in [false, true] {
+        let (mut ui, mut m) = (radios(), app(Screen::NowPlaying));
+        m.smart.clock_is_set(set);
+        ui.model_action(&mut m, Action::ContextMenu);
+        choose(&mut ui, &mut m, ROW);
+        ui.model_action(&mut m, Action::WheelClockwise(1));
+        ui.model_action(&mut m, Action::Select);
+        let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs() as i64;
+        let marks = serde_json::to_value(&m.marks).unwrap();
+        let mark = marks["songs"].as_object().unwrap().values().next().unwrap();
+        let near = mark
+            .get("at")
+            .and_then(|at| at.as_i64())
+            .map(|at| (now - at).abs() < 60);
+        assert_eq!(near, set.then_some(true), "{mark}");
+    }
+}

@@ -1547,9 +1547,9 @@
    },
    {
     "type": "text",
-    "x": 80,
+    "x": 144,
     "y": 0,
-    "w": 320,
+    "w": 192,
     "h": 34,
     "text": "{sheet_title}",
     "font": "bartitle",

@@ -694,6 +694,8 @@ pub enum Action {
     ScreenWake,
     ScreenSleep,
     PowerShort,
+    /// The third short press of Power in a row; whether the screen was lit before the first.
+    PowerTriple(bool),
     /// The Power button has been held long enough to start the turn-off hold.
     PowerHold,
     /// Power was released (or the press cancelled) after `PowerHold`.
@@ -1034,6 +1036,9 @@ pub struct Settings {
     /// Lists glide to the next row, in Reborn's look and in skins; off: they jump (Y2Reborn #114).
     #[serde(default = "default_true")]
     pub smooth_scrolling: bool,
+    /// In the dark every button and the wheel light the screen; off: only Power does.
+    #[serde(default = "default_true")]
+    pub buttons_wake: bool,
     /// When a fast spin steps by letter, how long the letter stays, and in album views at all
     /// (Settings > Buttons & Wheel > Fast Scrolling; Y2Reborn #256, #171).
     #[serde(default)]
@@ -1441,6 +1446,7 @@ impl Default for Settings {
             audiobook_series: true,
             podcasts_delete_played: true,
             smooth_scrolling: true,
+            buttons_wake: true,
             fast_scroll: FastScroll::default(),
             playlist_sort: Default::default(),
             codec_revision: CODEC_REVISION,
@@ -1900,6 +1906,9 @@ pub enum Effect {
     /// Customize > Browsing > Audiobook Series.
     SetAudiobookSeries(bool),
     SetSmoothScrolling(bool),
+    SetButtonsWake(bool),
+    /// Dark now; with nothing playing, asleep once no third press of Power can follow.
+    PowerSleep,
     /// The playing book's speed (kept for that book).
     SetBookSpeed(u16),
     SetSleepTimer(SleepChoice),

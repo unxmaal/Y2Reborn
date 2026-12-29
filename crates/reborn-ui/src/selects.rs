@@ -359,6 +359,7 @@ impl Ui {
             "home_audiobooks" => Effect::SetAudiobooksOnHome(!m.settings.audiobooks_on_home),
             "audiobook_series" => Effect::SetAudiobookSeries(!m.settings.audiobook_series),
             "smooth_scrolling" => Effect::SetSmoothScrolling(!m.settings.smooth_scrolling),
+            "buttons_wake" => Effect::SetButtonsWake(!m.settings.buttons_wake),
             k if k.starts_with("btn_") => self.button_select(m, k)?,
             "haptics" => Effect::SetHaptics(m.settings.haptics.next()),
             "wifi_share" => {
