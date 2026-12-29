@@ -205,6 +205,8 @@ pub fn music(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactiv
             "albums" => (0xFF7A59FF, Icon::Vinyl),
             "tracks" => (0x38C9B4FF, Icon::Headphones),
             "genres" => (0xA07BFFFF, Icon::Note),
+            crate::COMPOSERS => (0xF2B84BFF, Icon::Person),
+            crate::COMPILATIONS => (0xFF6F91FF, Icon::Vinyl),
             "folders" => (0x5CCB7AFF, Icon::Folder),
             key => list_tile(key),
         };

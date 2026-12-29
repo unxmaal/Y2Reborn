@@ -809,6 +809,10 @@ impl Ui {
             m.navigation.focus = crate::customize::picker_focus(self, m, key);
             return Effect::None;
         }
+        if let Some((screen, filter)) = crate::shelf(key) {
+            Self::go(m, screen, filter);
+            return Effect::None;
+        }
         if let Some(screen) = route(key) {
             Self::go(m, screen, "");
             if screen == Screen::Balance {
@@ -835,6 +839,7 @@ impl Ui {
             Screen::Artists if key == catalog::ALL_ALBUMS => {
                 Self::go(m, Screen::Albums, m.navigation.filter.clone())
             }
+            _ if key.starts_with("composer:") => Self::go(m, Screen::Albums, key),
             // In a genre an artist with one album leads to that album.
             Screen::Artists => match catalog::only_album(tracks, key) {
                 Some(album) => Self::go(m, Screen::Album, album),

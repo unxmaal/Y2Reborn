@@ -1,6 +1,7 @@
 mod confine;
 mod loader;
 mod native;
+mod rating;
 mod video;
 pub use confine::confine;
 pub use native::{
@@ -9,4 +10,5 @@ pub use native::{
     runtime_components, runtime_components_if_loaded, version, Cancel, Chapter, Decoder, DspConfig,
     MediaFile, Metadata, OutputSpec, Pcm,
 };
+pub use rating::id3_rating;
 pub use video::{video_thumbnail, Picture, Video, VideoInfo};

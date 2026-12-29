@@ -367,10 +367,11 @@ const HELP: &[Help] = &[
         "",
     ),
     help(
-        "artists_list",
+        "choose:artists_list",
         "Everyone who sings on a song, or only each album's artist.",
-        "All Artists lists everyone named on a song, guests included. Album Artists lists only \
-         the artist each album belongs to, which keeps a large library shorter.",
+        "All Artists lists everyone named on a song, guests included; Without Compilations \
+         leaves out those who are on compilations only. Album Artists lists only the artist each \
+         album belongs to, which keeps a large library shorter.",
     ),
     help(
         "audiobook_series",
@@ -556,7 +557,7 @@ fn default_label(key: &str) -> Option<String> {
         "audiobook_series" => on_off(d.audiobook_series),
         "fm_radio" => on_off(d.fm_radio),
         "album_order"
-        | "artists_list"
+        | "choose:artists_list"
         | "choose:haptics"
         | "choose:wheel_click"
         | "choose:wrap_around"
@@ -662,9 +663,11 @@ pub(crate) fn restore(m: &AppModel, key: &str) -> Option<Effect> {
             differs(s.album_order == d.album_order)?;
             Effect::SetAlbumOrder(d.album_order)
         }
-        "artists_list" => {
-            differs(s.artists_list == d.artists_list)?;
-            Effect::SetArtistsList(d.artists_list)
+        "choose:artists_list" => {
+            differs(
+                (s.artists_list, s.compilation_artists) == (d.artists_list, d.compilation_artists),
+            )?;
+            Effect::SetArtistsList(d.artists_list, d.compilation_artists)
         }
         "audiobook_series" => {
             differs(s.audiobook_series == d.audiobook_series)?;

@@ -536,6 +536,8 @@ impl Scene<'_> {
                 "albums" => counts[1],
                 "tracks" => counts[2],
                 "genres" => counts[3],
+                crate::COMPOSERS => counts[4],
+                crate::COMPILATIONS => counts[5],
                 _ => 0,
             };
             if n > 0 && item.secondary.is_empty() {

@@ -463,7 +463,10 @@ fn carry_out(ui: &mut Ui, m: &mut AppModel, effect: Effect) {
         }
         Effect::SetAlbumOrder(v) => m.settings.album_order = v,
         Effect::SetArtistAlbums(v) => m.settings.artist_albums = v,
-        Effect::SetArtistsList(v) => m.settings.artists_list = v,
+        Effect::SetArtistsList(v, compilations) => {
+            m.settings.artists_list = v;
+            m.settings.compilation_artists = compilations;
+        }
         Effect::SetPlayingReturn(v) => m.settings.playing_return = v,
         Effect::AnswerFeel(on) => m.settings.answer_feel(on),
         Effect::SetWrapAround(v) => m.settings.wrap_around = v,

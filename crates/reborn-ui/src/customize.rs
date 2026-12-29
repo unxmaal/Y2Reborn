@@ -49,9 +49,10 @@ pub(crate) fn page(ui: &Ui, m: &AppModel) -> Page {
             .with_kind(RowKind::Chevron),
             row(
                 "Artists List",
-                "artists_list",
-                artists_list(m.settings.artists_list),
-            ),
+                "choose:artists_list",
+                current(m, "artists_list"),
+            )
+            .with_kind(RowKind::Chevron),
             row("Audiobook Series", "audiobook_series", "")
                 .with_kind(RowKind::Toggle(m.settings.audiobook_series)),
             row("FM Radio", "fm_radio", "").with_kind(RowKind::Toggle(m.settings.fm_radio)),
@@ -115,7 +116,6 @@ pub(crate) fn default_name(key: &str) -> Option<&'static str> {
     let d = AppModel::default();
     Some(match key {
         "album_order" => sort_albums(d.settings.album_order),
-        "artists_list" => artists_list(d.settings.artists_list),
         k => {
             let setting = k.strip_prefix(CHOOSE)?;
             current(&d, setting)
@@ -127,13 +127,6 @@ fn sort_albums(order: AlbumOrder) -> &'static str {
     match order {
         AlbumOrder::Title => "By Title",
         AlbumOrder::Artist => "By Artist",
-    }
-}
-
-fn artists_list(list: ArtistsList) -> &'static str {
-    match list {
-        ArtistsList::All => "All Artists",
-        ArtistsList::AlbumArtists => "Album Artists Only",
     }
 }
 
@@ -228,6 +221,32 @@ fn choices(m: &AppModel, setting: &str) -> Option<(&'static str, Vec<Choice>)> {
             .map(|((view, turn), name, meaning)| {
                 let chosen = (s.album_view, s.covers_turn) == (view, turn);
                 choice(name, meaning, chosen, Effect::SetAlbumView(view, turn))
+            })
+            .into(),
+        ),
+        "artists_list" => (
+            "Artists List",
+            [
+                (
+                    (ArtistsList::All, true),
+                    "All Artists",
+                    "Everyone named on a song, guests included.",
+                ),
+                (
+                    (ArtistsList::All, false),
+                    "Without Compilations",
+                    "All artists but those who are on compilations only.",
+                ),
+                (
+                    (ArtistsList::AlbumArtists, s.compilation_artists),
+                    "Album Artists Only",
+                    "The artist each album belongs to.",
+                ),
+            ]
+            .map(|((list, compilations), name, meaning)| {
+                let chosen = (s.artists_list, s.compilation_artists) == (list, compilations);
+                let effect = Effect::SetArtistsList(list, compilations);
+                choice(name, meaning, chosen, effect)
             })
             .into(),
         ),

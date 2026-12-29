@@ -785,6 +785,48 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             m.navigation.focus = 3;
         }
     );
+    // y2r-qnwh.8, .9: composers and compilations.
+    fn credited(m: &mut AppModel) {
+        for (i, t) in m.library.tracks.iter_mut().enumerate() {
+            t.composer = [
+                "Bach, Johann Sebastian",
+                "Clara Schumann",
+                "Erik Satie",
+                "Philip Glass",
+            ][i / 3 % 4]
+                .into();
+            t.compilation = i / 3 % 3 == 1;
+        }
+    }
+    case!("08h-music-credits", at(Screen::Music, ""), move |_, m| {
+        credited(m);
+        m.navigation.focus = 4;
+    });
+    case!(
+        "08i-composers",
+        at(Screen::Artists, "composers"),
+        move |_, m| {
+            credited(m);
+            m.navigation.focus = 1;
+        }
+    );
+    case!(
+        "08j-composer",
+        at(Screen::Albums, "composer:Clara Schumann"),
+        move |_, m| {
+            credited(m);
+            m.settings.album_view = reborn_core::AlbumView::Grid;
+            m.navigation.focus = 2;
+        }
+    );
+    case!(
+        "08k-compilations",
+        at(Screen::Albums, "compilations"),
+        move |_, m| {
+            credited(m);
+            m.settings.album_view = reborn_core::AlbumView::Grid;
+        }
+    );
     // y2r-qnwh.6: a cover turned over to its songs.
     case!("08g-cover-turned", at(Screen::Albums, ""), move |ui, m| {
         ui.accent = orange;
