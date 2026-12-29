@@ -75,7 +75,9 @@ mod views_storage;
 mod views_system;
 pub mod views_videos;
 mod visual;
+mod visual_patterns;
 mod visualizer;
+pub use visualizer::visualizer_names;
 pub mod whats_new;
 
 use reborn_core::{
@@ -742,6 +744,7 @@ pub struct Ui {
     heard: Option<Levels>,
     shown_levels: RefCell<Option<(Levels, Instant)>>,
     pub(crate) visual: RefCell<visual::Visual>,
+    pub(crate) fire: RefCell<visual_patterns::Fire>,
     /// A settings page's first row shown, as last drawn (its own window:
     /// the rows fit under its text differ from page to page).
     group_scroll: RefCell<Option<(Screen, String, usize)>>,

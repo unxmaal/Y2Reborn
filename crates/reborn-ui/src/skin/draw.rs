@@ -883,6 +883,34 @@ fn spin_art(c: &mut Canvas, s: &Scene, start: usize, b: Bx, rpm: f32, radius: f3
 }
 
 /// Bars from bass to highs; a bar's colour goes by height, `colors` from the foot over the middle.
+/// The first spectrum in a layout: its colours from the bottom up, and its caps'.
+fn spectrum_paints(nodes: &[Node]) -> Option<([Paint; 3], Option<Paint>)> {
+    nodes.iter().find_map(|node| match &node.el {
+        El::Visual {
+            scope: false,
+            color,
+            top,
+            bottom,
+            peak,
+            ..
+        } => Some(([*bottom, *color, *top], *peak)),
+        El::Group { children, .. } => spectrum_paints(children),
+        _ => None,
+    })
+}
+impl Skin {
+    /// Those of the spectrum on Now Playing, if the skin has one.
+    pub(crate) fn spectrum_colors(&self, accent: u32) -> Option<([u32; 3], u32)> {
+        let (colors, cap) = spectrum_paints(self.layout("now_playing")?)?;
+        let plain = |p: Paint| match p {
+            Paint::Fixed(c) => c | 0xFF,
+            Paint::Accent(_) => accent | 0xFF,
+        };
+        let colors = colors.map(plain);
+        Some((colors, cap.map_or(colors[2], plain)))
+    }
+}
+
 fn spectrum(c: &mut Canvas, b: Bx, v: &Visual, colors: [u32; 3], cap: Option<u32>) {
     let pitch = b.w / v.bars.len() as f32;
     let wide = (pitch * 0.75).round().max(1.);
