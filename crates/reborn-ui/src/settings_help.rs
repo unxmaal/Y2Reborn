@@ -655,8 +655,8 @@ pub(crate) fn restore(m: &AppModel, key: &str) -> Option<Effect> {
             Effect::SetArtistAlbums(d.artist_albums)
         }
         "choose:album_view" => {
-            differs(s.album_view == d.album_view)?;
-            Effect::SetAlbumView(d.album_view)
+            differs((s.album_view, s.covers_turn) == (d.album_view, d.covers_turn))?;
+            Effect::SetAlbumView(d.album_view, d.covers_turn)
         }
         "album_order" => {
             differs(s.album_order == d.album_order)?;

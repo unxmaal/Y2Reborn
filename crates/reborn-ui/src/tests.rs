@@ -4952,10 +4952,26 @@ fn albums_use_cover_flow_by_default_and_the_grid_by_setting() {
     let rows = ui.rows(&m, &tracks);
     let labels: Vec<_> = rows.iter().map(|r| r.label.as_str()).collect();
     assert_eq!(labels, ["Cover Turns Over", "Album Page Opens", "Off"]);
+    // An older Reborn refuses the whole session for a view it does not know.
+    for (focus, turn, saved) in [
+        (0, true, "cover_flow"),
+        (1, false, "cover_flow"),
+        (2, true, "grid"),
+    ] {
+        m.navigation.focus = focus;
+        let Effect::SetAlbumView(view, covers_turn) = ui.action(&mut m, &tracks, Action::Select)
+        else {
+            panic!("choice {focus} sets the view");
+        };
+        assert_eq!(covers_turn, turn);
+        assert_eq!(serde_json::to_value(view).unwrap(), saved);
+        m.navigation.filter = "choose:album_view".into();
+        m.screen = Screen::Customize;
+    }
     m.navigation.focus = 2;
     assert_eq!(
         ui.action(&mut m, &tracks, Action::Select),
-        Effect::SetAlbumView(reborn_core::AlbumView::Grid)
+        Effect::SetAlbumView(reborn_core::AlbumView::Grid, true)
     );
 }
 

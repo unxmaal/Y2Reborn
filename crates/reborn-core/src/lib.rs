@@ -944,6 +944,10 @@ pub struct Settings {
     /// How Albums and Audiobooks present their covers.
     #[serde(default)]
     pub album_view: AlbumView,
+    /// Select in Cover Flow turns the cover over; off, it opens the album's page. Its own field,
+    /// not a third view: an older Reborn refuses a session with a view it does not know.
+    #[serde(default = "default_true")]
+    pub covers_turn: bool,
     /// How Albums orders them (#56).
     #[serde(default)]
     pub album_order: AlbumOrder,
@@ -1090,11 +1094,9 @@ pub struct Settings {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum AlbumView {
-    /// Cover Flow; Select turns an album's cover over to its songs.
+    /// Cover Flow On.
     #[default]
     CoverFlow,
-    /// Cover Flow; Select opens the album's page. Versions before it read Cover Flow.
-    CoverFlowPages,
     /// Cover Flow Off: the plain lists (saved as "grid").
     Grid,
 }
@@ -1376,6 +1378,7 @@ impl Default for Settings {
             repeat: RepeatMode::Off,
             brightness: default_brightness(),
             album_view: AlbumView::CoverFlow,
+            covers_turn: true,
             album_order: AlbumOrder::Title,
             artist_albums: ArtistAlbums::OldestFirst,
             now_playing_wheel: NowPlayingWheel::Volume,
@@ -1792,7 +1795,8 @@ pub enum Effect {
     SetCrossfade(u32),
     SetBalance(i8),
     SetGapless(bool),
-    SetAlbumView(AlbumView),
+    /// The view, and whether Cover Flow turns its covers over.
+    SetAlbumView(AlbumView, bool),
     SetAlbumOrder(AlbumOrder),
     SetArtistAlbums(ArtistAlbums),
     SetButtons(Box<buttons::ButtonSettings>),

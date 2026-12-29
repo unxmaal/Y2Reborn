@@ -210,23 +210,24 @@ fn choices(m: &AppModel, setting: &str) -> Option<(&'static str, Vec<Choice>)> {
             "Cover Flow",
             [
                 (
-                    AlbumView::CoverFlow,
+                    (AlbumView::CoverFlow, true),
                     "Cover Turns Over",
                     "Select turns the cover over to its songs, Back turns it again.",
                 ),
                 (
-                    AlbumView::CoverFlowPages,
+                    (AlbumView::CoverFlow, false),
                     "Album Page Opens",
                     "Select opens the album's page.",
                 ),
                 (
-                    AlbumView::Grid,
+                    (AlbumView::Grid, s.covers_turn),
                     "Off",
                     "Albums and audiobooks are lists with small covers.",
                 ),
             ]
-            .map(|(v, name, meaning)| {
-                choice(name, meaning, s.album_view == v, Effect::SetAlbumView(v))
+            .map(|((view, turn), name, meaning)| {
+                let chosen = (s.album_view, s.covers_turn) == (view, turn);
+                choice(name, meaning, chosen, Effect::SetAlbumView(view, turn))
             })
             .into(),
         ),

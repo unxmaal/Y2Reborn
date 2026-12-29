@@ -339,8 +339,9 @@ impl Runtime {
                 }
                 Err(e) => self.ui.flash(e),
             },
-            Effect::SetAlbumView(view) => {
+            Effect::SetAlbumView(view, covers_turn) => {
                 self.model.settings.album_view = view;
+                self.model.settings.covers_turn = covers_turn;
                 self.checkpoint();
             }
             Effect::SetAlbumOrder(order) => {

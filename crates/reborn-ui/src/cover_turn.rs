@@ -40,7 +40,7 @@ pub(crate) fn turned(m: &AppModel) -> Option<&NavigationFrame> {
 
 /// Select turns a cover over where it stands, in place of opening the album's page.
 pub(crate) fn turns(m: &AppModel) -> bool {
-    m.settings.album_view == reborn_core::AlbumView::CoverFlow
+    crate::cover_flow(m) && m.settings.covers_turn
 }
 
 /// `quad` (x, y, w, h) turned `t` of half a round about its upright middle: 0 the cover's face, 1
@@ -172,7 +172,7 @@ pub(crate) fn card(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], inte
 mod tests {
     use super::*;
     use crate::tests::{app, drawn_text, radios};
-    use reborn_core::{Action, AlbumView, Effect};
+    use reborn_core::{Action, Effect};
     use std::time::Duration;
 
     fn flow() -> (Ui, AppModel, Vec<Track>) {
@@ -286,13 +286,13 @@ mod tests {
     #[test]
     fn the_albums_page_opens_where_it_is_chosen_or_not_come_from_cover_flow() {
         let (mut ui, mut m, tracks) = flow();
-        m.settings.album_view = AlbumView::CoverFlowPages;
+        m.settings.covers_turn = false;
         ui.action(&mut m, &tracks, Action::Select);
         assert!(turned(&m).is_none());
         ui.draw(&m, &tracks, false);
         rest(&ui, &m, &tracks);
         assert!(!text(&ui, &m, &tracks).contains("Albums · 2 of"));
-        m.settings.album_view = AlbumView::CoverFlow;
+        m.settings.covers_turn = true;
         assert!(turned(&m).is_some(), "the same place, now a cover");
         m.navigation.history.last_mut().unwrap().screen = Screen::Artist;
         assert!(turned(&m).is_none(), "from an artist or a menu");

@@ -457,7 +457,10 @@ fn carry_out(ui: &mut Ui, m: &mut AppModel, effect: Effect) {
             m.shuffle_source(7);
         }
         Effect::SetRepeat(mode) => m.settings.repeat = mode,
-        Effect::SetAlbumView(v) => m.settings.album_view = v,
+        Effect::SetAlbumView(v, turn) => {
+            m.settings.album_view = v;
+            m.settings.covers_turn = turn;
+        }
         Effect::SetAlbumOrder(v) => m.settings.album_order = v,
         Effect::SetArtistAlbums(v) => m.settings.artist_albums = v,
         Effect::SetArtistsList(v) => m.settings.artists_list = v,

@@ -1154,7 +1154,7 @@ pub use reborn_core::{Levels, Spectrum};
 /// Customize > Cover Flow is on: Albums and Audiobooks show their covers in
 /// a row (8.36; Albums only before).
 pub(crate) fn cover_flow(m: &AppModel) -> bool {
-    m.settings.album_view != reborn_core::AlbumView::Grid
+    m.settings.album_view == reborn_core::AlbumView::CoverFlow
 }
 /// An artist tag as shown: names joined by ";" read with commas (#40).
 fn names_or_unknown(value: &str) -> std::borrow::Cow<'_, str> {
