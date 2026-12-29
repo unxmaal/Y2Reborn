@@ -65,7 +65,7 @@ pub(crate) fn list_songs(m: &AppModel, tracks: &[Track], filter: &str) -> Option
             most
         }
         NEVER_PLAYED => m.play_stats.never_played(tracks),
-        _ => return None,
+        _ => return crate::smart_ui::songs(m, tracks, filter),
     })
 }
 
@@ -75,7 +75,7 @@ pub(crate) fn follows(m: &AppModel, filter: &str) -> Option<u64> {
     match filter {
         RECENTLY_PLAYED | MOST_PLAYED | TOP_25 | NEVER_PLAYED => Some(m.play_stats.generation()),
         TOP_RATED => Some(m.marks.generation()),
-        _ => None,
+        _ => crate::smart_ui::follows(m, filter),
     }
 }
 

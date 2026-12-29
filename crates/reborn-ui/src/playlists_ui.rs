@@ -74,6 +74,8 @@ pub(crate) type RowsKey = (
     // The Playlists list's order and a playlist being moved in it (#33).
     Vec<String>,
     Option<crate::reorder::Carry>,
+    // The rules of the own smart playlists, plays and stars.
+    Option<u64>,
 );
 
 impl PlaylistsView {
@@ -382,6 +384,7 @@ impl Ui {
             m.settings.playlist_sort(Path::new(&m.navigation.filter)),
             m.settings.playlist_order.clone(),
             self.playlists.carried,
+            play_options::follows(m, &m.navigation.filter),
         );
         let fresh = matches!(&*self.playlist_rows_cache.borrow(), Some((k, _)) if *k == key);
         if !fresh {
@@ -407,8 +410,12 @@ impl Ui {
                 .map(|(list, title, what)| {
                     Item::new(*title, format!("list:{list}")).with_secondary(*what)
                 })
+                .chain(crate::smart_ui::list_rows(m))
                 .collect(),
             Screen::Playlists => {
+                if let Some(rows) = crate::smart_ui::rows(m, tracks, &m.navigation.filter) {
+                    return rows;
+                }
                 let mut rows = vec![
                     Item::new("New Playlist", "pl_new")
                         .with_secondary("Name it, then add songs from anywhere"),
@@ -484,6 +491,9 @@ impl Ui {
         tracks: &[Track],
         key: &str,
     ) -> Effect {
+        if let Some(effect) = self.smart_select(m, tracks, key) {
+            return effect;
+        }
         if key == "pl_smart" {
             Self::go(m, Screen::Playlists, SMART);
             return Effect::None;
@@ -562,6 +572,9 @@ impl Ui {
         tracks: &[Track],
         key: &str,
     ) -> Vec<Item> {
+        if let Some(rows) = Self::smart_menu(m, key) {
+            return rows;
+        }
         if let Some(p) = self.menu_playlist(m, key) {
             // As an album's: Play and Shuffle first (8.36).
             let mut rows = play_options::menu(play_options::Family::Playlist, true);
@@ -625,6 +638,9 @@ impl Ui {
         source: &str,
         menu: &str,
     ) -> Option<Effect> {
+        if let Some(effect) = self.smart_menu_action(m, tracks, source, menu) {
+            return Some(effect);
+        }
         if let Some(p) = self.menu_playlist(m, source).cloned() {
             let members = self.playable_shown(m, tracks, &p);
             if let Some(choice) = play_options::choice(play_options::Family::Playlist, menu) {
