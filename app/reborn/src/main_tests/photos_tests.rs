@@ -1,6 +1,8 @@
 use super::*;
 use crate::main_loop::tests::Player;
-use reborn_core::{platform::LowBattery, Action, MediaSource, RepeatMode, Screen, Source};
+use reborn_core::{
+    platform::LowBattery, Action, MediaSource, PlatformTask, RepeatMode, Screen, Source,
+};
 use std::sync::atomic::AtomicUsize;
 
 /// A helper in name: how many live, and what they read.
@@ -11,6 +13,8 @@ struct Helpers {
     small: AtomicUsize,
     /// Small ones it may still make; then it waits to be stopped.
     allowed: AtomicUsize,
+    /// Hears no stop, as a read of a dying card.
+    deaf: AtomicBool,
 }
 struct Fake(Arc<Helpers>);
 impl Drop for Fake {
@@ -26,7 +30,7 @@ impl Reader for Fake {
         };
         if matches!(size, PhotoSize::Square(_)) {
             while self.0.small.load(Ordering::SeqCst) >= self.0.allowed.load(Ordering::SeqCst) {
-                if stop.load(Ordering::SeqCst) {
+                if stop.load(Ordering::SeqCst) && !self.0.deaf.load(Ordering::SeqCst) {
                     return Err(PhotoError::Stopped);
                 }
                 std::thread::sleep(Duration::from_millis(1));
@@ -66,6 +70,7 @@ fn player(name: &str, photos: usize, allowed: usize) -> (Player, Arc<Helpers>) {
     helpers.allowed.store(allowed, Ordering::SeqCst);
     let made = helpers.clone();
     STATE.with_borrow_mut(|s| {
+        *s = State::default();
         s.free = plenty;
         s.make = Arc::new(move || {
             made.alive.fetch_add(1, Ordering::SeqCst);
@@ -127,6 +132,63 @@ fn an_app_ends_the_helper_and_the_grid_goes_on_after_it() {
     // Those from before came from the storage.
     until(&mut p, "it is quiet then", |_| !coming());
     assert_eq!((small(&h), h.started.load(Ordering::SeqCst)), (30, 2));
+}
+
+/// Asks for the task as the menu does; no platform answers here, so it fails afterwards.
+fn ask(p: &mut Player, task: PlatformTask) {
+    assert!(p.rt.on_platform(task).is_err());
+}
+
+#[test]
+fn a_card_that_is_asked_for_is_let_go_before_the_platform_hears_of_it() {
+    for task in [PlatformTask::SdRepair, PlatformTask::SdDisk(true)] {
+        let (mut p, h) = player("photos-leave-card", 40, 7);
+        p.rt.model.sources[0].kind = MediaSource::SdCard("card".into());
+        grid(&mut p);
+        until(&mut p, "half a grid", |_| small(&h) == 7);
+        ask(&mut p, task.clone());
+        assert_eq!(alive(&h), 0, "{task:?}: nothing holds a file");
+        STATE.with_borrow(|s| assert!(s.looking.is_none()));
+        // While the platform is at it, nothing opens the card again.
+        p.rt.model.platform.busy = Some(task);
+        h.allowed.store(100, Ordering::SeqCst);
+        for _ in 0..20 {
+            p.rt.photos_tick();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!((small(&h), alive(&h)), (7, 0));
+        p.rt.model.platform.busy = None;
+        until(&mut p, "it goes on", |_| small(&h) >= 30);
+    }
+}
+
+#[test]
+fn a_dying_card_does_not_hold_the_player_when_it_is_asked_for() {
+    let (mut p, h) = player("photos-deaf", 5, 1);
+    h.deaf.store(true, Ordering::SeqCst);
+    grid(&mut p);
+    until(&mut p, "one is read", |_| small(&h) == 1);
+    let asked = Instant::now();
+    ask(&mut p, PlatformTask::SdRepair);
+    assert!(asked.elapsed() < LET_GO * 3, "{:?}", asked.elapsed());
+    h.allowed.store(100, Ordering::SeqCst);
+}
+
+#[test]
+fn a_computer_that_takes_the_card_ends_work_on_it_without_a_new_scan() {
+    let (mut p, h) = player("photos-lent", 40, 7);
+    p.rt.model.sources[0].kind = MediaSource::SdCard("card".into());
+    grid(&mut p);
+    until(&mut p, "half a grid", |_| small(&h) == 7);
+    // The list of volumes still has the card, and a scan runs.
+    p.rt.model.library.scanning = true;
+    STATE.with_borrow_mut(|s| s.lent = || true);
+    until(&mut p, "said", |p| p.rt.ui.photos.card == Card::Lent);
+    h.allowed.store(100, Ordering::SeqCst);
+    until(&mut p, "quiet", |_| !coming());
+    assert_eq!(small(&h), 7, "nothing more from the card");
+    STATE.with_borrow_mut(|s| s.lent = || false);
+    until(&mut p, "it is back", |p| p.rt.ui.photos.card == Card::In);
 }
 
 #[test]

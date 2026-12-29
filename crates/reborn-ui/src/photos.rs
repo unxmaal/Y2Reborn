@@ -167,7 +167,8 @@ impl Photos {
     }
     /// The card is out or lent: what was on it is not asked for again.
     pub fn card_gone(&mut self) {
-        if let Some(albums) = &mut self.albums {
+        let albums = self.albums.as_mut();
+        if let Some(albums) = albums.filter(|all| all.iter().any(|a| a.card)) {
             albums.retain(|a| !a.card);
             self.changes += 1;
         }

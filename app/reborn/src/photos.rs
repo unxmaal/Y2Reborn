@@ -17,19 +17,21 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc::{channel, Receiver, Sender},
+        mpsc::{channel, Receiver, RecvTimeoutError, Sender},
         Arc, Condvar, Mutex, MutexGuard, PoisonError,
     },
     time::{Duration, Instant},
 };
 
 const SCREEN: PhotoSize = PhotoSize::Within(480, 360);
-/// The small pictures are the first to go: they are kept only while this much stays free.
-const STAYS_FREE: u64 = 500 << 20;
+/// The first to go: an update needs about 260 MB (80 MB twice while it is sealed, 96 in reserve).
+const STAYS_FREE: u64 = 300 << 20;
+/// How long the player waits for files on the card to be closed.
+const LET_GO: Duration = Duration::from_millis(500);
 /// 24 KB each.
 const KEPT: usize = 3000;
 const GO_AT_ONCE: usize = 300;
-const LOOK_AT_CARD: Duration = Duration::from_secs(3);
+const LOOK_AT_CARD: Duration = Duration::from_secs(1);
 const LOOK_AT_STORAGE: Duration = Duration::from_secs(60);
 /// A few a pass, so that a burst never stalls a frame.
 const UPLOADS: usize = 3;
@@ -141,6 +143,7 @@ impl Link {
 }
 
 struct Worker {
+    roots: Vec<Root>,
     link: Arc<Link>,
     replies: Receiver<Reply>,
 }
@@ -153,7 +156,7 @@ impl Drop for Worker {
 impl Worker {
     fn start(roots: Vec<Root>, make: MakeReader, kept: Kept, log: Observer) -> Option<Self> {
         let link = Arc::new(Link::default());
-        link.lock().list = Some(roots);
+        link.lock().list = Some(roots.clone());
         let (tell, replies) = channel();
         let of = link.clone();
         let work = move || {
@@ -166,7 +169,11 @@ impl Worker {
         };
         let thread = std::thread::Builder::new().name("photos".into());
         thread.spawn(work).ok()?;
-        Some(Self { link, replies })
+        Some(Self {
+            roots,
+            link,
+            replies,
+        })
     }
     fn want(&self, mut wanted: Wanted) {
         let mut queue = self.link.lock();
@@ -192,12 +199,56 @@ impl Worker {
         }
         Some(reply)
     }
+    /// Until its thread and the helper are gone, which closes the channel; not beyond `until`.
+    fn end(self, until: Instant) -> bool {
+        self.link.stop.store(true, Ordering::Relaxed);
+        self.link.changed.notify_all();
+        closed(&self.replies, until)
+    }
     fn busy(&self) -> bool {
         let queue = self.link.lock();
         queue.list.is_some()
             || queue.current.is_some()
             || queue.wanted != Wanted::default()
             || !queue.unread.is_empty()
+    }
+}
+
+fn closed<T>(from: &Receiver<T>, until: Instant) -> bool {
+    loop {
+        match from.recv_timeout(until.saturating_duration_since(Instant::now())) {
+            Ok(_) => {}
+            Err(end) => return end == RecvTimeoutError::Disconnected,
+        }
+    }
+}
+
+/// Looks whether there is any photo.
+struct Look {
+    roots: Vec<Root>,
+    stop: Arc<AtomicBool>,
+    found: Receiver<bool>,
+}
+impl Look {
+    fn start(roots: Vec<Root>) -> Option<Self> {
+        let (tell, found) = channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (heard, below) = (stop.clone(), roots.clone());
+        let look = move || {
+            reborn_platform::lower_thread_priority();
+            let found = photos::any(&below, &heard);
+            if !heard.load(Ordering::Relaxed) {
+                let _ = tell.send(found);
+            }
+        };
+        let thread = std::thread::Builder::new().name("photos-look".into());
+        thread.spawn(look).ok()?;
+        Some(Self { roots, stop, found })
+    }
+}
+impl Drop for Look {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
     }
 }
 
@@ -314,13 +365,17 @@ struct State {
     make: MakeReader,
     free: fn(&Path) -> Option<u64>,
     seen: Option<Seen>,
-    looking: Option<Receiver<bool>>,
+    looking: Option<Look>,
+    /// The platform was asked to take the card.
+    leaving: bool,
+    /// Seen last, and when.
+    is_lent: (bool, Option<Instant>),
     /// Read before it was asked for.
     ready: Option<(u64, Photo)>,
     /// What came without a renderer.
     given: HashSet<u64>,
     storage: Option<Instant>,
-    card: Option<Instant>,
+    lent: fn() -> bool,
 }
 impl Default for State {
     fn default() -> Self {
@@ -330,10 +385,12 @@ impl Default for State {
             free,
             seen: None,
             looking: None,
+            leaving: false,
+            is_lent: (false, None),
             ready: None,
             given: HashSet::new(),
             storage: None,
-            card: None,
+            lent: storage::sd_lent,
         }
     }
 }
@@ -348,12 +405,40 @@ pub(crate) fn coming() -> bool {
 }
 
 impl Runtime {
+    /// The platform is about to unmount the card: no file or folder on it stays open.
+    pub(crate) fn photos_leave_card(&mut self) {
+        let until = Instant::now() + LET_GO;
+        let gone = STATE.with_borrow_mut(|state| {
+            (state.leaving, state.seen) = (true, None);
+            // Both hear it before one is waited for.
+            let look = state.looking.take().map(|look| {
+                look.stop.store(true, Ordering::Relaxed);
+                look
+            });
+            let worker = state.worker.take().is_none_or(|w| w.end(until));
+            look.is_none_or(|look| closed(&look.found, until)) && worker
+        });
+        if !gone {
+            let fields = json!({});
+            self.log
+                .emit(Level::Warn, "photos", "card_still_read", "", None, fields);
+        }
+    }
+    /// Until the platform has answered.
+    fn card_is_leaving(&self) -> bool {
+        use reborn_core::PlatformTask::{SdDisk, SdRepair};
+        matches!(self.model.platform.busy, Some(SdRepair | SdDisk(true)))
+    }
+
     pub(crate) fn photos_tick(&mut self) {
         STATE.with_borrow_mut(|state| self.photos_with(state, Instant::now()));
     }
 
     fn photos_with(&mut self, state: &mut State, now: Instant) {
-        self.look_for_photos(state, now);
+        state.leaving &= self.card_is_leaving();
+        if !state.leaving {
+            self.look_for_photos(state, now);
+        }
         if self.ui.photos_tick(&mut self.model, now) {
             self.dirty.mark_render();
         }
@@ -370,7 +455,10 @@ impl Runtime {
             (state.ready, state.given) = (None, HashSet::new());
             return self.forget_photo();
         }
-        let roots = photos::roots(&self.model.sources);
+        if state.leaving {
+            return;
+        }
+        let roots = self.photo_roots(state);
         let worker = state.worker.take().or_else(|| {
             let kept = Kept {
                 folder: self.root.join("cache").join(FOLDER),
@@ -468,46 +556,51 @@ impl Runtime {
             state.storage = Some(now);
             free_storage(self.root.join("cache"), state.free);
         }
-        if let Some(found) = state.looking.as_ref().and_then(|l| l.try_recv().ok()) {
+        if let Some(found) = state.looking.as_ref().and_then(|l| l.found.try_recv().ok()) {
             state.looking = None;
             self.photos_exist(found);
         }
         let scan = &self.model.library.last_scan;
-        let roots = photos::roots(&self.model.sources);
+        // Asked here, not of the list of volumes: the platform waits for the card.
+        let ask = self.ui.photos.drawn() || state.looking.is_some() || state.is_lent.0;
+        let due = state.is_lent.1.is_none_or(|at| now >= at + LOOK_AT_CARD);
+        if ask && due {
+            state.is_lent = ((state.lent)(), Some(now));
+        }
+        let roots = self.photo_roots(state);
+        // They may read from a card that is gone, a scan or not.
+        state.worker = state.worker.take().filter(|w| w.roots == roots);
+        if state.looking.as_ref().is_some_and(|l| l.roots != roots) {
+            (state.looking, state.seen) = (None, None);
+        }
         let seen = (roots, scan.as_ref().map(|s| (s.discovered, s.elapsed_ms)));
         let card = seen.0.iter().any(|r| r.card);
         let same = state.seen.as_ref() == Some(&seen);
-        // Lent or out is the same to the volumes.
-        let ask = !card && self.ui.photos.drawn();
-        if !same || (ask && state.card.is_none_or(|at| now >= at + LOOK_AT_CARD)) {
-            state.card = Some(now);
-            let place = match card {
-                true => Card::In,
-                false if storage::sd_lent() => Card::Lent,
-                false => Card::Out,
-            };
-            if std::mem::replace(&mut self.ui.photos.card, place) != place {
-                self.dirty.mark_render();
-            }
-        }
-        if self.model.library.scanning || same {
-            return;
+        let place = match (card, state.is_lent.0) {
+            (true, _) => Card::In,
+            (false, true) => Card::Lent,
+            (false, false) => Card::Out,
+        };
+        if std::mem::replace(&mut self.ui.photos.card, place) != place {
+            self.dirty.mark_render();
         }
         if !card {
             self.ui.photos.card_gone();
         }
-        // It may read from a card that is gone; the next one lists again.
+        if self.model.library.scanning || same {
+            return;
+        }
+        // The next one lists again.
         state.worker = None;
         self.dirty.mark_render();
-        let (tell, looking) = channel();
-        let roots = seen.0.clone();
-        let look = move || {
-            reborn_platform::lower_thread_priority();
-            let _ = tell.send(photos::any(&roots, &AtomicBool::new(false)));
-        };
-        let thread = std::thread::Builder::new().name("photos-look".into());
-        state.looking = thread.spawn(look).is_ok().then_some(looking);
+        state.looking = Look::start(seen.0.clone());
         state.seen = Some(seen);
+    }
+
+    fn photo_roots(&self, state: &State) -> Vec<Root> {
+        let mut roots = photos::roots(&self.model.sources);
+        roots.retain(|r| !(r.card && state.is_lent.0));
+        roots
     }
 
     /// Home gets its place, and the row chosen there stays chosen.

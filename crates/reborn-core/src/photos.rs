@@ -73,7 +73,10 @@ pub fn list(roots: &[Root], stop: &AtomicBool) -> Option<Vec<Album>> {
         files.sort_by_cached_key(|f| natural(&f.file_name().unwrap_or_default().to_string_lossy()));
         files.truncate(MAX_IN_ALBUM.min(left));
         left -= files.len();
-        let photos = files.into_iter().map(|path| photo(root, path)).collect();
+        let files = files
+            .into_iter()
+            .take_while(|_| !stop.load(Ordering::Relaxed));
+        let photos: Vec<Photo> = files.map(|path| photo(root, path)).collect();
         let inside = folder.strip_prefix(&root.path).unwrap_or(folder);
         let mut key = Fnv::of(&root.source);
         key.feed(inside.as_os_str().as_encoded_bytes());
@@ -116,7 +119,7 @@ fn walk(roots: &[Root], stop: &AtomicBool, visit: &mut Visit) {
     let mut roots: Vec<&Root> = roots.iter().collect();
     roots.sort_by_key(|r| r.card);
     for root in roots {
-        let (mut tops, _) = entries(&root.path);
+        let (mut tops, _) = entries(&root.path, stop);
         tops.retain(|t| {
             let is = |wanted: &str| name(t).eq_ignore_ascii_case(wanted);
             is("Photos") || (root.card && is("DCIM"))
@@ -127,7 +130,7 @@ fn walk(roots: &[Root], stop: &AtomicBool, visit: &mut Visit) {
             if stop.load(Ordering::Relaxed) {
                 return;
             }
-            let (inner, files) = entries(&folder);
+            let (inner, files) = entries(&folder, stop);
             if depth < MAX_DEPTH && open.len() < MAX_ALBUMS {
                 open.extend(inner.into_iter().rev().map(|f| (f, depth + 1)));
             }
@@ -139,9 +142,12 @@ fn walk(roots: &[Root], stop: &AtomicBool, visit: &mut Visit) {
 }
 
 /// The folders by name and the pictures as they come. No link is followed.
-fn entries(folder: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
+fn entries(folder: &Path, stop: &AtomicBool) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let (mut folders, mut files) = (vec![], vec![]);
     for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
         let (kind, path) = (entry.file_type(), entry.path());
         let Some(kind) = kind.ok().filter(|_| !hidden(&entry)) else {
             continue;
