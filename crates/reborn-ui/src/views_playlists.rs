@@ -80,7 +80,7 @@ const ROWS: usize = 6;
 
 fn home(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactive: bool) {
     let accent = ui.accent();
-    components::status_bar(c, ui, m, "Playlists", true);
+    components::status_bar(c, ui, m, &ui.list_title(m), true);
     let count = ui.row_count(m, tracks);
     let focus = m.navigation.focus.min(count.saturating_sub(1));
     let first = components::list_window(m, focus, ROWS);
@@ -101,7 +101,12 @@ fn home(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactive: bo
             .and_then(|i| ui.playlists.lists.get(i));
         match playlist {
             None => {
-                components::icon_tile(c, tx, ty, tile, 9., TINT, Icon::Plus, 20.);
+                let (tint, icon) = match row.key.as_str() {
+                    "pl_smart" => (0xFFC14DFF, Icon::StarOn),
+                    "pl_new" => (TINT, Icon::Plus),
+                    key => crate::views_library::list_tile(key),
+                };
+                components::icon_tile(c, tx, ty, tile, 9., tint, icon, 20.);
             }
             Some(p) if is_favorites(&p.path) => {
                 components::icon_tile(c, tx, ty, tile, 9., FAVORITE, Icon::HeartOn, 20.);
@@ -136,7 +141,9 @@ fn home(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactive: bo
     if count > ROWS {
         components::scroll_rail(c, 44., 286., first, count, ROWS, accent);
     }
-    let hint = if ui.playlists.loading && ui.playlists.lists.is_empty() {
+    let hint = if m.navigation.filter == crate::playlists_ui::SMART {
+        None
+    } else if ui.playlists.loading && ui.playlists.lists.is_empty() {
         Some("Looking for playlists…")
     } else if ui.playlists.lists.is_empty() {
         Some("Copy .m3u or .m3u8 playlists to the player, or hold Select on any song.")
@@ -147,7 +154,7 @@ fn home(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactive: bo
         for (n, line) in text::wrap(Face::R13, hint, 400., 2).iter().enumerate() {
             c.text_center(
                 240.,
-                140. + n as f32 * 20. + Face::R13.mid_offset(),
+                180. + n as f32 * 20. + Face::R13.mid_offset(),
                 line,
                 Face::R13,
                 color::MUTED,

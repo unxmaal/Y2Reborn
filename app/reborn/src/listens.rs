@@ -26,6 +26,7 @@ impl Runtime {
         let Some(heard) = heard else {
             return;
         };
+        self.note_left(&heard);
         let (data, folder) = SYNC.with_borrow(|s| (s.places.data.clone(), s.places.folder.clone()));
         let Some(path) = heard
             .path

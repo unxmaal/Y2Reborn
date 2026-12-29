@@ -6,8 +6,9 @@
 //! song's tags say. Each song keeps its play count and when it was last played, as a sequence
 //! number rather than a time (the clock may not be set). The record is keyed by the song's
 //! path, so a rescan or a rebuilt library keeps it. Pure logic: the player loads and saves it.
-use crate::{copies, scrobble::MIN_TRACK_MS, Track};
+use crate::{copies, marks::short, scrobble::MIN_TRACK_MS, Track};
 use serde::{Deserialize, Serialize};
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -24,6 +25,16 @@ struct Stat {
     /// The file's size, by which a moved song is found again; 0: not known yet.
     #[serde(default)]
     size: u64,
+    /// Unix seconds of the last play; 0: the clock was not set (`stamp`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    at: i64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    skips: i64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    skipped_at: i64,
+}
+fn is_zero(n: &i64) -> bool {
+    *n == 0
 }
 
 /// The lost records and the library's songs with one file name and size.
@@ -34,6 +45,9 @@ pub struct PlayStats {
     seq: u64,
     /// By the song's path.
     songs: HashMap<String, Stat>,
+    /// Songs played whose record made room for others (`KEEP`), by `short`: not "never played".
+    #[serde(default, skip_serializing_if = "HashSet::is_empty")]
+    faded: HashSet<u32>,
     /// Changes with every counted play (the lists are built again).
     #[serde(skip)]
     generation: u64,
@@ -75,6 +89,7 @@ impl PlayStats {
             .or_default();
         stat.plays = stat.plays.saturating_add(1);
         stat.last = self.seq;
+        stat.at = 0;
         if track.size > 0 {
             stat.size = track.size;
         }
@@ -87,9 +102,51 @@ impl PlayStats {
             let gone = old.into_iter().take(lasts.len() - KEEP);
             let gone: Vec<String> = gone.map(|(path, _)| path.clone()).collect();
             for path in gone {
-                self.songs.remove(&path);
+                if self.songs.remove(&path).is_some_and(|s| s.plays > 0) {
+                    self.faded.insert(short(&path));
+                }
             }
         }
+    }
+    /// `track` was skipped near its start.
+    pub fn skip(&mut self, track: &Track) {
+        if !counts(track) {
+            return;
+        }
+        let stat = self
+            .songs
+            .entry(track.path.to_string_lossy().into_owned())
+            .or_default();
+        stat.skips += 1;
+        stat.skipped_at = 0;
+        if track.size > 0 {
+            stat.size = track.size;
+        }
+        self.generation = self.generation.wrapping_add(1);
+    }
+    /// The last play or skip of the song at `path` was at `unix`, known once the clock is set.
+    pub fn stamp(&mut self, path: &Path, skip: bool, unix: i64) {
+        let Some(stat) = path.to_str().and_then(|p| self.songs.get_mut(p)) else {
+            return;
+        };
+        *(if skip {
+            &mut stat.skipped_at
+        } else {
+            &mut stat.at
+        }) = unix;
+        self.generation = self.generation.wrapping_add(1);
+    }
+    /// The songs that can count and never did, the latest added first.
+    pub fn never_played(&self, tracks: &[Track]) -> Vec<usize> {
+        let played = |t: &Track| {
+            self.plays(t) > 0
+                || !self.faded.is_empty() && self.faded.contains(&short(&t.path.to_string_lossy()))
+        };
+        let mut found: Vec<usize> = (0..tracks.len())
+            .filter(|&i| counts(&tracks[i]) && !played(&tracks[i]))
+            .collect();
+        found.sort_unstable_by_key(|&i| Reverse((tracks[i].added, tracks[i].mtime, i)));
+        found
     }
     /// Moved songs keep their record. Gone is only a song the library had (`was`) and dropped (`tracks`).
     pub fn follow(&mut self, tracks: &[Track], was: &[Track]) -> bool {
@@ -174,9 +231,10 @@ impl PlayStats {
             .iter()
             .enumerate()
             .filter(|(_, t)| counts(t))
-            .filter_map(|(i, t)| Some((i, rank(self.stat(t)?))))
+            .filter_map(|(i, t)| Some((i, self.stat(t).filter(|s| s.plays > 0)?)))
+            .map(|(i, stat)| (i, rank(stat)))
             .collect();
-        found.sort_by_key(|a| std::cmp::Reverse(a.1));
+        found.sort_by_key(|a| Reverse(a.1));
         found.into_iter().take(LIST_LEN).map(|(i, _)| i).collect()
     }
 }
@@ -186,7 +244,7 @@ pub fn recently_added(tracks: &[Track]) -> Vec<usize> {
     let mut found: Vec<usize> = (0..tracks.len())
         .filter(|&i| tracks[i].is_music())
         .collect();
-    let newest = |&i: &usize| std::cmp::Reverse((tracks[i].added, tracks[i].mtime, i));
+    let newest = |&i: &usize| Reverse((tracks[i].added, tracks[i].mtime, i));
     if found.len() > LIST_LEN {
         found.select_nth_unstable_by_key(LIST_LEN, newest);
         found.truncate(LIST_LEN);

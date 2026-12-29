@@ -906,6 +906,7 @@ pub(crate) fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
         Screen::RadioStations => "Stations".into(),
         Screen::RadioCategories => "Radio".into(),
         Screen::RadioInfo => "Station Info".into(),
+        Screen::Playlists if filter == crate::playlists_ui::SMART => "Smart Playlists".into(),
         Screen::Playlists => "Playlists".into(),
         Screen::Playlist => std::path::Path::new(filter)
             .file_stem()

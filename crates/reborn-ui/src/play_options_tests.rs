@@ -183,3 +183,96 @@ fn only_play_and_shuffle_ask_for_the_whole_list() {
         }
     }
 }
+
+#[test]
+fn the_smart_playlists_open_from_playlists_and_follow_plays_and_stars() {
+    let song = |name: &str, n: u64| Track {
+        path: format!("/m/{name}.flac").into(),
+        title: name.into(),
+        size: n,
+        duration_ms: 200_000 + n * 1_000,
+        added: n as i64,
+        online: true,
+        ..Default::default()
+    };
+    let mut ui = Ui::default();
+    let mut m = AppModel {
+        screen: Screen::Playlists,
+        ..Default::default()
+    };
+    m.sources.push(reborn_core::Source {
+        id: "internal".into(),
+        kind: reborn_core::MediaSource::Internal,
+        root: "/m".into(),
+        online: true,
+        mount: String::new(),
+        mount_id: None,
+    });
+    m.library.tracks = vec![song("a", 1), song("b", 2), song("c", 3)];
+    let tracks = m.library.tracks.clone();
+    let labels = |ui: &Ui, m: &AppModel| -> Vec<String> {
+        let rows = ui.rows(m, &tracks).into_iter();
+        rows.map(|r| r.label).collect()
+    };
+    m.navigation.focus = 1;
+    ui.model_action(&mut m, Action::Select);
+    assert_eq!(
+        labels(&ui, &m),
+        [
+            "My Top Rated",
+            "Recently Added",
+            "Recently Played",
+            "Top 25 Most Played",
+            "Never Played"
+        ]
+    );
+    // A row that is no playlist has no menu.
+    ui.model_action(&mut m, Action::ContextMenu);
+    assert_eq!(m.navigation.modal, None);
+    // Never Played, then a play: the song leaves the list on the screen.
+    m.navigation.focus = 4;
+    ui.model_action(&mut m, Action::Select);
+    assert_eq!(ui.list_title(&m), "Never Played");
+    assert_eq!(labels(&ui, &m)[2..], ["c", "b", "a"]);
+    m.play_stats.record(&tracks[1]);
+    assert_eq!(labels(&ui, &m)[2..], ["c", "a"]);
+    ui.model_action(&mut m, Action::Back);
+    assert_eq!((m.screen, m.navigation.focus), (Screen::Playlists, 4));
+    m.navigation.focus = 0;
+    ui.model_action(&mut m, Action::Select);
+    assert!(labels(&ui, &m).is_empty());
+    assert!(crate::views_library::empty_catalog_copy(&m).contains("No Top Songs Yet"));
+    for (n, stars) in [(0, 4), (1, 3), (2, 5)] {
+        m.marks.rate(&tracks[n], stars);
+    }
+    assert_eq!(
+        labels(&ui, &m)[2..],
+        ["c", "a"],
+        "the best first, not three"
+    );
+    // Up Next takes the list in its order.
+    let Effect::PlayCollection { members, .. } = ui.select_row(&mut m, &tracks, PLAY_ALL) else {
+        panic!("Play All plays the list");
+    };
+    assert_eq!(members, [2, 0]);
+}
+
+#[test]
+fn top_25_holds_twenty_five() {
+    let mut m = AppModel::default();
+    let tracks: Vec<Track> = (0..40)
+        .map(|n| Track {
+            path: format!("/m/{n}").into(),
+            duration_ms: 200_000,
+            online: true,
+            ..Default::default()
+        })
+        .collect();
+    for (n, track) in tracks.iter().enumerate() {
+        for _ in 0..=n {
+            m.play_stats.record(track);
+        }
+    }
+    let top = list_songs(&m, &tracks, TOP_25).unwrap();
+    assert_eq!(top, (15..40).rev().collect::<Vec<_>>());
+}

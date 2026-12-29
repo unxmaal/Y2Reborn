@@ -199,6 +199,7 @@ impl Runtime {
         }
         let now_ms = disk::boottime_ms();
         let unix = self.trusted_unix();
+        self.stamp_heard(now_ms, unix);
         let playing = self.model.playback == PlaybackState::Playing;
         // Borrow the queue entry in place: this runs every frame.
         let position = self.model.queue_position;
@@ -212,7 +213,7 @@ impl Runtime {
             self.scrobbles
                 .observe(current, playing, self.model.position_ms, now_ms, unix)
         {
-            self.count_play();
+            self.count_play(now_ms, unix);
             if wanted && counted.play.is_some() {
                 if self.scrobbles_unstamped.len() >= UNSTAMPED_MAX {
                     self.scrobbles_unstamped.remove(0);
@@ -230,11 +231,12 @@ impl Runtime {
         }
     }
     /// The song playing counted: its play count and place in Recently Played.
-    fn count_play(&mut self) {
+    fn count_play(&mut self, now_ms: u64, unix: Option<i64>) {
         let Some(track) = self.model.current().cloned() else {
             return;
         };
         self.model.play_stats.record(&track);
+        self.note_play(track.path, now_ms, unix);
         self.save_play_stats();
     }
     /// Play counts follow moved songs; called with the library read again, before it replaces the old one.
@@ -249,7 +251,7 @@ impl Runtime {
             self.dirty.mark_persistence();
         }
     }
-    fn save_play_stats(&mut self) {
+    pub(crate) fn save_play_stats(&mut self) {
         if let Err(e) = self.model.play_stats.save(&self.root.join(PLAY_STATS)) {
             self.log.emit(
                 Level::Warn,

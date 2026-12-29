@@ -108,6 +108,15 @@ beside its old place with another ending. A file at the same path with another s
 `reborn-ui::ratings` has the Rating row, the picker (`Modal::Rating`) and the stars in lists; skins have `{stars}` and
 `rated`.
 
+## Smart playlists (this fork, y2r-qnwh.11)
+
+Playlists > Smart Playlists (`playlists_ui::SMART`, a filter of the Playlists screen) has the ready lists of
+`play_options::SMART`; each is Songs with a filter, built when opened and again when plays or stars change
+(`play_options::follows`). `play-stats.json` also keeps skips (Next between 2 and 20 s, as ponticello counts them) and
+the times of the last play and skip. `app/reborn/src/heard.rs` gives those only from a trusted clock, afterwards when it
+is set later in the same start; else they stay unknown (0). Songs that made room in the 5 000 records are remembered as
+played.
+
 ## Emoji and symbols in titles and names (#213, unreleased)
 
 Text lookup is exact face → fallback page → the runtime fallback fonts → U+FFFD. The fonts
