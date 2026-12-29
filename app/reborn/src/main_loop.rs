@@ -396,6 +396,7 @@ pub(crate) fn run() -> Result<(), String> {
         scrobble_queue: reborn_platform::scrobble::Queue::new(root.join("state/scrobbles.jsonl")),
         clock_trusted: None,
         marks_retry: Default::default(),
+        session_retry: Default::default(),
         lastfm: scrobbling::LastFm::load(&root),
         radio_logos: if headless {
             None
@@ -810,7 +811,8 @@ fn shut_down(
     rt.listening.pending_reconfiguration = None;
     rt.marks_now();
     rt.checkpoint();
-    shutdown_ready &= !rt.dirty.persistence;
+    // One that failed is not mended by the platform's waiting for it.
+    shutdown_ready &= !rt.dirty.persistence || rt.session_retry.failed();
     rt.scanner.stop();
     if let Err(error) = rt.db.shutdown(Duration::from_secs(2)) {
         shutdown_ready = false;
@@ -2429,7 +2431,7 @@ impl MainLoop {
                     .diagnostic(&rt.root.join("diagnostics"), rt.snapshot(), true);
             }
         }
-        if self.checkpoint.elapsed() > CHECKPOINT_EVERY && rt.dirty.checkpoint_due() {
+        if self.checkpoint.elapsed() > CHECKPOINT_EVERY && rt.checkpoint_due() {
             rt.checkpoint();
             self.checkpoint = Instant::now();
         } else if self.checkpoint.elapsed() > CHECKPOINT_EVERY {
@@ -2490,7 +2492,6 @@ impl MainLoop {
             // watched, once a second only what lights the screen or shuts down.
             let now = Instant::now();
             let due = rt
-                .dirty
                 .checkpoint_due()
                 .then(|| self.checkpoint + CHECKPOINT_EVERY);
             let pass = dark::pass_wait(
@@ -2585,6 +2586,7 @@ mod tests {
     mod party_tests;
     mod playing_return_tests;
     mod remote_tests;
+    mod retry_tests;
     mod rollback_tests;
     mod same_card_tests;
     mod sharing_tests;
@@ -3777,6 +3779,7 @@ impl Runtime {
             ),
             clock_trusted: None,
             marks_retry: Default::default(),
+            session_retry: Default::default(),
             lastfm: scrobbling::LastFm::load(&root),
             radio_logos: None,
             radio_art: None,

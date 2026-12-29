@@ -15,19 +15,8 @@ impl Runtime {
         {
             return;
         }
-        if let Err(e) = self.model.checkpoint(&self.root.join("state/session.json")) {
-            self.dirty.checkpoint_failed();
-            self.log.emit(
-                Level::Warn,
-                "core",
-                "checkpoint_failed",
-                &e.to_string(),
-                None,
-                json!({}),
-            );
-        } else {
-            self.dirty.checkpoint_succeeded();
-        }
+        let saved = self.model.checkpoint(&self.root.join("state/session.json"));
+        self.session_saved(saved, Instant::now());
     }
     /// The listener cleared something that `file` holds: its copies must not bring it back.
     pub(crate) fn forget_copies(&self, file: &str) {
