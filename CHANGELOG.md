@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- Upstream's 1.0.0-beta.9.3.74 to 9.3.81 are in: Get Skins with its skins, smooth edges in Cover Flow, a slider's step that no longer waits, Play after the queue ran out, a song's own cover before its folder's. Upstream's app drawer and app store are in the code and switched off: this fork starts its apps beside the player, which goes on running. (#158)
 - Podcasts: each show has a switch for automatic downloads, off at first. The newest three episodes come while the screen is on and Wi-Fi is connected anyway, up to 1 GB for all shows and never below 500 MB free; not on a low battery, and what was heard or deleted does not come back. (#157)
 - Five more full-screen visualizers: a spectrum of square blocks with falling peaks, in the skin's colours where it has a spectrum of its own, an oscilloscope, a fire, a tunnel and a flight through stars. Select goes through all seven, and each song brings the next one (#153).
 - Star ratings: the player keeps when each one was given, once its clock is set, for a later sync with a music library. Nothing shows it and nothing is sent; an older Reborn reads the same file. (#156)
