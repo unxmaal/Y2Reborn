@@ -310,6 +310,38 @@ fn a_stalled_main_loop_never_starves_the_headphones_at_a_song_change() {
     assert_eq!(stalled_across_a_song_change("stall", stall), 0);
 }
 
+/// While the wheel ticks over music the queue is short, so that a tick is heard soon, but never dry:
+/// not at a song change either.
+#[test]
+fn clicks_over_music_are_heard_soon_and_starve_nothing() {
+    let folder = Folder::new("clicks-over");
+    let clock = Clock::start();
+    let ring = Ring::new(&clock);
+    let (first, next) = (folder.song("1.wav", 3), folder.song("2.wav", 3));
+    let mut p = folder.play(&ring, first, vec![next]);
+    listen(&clock, &p, Duration::from_millis(1_000));
+    let queued = || {
+        let mut ring = ring.lock().unwrap();
+        ring.advance();
+        (ring.queued, ring.underruns)
+    };
+    let (full, before) = queued();
+    assert!(full > 3_000., "the whole ring is used: {full}");
+    p.click_over_music();
+    listen(&clock, &p, Duration::from_millis(200));
+    let (mut most, mut changes) = (0f64, 0);
+    for _ in 0..30 {
+        p.click_over_music();
+        changes += listen(&clock, &p, Duration::from_millis(100));
+        most = most.max(queued().0);
+    }
+    assert_eq!(changes, 1, "over a song change");
+    assert!(most < 2_646. + 512., "{most} frames before a click");
+    assert_eq!(queued().1, before, "underruns");
+    p.stop(2);
+    p.shutdown(3).unwrap();
+}
+
 /// The position `take_events` ends with, if any.
 fn position_of(events: &[PlaybackEvent]) -> Option<(u64, u64)> {
     match events.last() {

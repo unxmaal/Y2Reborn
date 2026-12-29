@@ -20,6 +20,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 - On Now Playing a press of Select moves through the song: turn the wheel to pick a time, Select goes there, Back leaves it, and after ten seconds without a button it closes by itself. Holding Select opens the options, which a press did before. Stations and videos keep the press for their options, and a button layout of your own stays as it was saved. (#118)
 - A drawing that leaves early, as an app's does, no longer keeps what moved on the screen before it: with a skin whose title or picture moves, the player went on drawing for as long as the app was open. (#121)
 - A skin's moving title rests as Reborn's own does: it slides through twice and is then cut, and begins again with another song or a lit screen. Before, it moved for as long as the screen was on. Long titles now also move on Now Playing in Winamp, Classic, Colour, Mono and Video. A skin that wants one without end asks for it by name (`"scroll": "always"`). (#PRNUM)
+- The wheel's click and the light buzz of the buttons are offered once on Home: at the first start, and once after this update to a player that has neither. Wheel Click has a third choice, Always: it also ticks over the music, in lists and not while the wheel turns the volume. Bluetooth headphones never tick. (#PRNUM)
 
 ## Image T, 28 December 2026
 

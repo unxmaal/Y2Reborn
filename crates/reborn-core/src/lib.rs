@@ -968,9 +968,12 @@ pub struct Settings {
     /// A tick of the vibration motor on each button press (#28).
     #[serde(default)]
     pub haptics: Haptics,
-    /// A click on each wheel step while no music plays, through the headphones or the speaker (#67, #77).
+    /// A click on each wheel step, through the headphones or the speaker (#67, #77).
     #[serde(default)]
     pub wheel_click: WheelClick,
+    /// The wheel's click and the haptics were offered once (or are chosen already).
+    #[serde(default)]
+    pub feel_offered: bool,
     /// Play on the internal speaker while no headphones are plugged in, as
     /// stock's "Speaker" setting (#28 speaker).
     #[serde(default = "default_true")]
@@ -1286,35 +1289,37 @@ impl Haptics {
         }
     }
 }
-/// The click on each wheel step (#67) while no music plays (#77: never over it), on the
-/// headphones or the speaker, opened for the clicks when no song holds them; never on Bluetooth
-/// (its delay would part the click from the step). Off until chosen. On keeps 9.2.4's name `when_paused`, so 9.2.4
-/// reads it after Restore Previous System; its `always` reads as On.
+/// The click on each wheel step (#67), on the headphones or the speaker, opened for the clicks when
+/// no song holds them; never on Bluetooth (its delay would part the click from the step). Off until
+/// chosen. On is while no music plays (#77) and keeps 9.2.4's name `when_paused`; Always is over the
+/// music too, and reads as On in the versions from 9.2.5 to 9.3.73.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum WheelClick {
     #[default]
     #[serde(rename = "off")]
     Off,
-    #[serde(rename = "when_paused", alias = "always")]
+    #[serde(rename = "when_paused")]
     On,
+    #[serde(rename = "always")]
+    Always,
+}
+impl Settings {
+    /// Asked once; a listener who chose either already is not asked.
+    pub fn feel_to_offer(&self) -> bool {
+        !self.feel_offered && self.wheel_click == WheelClick::Off && self.haptics == Haptics::Off
+    }
+    pub fn answer_feel(&mut self, on: bool) {
+        self.feel_offered = true;
+        if on {
+            self.wheel_click = WheelClick::On;
+            self.haptics = Haptics::Light;
+        }
+    }
 }
 impl WheelClick {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Off => "Off",
-            Self::On => "On",
-        }
-    }
-    /// The other choice, as one press on its row switches.
-    pub fn next(self) -> Self {
-        match self {
-            Self::Off => Self::On,
-            Self::On => Self::Off,
-        }
-    }
     /// Whether a wheel step clicks while the music is `playing` or not.
     pub fn clicks(self, playing: bool) -> bool {
-        self == Self::On && !playing
+        self == Self::Always || self == Self::On && !playing
     }
 }
 fn default_true() -> bool {
@@ -1368,6 +1373,7 @@ impl Default for Settings {
             buttons: Default::default(),
             haptics: Haptics::Off,
             wheel_click: WheelClick::Off,
+            feel_offered: false,
             speaker: true,
             audiobooks_on_home: true,
             audiobook_series: true,
@@ -1782,6 +1788,8 @@ pub enum Effect {
     /// Fast Scrolling's settings, saved at once (the sliders move them live).
     SetFastScroll(FastScroll),
     SetHaptics(Haptics),
+    /// The answer to the offer of the wheel's click and the haptics: on, or left off.
+    AnswerFeel(bool),
     SetWheelClick(WheelClick),
     SetSpeaker(bool),
     /// Play the audiobook with this key.
@@ -2372,21 +2380,26 @@ mod tests {
         assert_eq!(film("av1/opus").video_codec(), Some("av1"));
         assert!(!film("aac").is_video() && film("aac").video_codec().is_none());
     }
-    /// #77: 9.2.4's three wheel-click choices read as Off and On, and On is written under 9.2.4's
-    /// `when_paused`, so 9.2.4 still reads it after Restore Previous System.
+    /// The three wheel-click choices keep 9.2.4's names, so it and later versions read them after
+    /// Restore Previous System.
     #[test]
     fn wheel_click_settings_read_and_write_as_9_2_4_did() {
         let read = |value: &str| serde_json::from_value::<WheelClick>(json!(value)).unwrap();
         assert_eq!(read("off"), WheelClick::Off);
         assert_eq!(read("when_paused"), WheelClick::On);
-        assert_eq!(read("always"), WheelClick::On);
+        assert_eq!(read("always"), WheelClick::Always);
         assert_eq!(
             serde_json::to_value(WheelClick::On).unwrap(),
             json!("when_paused")
         );
         assert_eq!(serde_json::to_value(WheelClick::Off).unwrap(), json!("off"));
+        assert_eq!(
+            serde_json::to_value(WheelClick::Always).unwrap(),
+            json!("always")
+        );
         assert!(WheelClick::On.clicks(false) && !WheelClick::On.clicks(true));
-        assert!(!WheelClick::Off.clicks(false));
+        assert!(WheelClick::Always.clicks(false) && WheelClick::Always.clicks(true));
+        assert!(!WheelClick::Off.clicks(false) && !WheelClick::Off.clicks(true));
     }
     #[test]
     fn s24_le_has_24_valid_bits_in_a_four_byte_stereo_frame() {

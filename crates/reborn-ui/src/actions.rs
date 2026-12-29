@@ -305,6 +305,14 @@ impl Ui {
         }
     }
 
+    /// The wheel moves through no list: it is Now Playing's (the volume or the place in the song).
+    pub fn wheel_is_playings(&self, m: &AppModel) -> bool {
+        m.navigation.modal.is_none()
+            && self.keyboard.is_none()
+            && self.alert.is_none()
+            && matches!(m.screen, Screen::NowPlaying | Screen::Visualizer)
+    }
+
     /// Context-specific wheel policy. Only long library lists honour the
     /// input layer's acceleration suggestion; every other context moves
     /// exactly one row, item or value per detent.

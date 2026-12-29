@@ -361,7 +361,6 @@ impl Ui {
             "smooth_scrolling" => Effect::SetSmoothScrolling(!m.settings.smooth_scrolling),
             k if k.starts_with("btn_") => self.button_select(m, k)?,
             "haptics" => Effect::SetHaptics(m.settings.haptics.next()),
-            "wheel_click" => Effect::SetWheelClick(m.settings.wheel_click.next()),
             "wifi_share" => {
                 Self::go(m, Screen::SettingsLibrary, crate::SHARE);
                 Effect::None
