@@ -115,13 +115,13 @@ clock.
 
 Music > Podcasts > Add Podcast subscribes to a show by the address of its feed. For several at once, put a list of feeds (OPML, or text with one address a line) into a folder named `Podcasts`; the player offers to add them all. Choosing an episode downloads it over Wi-Fi. Opening Podcasts looks for new episodes when Wi-Fi is connected and an hour has passed; nothing is downloaded by itself. Downloads you have heard are deleted after a day, unless you switch that off.
 
-Copy episodes into a folder named `Podcasts` with one folder for each show, on internal storage or the SD card:
+Your own files work too: copy episodes into a folder named `Podcasts` with one folder for each show, on internal storage or the SD card:
 
 ```text
 Podcasts/Name of the Show/Episode 12.mp3
 ```
 
-Podcasts then appears under Music. Each show lists its episodes with the newest first. An episode keeps its position, speed
+They appear beside the others. Each show lists its episodes with the newest first. An episode keeps its position, speed
 and chapters, and is left out of the music lists and of shuffle.
 
 ### Audiobooks
