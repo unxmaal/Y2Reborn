@@ -480,7 +480,7 @@ impl Runtime {
                 self.turn_off(true)?;
             }
             Effect::Checkpoint => self.checkpoint(),
-            Effect::SaveSoon => self.dirty.mark_persistence(),
+            Effect::SaveSoon => self.save_marks_soon(),
         };
         Ok(())
     }

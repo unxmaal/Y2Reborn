@@ -26,9 +26,6 @@ impl Runtime {
             );
         } else {
             self.dirty.checkpoint_succeeded();
-            if self.model.marks.unsaved() {
-                self.dirty.checkpoint_failed();
-            }
         }
     }
     /// The listener cleared something that `file` holds: its copies must not bring it back.

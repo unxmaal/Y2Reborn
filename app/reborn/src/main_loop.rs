@@ -395,6 +395,7 @@ pub(crate) fn run() -> Result<(), String> {
         scrobbles_unstamped: vec![],
         scrobble_queue: reborn_platform::scrobble::Queue::new(root.join("state/scrobbles.jsonl")),
         clock_trusted: None,
+        marks_retry: Default::default(),
         lastfm: scrobbling::LastFm::load(&root),
         radio_logos: if headless {
             None
@@ -807,6 +808,7 @@ fn shut_down(
     let _ = rt.listening.sound.release();
     rt.model.playback = PlaybackState::Paused;
     rt.listening.pending_reconfiguration = None;
+    rt.marks_now();
     rt.checkpoint();
     shutdown_ready &= !rt.dirty.persistence;
     rt.scanner.stop();
@@ -2421,6 +2423,7 @@ impl MainLoop {
             if rt.dirty.position_due() {
                 rt.checkpoint_position();
             }
+            rt.write_marks();
             self.checkpoint = Instant::now();
         }
     }
@@ -3757,6 +3760,7 @@ impl Runtime {
                 root.join("state/scrobbles.jsonl"),
             ),
             clock_trusted: None,
+            marks_retry: Default::default(),
             lastfm: scrobbling::LastFm::load(&root),
             radio_logos: None,
             radio_art: None,

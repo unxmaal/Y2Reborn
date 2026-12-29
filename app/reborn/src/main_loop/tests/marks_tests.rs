@@ -41,18 +41,64 @@ fn stars_are_saved_before_sleep() {
     assert_eq!(saved(&p, &song), 3);
 }
 
-#[test]
-fn stars_that_could_not_be_written_are_tried_again() {
-    let mut p = quiet_player("stars-again");
-    let song = rate(&mut p, 3);
+/// The marks' file cannot be written: a folder with something in it is in its place.
+fn block(p: &Player) -> PathBuf {
     let file = p.root.join(marks::FILE);
-    fs::create_dir_all(&file).unwrap();
+    fs::create_dir_all(file.join("x")).unwrap();
+    file
+}
+fn failures(p: &Player) -> usize {
+    let lines = p.rt.log.events(1000, Some("library"), None, None);
+    lines.iter().filter(|e| e.event == "marks_failed").count()
+}
+
+#[test]
+fn an_hour_of_failed_saves_is_a_handful_of_tries_and_one_line() {
+    let mut p = quiet_player("stars-hour");
     p.rt.checkpoint();
-    assert!(p.rt.dirty.checkpoint_due(), "still owed");
-    fs::remove_dir(&file).unwrap();
+    let song = rate(&mut p, 3);
+    let file = block(&p);
+    p.rt.checkpoint();
+    assert!(!p.rt.dirty.checkpoint_due(), "the session is not owed");
+    assert_eq!(p.rt.ui.notice, "Couldn't save your ratings.");
+    let start = Instant::now();
+    let mut tries = vec![];
+    for pass in 1..=240 {
+        let now = start + pass * CHECKPOINT_EVERY;
+        let before = p.rt.marks_retry.next();
+        p.rt.write_marks_at(now);
+        if p.rt.marks_retry.next() != before {
+            tries.push(pass * 15 / 60);
+        }
+    }
+    assert_eq!(tries, [1, 3, 7, 15, 31], "minutes");
+    assert_eq!(failures(&p), 1);
+    // Mended: the next try saves, and the next failure is a new one.
+    fs::remove_dir_all(&file).unwrap();
+    p.rt.write_marks_at(start + Duration::from_secs(3 * 3600));
+    assert_eq!(saved(&p, &song), 3);
+    assert_eq!(p.rt.marks_retry.next(), None);
+}
+
+#[test]
+fn a_failed_save_holds_up_neither_sleep_nor_the_power() {
+    let mut p = quiet_player("stars-hold");
+    p.rt.pause();
+    let generation = p.rt.model.generation;
+    p.rt.listening.playback.stop_and_wait(generation).unwrap();
+    let song = rate(&mut p, 3);
+    let file = block(&p);
+    p.rt.checkpoint();
+    p.rt.model.screen_off = true;
+    p.rt.prepare_sleep().unwrap();
+    assert!(!p.rt.dirty.persistence, "power off counts this");
+    // Sleep and power off try at once, whatever the wait.
+    fs::remove_dir_all(&file).unwrap();
+    p.rt.checkpoint();
+    assert_eq!(saved(&p, &song), 0, "still waiting");
+    p.rt.marks_now();
     p.rt.checkpoint();
     assert_eq!(saved(&p, &song), 3);
-    assert!(!p.rt.dirty.checkpoint_due());
 }
 
 #[test]
