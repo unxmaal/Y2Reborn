@@ -307,14 +307,20 @@ impl InputManager {
     /// Unmatched releases remain Cancel events; evdev overflow recovery is kept.
     /// Returns what was still queued: for the count of Power's presses, not to act on.
     pub fn resumed(&mut self) -> Vec<InputEvent> {
+        // The new files are open before the old ones close: in between a press would reach neither.
+        let mut other = std::mem::take(&mut self.files);
+        self.rescan(devices());
+        self.next_rescan = Instant::now() + RESCAN_RATE;
+        std::mem::swap(&mut self.files, &mut other);
         let queued = self.poll();
-        // Closing evdev drops all old edges, even beyond the bounded read
-        // budget. Rediscover current identities and retry if resume hides one.
-        self.files.clear();
+        // Closing evdev drops all old edges, even beyond the bounded read budget.
+        self.files = other;
+        // What both have seen.
+        self.poll();
         self.pressed.clear();
         self.wheel.clear();
         self.dropping.clear();
-        self.rescan(devices());
+        // Rediscover current identities and retry if resume hides one.
         self.next_rescan = Instant::now();
         // F57: Power held through the wake sends no press after the reopen,
         // so that hold never turned the player off; held on, the PMIC's own
