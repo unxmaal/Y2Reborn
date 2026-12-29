@@ -27,6 +27,7 @@ pub mod output_eq;
 pub use output_eq::{EqOutput, OutputEq, MAX_OUTPUT_EQS};
 pub mod marks;
 pub mod photos;
+mod place;
 pub mod platform;
 pub mod play_stats;
 pub mod playlist;
@@ -96,13 +97,11 @@ pub const BUILD_LABEL: &str = concat!(env!("CARGO_PKG_VERSION"), "-product-ui-v3
 pub fn display_release(release: &str) -> &str {
     release.split('-').next().unwrap_or(release)
 }
-/// The play queue holds at most this many songs (about two weeks of music).
-/// The session stores every queued song (≈500 bytes each, `SESSION_MAX_BYTES`)
-/// and rewrites it at each song change: 20 000 never fit, and a larger
-/// collection is played as a window of it (`queue_window`), a shuffle as a
-/// random part of it. A library of 28 600 songs refused every play from All
-/// Songs ("invalid queue bounds").
-pub const MAX_QUEUE: usize = 5_000;
+/// The play queue holds at most this many songs, as a playlist does. The session
+/// stores each by reference (about 200 bytes) and is not written at a song change
+/// (`place`). A larger collection is played as a window of it (`queue_window`),
+/// a shuffle as a random part of it.
+pub const MAX_QUEUE: usize = 20_000;
 
 /// The part of a `len`-song collection queued when `selected` starts playing:
 /// at most `cap` songs, the selected one with a tenth of the window before it.
@@ -1721,6 +1720,9 @@ pub struct AppModel {
     /// The running sleep timer (a restart ends it).
     #[serde(skip)]
     pub sleep_timer: Option<SleepTimer>,
+    /// The session file this model was last saved to or read from.
+    #[serde(skip)]
+    pub saved: Option<place::Saved>,
 }
 
 /// How an audiobook starts.
@@ -2254,7 +2256,21 @@ impl AppModel {
         if let Some(ms) = self.saved_position(path) {
             self.position_ms = ms;
         }
+        self.session_written(path, None);
+        self.take_place(path);
         self
+    }
+    /// Keep at most `cap` songs of the queue, those around the current one.
+    fn cut_queue(&mut self, cap: usize) {
+        if self.queue.len() <= cap {
+            return;
+        }
+        let window = queue_window(self.queue.len(), self.queue_position, cap);
+        if self.queue_entry_ids.len() == self.queue.len() {
+            self.queue_entry_ids = self.queue_entry_ids[window.clone()].to_vec();
+        }
+        self.queue_position -= window.start;
+        self.queue = self.queue[window].to_vec();
     }
     /// The session in a file's `bytes`, ready to start with.
     pub fn read(bytes: &[u8]) -> io::Result<Self> {
@@ -2286,23 +2302,15 @@ impl AppModel {
         if !m.queue.is_empty() && m.queue_position >= m.queue.len() {
             return Err(io::Error::other("invalid saved queue"));
         }
-        if m.queue.len() > MAX_QUEUE {
-            // Saved by a Reborn with a larger limit: keep the part around
-            // the current song.
-            let window = queue_window(m.queue.len(), m.queue_position, MAX_QUEUE);
-            if m.queue_entry_ids.len() == m.queue.len() {
-                m.queue_entry_ids = m.queue_entry_ids[window.clone()].to_vec();
-            }
-            m.queue_position -= window.start;
-            m.queue = m.queue[window].to_vec();
-        }
+        // Saved by a Reborn with a larger limit.
+        m.cut_queue(MAX_QUEUE);
         let ids_valid = m.queue_entry_ids.len() == m.queue.len()
             && m.queue_entry_ids.iter().all(|id| id.0 != 0)
-            && m.queue_entry_ids.iter().enumerate().all(|(index, id)| {
-                m.queue_entry_ids[..index]
-                    .iter()
-                    .all(|previous| previous != id)
-            });
+            && m.queue_entry_ids
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len()
+                == m.queue.len();
         if !ids_valid {
             m.queue_entry_ids = (1..=m.queue.len())
                 .map(|id| QueueEntryId(id as u64))
@@ -2331,7 +2339,7 @@ impl AppModel {
         m.settings.brightness = m.settings.brightness.clamp(BRIGHTNESS_MIN, 100);
         Ok(m)
     }
-    /// The position saved after the session at `path`, for the song it is on.
+    /// The position an older Reborn saved after the session at `path`, for the song it is on.
     fn saved_position(&self, path: &Path) -> Option<u64> {
         let bytes = fs::read(position_path(path)).ok()?;
         let saved: SavedPosition = serde_json::from_slice(&bytes).ok()?;
@@ -2340,58 +2348,55 @@ impl AppModel {
             && Some(saved.track_id) == self.current().map(|t| t.id))
         .then_some(saved.ms)
     }
-    /// Save only where the song is, beside the session at `path`, which stays as it is: the whole
-    /// session with a long queue is half a megabyte. A cut write is no valid file, and a session
-    /// written later has another stamp; both leave the session's own position.
+    /// Save only where the song is, beside the session at `path`, which stays as it is.
     pub fn checkpoint_position(&self, path: &Path) -> io::Result<()> {
-        use std::{io::Write, os::unix::fs::OpenOptionsExt};
-        let track = self
-            .current()
-            .ok_or_else(|| io::Error::other("no current song"))?;
-        let text = serde_json::to_string(&SavedPosition {
-            session: session_stamp(path)?,
-            queue_position: self.queue_position,
-            track_id: track.id,
-            ms: self.position_ms,
-        })?;
-        // One size, written in place: no new file, no rename, one flush.
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .mode(0o600)
-            .open(position_path(path))?;
-        file.write_all(format!("{text:<width$}\n", width = POSITION_BYTES - 1).as_bytes())?;
-        file.sync_data()
+        self.save_place(path)
     }
-    pub fn checkpoint(&self, path: &Path) -> io::Result<()> {
+    /// Save the session at `path`, or only the place in it when nothing else changed.
+    pub fn checkpoint(&mut self, path: &Path) -> io::Result<()> {
+        let mut rest = self.rest()?;
+        if self.only_moved(path, rest) && self.save_place(path).is_ok() {
+            return Ok(());
+        }
+        let mut bytes = self.session_bytes()?;
+        for cap in [MAX_QUEUE / 2, MAX_QUEUE / 4] {
+            if bytes.len() > SESSION_MAX_BYTES {
+                // Very long paths: the queue goes on with the songs around this one.
+                self.cut_queue(cap);
+                rest = self.rest()?;
+                bytes = self.session_bytes()?;
+            }
+        }
+        if bytes.len() > SESSION_MAX_BYTES {
+            return Err(io::Error::other("state exceeds bounded write size"));
+        }
+        self.saved = None;
+        copies::save(path, &bytes, |b| {
+            Self::read(b).ok().map(|m| !m.queue.is_empty())
+        })?;
+        self.session_written(path, Some(rest));
+        Ok(())
+    }
+    fn session_bytes(&self) -> io::Result<Vec<u8>> {
         #[derive(Serialize)]
         struct PersistedSession<'a> {
             schema: u32,
             model: &'a AppModel,
         }
-        let bytes = serde_json::to_vec(&PersistedSession {
+        Ok(serde_json::to_vec(&PersistedSession {
             schema: SESSION_SCHEMA_VERSION,
             model: self,
-        })?;
-        if bytes.len() > SESSION_MAX_BYTES {
-            return Err(io::Error::other("state exceeds bounded write size"));
-        }
-        copies::save(path, &bytes, |b| {
-            Self::read(b).ok().map(|m| !m.queue.is_empty())
-        })
+        })?)
     }
 }
-/// The song's position, saved more often than the session it belongs to.
-#[derive(Serialize, Deserialize)]
+/// The song's position, as Reborn saved it before `place`.
+#[derive(Deserialize)]
 struct SavedPosition {
     session: SessionStamp,
     queue_position: usize,
     track_id: i64,
     ms: u64,
 }
-/// Longer than any `SavedPosition` as text, and well inside one disk block.
-const POSITION_BYTES: usize = 256;
 
 /// Which writing of the session file this is: inode, size, and time in seconds and nanoseconds.
 type SessionStamp = (u64, u64, i64, i64);
@@ -3027,7 +3032,7 @@ mod saved_position_tests {
             self.0.join("session.json")
         }
         fn position(&self) -> std::path::PathBuf {
-            self.0.join("position.json")
+            self.0.join("place.json")
         }
     }
     impl Drop for Folder {
@@ -3061,7 +3066,7 @@ mod saved_position_tests {
         for ms in [16_000, 31_000, 46_000] {
             m.position_ms = ms;
             m.checkpoint_position(&folder.session()).unwrap();
-            assert_eq!(fs::metadata(folder.position()).unwrap().len(), 256);
+            assert_eq!(fs::metadata(folder.position()).unwrap().len(), 1_024);
             let restored = AppModel::restore(&folder.session()).unwrap();
             assert_eq!(restored.position_ms, ms);
         }
@@ -3082,14 +3087,20 @@ mod saved_position_tests {
     }
 
     #[test]
-    fn a_position_of_another_song_is_not_used() {
-        let folder = Folder::new("position-song");
+    fn the_position_an_older_reborn_saved_is_read() {
+        let folder = Folder::new("position-older");
         let mut m = playing(3);
         m.checkpoint(&folder.session()).unwrap();
-        (m.queue_position, m.position_ms) = (1, 90_000);
-        m.checkpoint_position(&folder.session()).unwrap();
-        let restored = AppModel::restore(&folder.session()).unwrap();
-        assert_eq!((restored.queue_position, restored.position_ms), (0, 1_000));
+        let (ino, size, s, ns) = session_stamp(&folder.session()).unwrap();
+        for (position, ms) in [(0, 90_000), (1, 1_000)] {
+            let text = format!(
+                "{{\"session\":[{ino},{size},{s},{ns}],\"queue_position\":{position},\"track_id\":{},\"ms\":90000}}",
+                position + 1
+            );
+            fs::write(folder.0.join("position.json"), text).unwrap();
+            let restored = AppModel::restore(&folder.session()).unwrap();
+            assert_eq!((restored.queue_position, restored.position_ms), (0, ms));
+        }
     }
 
     #[test]

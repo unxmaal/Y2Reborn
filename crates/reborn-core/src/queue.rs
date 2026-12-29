@@ -23,6 +23,18 @@ pub struct HistoryEntry {
     pub path: PathBuf,
 }
 
+/// `entry` played last; at most `MAX_HISTORY` stay.
+pub(crate) fn note(history: &mut Vec<HistoryEntry>, entry: HistoryEntry) {
+    if history.last() == Some(&entry) {
+        return;
+    }
+    history.retain(|e| *e != entry);
+    history.push(entry);
+    if history.len() > MAX_HISTORY {
+        history.drain(..history.len() - MAX_HISTORY);
+    }
+}
+
 /// Fisher-Yates over `items[from..]`, driven by splitmix64.
 pub fn shuffle_from<T>(items: &mut [T], from: usize, mut seed: u64) {
     for i in (from + 1..items.len()).rev() {
@@ -543,15 +555,7 @@ impl AppModel {
             source_id: track.source_id.clone(),
             path: track.path.clone(),
         };
-        if self.history.last() == Some(&entry) {
-            return;
-        }
-        self.history.retain(|e| *e != entry);
-        self.history.push(entry);
-        if self.history.len() > MAX_HISTORY {
-            let extra = self.history.len() - MAX_HISTORY;
-            self.history.drain(..extra);
-        }
+        note(&mut self.history, entry);
     }
 
     /// History entries as library indices, newest last (songs the library

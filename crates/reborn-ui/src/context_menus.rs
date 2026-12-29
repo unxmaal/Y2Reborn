@@ -336,7 +336,7 @@ impl Ui {
             "save_queue" => {
                 Self::close_modal(m);
                 // Each song is looked up in Up Next's index: a pass over 120 000 songs for each
-                // of 5 000 queued ones takes seconds.
+                // of 20 000 queued ones takes seconds.
                 self.playlists.pending = m
                     .queue
                     .iter()
