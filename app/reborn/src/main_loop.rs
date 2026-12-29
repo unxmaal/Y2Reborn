@@ -1422,6 +1422,7 @@ impl MainLoop {
                     self.action_router.asleep(&event);
                 }
             }
+            self.action_router.reset();
             if let Some(action) = self.action_router.wake_up() {
                 let effect = rt.ui.model_action(&mut rt.model, action);
                 if let Err(error) = rt.effect(effect) {

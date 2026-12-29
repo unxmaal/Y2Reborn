@@ -286,7 +286,7 @@ pub fn wait_any<'a>(
     }
 }
 
-/// A device, its open file, the bytes of a record not whole yet, and whether its clock is monotonic.
+/// A device, its open file, the start of an unfinished record, whether its clock is monotonic.
 type InputFile = (Device, File, Vec<u8>, bool);
 
 /// The only layer that knows Linux event types, key codes, and device names.
@@ -1273,8 +1273,8 @@ impl ActionRouter {
         }
     }
 
-    /// Power is in no layout: short sleeps or wakes, held opens the Quick Menu (and turns off), three
-    /// short presses lock or unlock. The first acts at once; the third puts the screen back.
+    /// Power is in no layout: short sleeps or wakes, held opens the Quick Menu (and turns off),
+    /// three short presses lock or unlock. The first acts at once; the third puts the screen back.
     fn power(&mut self, input: NormalizedInput, at: u64, screen_on: bool) -> Vec<Action> {
         match input {
             NormalizedInput::Press(_) => {
@@ -1384,8 +1384,8 @@ impl ActionRouter {
         self.power_taps.clear();
     }
 
-    /// A button in the sleep, its preparation or the wake. Older ones and other buttons do not count,
-    /// and another button in between is a pocket.
+    /// A button in the sleep, its preparation or the wake. Older ones and other buttons do not
+    /// count, and another button in between is a pocket.
     pub fn asleep(&mut self, event: &InputEvent) {
         let at = stamp(event);
         if self.asleep_from.is_none_or(|from| at < from) {
@@ -1398,22 +1398,21 @@ impl ActionRouter {
         }
     }
 
-    /// Awake again: a new start but for the count of Power's presses, and a triple press if there was
-    /// one.
+    /// Awake again, after `reset`: a triple press if there was one.
     pub fn wake_up(&mut self) -> Option<Action> {
-        let taps = std::mem::take(&mut self.power_taps);
-        self.reset();
-        self.power_taps = taps;
         self.asleep_from = None;
         self.slept_triple.take()
     }
 
+    /// A new start; at the end of a sleep the count of Power's presses goes on.
     pub fn reset(&mut self) {
         self.keyboard_held.clear();
         self.held.clear();
         self.power_long = false;
         self.power_started_on = None;
-        self.power_taps.clear();
+        if self.asleep_from.is_none() {
+            self.power_taps.clear();
+        }
         self.dark_turn = None;
         self.screen_on = None;
         self.precise_wheel = false;
@@ -1886,6 +1885,11 @@ mod tests {
         })
     }
 
+    fn woken(router: &mut ActionRouter) -> Option<Action> {
+        router.reset();
+        router.wake_up()
+    }
+
     #[test]
     fn presses_in_a_sleep_count_and_go_on_after_it() {
         use PhysicalControl::Power;
@@ -1899,7 +1903,7 @@ mod tests {
                     router.asleep(&event);
                 }
             }
-            let mut got = router.wake_up();
+            let mut got = woken(&mut router);
             assert_eq!(got.is_some(), asleep == 3);
             for n in asleep..3 {
                 for event in short(from, 100 + n * 300, Power) {
@@ -1913,7 +1917,7 @@ mod tests {
         router.fall_asleep();
         let from = monotonic_us().unwrap();
         router.asleep(&short(from, 100, Power)[0]);
-        assert_eq!(router.wake_up(), None);
+        assert_eq!(woken(&mut router), None);
         let mut up = short(from, 300, Power)[1].clone();
         up.input = NormalizedInput::Cancel(Power);
         assert!(router.route(&up, true).is_empty());
@@ -1948,7 +1952,7 @@ mod tests {
         for event in short(from, 700, Power) {
             router.asleep(&event);
         }
-        assert_eq!(router.wake_up(), None);
+        assert_eq!(woken(&mut router), None);
     }
 
     #[test]
@@ -1968,7 +1972,7 @@ mod tests {
         for event in short(from, 100, Power) {
             router.asleep(&event);
         }
-        assert_eq!(router.wake_up(), None);
+        assert_eq!(woken(&mut router), None);
         for event in short(from, 300, Power) {
             assert_ne!(router.route(&event, true), [Action::PowerTriple(false)]);
         }
@@ -1986,7 +1990,7 @@ mod tests {
                     router.asleep(&event);
                 }
             }
-            assert_eq!(router.wake_up(), None, "{keys:?}");
+            assert_eq!(woken(&mut router), None, "{keys:?}");
         }
         // Awake, nothing is counted this way.
         let mut router = ActionRouter::default();
@@ -1995,7 +1999,7 @@ mod tests {
                 router.asleep(&event);
             }
         }
-        assert_eq!(router.wake_up(), None);
+        assert_eq!(woken(&mut router), None);
     }
 
     #[test]
