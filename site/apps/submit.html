@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Submit an app · Reborn</title>
+<meta name="description" content="How to make an app for Reborn on the Innioasis Y2 and get it into the app store, step by step.">
+<meta name="theme-color" content="#06070a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2306070a'/%3E%3Cpath d='M5 17c3-5 5 5 8 0s5 5 8 0 4 3 6 0' fill='none' stroke='%236ea0ff' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../skins/skins.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="../" aria-label="Reborn's website">
+    <svg viewBox="0 0 44 16" aria-hidden="true"><path d="M2 8c4-7 7 7 11 0s7 7 11 0 7 7 11 0 5 3 7 0"/></svg>
+    <span>Reborn</span>
+  </a>
+  <nav aria-label="Apps">
+    <a class="keep" href="./">Apps</a>
+    <a href="https://github.com/SchulzCode/Y2Linux/blob/main/docs/developer/APP-GUIDE.md">App guide</a>
+  </nav>
+  <a class="button small" href="https://github.com/SchulzCode/Y2Reborn/issues/new?template=11-app.yml">Open the form</a>
+</header>
+<main class="page guide">
+  <p class="eyebrow">App store</p>
+  <h1>Make an app. Share it.</h1>
+  <p class="lead">An app for the Y2 is a small C or C++ program. You write and try it on your computer, put its source on GitHub, GitLab or Codeberg, and fill in one form. You need a player only for the last look.</p>
+  <div class="actions">
+    <a class="button" href="https://github.com/SchulzCode/Y2Reborn/issues/new?template=11-app.yml">Submit an app</a>
+    <a class="button ghost" href="https://github.com/SchulzCode/Y2Linux/blob/main/docs/developer/APP-GUIDE.md">Read the app guide</a>
+  </div>
+
+  <h2>Make it</h2>
+  <ol class="steps">
+    <li><strong>Get the tools.</strong> On Linux, or on Windows with WSL. For Debian and Ubuntu:
+      <pre class="code"><code>sudo apt install git python3 gcc libsdl2-dev pkg-config gcc-arm-linux-gnueabihf
+git clone --depth 1 https://github.com/SchulzCode/Y2Linux
+export PATH="$PATH:$PWD/Y2Linux/sdk"</code></pre></li>
+    <li><strong>Start with an app that already works</strong> and open it in a window:
+      <pre class="code"><code>y2app new "My App"
+y2app sim my-app</code></pre>
+      Arrow keys turn the wheel, Enter is Select, Esc is Back. Change <code>main.c</code> and run it again. The guide explains <a href="https://github.com/SchulzCode/Y2Linux/blob/main/docs/developer/APP-GUIDE.md#3-how-an-app-is-built-up">how an app is built up</a> and the <a href="https://github.com/SchulzCode/Y2Linux/blob/main/docs/developer/APP-GUIDE.md#4-pages-you-dont-have-to-draw">ready-made pages</a>: menus, texts, questions and writing with the wheel.</li>
+    <li><strong>Ask for what you use, and nothing more.</strong> In <code>manifest.json</code> an app names its <a href="https://github.com/SchulzCode/Y2Linux/blob/main/docs/developer/APP-GUIDE.md#5-permissions">permissions</a>: <code>sound</code>, <code>network</code>, <code>files</code> (reading only) and <code>vibration</code>. People see them before they install. Without any, an app has the screen, the buttons and its own saved files.</li>
+    <li><strong>Try it on a player</strong>, if you have one: <code>y2app install my-app --to</code> and the path of your SD card, then on the player hold Back on Home, <strong>All Apps</strong>, your app, <strong>Install</strong>.</li>
+  </ol>
+
+  <h2>Get it ready</h2>
+  <ul class="ticks">
+    <li>It does something Reborn doesn't do already. Music players are not accepted: playing your music is what Reborn is for.</li>
+    <li>A <code>description</code> in <code>manifest.json</code> that says in a sentence what it does.</li>
+    <li>An <code>icon.png</code>: square, 160 pixels wide is best, at most 256 KB.</li>
+    <li>A <code>screenshots.txt</code> with at least one <code>shot</code>. The store takes the pictures of your app itself, <a href="https://github.com/SchulzCode/Y2Linux/blob/main/docs/developer/APP-GUIDE.md#9-pictures-without-a-window">with these steps</a>.</li>
+    <li>Libraries you use are there as source. Don't load the ones on the player, such as its FFmpeg: they can change with any update. Finished programs are refused, and a <code>Makefile</code> is not used.</li>
+    <li>Your own work, or work you may share: no copied logos, pictures or music, and no secret keys in the code.</li>
+    <li>At most 8 MB packed, and no <code>full_access</code>.</li>
+  </ul>
+  <p>Then let the tool look. It finds most of what the store would send back:</p>
+  <pre class="code"><code>y2app check my-app
+y2app sim my-app --shots pictures</code></pre>
+
+  <h2>Submit it</h2>
+  <ol class="steps">
+    <li><strong>Put the source in a public repository</strong> on GitHub, GitLab or Codeberg. A tag such as <code>v1</code> helps, but isn't needed.</li>
+    <li><strong>Fill in the form.</strong> You need a free GitHub account. It asks for:
+      <dl>
+        <dt>Repository</dt><dd>Its address, such as <code>https://github.com/ann/chess</code></dd>
+        <dt>Commit or tag</dt><dd>Which version. Empty for the newest</dd>
+        <dt>Folder</dt><dd>Only when <code>manifest.json</code> isn't at the top of the repository</dd>
+        <dt>Licence</dt><dd>What others may do with your app</dd>
+        <dt>What it does</dt><dd>And why it needs its permissions. With <code>network</code>: which servers it talks to, and what it sends there</dd>
+      </dl>
+      <a class="button" href="https://github.com/SchulzCode/Y2Reborn/issues/new?template=11-app.yml">Submit an app</a></li>
+    <li><strong>Wait a few minutes.</strong> Your app is built and tried by itself, and the answer comes in the same place: what to fix, or that it waits for a person. After a fix, write <code>/check</code> there.</li>
+    <li><strong>A person reads the code.</strong> There can be questions. When it is accepted, it is built once more from the source that was read, signed, and appears here and under <strong>Get Apps</strong> on the players.</li>
+  </ol>
+  <p class="note">Everything you submit is public, also if it isn't accepted.</p>
+
+  <h2>Later</h2>
+  <p><strong>A new version:</strong> raise <code>version</code> in <code>manifest.json</code> and fill in the form again, with the same GitHub account. Keep the <code>id</code>: it is what tells the player that this is the same app. What people saved in it stays.</p>
+  <p><strong>Something is wrong with an app?</strong> Tell its maker first; the link to its source is on its page. If it does harm, <a href="https://github.com/SchulzCode/Y2Reborn/issues">open an issue</a>: an app can be taken back, and players then don't open it any more.</p>
+
+  <h2>All guides</h2>
+  <ul class="links">
+    <li><a href="https://github.com/SchulzCode/Y2Linux/blob/main/docs/developer/APP-GUIDE.md">Make an app</a>: the whole way, with every step explained</li>
+    <li><a href="https://github.com/SchulzCode/Y2Linux/blob/main/sdk/c/y2program.h">Every function</a> of the library, and the <a href="https://github.com/SchulzCode/Y2Linux/blob/main/sdk/c/y2ui.h">ready-made pages</a></li>
+    <li>Examples to copy from: <a href="https://github.com/SchulzCode/Y2Linux/tree/main/sdk/hello">the smallest app</a>, <a href="https://github.com/SchulzCode/Y2Linux/tree/main/sdk/metronome">sound</a>, <a href="https://github.com/SchulzCode/Y2Linux/tree/main/sdk/reader">files and lists</a>, <a href="https://github.com/SchulzCode/Y2Linux/tree/main/sdk/news">the internet</a></li>
+    <li><a href="https://github.com/SchulzCode/Y2Reborn/blob/main/docs/APP-STORE.md">How the store works</a>, and what protects the players</li>
+    <li><a href="https://github.com/SchulzCode/Y2Linux/blob/main/docs/developer/PROGRAMS.md">What happens underneath</a>, for other languages and for start screens in place of Reborn</li>
+    <li><a href="https://github.com/SchulzCode/Y2Linux/blob/main/docs/APPS.md">Using apps</a> on the player</li>
+  </ul>
+</main>
+</body>
+</html>

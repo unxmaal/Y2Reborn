@@ -454,3 +454,171 @@ fn an_older_reborn_reads_marks_with_times_and_its_own_load_here() {
     let back = Marks::read(&serde_json::to_vec(&old).unwrap()).unwrap();
     assert_eq!((back.stars(&a), time(&back, &a)), (3, None));
 }
+
+#[test]
+fn only_what_the_listener_said_is_told_to_the_computer() {
+    let (a, b) = (song("sd", "/m/a.mp3", 200), tagged("/m/b.mp3", Some(80)));
+    let mut marks = Marks::default();
+    assert_eq!((marks.rating(&a), marks.rating(&b)), (None, None));
+    marks.rate(&a, 4);
+    marks.rate(&b, 0);
+    assert_eq!(marks.rating(&a), Some((80, None)));
+    assert_eq!(marks.rating(&b), Some((0, None)), "taken away is said");
+}
+
+#[test]
+fn a_rating_from_the_computer_is_kept_as_it_is_until_the_listener_changes_it() {
+    let a = song("sd", "/m/a.mp3", 200);
+    let mut marks = Marks::default();
+    assert!(marks.take(&a, None, 30, 30));
+    assert!(marks.unsaved());
+    assert_eq!(
+        (marks.stars(&a), marks.rating(&a)),
+        (2, Some((30, Some(30))))
+    );
+    marks.rate(&a, 2);
+    assert_eq!(marks.rating(&a), Some((30, Some(30))), "the same stars");
+    marks.rate(&a, 3);
+    assert_eq!(marks.rating(&a), Some((60, Some(30))));
+    marks.rate(&a, 2);
+    assert_eq!(marks.rating(&a), Some((40, Some(30))), "now their own");
+}
+
+#[test]
+fn a_rating_given_since_is_not_overwritten() {
+    let a = song("sd", "/m/a.mp3", 200);
+    let mut marks = rated(&[&a]);
+    for was in [None, Some(0), Some(19), Some(40)] {
+        assert!(!marks.take(&a, was, 100, 100), "{was:?}");
+    }
+    assert_eq!(marks.rating(&a), Some((20, None)));
+    assert!(marks.take(&a, Some(20), 100, 100));
+    let generation = marks.generation();
+    assert!(!marks.take(&a, Some(20), 100, 100), "the same file again");
+    assert!(!marks.take(&a, Some(100), 100, 100), "nothing new");
+    assert_eq!(marks.generation(), generation);
+    assert!(marks.take(&a, Some(100), 0, 0));
+    assert_eq!((marks.stars(&a), marks.rating(&a)), (0, Some((0, Some(0)))));
+}
+
+#[test]
+fn a_rating_out_of_range_is_not_taken() {
+    let a = song("sd", "/m/a.mp3", 200);
+    let mut marks = Marks::default();
+    assert!(!marks.take(&a, None, 101, 100) && !marks.take(&a, None, 100, 101));
+    assert_eq!((marks.rating(&a), marks.unsaved()), (None, false));
+}
+
+#[test]
+fn every_rating_shows_as_the_stars_its_tag_would() {
+    for rating in 0..=100 {
+        let a = tagged("/m/a.mp3", Some(rating));
+        let mut marks = Marks::default();
+        let tag = marks.stars(&a);
+        assert!(marks.take(&a, None, rating, rating));
+        assert_eq!(
+            (marks.stars(&a), marks.rating(&a)),
+            (tag, Some((rating, Some(rating))))
+        );
+    }
+}
+
+#[test]
+fn the_time_goes_with_a_rating_that_came_and_stays_with_one_only_agreed_on() {
+    let a = song("sd", "/m/a.mp3", 200);
+    let mut marks = Marks::default();
+    marks.rate_at(&a, 4, Some(1_700));
+    assert!(marks.take(&a, Some(80), 80, 80));
+    assert_eq!(
+        (marks.rating(&a), time(&marks, &a)),
+        (Some((80, Some(80))), Some(1_700))
+    );
+    assert!(marks.take(&a, Some(80), 60, 60));
+    assert_eq!(time(&marks, &a), None);
+}
+
+#[test]
+fn what_came_is_there_after_a_start_and_follows_its_song() {
+    let folder = Folder::new();
+    let file = folder.file();
+    let (a, b) = (song("sd", "/m/a.mp3", 200), song("sd", "/m/b.mp3", 300));
+    let mut marks = rated(&[&b]);
+    marks.save(&file).unwrap();
+    assert!(marks.take(&a, None, 30, 30));
+    marks.save(&file).unwrap();
+    let mut marks = Marks::load(&file);
+    assert_eq!(
+        marks.rating(&a),
+        Some((30, Some(30))),
+        "from the lines beside"
+    );
+    let moved = at(&a, "/m/new/a.mp3");
+    marks.follow(&[moved.clone(), b.clone()], &[a.clone(), b.clone()]);
+    marks.save(&file).unwrap();
+    let mut marks = Marks::load(&file);
+    assert_eq!(
+        (marks.rating(&moved), marks.rating(&a)),
+        (Some((30, Some(30))), None)
+    );
+    let mut other = at(&moved, "/m/new/a.opus");
+    other.size = 77;
+    marks.follow(&[other.clone(), b.clone()], &[moved, b]);
+    assert_eq!(marks.rating(&other), Some((30, Some(30))), "encoded anew");
+}
+
+/// As #156 and before read it: unknown fields are passed over.
+#[test]
+fn an_older_reborn_reads_whole_stars() {
+    #[derive(Deserialize)]
+    struct Older {
+        stars: u8,
+    }
+    let a = song("sd", "/m/a.mp3", 200);
+    let mut marks = Marks::default();
+    marks.take(&a, None, 90, 90);
+    let text = serde_json::to_string(&marks.songs["/m/a.mp3"]).unwrap();
+    assert_eq!(serde_json::from_str::<Older>(&text).unwrap().stars, 5);
+    let mut marks = rated(&[&a]);
+    marks.rate(&a, 2);
+    let text = serde_json::to_string(&marks.songs["/m/a.mp3"]).unwrap();
+    assert!(!text.contains("mac") && !text.contains("exact"), "{text}");
+}
+
+/// A rating of the listener that the computer has now: only `mac` is new.
+#[test]
+fn an_agreement_is_no_change_of_the_rating() {
+    let folder = Folder::new();
+    let a = song("sd", "/m/a.mp3", 200);
+    let mut marks = Marks::default();
+    assert!(marks.take(&a, None, 60, 60));
+    marks.rate_at(&a, 5, Some(1_700));
+    marks.save(&folder.file()).unwrap();
+    let generation = marks.generation();
+    assert!(marks.take(&a, Some(100), 100, 100));
+    assert_eq!((marks.generation(), marks.unsaved()), (generation, true));
+    marks.save(&folder.file()).unwrap();
+    let marks = Marks::load(&folder.file());
+    assert_eq!(
+        (marks.rating(&a), time(&marks, &a)),
+        (Some((100, Some(100))), Some(1_700))
+    );
+}
+
+#[test]
+fn a_power_cut_leaves_rating_and_agreement_together() {
+    let folder = Folder::new();
+    let (a, file) = (song("sd", "/m/a.mp3", 200), folder.file());
+    let mut marks = Marks::default();
+    assert!(marks.take(&a, None, 30, 30));
+    marks.save(&file).unwrap();
+    assert!(marks.take(&a, Some(30), 90, 90));
+    marks.save(&file).unwrap();
+    let whole = fs::read(later(&file)).unwrap();
+    let mut seen = BTreeSet::new();
+    for end in 0..=whole.len() {
+        fs::write(later(&file), &whole[..end]).unwrap();
+        seen.insert(Marks::load(&file).rating(&a));
+    }
+    let both = [30, 90].map(|r| Some((r, Some(r))));
+    assert_eq!(seen, BTreeSet::from(both));
+}

@@ -78,6 +78,15 @@ Settings                     (a line under the places says what the one in focus
    (About › Version, tapped seven times: the service menu — Sleep, Storage, Diagnostics, Restart, Power Off)
 ```
 
+**The app drawer** (`crates/reborn-ui/src/app_drawer.rs`, filter "apps:drawer") shows every installed app in two rows
+that scroll sideways: holding Back on Home opens it (elsewhere that goes Home), and so does leaving an app the same way.
+Reborn draws it in every skin's colours; no skin layout replaces it.
+
+**Apps** is not a setting but a place on Home (`crates/reborn-ui/src/apps_page.rs`, `Screen::SettingsSystem` with
+a filter "apps…"): it is there on a platform that has apps, with **Get Apps** (the store, `docs/APP-STORE.md`) first, can be
+hidden and moved in Home Menu like Videos, and opens, installs, updates and removes apps and chooses another home
+(Y2Linux `docs/planning/PROGRAMS-PLAN.md`).
+
 Pages keep their `Screen` and filter from before (Buttons & Wheel is `Screen::Customize` without a filter,
 Buttons its "buttons" filter, Browsing "browsing", Battery Saver `Screen::SettingsDisplay` with
 "battery_saver", Sound Quality `Screen::Bluetooth` with "codecs"), so a session saved on any of them reads in
@@ -141,6 +150,11 @@ be played here (WMA, DSD), so they aren't in your library.", Y2Reborn #104); wit
 counterparts, glass to black, greys turned around, bright colours darkened to 4.5:1; covers untouched). Type on an
 accent fill uses `color::ON_ACCENT`, which stays white there.
 
+Skin's **Get Skins** ([the skin store](../SKIN-STORE.md)) and each skin's own page (hold Select on it in the picker)
+are pages of `Screen::Theme` with the filters `skins:store`, `skins:id:<id>`, `skins:pictures:<id>`,
+`skins:remove:<id>` and `skins:replace:<id>` (`reborn_ui::skin_store`, drawn by `views_store`, in every skin in
+Reborn's own look). It stands in the picker, after Reborn's two looks, because that is where one looks for another skin.
+
 Battery's **Battery Saver** (power plan 2026-11; on Display until Settings v2; a picker: Off, **At 15 %** by default, On) caps the screen at
 30 % brightness and 15 s without a button press and stops Reborn's animation (`Ui::ui_motion`); the music and the
 listener's own Brightness and Screen Off After stay as set. At 15 % turns it on while the battery is at or below
@@ -186,7 +200,8 @@ has its place in the tree (seven tiles fill the panel, eight with Buttons).
 **Lock** is the Hold switch the Y2 does not have: every button and the wheel do nothing, with the screen on
 or off, until Power is pressed three times within 1.2 s; the same three presses lock, from any page. A lock
 stands in the status bar. One press of Power shows the lock screen for four seconds (then dark again, if it
-was dark), held on it turns the player off, and the hardware's reset stays. A locked press is no activity, so
+was dark), held on it turns the player off, and the hardware's reset stays. On a lit screen a refused press or
+turn shows it too, unless it is up already; in the dark it does nothing. A locked press is no activity, so
 it keeps neither the screen nor the player awake; a lit screen goes dark after its usual time. The lock is not saved: a start unlocks.
 Buttons on headphones and Bluetooth remotes keep working. It is the one row without a place in Settings.
 The Pocket layout is the lighter form: it lasts, only for the dark, and leaves Play/Pause and the volume.

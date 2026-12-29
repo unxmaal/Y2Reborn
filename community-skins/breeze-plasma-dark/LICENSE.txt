@@ -1,0 +1,28 @@
+Breeze Plasma Dark — skin for Y2Reborn
+=====================================
+
+This skin is released under CC0 1.0 (public domain dedication).
+
+Colours
+-------
+Based on the KDE Breeze Dark colour scheme from the KDE Breeze project
+(https://invent.kde.org/plasma/breeze).
+  Window background: #202326
+  View background:   #141618
+  Text:              #FCFCFC
+  Inactive text:     #A1A9B1
+  Highlight:         #3DAEE9
+
+Icons
+-----
+The PNG files in images/ are rasterised from the KDE Breeze icon theme
+(https://invent.kde.org/frameworks/breeze-icons), recoloured white so the
+skin can tint them.  Breeze icons are licensed under the GNU Lesser
+General Public License, version 3 or later, not under CC0.  KDE's notice
+and the full licence text are in images/COPYING-ICONS.txt.
+
+Fonts
+-----
+The font files in fonts/ are Noto Sans Regular and Noto Sans SemiBold
+(https://github.com/notofonts/noto-fonts), licensed under the SIL Open
+Font License 1.1.  The full licence text is in fonts/OFL.txt.

@@ -82,7 +82,7 @@ share parsed strings. Rows and entry centers are bounded by these limits; only v
 drawn. These are resource bounds, not on-device memory or latency qualification.
 
 The screen uses existing native fonts, skin colors and opaque clipping bands. It does not add
-`{lyrics}`, change the skin compiler, or edit any of the seventeen shipped skins. Custom skins
+`{lyrics}`, change the skin compiler, or edit any of the shipped skins. Custom skins
 use the ordinary native fallback in their existing colors.
 
 ## Verification and previews

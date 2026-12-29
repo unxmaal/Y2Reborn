@@ -21,16 +21,16 @@ Reborn has no installer of its own: it is part of the Y2Linux image.
 | Radio | Internet radio from radio-browser.info with favorites and imported station lists. FM radio on Y2 revisions whose hardware receives it. |
 | Spoken word | Audiobooks and podcasts, subscribed to or copied, with chapters, a saved position and a speed per book from 0.75 to 2×. |
 | Photos | JPEG, PNG and WebP in albums, a grid and full screen, with a slideshow that runs beside the music. |
-| Appearance | 23 skins, and others copied onto the player as folders. |
+| Appearance | 23 skins, others copied onto the player as folders, and a skin store on the player. |
 | Controls | Every button except Power, and every turn of the wheel, can be given another command. |
 
 ## What this fork adds
 
-This repository is a fork of [SchulzCode/Y2Reborn](https://github.com/SchulzCode/Y2Reborn), based on its 1.0 Beta 9.3.73.
+This repository is a fork of [SchulzCode/Y2Reborn](https://github.com/SchulzCode/Y2Reborn), based on its 1.0 Beta 9.3.81.
 The picture compares the two, together with the system each belongs to, as of 29 December 2026.
 
 <p align="center">
-  <img src="docs/images/fork-features.png" alt="Two boxes of features side by side, upstream and this fork. Both: Cover Flow, audiobooks, lyrics, internet and FM radio, Bluetooth, equalizer, sleep timer, Last.fm, skins. Only upstream: skin store, app store, app sandbox, app toolkit. Only this fork: star ratings, smart playlists, a podcasts folder, visualizers, stopwatch and timer, Hold lock, Tailscale access, updates over SSH, a player without root, container builds." width="100%">
+  <img src="docs/images/fork-features.png" alt="Two boxes of features side by side, upstream and this fork. Both: Cover Flow, audiobooks, lyrics, internet and FM radio, Bluetooth, equalizer, sleep timer, Last.fm, skins, skin store. Only upstream: app store, app sandbox, app toolkit. Only this fork: star ratings, smart playlists, podcasts, visualizers, stopwatch and timer, Hold lock, Tailscale access, updates over SSH, a player without root, photos." width="100%">
 </p>
 
 - [Star ratings](#star-ratings) and [smart playlists](#smart-playlists)
@@ -105,6 +105,10 @@ on the player, and changes are written back into the file.
 Choose Rating in Now Playing's menu or in a song's menu and give one to five stars. Reborn keeps ratings itself and never
 writes into a music file. A song without a rating on the player shows the stars its tags contain.
 
+**Sync Star Ratings**, in Settings › Library › Sync Music, exchanges them with the computer the songs are synced from.
+It is off at first and needs a sync program that can do it. When a song's rating changed in both places, the
+computer's stays.
+
 ### Smart playlists
 
 Playlists › Smart Playlists holds lists that fill themselves: My Top Rated, Recently Added, Recently Played, Top 25 Most
@@ -125,7 +129,12 @@ Shows are added under Music › Podcasts in one of two ways:
 
 A show lists the episodes on the player and those in its feed. Selecting one downloads it over Wi-Fi; selecting it again
 stops the download. Opening Podcasts checks the feeds when Wi-Fi is connected and the last check was an hour ago, and
-**Look for New Episodes** checks at once. Nothing is downloaded and Wi-Fi is not switched on automatically.
+**Look for New Episodes** checks at once. Wi-Fi is never switched on for podcasts.
+
+**Automatic Downloads**, at the end of a show's page, is off at first. When it is on, the show's newest three episodes
+are downloaded without asking, at most three of a show and 1 GB of all shows at a time. It works only while the screen is
+on, Wi-Fi is connected and the battery is not low, and the feeds are checked every three hours at most. An episode that
+was deleted, heard and removed, or stopped does not come back by itself.
 
 Downloads that were finished are deleted after a day; **Heard Downloads** switches that off. Starred episodes and copied
 files stay. A download stops before less than 500 MB are free.
@@ -151,8 +160,9 @@ tags. Timed lyrics follow the music. Reborn does not search the internet for the
 
 ### Visualizer
 
-Choose Visualizer in Now Playing's menu. Each song brings the next pattern; Select changes it at once and keeps it until
-the page is left.
+Choose Visualizer in Now Playing's menu. There are seven: a spectrum of blocks, orbits round the cover, an oscilloscope,
+hexagons, a fire, a tunnel and a flight through stars. Each song brings the next one; Select changes it at once and keeps it
+until the page is left. The blocks take the colours of a skin that shows a spectrum on Now Playing.
 
 ### Photos
 
@@ -176,7 +186,8 @@ is nearly empty. A restart ends the timer.
 
 Press Power three times quickly, within about a second. The buttons and the wheel then do nothing, a small lock stands
 in the status bar, and the screen stays as it was: on until its usual time is over, or off. A single press of Power
-shows the lock screen for four seconds. Three presses unlock again. Hold Power and choose Lock does the same. The music
+shows the lock screen for four seconds, on a lit screen any other button and the wheel too, also over an app. Three
+presses unlock again. Hold Power and choose Lock does the same. The music
 and the buttons of headphones or a car are not affected. Holding Power on turns the player off as before, and starting
 it unlocks it.
 
@@ -270,8 +281,8 @@ python3 tools/preview/render_previews.py OUT --output PNG_DIR
 
 ### Contribute
 
-Read [CONTRIBUTING](CONTRIBUTING.md) and Y2Linux's
-[coding standard](https://github.com/unxmaal/Y2Linux/blob/main/docs/CODING-STANDARD.md).
+Pull requests of any kind and size are welcome, without an issue or approval first. See [CONTRIBUTING](CONTRIBUTING.md) and
+Y2Linux's [coding standard](https://github.com/unxmaal/Y2Linux/blob/main/docs/CODING-STANDARD.md).
 
 ### Source tree
 

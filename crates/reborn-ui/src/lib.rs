@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
 mod accent;
+mod app_drawer;
+mod apps_page;
 pub mod art;
 mod boot;
 mod buttons_page;
@@ -19,6 +21,9 @@ mod flow;
 mod folders;
 mod fontdata;
 mod glyph_cache;
+mod skin_store;
+mod views_store;
+pub use app_drawer::LAUNCH;
 pub use glyph_cache::{
     available as cjk_font_available, set_budget as set_glyph_budget, GLYPHS_PER_FRAME,
 };
@@ -77,7 +82,9 @@ mod views_storage;
 mod views_system;
 pub mod views_videos;
 mod visual;
+mod visual_patterns;
 mod visualizer;
+pub use visualizer::visualizer_names;
 pub mod whats_new;
 
 use reborn_core::{
@@ -127,7 +134,7 @@ type AlbumTotals = Option<(LibraryStamp, HashMap<(String, String), AlbumTotal>)>
 /// The same of one genre's songs only, for a library and genre.
 type GenreTotals = Option<(LibraryStamp, String, HashMap<(String, String), AlbumTotal>)>;
 /// Library stamp and whether it holds a book and a film on the player.
-type ShelvesCache = Option<(LibraryStamp, (bool, bool))>;
+type ShelvesCache = Option<(LibraryStamp, reborn_core::home::Shelves)>;
 /// Library stamp, the playing song's id and source, and its library index.
 type PlayingIndex = Option<(LibraryStamp, i64, String, Option<usize>)>;
 
@@ -448,6 +455,8 @@ pub struct SyncDone {
     pub deferred: u64,
     pub stale: bool,
     pub scanning: bool,
+    /// The star ratings were wanted and did not go through.
+    pub stars_failed: bool,
 }
 
 /// Settings → Library → Sync Music; `Hidden` where the sync program is not installed.
@@ -700,6 +709,10 @@ pub struct Ui {
     wanted: RefCell<Vec<(u64, usize)>>,
     /// Station logos the last frame wanted: thumbnail key and logo address.
     wanted_logos: RefCell<Vec<(u64, String)>>,
+    icons: RefCell<std::collections::HashSet<u64>>,
+    wanted_icons: RefCell<Vec<(u64, std::path::PathBuf)>>,
+    /// The app that is opening (`app_drawer`).
+    launch: Option<app_drawer::Launch>,
     counts: RefCell<CountsCache>,
     /// Whether the library holds a book and a film, looked for once per library: Home asks on
     /// every frame while the playing wave moves, and finding out reads every song of a library
@@ -749,6 +762,7 @@ pub struct Ui {
     heard: Option<Levels>,
     shown_levels: RefCell<Option<(Levels, Instant)>>,
     pub(crate) visual: RefCell<visual::Visual>,
+    pub(crate) fire: RefCell<visual_patterns::Fire>,
     /// A settings page's first row shown, as last drawn (its own window:
     /// the rows fit under its text differ from page to page).
     group_scroll: RefCell<Option<(Screen, String, usize)>>,
@@ -818,6 +832,9 @@ pub struct Ui {
     pub skin: Option<std::rc::Rc<skin::Skin>>,
     /// Installed skins, as last scanned for the picker.
     pub themes: Vec<skin::SkinInfo>,
+    /// The skin store's list and the skins on the player (docs/SKIN-STORE.md).
+    pub store: reborn_core::skin_store::SkinStore,
+    pub app_store: reborn_core::apps::AppStore,
     /// Headphone profile files, as last scanned for the profile list.
     pub eq_profiles: Vec<reborn_core::eq::ProfileFile>,
 }

@@ -1,7 +1,7 @@
 # Reborn documentation
 
-Reborn 1.0.0-beta.9.0 is the player in **Y2Linux 1.0 Beta 9.0** (Baseline 186, 2026-10-30, tag `baseline-186`), built
-with Rust 1.99. Start with [current Reborn state](CURRENT_REBORN_STATE.md), the
+Reborn is the player in **Y2Linux** and shares its version numbers and `baseline-N` tags; the version of today is named in
+[Y2Linux's readme](https://github.com/SchulzCode/Y2Linux/blob/main/readme.md). It is built with Rust 1.99. Start with [current Reborn state](CURRENT_REBORN_STATE.md), the
 [Product UI v4](ui/REBORN-PRODUCT-UI-V4.md) design and the paired
 [Y2Linux state](https://github.com/SchulzCode/Y2Linux/blob/main/docs/CURRENT_PLATFORM_STATE.md).
 To build and install it, use Y2Linux's
@@ -12,6 +12,7 @@ To build and install it, use Y2Linux's
 | --- | --- |
 | Exact current application and physical scope | [Current Reborn state](CURRENT_REBORN_STATE.md) |
 | Skins: format, screens, elements, installing | [Reborn skins](skins.md) |
+| Apps: other programs beside Reborn | [Using them](https://github.com/SchulzCode/Y2Linux/blob/main/docs/APPS.md), [making one](https://github.com/SchulzCode/Y2Linux/blob/main/docs/developer/APP-GUIDE.md), [submitting it](https://schulzcode.github.io/Y2Reborn/apps/submit.html), [how the store works](APP-STORE.md) |
 | Lyrics: `.lrc` files and lyrics in tags | [Lyrics](lyrics.md) |
 | Responsiveness, rendering, startup and idle measurements | [Performance pass](validation/REBORN-PLATFORM-V1-PERFORMANCE.md) |
 | All pages by scope | [Complete catalog](DOCUMENTATION_CATALOG.md) |

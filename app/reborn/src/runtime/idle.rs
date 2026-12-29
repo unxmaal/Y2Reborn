@@ -297,6 +297,10 @@ impl Runtime {
             guest.then(|| Need::open(AwakeReason::Playing)),
             (self.model.platform.busy.is_some() || self.working())
                 .then(|| Need::open(AwakeReason::Busy)),
+            (self.skin_store.busy() || self.app_store.busy()).then(|| Need {
+                keep_wifi: true,
+                ..Need::open(AwakeReason::Busy)
+            }),
             self.listening.headset_paused.map(|since| Need {
                 until: Some(since + hold),
                 ..Need::open(AwakeReason::HeadsetPause)
@@ -613,13 +617,7 @@ impl Runtime {
                 self.pause();
                 Ok(())
             }
-            PlaybackAction::Resume => {
-                if self.resume_in_place() {
-                    Ok(())
-                } else {
-                    self.load()
-                }
-            }
+            PlaybackAction::Resume => self.resume(),
             PlaybackAction::Stop => {
                 // A start still opening its sink: without this it stays
                 // pending for good and every action answers "Audio output
