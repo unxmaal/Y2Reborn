@@ -145,7 +145,7 @@ fn the_helpers_memory_is_capped_and_the_next_photo_still_opens() {
 fn the_helper_ends_with_its_reader() {
     let mut photos = reader(128, Duration::from_secs(20));
     read(&mut photos, "camera.jpg").unwrap();
-    let process = PathBuf::from(format!("/proc/{}", id(&photos).unwrap()));
+    let process = Path::new("/proc").join(id(&photos).unwrap().to_string());
     assert!(process.exists());
     drop(photos);
     assert!(!process.exists());

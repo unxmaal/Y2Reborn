@@ -1,6 +1,6 @@
 //! Photos decoded in a helper process (y2r-qnwh.16): one that crashes, hangs or bloats the decoder
 //! costs that photo only. The helper writes no file and its memory is capped by the kernel.
-use crate::tag_helper::{end_child, read_frame, write_frame};
+use crate::tag_helper::{end_child, read_frame, write_frame, THIS_PLAYER};
 use reborn_media::{photos_ready, read_photo, Photo, PhotoError, PhotoSize};
 use std::{
     ffi::{OsStr, OsString},
@@ -52,7 +52,7 @@ impl Drop for Helper {
 impl PhotoReader {
     /// The running program itself, also after an update replaced its file.
     pub fn this_player() -> Self {
-        Self::of("/proc/self/exe")
+        Self::of(THIS_PLAYER)
     }
     /// A Reborn binary: its `main` calls `serve_if_asked` first.
     pub fn of(exe: impl Into<PathBuf>) -> Self {

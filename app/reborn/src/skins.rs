@@ -306,4 +306,76 @@ mod tests {
             }
         }
     }
+
+    /// y2r-vs1f: the page of a book or an episode shows more than its buttons.
+    #[test]
+    fn every_skin_shows_a_books_title_author_and_length() {
+        use reborn_core::{books, AppModel, Screen, Track};
+        let track = |path: &str, title: &str, author: &str, ms| {
+            let mut t = Track {
+                id: 1,
+                path: path.into(),
+                filename: path.rsplit('/').next().unwrap().into(),
+                title: title.into(),
+                album: title.into(),
+                artist: author.into(),
+                album_artist: author.into(),
+                duration_ms: ms,
+                online: true,
+                ..Default::default()
+            };
+            t.book = books::is_book(&t);
+            t
+        };
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for info in scan(&[base.join("skins"), base.join("docs/skin-example")]) {
+            let decode = |f: &Path, w, h| reborn_media::decode_image(f, w, h);
+            let skin = std::rc::Rc::new(load(&info.dir, &info.id, &decode).unwrap());
+            let drawn = |t: Track| {
+                // A new one each time: it keeps what it read of a library.
+                let mut ui = reborn_ui::Ui::default();
+                ui.skin = Some(skin.clone());
+                let tracks = [t];
+                let mut m = AppModel {
+                    screen: Screen::Book,
+                    ..Default::default()
+                };
+                m.navigation.filter = books::books(&tracks)[0].key.clone();
+                ui.draw(&m, &tracks, false);
+                format!("{:?}", ui.draw(&m, &tracks, false))
+            };
+            let (book, show) = ("/m/Audiobooks/x/1.mp3", "/m/Podcasts/Aaaa/1.mp3");
+            let is = drawn(track(book, "Momo", "Ende", 60_000));
+            let id = &info.id;
+            assert_eq!(is, drawn(track(book, "Momo", "Ende", 60_000)), "{id}");
+            assert_ne!(
+                is,
+                drawn(track(book, "Nono", "Ende", 60_000)),
+                "{id}: title"
+            );
+            assert_ne!(
+                is,
+                drawn(track(book, "Momo", "Bode", 60_000)),
+                "{id}: author"
+            );
+            assert_ne!(
+                is,
+                drawn(track(book, "Momo", "Ende", 540_000)),
+                "{id}: length"
+            );
+            let is = drawn(track(show, "Momo", "", 60_000));
+            assert_ne!(is, drawn(track(show, "Nono", "", 60_000)), "{id}: episode");
+            assert_ne!(
+                is,
+                drawn(track(show, "Momo", "", 540_000)),
+                "{id}: its length"
+            );
+            let other = show.replace("Aaaa", "Bbbb");
+            assert_ne!(
+                is,
+                drawn(track(&other, "Momo", "", 60_000)),
+                "{id}: its show"
+            );
+        }
+    }
 }

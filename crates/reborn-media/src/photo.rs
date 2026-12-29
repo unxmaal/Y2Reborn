@@ -1,14 +1,13 @@
 //! Photos (y2r-qnwh.16): the headers read here, the picture decoded small in `native/photo.c`.
 //! For a confined process only (`reborn_library::photo_helper`): the files are nobody's word.
 //! Of a photo's camera data only its turn and its small preview are read.
-use crate::{loader::symbol, native::handle};
+use crate::native::api;
 use std::{
     fs::{File, OpenOptions},
     io::{self, Read},
     ops::Range,
     os::unix::fs::OpenOptionsExt,
     path::Path,
-    sync::OnceLock,
 };
 
 /// The largest file read.
@@ -182,7 +181,8 @@ fn from_preview(start: &[u8], side: u16) -> Option<Photo> {
     decode(&mut bytes, &own, (cw, ch), PhotoSize::Square(side)).ok()
 }
 
-type Decode = unsafe extern "C" fn(
+/// `rb_photo` in native/photo.c.
+pub(crate) type Decode = unsafe extern "C" fn(
     *mut u8,
     libc::c_int,
     libc::c_int,
@@ -194,12 +194,6 @@ type Decode = unsafe extern "C" fn(
     libc::c_int,
     libc::c_int,
 ) -> libc::c_int;
-fn api() -> Result<Decode, PhotoError> {
-    static API: OnceLock<Option<Decode>> = OnceLock::new();
-    // SAFETY: the membrane stays loaded, and the type is rb_photo's in native/photo.c.
-    API.get_or_init(|| unsafe { symbol(handle().ok()?, b"rb_photo\0").ok() })
-        .ok_or(PhotoError::NoReader)
-}
 /// Whether photos can be decoded here; loads FFmpeg.
 pub fn photos_ready() -> bool {
     api().is_ok()
@@ -212,7 +206,7 @@ fn decode(
     shape: (u32, u32),
     size: PhotoSize,
 ) -> Result<Photo, PhotoError> {
-    let decode = api()?;
+    let decode = api().map_err(|_| PhotoError::NoReader)?.photo;
     let turned = header.turn >= 5;
     let ((w, h), (part_w, part_h)) = match size {
         PhotoSize::Within(w, h) => {

@@ -17,6 +17,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// This program's own file, also after an update replaced it.
+pub(crate) const THIS_PLAYER: &str = "/proc/self/exe";
 /// The player's first argument when it is started as a helper; its process id follows.
 const HELPER_MODE: &str = "--tag-helper";
 /// Private memory of one helper: enough for the longest audiobook FFmpeg's own limit lets
@@ -46,7 +48,7 @@ struct Program {
 impl Helpers {
     /// The running program itself, also after an update replaced its file.
     pub fn this_player() -> Self {
-        Self::of("/proc/self/exe")
+        Self::of(THIS_PLAYER)
     }
     /// A Reborn binary: its `main` calls `serve_if_asked` first.
     pub fn of(exe: impl Into<PathBuf>) -> Self {

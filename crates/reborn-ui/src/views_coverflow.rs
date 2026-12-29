@@ -226,16 +226,14 @@ pub fn turned(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interacti
     ui.keep_around(m, tracks, place);
     let around = ui.around.borrow();
     let focus = place.focus.min(around.count.saturating_sub(1));
-    let title = match ui.selecting(m) {
-        Some(_) => ui.list_title(m),
-        None => format!(
-            "{} · {} of {}",
+    let (title, count) = match ui.selecting(m) {
+        Some(_) => (ui.list_title(m), String::new()),
+        None => (
             title_for(m, Screen::Albums, &place.filter),
-            focus + 1,
-            around.count
+            format!(" · {} of {}", focus + 1, around.count),
         ),
     };
-    components::status_bar(c, ui, m, &title, true);
+    components::counted_bar(c, ui, m, &title, &count, true);
     let pos = ui.flow_place((Screen::Albums, place.filter.clone()), focus);
     let row = Row {
         rows: &around.rows,
@@ -264,11 +262,11 @@ pub fn albums(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interacti
     let count = ui.row_count(m, tracks);
     let focus = m.navigation.focus.min(count.saturating_sub(1));
     // Where you are goes up with the screen's name (Y2Reborn #70), so the album below has room.
-    let title = match count {
-        0 => screen_title(m),
-        _ => format!("{} · {} of {count}", screen_title(m), focus + 1),
+    let at = match count {
+        0 => String::new(),
+        _ => format!(" · {} of {count}", focus + 1),
     };
-    components::status_bar(c, ui, m, &title, true);
+    components::counted_bar(c, ui, m, &screen_title(m), &at, true);
     // The glide is stamped by screen and filter only, so a list that shrank (a card pulled,
     // a rescan) can leave it past the new end: keep it inside the list.
     let pos = ui
