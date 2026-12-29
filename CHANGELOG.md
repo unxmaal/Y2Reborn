@@ -14,7 +14,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 - The licence text beside the Noto fonts in the skins is theirs: the SIL Open Font License, not the Apache License. (#111)
 - An audiobook keeps its place when the file it was in is replaced by one of another format or removed. Before, the book started over and the place was lost. (#110)
 - The tests of a song change and of a held pause no longer fail because the computer that runs them is busy. Nothing in the player changed. (#116)
-- A test that compares how long queueing many songs takes says the time of each of its runs when it fails. Nothing in the player changed. (#117)
+- The test that many songs are queued and cleared in good time counts what each step passes over, no longer the time, so a busy computer does not fail it. Nothing in the player changed. (#117)
 
 ## Image T, 28 December 2026
 

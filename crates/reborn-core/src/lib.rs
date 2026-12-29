@@ -7,13 +7,9 @@ pub mod clock;
 pub mod copies;
 mod countries;
 #[cfg(test)]
-#[path = "../../../app/reborn/tests/common/cpu_time.rs"]
-mod cpu_time;
+mod entries_passed;
 pub mod eq;
 pub mod fast_scroll;
-#[cfg(test)]
-#[path = "../../../app/reborn/tests/common/page_faults.rs"]
-mod page_faults;
 pub use fast_scroll::FastScroll;
 pub mod home;
 pub use home::{HOME_HIDEABLE, HOME_PINNABLE};
@@ -648,7 +644,9 @@ impl std::fmt::Debug for LastFmRequest {
 /* A queue occurrence is a playback identity, not a library identity. Two
  * occurrences may reference the same Track, so boundary and artwork updates
  * must be able to address the occurrence that was scheduled. */
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+// A test build counts each comparison and hash (`entries_passed`).
+#[derive(Debug, Clone, Copy, Eq, Serialize, Deserialize)]
+#[cfg_attr(not(test), derive(PartialEq, PartialOrd, Ord, Hash))]
 pub struct QueueEntryId(pub u64);
 /// Semantic actions are the only input vocabulary exposed to the product/UI
 /// layer. Linux event types and key codes stop at `reborn-platform::input`.
@@ -1953,6 +1951,8 @@ impl AppModel {
         if len + count > MAX_QUEUE || index > len {
             return Err("queue is full or insertion index is invalid".into());
         }
+        #[cfg(test)]
+        entries_passed::pass(len + count);
         let last = self.queue_entry_ids.iter().map(|id| id.0).max();
         let ids = last
             .unwrap_or(0)
