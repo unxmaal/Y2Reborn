@@ -799,6 +799,58 @@ fn a_books_page_shows_where_the_listener_is() {
     shows(&m, &["Play", "Start Over", "Finished"], "Continue");
 }
 
+/// y2r-fqht: Cover Flow of a composer with a long name still says which album this is.
+#[test]
+fn cover_flows_count_stays_whole_beside_a_long_name() {
+    let ui = radios();
+    let mut m = app(Screen::Albums);
+    let name = "Wolfgang Amadeus Mozart, Lorenzo Da Ponte and Antonio Salieri";
+    for t in &mut m.library.tracks {
+        t.genre = name.into();
+    }
+    m.navigation.filter = format!("genre:{name}");
+    let tracks = m.library.tracks.clone();
+    let text = drawn_text(&ui.draw(&m, &tracks, false));
+    let count = ui.row_count(&m, &tracks);
+    assert!(text.contains("Wolfgang"), "{text}");
+    assert!(text.contains(&format!("… · 1 of {count}")), "{text}");
+}
+
+/// y2r-vs1f: what a skin's `page` layout has to write above a book's or an episode's rows.
+#[test]
+fn a_book_and_an_episode_tell_a_skin_their_title_author_and_length() {
+    let ui = radios();
+    let mut m = app(Screen::Book);
+    with_book(&mut m);
+    with_podcasts(&mut m);
+    let tracks = m.library.tracks.clone();
+    let hero = |of: &str, m: &mut AppModel| {
+        let books = reborn_core::books::books(&tracks);
+        let book = books.iter().find(|b| b.title == of).unwrap();
+        m.navigation.filter = book.key.clone();
+        let hero = crate::pages::page(&ui, m, &tracks).hero.unwrap();
+        (hero.title, hero.body)
+    };
+    let expected = |title: &str, body: &str| (title.to_owned(), body.to_owned());
+    assert_eq!(
+        hero("Momo", &mut m),
+        expected("Momo", "Michael Ende\n3 min · 3 chapters")
+    );
+    assert_eq!(hero("Two", &mut m), expected("Two", "Tech Talk\n30 min"));
+    let momo = reborn_core::books::books(&tracks)
+        .into_iter()
+        .find(|b| b.title == "Momo")
+        .unwrap();
+    let parts = momo.parts.iter().map(|&i| tracks[i].clone()).collect();
+    m.replace_queue(parts, 1).unwrap();
+    m.book = Some(reborn_core::books::Listening::new(&momo, &tracks, 1.0));
+    m.position_ms = 30_000;
+    assert_eq!(
+        hero("Momo", &mut m).1,
+        "Michael Ende\nChapter 2 of 3 · 50 % · 1 min left"
+    );
+}
+
 #[test]
 fn now_playing_names_the_songs_place_in_the_queue() {
     // Y2Reborn #188: Reborn's own Now Playing shows "3 of 12" as skins do.

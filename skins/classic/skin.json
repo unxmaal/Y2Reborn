@@ -2318,25 +2318,6 @@
     "name": "list_footer"
    }
   ],
-  "book": [
-   {
-    "type": "part",
-    "name": "titlebar"
-   },
-   {
-    "type": "text",
-    "x": 9,
-    "y": 0,
-    "w": 245,
-    "h": 30,
-    "text": "{page_title}",
-    "font": "title"
-   },
-   {
-    "type": "part",
-    "name": "menu_rows"
-   }
-  ],
   "dialog": [
    {
     "type": "rect",

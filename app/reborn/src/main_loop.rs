@@ -605,6 +605,7 @@ pub(crate) fn run() -> Result<(), String> {
         xrun_bundle,
         shutdown_intent,
         player_publish,
+        player_state: Default::default(),
         platform_refresh,
         zone_found_on,
         zone_tried,
@@ -957,6 +958,8 @@ pub(crate) struct MainLoop {
     xrun_bundle: f64,
     shutdown_intent: Option<reborn_core::platform::ShutdownIntent>,
     player_publish: Instant,
+    /// The state at the last publish: a change of it does not wait.
+    player_state: (PlaybackState, Option<reborn_core::QueueEntryId>),
     platform_refresh: Instant,
     zone_found_on: Option<String>,
     zone_tried: Option<Instant>,
@@ -1352,7 +1355,11 @@ impl MainLoop {
                     rt.fail("avrcp", error);
                 }
             }
-            if self.player_publish.elapsed() >= Duration::from_millis(250) {
+            let state = (rt.model.playback, rt.model.current_entry_id());
+            if state != self.player_state
+                || self.player_publish.elapsed() >= Duration::from_millis(250)
+            {
+                self.player_state = state;
                 player.publish(&rt.model);
                 self.player_publish = Instant::now();
             }
@@ -2588,6 +2595,7 @@ impl MainLoop {
 mod tests {
     use super::*;
     mod book_places_tests;
+    mod car_tests;
     mod clocks_tests;
     mod cover_tests;
     mod fm_search_tests;
@@ -2816,6 +2824,7 @@ mod tests {
                 xrun_bundle: 0.,
                 shutdown_intent: None,
                 player_publish: now,
+                player_state: Default::default(),
                 platform_refresh: now,
                 zone_found_on: None,
                 zone_tried: None,

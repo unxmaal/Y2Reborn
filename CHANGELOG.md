@@ -8,6 +8,8 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- Bluetooth remote: a car or headphones no longer hear "paused" while the next song loads, after a skip or at the end of a song, and a pause and the play after it no longer look like a new song at 0:00. A pause, a stop or a song that cannot be played is told at once, not up to a quarter of a second later (#145).
+- With a skin, the page of an audiobook or a podcast episode names its title, its author or show, and how long it is or what is left of it; before, most skins showed only its buttons. In Cover Flow a long title no longer cuts off which album you are at: the name is shortened instead (#144)
 - A skin whose title, picture strip or drifting cover never stops moving comes to rest one minute after a pause or the last button press, so that the screen is no longer redrawn; it goes on with play, a button or when the screen is lit. While music plays nothing changes. (#143)
 - Groundwork for podcast feeds, not used by any page yet: a reader for RSS, Atom and OPML with limits on everything it reads, and a download that shows a feed's address in no log, error or process list, checks every redirect and never lets a feed lead into the home network. (#142)
 - The list of places in audiobooks and podcast episodes no longer grows without end: with more than 2,000 of them the player forgets the finished episodes heard longest ago whose files are deleted. Places in books, in episodes heard half and in files that still exist are never removed, and neither is any on a card that is out. (#141)

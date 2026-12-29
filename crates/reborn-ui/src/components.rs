@@ -11,7 +11,7 @@ use reborn_core::{AppModel, AudioOutput, Track};
 
 mod status;
 pub(crate) use status::status_cluster;
-pub use status::{home_bar, status_bar};
+pub use status::{counted_bar, home_bar, status_bar};
 
 /// `m:ss`, or `h:mm:ss` from an hour on (audiobooks).
 pub fn time(ms: u64) -> String {
