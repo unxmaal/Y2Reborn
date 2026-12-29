@@ -2,9 +2,9 @@
 //! through `Files`, so the caller owns reading, path containment and decoding.
 use super::{
     atlas, screen_flag, Align, ArtSource, Band, Bx, Case, Cond, El, Files, FillMode, FontRef,
-    IconRef, IndicatorLook, Level, ListSource, NativePart, Node, Paint, Palette, Scroll, Seg, Skin,
-    Sliced, Turn, FLAGS, FONT_FILE_MAX, FORMAT, LAYOUTS, MANIFEST, MAX_ELEMENTS, MAX_FONTS,
-    MAX_PICTURES, PICTURE_MAX, TOKENS, VARS,
+    IconRef, IndicatorLook, Level, ListSource, Moves, NativePart, Node, Paint, Palette, Scroll,
+    Seg, Skin, Sliced, Turn, FLAGS, FONT_FILE_MAX, FORMAT, LAYOUTS, MANIFEST, MAX_ELEMENTS,
+    MAX_FONTS, MAX_PICTURES, PICTURE_MAX, TOKENS, VARS,
 };
 use crate::{canvas::Icon, text::Face};
 use serde::Deserialize;
@@ -63,6 +63,28 @@ struct FontSpec {
     /// sizes; anything else falls back to Reborn's font.
     #[serde(default)]
     charset: Option<String>,
+}
+
+/// A text's `scroll`: true, false or "always".
+#[derive(Deserialize, Clone, Copy)]
+#[serde(untagged)]
+enum ScrollField {
+    Set(bool),
+    Named(ScrollName),
+}
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+enum ScrollName {
+    Always,
+}
+impl ScrollField {
+    fn moves(self) -> Moves {
+        match self {
+            Self::Set(false) => Moves::No,
+            Self::Set(true) => Moves::Twice,
+            Self::Named(ScrollName::Always) => Moves::Always,
+        }
+    }
 }
 
 #[derive(Deserialize, Clone)]
@@ -132,7 +154,7 @@ struct Spec {
     fill_mode: Option<String>,
     style: Option<String>,
     peak: Option<String>,
-    scroll: Option<bool>,
+    scroll: Option<ScrollField>,
     pan: Option<bool>,
     /// Fields this Reborn does not know (warned about, then left out).
     #[serde(flatten)]
@@ -707,7 +729,7 @@ impl Compiler<'_> {
                     line: num(e.line_height, "line_height", Some(0.))?.clamp(0., 200.),
                     tracking: num(e.tracking, "tracking", Some(0.))?.clamp(-4., 20.),
                     // One line that is too long moves to show the rest (#165, #125).
-                    scroll: e.scroll.unwrap_or(false) && lines == 1.,
+                    scroll: e.scroll.map_or(Moves::No, ScrollField::moves),
                     case: match e.case.as_deref() {
                         None | Some("normal") => Case::Normal,
                         Some("upper") => Case::Upper,

@@ -1,6 +1,6 @@
-//! Long titles in Reborn's own look: the focused row's and Now Playing's lines that are cut slide
-//! through `ROUNDS` times and then stay cut. Frames are drawn only while one slides; in a rest
-//! `Canvas::next_picture` says when the next slide begins.
+//! Long titles: in Reborn's own look the focused row's and Now Playing's lines that are cut, in a
+//! skin its texts with `scroll`. They slide through `ROUNDS` times and then stay cut. Frames are
+//! drawn only while one slides; in a rest `Canvas::next_picture` says when the next slide begins.
 use crate::{
     canvas::Canvas,
     text::{self, Face},
@@ -17,7 +17,7 @@ const SPEED: f32 = 60.;
 /// Seconds a title rests at its start before it slides.
 const REST: f32 = 2.;
 /// Pixels between a title's end and its start coming round again.
-const GAP: f32 = 48.;
+pub(crate) const GAP: f32 = 48.;
 /// How often it slides through after it appeared.
 const ROUNDS: u32 = 2;
 
@@ -45,7 +45,8 @@ impl Titles {
         self.frame += 1;
     }
 
-    fn shift(&mut self, key: u64, travel: f32, now: f64) -> Shift {
+    /// `endless`: it slides for as long as it shows.
+    fn shift(&mut self, key: u64, travel: f32, endless: bool, now: f64) -> Shift {
         let title = self.shown.entry(key).or_insert((now, 0, travel));
         title.1 = self.frame;
         title.2 = travel;
@@ -58,7 +59,7 @@ impl Titles {
         let round = f64::from(REST + longest / SPEED);
         let gone = (now - start).max(0.);
         let done = (gone / round) as u32;
-        if done >= ROUNDS {
+        if done >= ROUNDS && !endless {
             return Shift::Rest(None);
         }
         let phase = gone - f64::from(done) * round;
@@ -70,7 +71,8 @@ impl Titles {
         if slid < travel {
             Shift::Slide(slid)
         } else {
-            Shift::Rest((done + 1 < ROUNDS).then_some(round - phase + rest))
+            let again = endless || done + 1 < ROUNDS;
+            Shift::Rest(again.then_some(round - phase + rest))
         }
     }
 }
@@ -104,6 +106,37 @@ pub(crate) fn now() -> Instant {
 }
 
 impl Canvas {
+    /// How far a cut text `width` wide has slid, its start coming round `GAP` after its end; `None`
+    /// while it rests, cut. Nothing moves where titles do not (`titles_move`: Smooth Scrolling off,
+    /// Battery Saver).
+    pub(crate) fn slides(&mut self, key: impl Hash, width: f32, endless: bool) -> Option<f32> {
+        if !self.titles_move {
+            return None;
+        }
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        key.hash(&mut h);
+        let now = now();
+        let seconds = START.with(|s| now.duration_since(*s).as_secs_f64());
+        let shift = TITLES.with(|t| {
+            let mut titles = t.borrow_mut();
+            titles.shift(h.finish(), width + GAP, endless, seconds)
+        });
+        match shift {
+            Shift::Slide(by) => {
+                self.animated = true;
+                self.title_slides = true;
+                return Some(by);
+            }
+            Shift::Rest(Some(wait)) => {
+                // A millisecond later, so that rounding never finds it resting still.
+                let at = now + Duration::from_secs_f64(wait + 0.001);
+                self.next_picture = Some(self.next_picture.map_or(at, |n| n.min(at)));
+            }
+            Shift::Rest(None) => {}
+        }
+        None
+    }
+
     /// `value` from `x`, cut to `max_width`; where titles move (`titles_move`) a cut one slides.
     pub(crate) fn title(
         &mut self,
@@ -115,30 +148,17 @@ impl Canvas {
         color: u32,
     ) {
         let width = text::width(face, value);
-        if self.titles_move && width > max_width && max_width > 0. {
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            (value, x.to_bits(), baseline.to_bits()).hash(&mut h);
-            let (travel, now) = (width + GAP, now());
-            let seconds = START.with(|s| now.duration_since(*s).as_secs_f64());
-            match TITLES.with(|t| t.borrow_mut().shift(h.finish(), travel, seconds)) {
-                Shift::Slide(by) => {
-                    let start = self.draw.len();
-                    for left in [x - by, x - by + travel] {
-                        if left < x + max_width {
-                            self.text(left, baseline, value, face, color);
-                        }
+        if width > max_width && max_width > 0. {
+            let key = (value, x.to_bits(), baseline.to_bits());
+            if let Some(by) = self.slides(key, width, false) {
+                let start = self.draw.len();
+                for left in [x - by, x - by + width + GAP] {
+                    if left < x + max_width {
+                        self.text(left, baseline, value, face, color);
                     }
-                    self.clip_x(start, x, x + max_width);
-                    self.animated = true;
-                    self.title_slides = true;
-                    return;
                 }
-                Shift::Rest(Some(wait)) => {
-                    // A millisecond later, so that rounding never finds it resting still.
-                    let at = now + Duration::from_secs_f64(wait + 0.001);
-                    self.next_picture = Some(self.next_picture.map_or(at, |n| n.min(at)));
-                }
-                Shift::Rest(None) => {}
+                self.clip_x(start, x, x + max_width);
+                return;
             }
         }
         self.text(x, baseline, &text::fit(face, value, max_width), face, color);
@@ -200,38 +220,38 @@ mod tests {
     fn a_title_rests_slides_twice_and_stays() {
         let mut t = Titles::default();
         t.frame();
-        assert_eq!(t.shift(1, 600., 10.), Shift::Rest(Some(2.)));
+        assert_eq!(t.shift(1, 600., false, 10.), Shift::Rest(Some(2.)));
         // Not drawn while it rests, then drawn for another reason: it does not begin again.
         t.frame();
-        assert_eq!(t.shift(1, 600., 11.5), Shift::Rest(Some(0.5)));
+        assert_eq!(t.shift(1, 600., false, 11.5), Shift::Rest(Some(0.5)));
         t.frame();
-        assert_eq!(t.shift(1, 600., 13.), Shift::Slide(60.));
+        assert_eq!(t.shift(1, 600., false, 13.), Shift::Slide(60.));
         t.frame();
-        assert_eq!(t.shift(1, 600., 22.5), Shift::Rest(Some(1.5)));
+        assert_eq!(t.shift(1, 600., false, 22.5), Shift::Rest(Some(1.5)));
         t.frame();
-        assert_eq!(t.shift(1, 600., 25.), Shift::Slide(60.));
+        assert_eq!(t.shift(1, 600., false, 25.), Shift::Slide(60.));
         for now in [34.5, 300.] {
             t.frame();
-            assert_eq!(t.shift(1, 600., now), Shift::Rest(None));
+            assert_eq!(t.shift(1, 600., false, now), Shift::Rest(None));
         }
         // Gone for a frame: it begins again.
         t.frame();
         t.frame();
-        assert_eq!(t.shift(1, 600., 301.), Shift::Rest(Some(2.)));
+        assert_eq!(t.shift(1, 600., false, 301.), Shift::Rest(Some(2.)));
     }
 
     #[test]
     fn titles_move_together_and_the_shorter_waits() {
         let mut t = Titles::default();
         t.frame();
-        t.shift(1, 600., 0.);
-        t.shift(2, 300., 0.);
+        t.shift(1, 600., false, 0.);
+        t.shift(2, 300., false, 0.);
         t.frame();
-        assert_eq!(t.shift(1, 600., 4.), Shift::Slide(120.));
-        assert_eq!(t.shift(2, 300., 4.), Shift::Slide(120.));
+        assert_eq!(t.shift(1, 600., false, 4.), Shift::Slide(120.));
+        assert_eq!(t.shift(2, 300., false, 4.), Shift::Slide(120.));
         t.frame();
-        assert_eq!(t.shift(1, 600., 8.), Shift::Slide(360.));
-        assert_eq!(t.shift(2, 300., 8.), Shift::Rest(Some(6.)));
+        assert_eq!(t.shift(1, 600., false, 8.), Shift::Slide(360.));
+        assert_eq!(t.shift(2, 300., false, 8.), Shift::Rest(Some(6.)));
     }
 
     #[test]
@@ -319,5 +339,76 @@ mod tests {
         assert!(frames(&mut ui, &m, 90) > 100);
         assert_eq!(frames(&mut ui, &m, 60), 0);
         assert!(!ui.titles_sliding());
+    }
+
+    /// Now Playing of a skin with one text, 120 pixels wide, that is too long for its box.
+    fn in_a_skin(more: &str) -> (Ui, AppModel) {
+        let text = "A title far too long to fit in a hundred and twenty pixels";
+        let mut ui = crate::skin::tests::skinned(
+            crate::skin::tests::compile_test(&format!(
+                r##"{{"now_playing": [{{"type": "text", "x": 100, "y": 50, "w": 120, "h": 24,
+                    "text": "{text}", "color": "#FF0000", {more}}}]}}"##
+            ))
+            .unwrap(),
+        );
+        ui.ui_motion = true;
+        let mut m = app(Screen::NowPlaying);
+        m.queue = m.library.tracks.clone();
+        AHEAD.set(AHEAD.get() + Duration::from_secs(120));
+        forget();
+        (ui, m)
+    }
+
+    fn red(ui: &Ui, m: &AppModel) -> Vec<reborn_graphics::Quad> {
+        ui.draw(m, &m.library.tracks, false)
+            .into_iter()
+            .filter(|q| q.color == 0xFF00_00FF)
+            .collect()
+    }
+
+    #[test]
+    fn a_skins_text_slides_twice_inside_its_box_and_stays_cut() {
+        let (mut ui, mut m) = in_a_skin(r#""scroll": true"#);
+        let cut = red(&ui, &m);
+        assert!(!ui.titles_sliding(), "it rests first");
+        AHEAD.set(AHEAD.get() + Duration::from_secs(3));
+        let moved = red(&ui, &m);
+        assert!(ui.titles_sliding());
+        assert_ne!(format!("{cut:?}"), format!("{moved:?}"));
+        let inside = |q: &reborn_graphics::Quad| q.x >= 100. && q.x + q.w <= 220.5;
+        assert!(moved.iter().all(inside), "clipped to the box");
+        assert!((200..1_200).contains(&frames(&mut ui, &m, 60)));
+        assert_eq!(frames(&mut ui, &m, 60), 0, "it stays after two rounds");
+        assert_eq!(format!("{:?}", red(&ui, &m)), format!("{cut:?}"));
+        m.screen_off = true;
+        frames(&mut ui, &m, 1);
+        m.screen_off = false;
+        assert!(frames(&mut ui, &m, 60) > 200, "lit again, it begins again");
+    }
+
+    #[test]
+    fn a_skins_text_is_endless_only_by_name_and_never_without_motion() {
+        let (mut ui, m) = in_a_skin(r#""scroll": "always""#);
+        frames(&mut ui, &m, 120);
+        assert!(frames(&mut ui, &m, 60) > 1_000, "it goes on");
+        ui.ui_motion = false;
+        ui.draw(&m, &m.library.tracks, false);
+        assert_eq!(frames(&mut ui, &m, 60), 0, "Battery Saver");
+        let (mut ui, m) = in_a_skin(r#""scroll": false"#);
+        assert_eq!(frames(&mut ui, &m, 60), 0);
+    }
+
+    #[test]
+    fn the_last_of_a_skins_lines_slides_and_the_first_stands() {
+        let (ui, m) = in_a_skin(r#""scroll": true, "lines": 2, "line_height": 20"#);
+        let rows = |quads: &[reborn_graphics::Quad]| {
+            let (first, last): (Vec<_>, Vec<_>) = quads.iter().partition(|q| q.y < 60.);
+            (format!("{first:?}"), format!("{last:?}"))
+        };
+        let (first, last) = rows(&red(&ui, &m));
+        AHEAD.set(AHEAD.get() + Duration::from_secs(3));
+        let (stands, slid) = rows(&red(&ui, &m));
+        assert_eq!(first, stands);
+        assert_ne!(last, slid);
     }
 }

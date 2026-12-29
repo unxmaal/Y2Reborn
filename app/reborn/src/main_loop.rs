@@ -1365,6 +1365,11 @@ impl MainLoop {
         if rt.ui.observe(&rt.model) | rt.ui.expire_notice() | rt.ui.animating() {
             rt.dirty.mark_render();
         }
+        // Once the start is over and buttons are taken.
+        let started = !rt.headless && rt.boot_fade == 0 && self.first_interactive_presented;
+        if started && rt.ui.offer_feel(&rt.model) {
+            rt.dirty.mark_render();
+        }
         // #28: a computer connecting ticks with its message (it lights the
         // screen); never in the dark.
         if rt.ui.take_connect_tick() && !rt.model.screen_off {
@@ -1501,7 +1506,10 @@ impl MainLoop {
                     haptic_tick(&mut self.motor, rt.model.settings.haptics, &self.log);
                 }
                 let when = rt.model.settings.wheel_click;
-                if wheel_clicks(lit, event.input, when, rt.audible()) {
+                let playing = rt.audible();
+                // Over music the wheel ticks in lists, not as the volume it turns.
+                let list = !playing || !rt.ui.wheel_is_playings(&rt.model);
+                if list && wheel_clicks(lit, event.input, when, playing) {
                     rt.wheel_click();
                 }
                 if let Some((_, _, _, events)) = &mut self.monitor {
@@ -2385,6 +2393,11 @@ impl MainLoop {
             {
                 self.observed = Instant::now();
             }
+            // Before the screen goes off, so that it wakes on Now Playing.
+            let idle = rt.last_activity.elapsed();
+            if rt.ui.return_to_playing(&mut rt.model, idle) {
+                rt.dirty.mark_render();
+            }
             if !rt.headless
                 && !rt.model.screen_off
                 && !matches!(
@@ -2570,6 +2583,7 @@ mod tests {
     mod music_owner_tests;
     mod notices_tests;
     mod party_tests;
+    mod playing_return_tests;
     mod remote_tests;
     mod retry_tests;
     mod rollback_tests;
