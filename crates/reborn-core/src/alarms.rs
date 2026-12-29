@@ -188,10 +188,18 @@ impl Alarms {
     /// is not set.
     pub fn look(&mut self, rule: &Rule, now: i64, running: i64) -> Option<Found> {
         let before = self.looked.replace((now, running));
-        let set = before.is_some_and(|(then, ran)| ((now - then) - (running - ran)).abs() > SET_S);
+        let jump = before.map_or(0, |(then, ran)| (now - then) - (running - ran));
+        let set = jump.abs() > SET_S;
         // Never looked at, or back in time by more than a correction.
         if set || self.seen == 0 || now < self.seen - SET_S {
-            self.snooze = None;
+            // Nine minutes stay nine minutes; without a look before nobody knows how many are left.
+            self.snooze = self.snooze.filter(|_| set).map(|s| match s.until {
+                i64::MAX => s,
+                until => Snooze {
+                    until: until + jump,
+                    ..s
+                },
+            });
             self.from_here(now);
             return None;
         }

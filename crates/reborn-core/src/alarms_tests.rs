@@ -190,6 +190,31 @@ fn a_clock_that_is_set_rings_nothing_and_a_correction_loses_nothing() {
 }
 
 #[test]
+fn a_snooze_keeps_its_nine_minutes_when_the_clock_is_set() {
+    let rule = zone("UTC").unwrap();
+    for jump in [300, 7200, -7200] {
+        let mut alarms = Alarms::default();
+        alarms.put(None, Alarm::new(7, 0), 0);
+        let seven = 7 * 3600;
+        assert_eq!(alarms.look(&rule, seven - 1, 0), None);
+        assert!(alarms.look(&rule, seven, 1).is_some());
+        assert!(alarms.snooze(0, seven));
+        assert_eq!(alarms.look(&rule, seven + 60 + jump, 61), None);
+        let until = seven + SNOOZE_S + jump;
+        assert_eq!(alarms.snoozed_until(), Some(until));
+        assert_eq!(alarms.look(&rule, until - 1, SNOOZE_S), None);
+        let rings = Some(Found::Ring {
+            alarm: 0,
+            at: until,
+        });
+        assert_eq!(alarms.look(&rule, until, SNOOZE_S + 1), rings);
+        // While it rings again it is no longer snoozed, whatever the clock does.
+        assert_eq!(alarms.look(&rule, until + 1 - jump, SNOOZE_S + 2), None);
+        assert_eq!(alarms.snoozed_until(), None);
+    }
+}
+
+#[test]
 fn asleep_the_clock_goes_on_and_the_alarm_is_found_after_it() {
     let ny = new_york();
     let seven = at(&ny, (2026, 12, 30, 7, 0));
