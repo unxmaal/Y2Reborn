@@ -928,8 +928,7 @@ impl Ui {
         let filter = key.strip_prefix("list:")?;
         let list = m.smart.get(filter.strip_prefix(OWN)?)?.clone();
         if let Some(choice) = play_options::choice(play_options::Family::Playlist, menu) {
-            let mut songs = find(m, tracks, &list).songs;
-            songs.retain(|&i| tracks[i].online);
+            let songs = find(m, tracks, &list).songs;
             if songs.is_empty() {
                 Self::close_modal(m);
                 self.flash("No song fits");
