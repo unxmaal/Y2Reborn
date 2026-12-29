@@ -959,6 +959,8 @@ pub struct Settings {
     /// Whether lists continue at the other end (Beta 8.18; Menus by default).
     #[serde(default)]
     pub wrap_around: WrapAround,
+    #[serde(default)]
+    pub playing_return: PlayingReturn,
     /// What the wheel and its buttons do while the screen is off (Beta 8.18).
     #[serde(default)]
     pub screen_off_buttons: ScreenOffButtons,
@@ -1286,6 +1288,28 @@ impl Haptics {
         }
     }
 }
+/// How long after the last button press a list gives way to Now Playing while music plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayingReturn {
+    Off,
+    HalfMinute,
+    /// As long as the screen stays on out of the box: a list is left as the screen goes off.
+    #[default]
+    Minute,
+    FiveMinutes,
+}
+impl PlayingReturn {
+    pub fn after(self) -> Option<std::time::Duration> {
+        let seconds = match self {
+            Self::Off => return None,
+            Self::HalfMinute => 30,
+            Self::Minute => 60,
+            Self::FiveMinutes => 300,
+        };
+        Some(std::time::Duration::from_secs(seconds))
+    }
+}
 /// The click on each wheel step (#67) while no music plays (#77: never over it), on the
 /// headphones or the speaker, opened for the clicks when no song holds them; never on Bluetooth
 /// (its delay would part the click from the step). Off until chosen. On keeps 9.2.4's name `when_paused`, so 9.2.4
@@ -1364,6 +1388,7 @@ impl Default for Settings {
             now_playing_wheel: NowPlayingWheel::Volume,
             artists_list: ArtistsList::All,
             wrap_around: WrapAround::Menus,
+            playing_return: PlayingReturn::Minute,
             screen_off_buttons: ScreenOffButtons::Buttons,
             buttons: Default::default(),
             haptics: Haptics::Off,
@@ -1779,6 +1804,7 @@ pub enum Effect {
     SetButtons(Box<buttons::ButtonSettings>),
     SetArtistsList(ArtistsList),
     SetWrapAround(WrapAround),
+    SetPlayingReturn(PlayingReturn),
     /// Fast Scrolling's settings, saved at once (the sliders move them live).
     SetFastScroll(FastScroll),
     SetHaptics(Haptics),
