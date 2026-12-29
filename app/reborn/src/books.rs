@@ -11,6 +11,7 @@ use reborn_observability::Level;
 use serde_json::json;
 use std::{
     collections::HashMap,
+    fs,
     path::{Path, PathBuf},
     sync::mpsc::{channel, Receiver, Sender},
     time::Duration,
@@ -70,11 +71,51 @@ impl Runtime {
             .record(&book, &library.tracks, part, position, speed, now());
     }
 
+    /// Forget old finished episodes that are deleted, once there are more than `most` places; asked
+    /// again only when there are more than after the last try.
+    pub(crate) fn trim_shelf(&mut self, most: usize) {
+        let library = &self.model.library;
+        let places = library.shelf.books.len();
+        if places <= most.max(self.listening.shelf_tried)
+            || library.scanning
+            || library.tracks.is_empty()
+        {
+            return;
+        }
+        // A storage that is not there, or left just now, says nothing about its files.
+        let there = |s: &&reborn_core::Source| {
+            s.online && fs::read_dir(&s.root).is_ok_and(|mut d| d.next().is_some())
+        };
+        let missing = |path: &Path| {
+            fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        };
+        let sources = &self.model.sources;
+        let mut shelf = library.shelf.clone();
+        let forgotten = shelf.trim(most, &library.tracks, |id, path| {
+            let source = sources.iter().find(|s| s.id == id);
+            source.is_some_and(|s| path.starts_with(&s.root) && missing(path) && there(&s))
+        });
+        self.listening.shelf_tried = shelf.books.len();
+        if forgotten == 0 {
+            return;
+        }
+        self.model.library.shelf = shelf;
+        self.log.emit(
+            Level::Info,
+            "books",
+            "old_places_forgotten",
+            "Places in deleted, finished episodes were forgotten",
+            None,
+            json!({"forgotten":forgotten,"kept":self.listening.shelf_tried}),
+        );
+    }
+
     /// Write `state/books.json` when the shelf changed.
     pub(crate) fn write_shelf(&mut self) {
         if self.model.library.shelf == self.listening.shelf_written {
             return;
         }
+        self.trim_shelf(SHELF_PLACES);
         match save_shelf(
             &self.root.join("state/books.json"),
             &self.model.library.shelf,
@@ -311,6 +352,9 @@ impl Listening {
         (paused >= REWIND_AFTER).then(|| books::rewind_ms(paused.as_secs() as i64))
     }
 }
+
+/// With more places than this the oldest finished episodes that are deleted are forgotten.
+const SHELF_PLACES: usize = 2000;
 
 /// A shelf file larger than this is not read (thousands of books fit).
 const SHELF_MAX_BYTES: usize = 4 * 1024 * 1024;

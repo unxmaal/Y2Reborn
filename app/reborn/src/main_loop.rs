@@ -2587,6 +2587,7 @@ impl MainLoop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod book_places_tests;
     mod clocks_tests;
     mod cover_tests;
     mod fm_search_tests;
