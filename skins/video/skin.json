@@ -1761,9 +1761,9 @@
    },
    {
     "type": "text",
-    "x": 60,
+    "x": 144,
     "y": 0,
-    "w": 360,
+    "w": 192,
     "h": 30,
     "text": "{sheet_title}",
     "font": "bartitle",
@@ -1773,9 +1773,9 @@
    },
    {
     "type": "text",
-    "x": 100,
+    "x": 144,
     "y": 0,
-    "w": 280,
+    "w": 192,
     "h": 30,
     "text": "{sheet_title}",
     "font": "bartitle",

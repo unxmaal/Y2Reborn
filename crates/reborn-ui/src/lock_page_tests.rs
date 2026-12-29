@@ -209,15 +209,17 @@ fn icon_row(
     let wifi = draw_with(ui, m, tracks, [false, true, false, false, false]);
     let bare = draw_with(ui, m, tracks, [false, false, false, false, on[4]]);
     let all = draw_with(ui, m, tracks, on);
-    let first = wifi
-        .iter()
-        .find(|q| !none.contains(q))
-        .expect("an icon in the bar");
+    let Some(first) = wifi.iter().find(|q| !none.contains(q)) else {
+        return (0., 0., vec!["no icon".into()]);
+    };
     let (size, right) = (first.w, first.x + first.w);
     let level = |y: f32, h: f32| y < first.y + first.h && y + h > first.y;
     // The bolt is in `bare` too, in the first place.
+    // A title may change with the state too: its letters are not in the icons' place.
+    let placed = |q: &reborn_graphics::Quad| (q.y - first.y).abs() < 2. && (q.w - size).abs() < 2.;
     let icon = |q: &reborn_graphics::Quad| {
-        !bare.contains(q) || !none.contains(q) && (q.x - first.x).abs() < 2. && q.w <= size + 2.
+        !bare.contains(q) && placed(q)
+            || !none.contains(q) && (q.x - first.x).abs() < 2. && q.w <= size + 2.
     };
     let row = all.iter().filter(|q| level(q.y, q.h) && icon(q));
     let left = row.map(|q| q.x).fold(right, f32::min);
@@ -241,7 +243,7 @@ fn icon_row(
 
 #[test]
 fn the_icons_in_the_bar_stand_clear_of_everything_in_every_look() {
-    let (tracks, mut wrong) = (albums(), vec![]);
+    let (tracks, mut wrong, mut measured) = (albums(), vec![], 0);
     use reborn_core::PlaybackState;
     for (name, skin) in skins() {
         let (mut ui, mut m) = player(false);
@@ -249,24 +251,43 @@ fn the_icons_in_the_bar_stand_clear_of_everything_in_every_look() {
         m.platform.battery.percent = Some(100);
         m.settings.time_zone = "America/New_York".into();
         let long = "album:Artist\u{1f}The Rise and Fall of Ziggy Stardust and the Spiders";
+        photo_album(&mut ui, WIDE);
         // 12:58 PM, the widest; and no clock.
         for clock in [1_798_567_080, 0] {
             ui.clock_fixed = Some(clock);
             ui.clock_cache.take();
-            for (screen, filter) in [
+            let mut pages = vec![
                 (Screen::Albums, ""),
                 (Screen::Album, long),
                 (Screen::NowPlaying, ""),
-            ] {
+                (Screen::Videos, "photos:a"),
+            ];
+            pages.extend(crate::tests::NORMAL_SCREENS.map(|screen| (screen, "")));
+            for (n, (screen, filter)) in pages.into_iter().enumerate() {
                 m.screen = screen;
                 m.navigation.filter = filter.into();
                 m.navigation.focus = if screen == Screen::Albums { 187 } else { 0 };
+                // Reborn draws this one itself, and places its icons by what is there.
+                let skin = ui.skin.as_deref().unwrap();
+                let own = crate::screens::skin_layout(skin, &ui, &m, &tracks).is_none();
+                if own && filter != "photos:a" {
+                    continue;
+                }
+                measured += 1;
                 for playback in [PlaybackState::Stopped, PlaybackState::Playing] {
                     m.playback = playback;
                     let mut sets = vec![[true; 5]];
-                    sets.extend((0..5).map(|n| std::array::from_fn(|i| i == n)));
+                    // The titles of the other pages: the widest row is enough.
+                    if n < 4 {
+                        sets.extend((0..5).map(|n| std::array::from_fn(|i| i == n)));
+                    }
                     for on in sets {
                         let (_, _, near) = icon_row(&mut ui, &mut m, &tracks, on);
+                        // Luna XP has its icons in the taskbar, which this layout leaves out.
+                        if name == "luna-xp" && near == ["no icon"] {
+                            assert_eq!(filter, "photos:a");
+                            continue;
+                        }
                         if !near.is_empty() {
                             let clock = clock > 0;
                             wrong.push(format!(
@@ -279,6 +300,98 @@ fn the_icons_in_the_bar_stand_clear_of_everything_in_every_look() {
         }
     }
     assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
+    assert!(measured > 1000, "{measured} pages");
+}
+
+/// 32 characters, as wide as they come.
+const WIDE: &str = "WWWWMMMM WWWWMMMM WWWWMMMM WWMMM";
+
+/// A photo album: a skin draws its name where the keyboard has its title.
+fn photo_album(ui: &mut Ui, name: &str) {
+    use reborn_core::photos::{Album, Photo};
+    ui.photos.card = crate::photos::Card::In;
+    ui.photos.found(vec![Album {
+        key: "a".into(),
+        name: name.into(),
+        card: false,
+        photos: vec![Photo {
+            name: "a.jpg".into(),
+            path: "/a/a.jpg".into(),
+            key: 1,
+        }],
+    }]);
+}
+
+#[test]
+fn the_keyboards_own_titles_are_not_cut() {
+    let mut cut = vec![];
+    for (name, skin) in skins() {
+        let (mut ui, mut m) = player(false);
+        ui.skin = Some(skin.into());
+        (m.screen, m.navigation.filter) = (Screen::Videos, "photos:a".into());
+        for clock in [1_798_567_080, 0] {
+            ui.clock_fixed = Some(clock);
+            ui.clock_cache.take();
+            for title in ["Last.fm Username", "Last.fm Password", "Rename Playlist"] {
+                let mut draw = |title: &str| {
+                    photo_album(&mut ui, title);
+                    draw_with(&mut ui, &mut m, &[], [false; 5])
+                };
+                // A cut title is the same whatever follows.
+                let longer = draw(&format!("{title} {WIDE}"));
+                let longest = draw(&format!("{title} {WIDE} {WIDE}"));
+                assert_eq!(longer, longest, "{name}: a long one is cut");
+                if draw(title) == longer {
+                    cut.push(format!("{name} {}: {title}", clock > 0));
+                }
+            }
+        }
+    }
+    assert!(cut.is_empty(), "{}", cut.join("\n"));
+}
+
+#[test]
+fn a_long_title_ends_before_the_clock_and_the_clock_is_whole() {
+    let mut wrong = vec![];
+    for (name, skin) in skins() {
+        let (mut ui, mut m) = player(false);
+        ui.skin = Some(skin.into());
+        m.settings.time_zone = "America/New_York".into();
+        m.playback = reborn_core::PlaybackState::Playing;
+        (m.screen, m.navigation.filter) = (Screen::Videos, "photos:a".into());
+        let mut draw = |clock: i64, title: &str| {
+            ui.clock_fixed = Some(clock);
+            ui.clock_cache.take();
+            photo_album(&mut ui, title);
+            draw_with(&mut ui, &mut m, &[], [false; 5])
+        };
+        // What 1:11 AM and 1:11 PM share, their M too, is in 12:58 PM.
+        let early = 1_798_567_080 - (11 * 60 + 47) * 60;
+        let shapes = |quads: &[reborn_graphics::Quad]| -> Vec<String> {
+            quads.iter().map(|q| format!("{:?}", q.src)).collect()
+        };
+        let [am, pm] = [early, early + 12 * 3600].map(|t| shapes(&draw(t, "")));
+        let wide = draw(1_798_567_080, "");
+        let has = shapes(&wide);
+        if am.iter().any(|q| pm.contains(q) && !has.contains(q)) {
+            wrong.push(format!("{name}: the clock is cut"));
+        }
+        // Without the title's own words, which move with it.
+        let other = draw(1_798_567_080, "W");
+        let rest: Vec<_> = wide.into_iter().filter(|q| other.contains(q)).collect();
+        let small = |q: &&reborn_graphics::Quad| q.w < 80. && q.y < 30. && q.color & 0xFF > 0;
+        for q in draw(1_798_567_080, WIDE).iter().filter(small) {
+            let meets = |o: &&reborn_graphics::Quad| {
+                q.x < o.x + o.w && o.x < q.x + q.w && q.y < o.y + o.h && o.y < q.y + q.h
+            };
+            if let Some(o) = rest.iter().filter(small).find(meets) {
+                if !rest.contains(q) {
+                    wrong.push(format!("{name}: {} of {} on {} of {}", q.x, q.w, o.x, o.w));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]
