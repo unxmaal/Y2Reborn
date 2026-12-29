@@ -30,9 +30,6 @@ pub fn draw(ui: &Ui, m: &AppModel, tracks: &[Track], has_art: bool) -> Vec<Quad>
     if let Some(skin) = ui.skin.as_deref() {
         return skinned(ui, skin, m, tracks, has_art);
     }
-    ui.skin_animated.set(false);
-    ui.skin_visual.set(false);
-    ui.skin_next_picture.set(None);
     let mut c = Canvas::new();
     c.rect(0., 0., WIDTH, HEIGHT, color::BG);
     if matches!(
@@ -348,9 +345,6 @@ pub(crate) fn own_colours(m: &AppModel) -> bool {
 }
 
 fn skinned(ui: &Ui, skin: &Skin, m: &AppModel, tracks: &[Track], has_art: bool) -> Vec<Quad> {
-    ui.skin_animated.set(false);
-    ui.skin_visual.set(false);
-    ui.skin_next_picture.set(None);
     let mut c = Canvas::new();
     c.rect(0., 0., WIDTH, HEIGHT, skin.bg());
     if matches!(
