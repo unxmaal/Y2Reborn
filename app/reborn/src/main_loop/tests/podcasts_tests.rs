@@ -6,6 +6,7 @@ use reborn_core::platform::SdCard;
 use reborn_core::subscriptions::{Download, Subscriptions};
 use reborn_core::{MediaSource, PodcastRequest, Source, TypedAddress};
 use reborn_platform::podcasts::{Failure, Net};
+use reborn_platform::power::AwakeReason;
 use std::io::{BufRead, BufReader};
 use std::net::{IpAddr, Ipv4Addr, TcpListener};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
@@ -417,9 +418,9 @@ fn a_download_stops_when_something_else_fills_the_storage() {
     static ASKED: AtomicUsize = AtomicUsize::new(0);
     let (mut p, served) = player("pod-filling");
     add(&mut p, &served, "tea");
-    // Enough at the start, a byte too little when the first piece is written.
+    // Enough at the start, where it is asked twice, a byte too little when the first piece is written.
     PODCASTS.with_borrow_mut(|s| {
-        s.places.free = |_| Ok([600_000_000, 499_999_999][ASKED.fetch_add(1, SeqCst).min(1)])
+        s.places.free = |_| Ok([600_000_000, 499_999_999][ASKED.fetch_add(1, SeqCst) / 2 % 2])
     });
     p.rt.model.settings.podcasts_delete_played = false;
     ASKED.store(0, SeqCst);
@@ -470,9 +471,6 @@ fn the_end_of_a_download_changes_no_page() {
 /// Something else that needs Wi-Fi, as an app does.
 struct App(Arc<AtomicBool>);
 impl reborn_platform::party::Party for App {
-    fn name(&self) -> &'static str {
-        "app"
-    }
     fn need(&self, _: Instant) -> Option<reborn_platform::party::Need> {
         self.0.load(SeqCst).then(|| reborn_platform::party::Need {
             keep_wifi: true,
