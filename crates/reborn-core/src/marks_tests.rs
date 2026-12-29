@@ -147,25 +147,140 @@ fn a_song_whose_tags_are_not_read_yet_keeps_its_stars() {
     assert_eq!(marks.stars(&a), 1);
 }
 
+/// A folder of the test's own; it goes with the test.
+struct Folder(PathBuf);
+impl Folder {
+    fn new() -> Self {
+        static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("marks-{now}-{n}"));
+        fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+    fn file(&self) -> PathBuf {
+        self.0.join("song-marks.json")
+    }
+}
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0).or_else(|_| fs::remove_file(&self.0));
+    }
+}
+
 #[test]
 fn stars_are_written_when_they_changed_and_come_back_from_a_copy() {
-    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
-    let dir = std::env::temp_dir().join(format!("marks-{now}"));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("song-marks.json");
-    let a = song("sd", "/m/a.mp3", 200);
+    let folder = Folder::new();
+    let path = folder.file();
+    let (a, b) = (song("sd", "/m/a.mp3", 200), song("sd", "/m/b.mp3", 300));
     let mut marks = rated(&[&a]);
     marks.save(&path).unwrap();
     assert!(!marks.unsaved());
-    std::fs::write(&path, b"{\"seq\":1,\"so").unwrap();
-    assert_eq!(Marks::load(&path).stars(&a), 1);
-    std::fs::remove_file(&path).unwrap();
+    marks.rate(&b, 4);
+    marks.save(&path).unwrap();
+    fs::write(&path, b"{\"seq\":1,\"so").unwrap();
+    let back = Marks::load(&path);
+    assert_eq!(
+        (back.stars(&a), back.stars(&b)),
+        (1, 4),
+        "the copy, and later"
+    );
+    fs::remove_file(&path).unwrap();
     marks.save(&path).unwrap();
     assert!(!path.exists(), "nothing changed, nothing is written");
     marks.rate(&a, 2);
-    std::fs::remove_dir_all(&dir).unwrap();
-    std::fs::write(&dir, b"").unwrap();
+    fs::remove_dir_all(&folder.0).unwrap();
+    fs::write(&folder.0, b"").unwrap();
     assert!(marks.save(&path).is_err() && marks.unsaved(), "tried again");
-    std::fs::remove_file(&dir).unwrap();
+}
+
+#[test]
+fn one_rating_among_many_writes_one_line() {
+    let folder = Folder::new();
+    let path = folder.file();
+    let songs: Vec<Track> = (1..=20_000)
+        .map(|n| song("sd", &format!("/music/An Artist/An Album/{n}.flac"), n))
+        .collect();
+    let mut marks = Marks::default();
+    for (song, n) in songs.iter().zip(0..) {
+        marks.rate(song, 1 + (n % 5) as u8);
+    }
+    marks.save(&path).unwrap();
+    let whole = fs::read(&path).unwrap();
+    assert!(whole.len() < SESSION_MAX_BYTES / 2, "{}", whole.len());
+    for stars in [3, 2] {
+        marks.rate(&songs[7], stars);
+        marks.save(&path).unwrap();
+    }
+    assert_eq!(fs::read(&path).unwrap(), whole);
+    let lines = fs::read_to_string(later(&path)).unwrap();
+    assert!(lines.len() < 500, "{lines}");
+    let back = Marks::load(&path);
+    assert_eq!((back.stars(&songs[7]), back.stars(&songs[8])), (2, 4));
+    assert!(!back.unsaved());
+}
+
+#[test]
+fn a_line_cut_short_costs_only_itself_and_old_lines_change_nothing() {
+    let folder = Folder::new();
+    let path = folder.file();
+    let (a, b) = (song("sd", "/m/a.mp3", 200), song("sd", "/m/b.mp3", 300));
+    let mut marks = rated(&[&a]);
+    marks.save(&path).unwrap();
+    marks.rate(&a, 5);
+    marks.save(&path).unwrap();
+    let mut text = fs::read_to_string(later(&path)).unwrap();
+    text += "\n{\"path\":\"/m/b.mp3\",\"ma";
+    fs::write(later(&path), &text).unwrap();
+    let mut marks = Marks::load(&path);
+    assert_eq!((marks.stars(&a), marks.stars(&b)), (5, 0));
+    marks.rate(&b, 3);
+    marks.save(&path).unwrap();
+    let mut marks = Marks::load(&path);
+    assert_eq!((marks.stars(&a), marks.stars(&b)), (5, 3));
+    // Everything is written after a move, and the power goes before the lines are deleted.
+    let there = at(&a, "/n/a.mp3");
+    marks.follow(&[there.clone(), b.clone()], &[a.clone(), b.clone()]);
+    let lines = fs::read(later(&path)).unwrap();
+    marks.save(&path).unwrap();
+    assert!(!later(&path).exists());
+    fs::write(later(&path), lines).unwrap();
+    let back = Marks::load(&path);
+    assert_eq!((back.stars(&there), back.stars(&a)), (5, 0));
+}
+
+#[test]
+fn many_lines_are_joined_at_a_start() {
+    let folder = Folder::new();
+    let path = folder.file();
+    let a = song("sd", "/m/a.mp3", 200);
+    let mut marks = rated(&[&a]);
+    marks.save(&path).unwrap();
+    for n in 0..JOIN_AT_START {
+        marks.rate(&a, 2 + (n % 2) as u8);
+        marks.save(&path).unwrap();
+    }
+    let mut marks = Marks::load(&path);
+    assert!(marks.unsaved());
+    marks.save(&path).unwrap();
+    assert!(!later(&path).exists());
+    assert_eq!(Marks::load(&path).stars(&a), marks.stars(&a));
+}
+
+#[test]
+fn stars_given_while_the_file_cannot_be_read_count_once_it_can() {
+    let folder = Folder::new();
+    let path = folder.file();
+    let (a, b) = (song("sd", "/m/a.mp3", 200), song("sd", "/m/b.mp3", 300));
+    rated(&[&a, &b]).save(&path).unwrap();
+    // A link to itself: it does not open, which says nothing of what the file holds.
+    let away = folder.0.join("away");
+    fs::rename(&path, &away).unwrap();
+    std::os::unix::fs::symlink(&path, &path).unwrap();
+    let mut marks = Marks::load(&path);
+    marks.rate(&a, 5);
+    marks.save(&path).unwrap();
+    fs::rename(&away, &path).unwrap();
+    let back = Marks::load(&path);
+    assert_eq!((back.stars(&a), back.stars(&b)), (5, 2));
 }

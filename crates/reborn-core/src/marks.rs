@@ -3,17 +3,21 @@
 //! A mark is found by its song's path. One without a song there is set aside, never thrown away,
 //! and comes back with its song: at the same path (a card that was out), under the same name and
 //! size elsewhere (moved), or beside its old place with another ending (encoded anew).
-use crate::{copies, Track};
+use crate::{copies, Track, SESSION_MAX_BYTES};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::{fs, io::Write};
 
 pub const MOST_STARS: u8 = 5;
 /// The same sound under other tags: its length is worked out anew, not always to the millisecond.
 const SAME_LENGTH_MS: u64 = 100;
 /// Set aside at most, of those whose song has its stars at a new place.
 const KEEP_USED: usize = 5_000;
+/// Stars given one by one are joined with the other marks at a start from here on, at most here.
+const JOIN_AT_START: usize = 500;
+const MOST_LINES: usize = 5_000;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Mark {
@@ -21,9 +25,10 @@ struct Mark {
     stars: u8,
     /// `Marks::seq` when it was given: of two marks for one song the later one counts.
     seq: u64,
-    source: String,
+    /// `short` of the source's id and of the title.
+    source: u32,
     size: u64,
-    title: String,
+    title: u32,
     duration_ms: u64,
 }
 
@@ -48,6 +53,24 @@ pub struct Marks {
     generation: u64,
     #[serde(skip)]
     unsaved: bool,
+    /// More changed than stars given to the songs at `given`: everything is written.
+    #[serde(skip)]
+    whole: bool,
+    #[serde(skip)]
+    given: BTreeSet<String>,
+    /// In the file beside the marks.
+    #[serde(skip)]
+    lines: usize,
+}
+
+/// A line of the file beside the marks.
+#[derive(Serialize, Deserialize)]
+struct Given<'a> {
+    path: Cow<'a, str>,
+    mark: Cow<'a, Mark>,
+}
+fn later(path: &Path) -> PathBuf {
+    path.with_extension("later")
 }
 
 /// Stars as text: filled, then outlined.
@@ -58,6 +81,11 @@ pub fn stars_text(stars: u8) -> String {
 
 fn key(track: &Track) -> Cow<'_, str> {
     track.path.to_string_lossy()
+}
+/// A text only compared, kept as its FNV-1a hash: these files are read whole and have a limit.
+fn short(text: &str) -> u32 {
+    let step = |hash: u32, byte: u8| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193);
+    text.bytes().fold(0x811c_9dc5, step)
 }
 fn stem(path: &str) -> &str {
     let name = path.rfind('/').map_or(0, |at| at + 1);
@@ -72,9 +100,9 @@ fn name(path: &str) -> Option<&str> {
 impl Mark {
     fn describe(&mut self, track: &Track) -> bool {
         let before = self.clone();
-        self.source.clone_from(&track.source_id);
+        self.source = short(&track.source_id);
         self.size = track.size;
-        self.title.clone_from(&track.title);
+        self.title = short(&track.title);
         self.duration_ms = track.duration_ms;
         *self != before
     }
@@ -84,27 +112,85 @@ impl Mark {
     /// Whether the file now at this mark's path is still its song. New tags change the title and
     /// the size, a new encoding the size: another song also has another length.
     fn fits(&self, track: &Track) -> bool {
-        self.size == track.size || self.title == track.title || self.same_length(track)
+        self.size == track.size || self.title == short(&track.title) || self.same_length(track)
     }
 }
 
 impl Marks {
-    /// The marks at `path` or, if that is damaged, in its newest copy; else none.
+    /// The marks at `path` or, if that is damaged, in its newest copy; else none. Then the stars
+    /// given since, line by line: a line cut short by a power loss is passed over.
     pub fn load(path: &Path) -> Self {
-        copies::load(path, Self::read).unwrap_or_default()
+        let mut marks = copies::load(path, Self::read).unwrap_or_default();
+        let written = marks.seq;
+        if copies::left_alone(path) {
+            // The marks could not be read: what is given now is later than what they hold.
+            marks.seq += 1 << 32;
+        }
+        let later = fs::read_to_string(later(path)).unwrap_or_default();
+        for line in later.lines().filter(|l| !l.is_empty()) {
+            marks.lines += 1;
+            let Ok(Given { path, mark }) = serde_json::from_str::<Given>(line) else {
+                continue;
+            };
+            if mark.seq > written {
+                marks.seq = marks.seq.max(mark.seq);
+                marks.songs.insert(path.into_owned(), mark.into_owned());
+            }
+        }
+        if marks.lines >= JOIN_AT_START {
+            marks.whole = true;
+            marks.unsaved = true;
+        }
+        marks
     }
     fn read(bytes: &[u8]) -> Option<Self> {
         serde_json::from_slice(bytes).ok()
     }
-    /// Write what changed since the last time; a failure is tried again.
+    /// Write what changed since the last time; a failure is tried again. Stars given are added to
+    /// a file beside `path`: all marks of a large library are megabytes.
     pub fn save(&mut self, path: &Path) -> std::io::Result<()> {
-        if self.unsaved {
+        if !self.unsaved {
+            return Ok(());
+        }
+        let many = self.lines + self.given.len() > MOST_LINES;
+        let alone = copies::left_alone(path);
+        if !alone && (self.whole || many || !path.is_file()) {
             let bytes = serde_json::to_vec(self).map_err(std::io::Error::other)?;
+            if bytes.len() > SESSION_MAX_BYTES {
+                return Err(std::io::Error::other("more than a start reads"));
+            }
             let holds = |m: Self| !m.songs.is_empty() || !m.aside.is_empty();
             copies::save(path, &bytes, |b| Self::read(b).map(holds))?;
-            self.unsaved = false;
+            // Left behind, its lines are older than the marks just written.
+            let _ = fs::remove_file(later(path));
+            self.lines = 0;
+        } else {
+            self.add_given(&later(path))?;
+            self.lines += self.given.len();
         }
+        self.given.clear();
+        self.whole &= alone;
+        self.unsaved = false;
         Ok(())
+    }
+    fn add_given(&self, path: &Path) -> std::io::Result<()> {
+        let mut text = String::new();
+        for at in &self.given {
+            if let Some(mark) = self.songs.get(at) {
+                let (path, mark) = (Cow::Borrowed(&**at), Cow::Borrowed(mark));
+                // First the line's end: the one before may be cut short.
+                text.push('\n');
+                text += &serde_json::to_string(&Given { path, mark })?;
+            }
+        }
+        let new = !path.exists();
+        let mut file = fs::File::options().create(true).append(true).open(path)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_data()?;
+        match path.parent().filter(|_| new) {
+            Some(folder) => fs::File::open(folder)?.sync_all(),
+            None => Ok(()),
+        }
     }
     pub fn unsaved(&self) -> bool {
         self.unsaved
@@ -134,6 +220,7 @@ impl Marks {
         mark.stars = stars;
         mark.seq = self.seq;
         mark.describe(track);
+        self.given.insert(key(track).into_owned());
         self.changed();
     }
 
@@ -176,6 +263,7 @@ impl Marks {
         }
         changed |= self.bring_back(&free);
         if changed {
+            self.whole = true;
             self.changed();
         }
     }
@@ -202,17 +290,18 @@ impl Marks {
         let mut found = vec![];
         for track in free {
             let path = key(track);
+            let (title, source) = (short(&track.title), short(&track.source_id));
             let latest = |at: Option<&Vec<usize>>, same: &dyn Fn(&Mark) -> bool| {
                 let fitting = at?.iter().filter(|&&i| same(&self.aside[i].mark));
                 fitting.max_by_key(|&&i| self.aside[i].mark.seq).copied()
             };
             // The file itself, wherever it is now, before another encoding of the song.
             let mark = latest(files.get(&(&*track.filename, track.size)), &|m| {
-                m.title == track.title || m.same_length(track)
+                m.title == title || m.same_length(track)
             })
             .or_else(|| {
                 latest(places.get(stem(&path)), &|m| {
-                    m.same_length(track) || (m.title == track.title && m.source == track.source_id)
+                    m.same_length(track) || (m.title == title && m.source == source)
                 })
             });
             if let Some(i) = mark {

@@ -100,7 +100,9 @@ saved to `state/play-stats.json` at each counted play; the catalog's stamp carri
 ## Star ratings (this fork, y2r-qnwh.10)
 
 `marks::Marks` keeps 0 to 5 stars by the song's path in `state/song-marks.json`, never in the song's file; it is
-written with the session's checkpoint, 15 s after the press at most. `Marks::follow` runs with every new library: a
+written with the session's checkpoint, 15 s after the press at most: one rating is a line in `song-marks.later`, and
+all of them are written when songs moved or many lines gathered. A failed save waits 1 minute, then twice as long each
+time up to an hour, but not before sleep or power off. `Marks::follow` runs with every new library: a
 mark without its song is set aside, not dropped, and comes back at the same path, under the same name and size, or
 beside its old place with another ending. A file at the same path with another size, title and length is another song.
 `reborn-ui::ratings` has the Rating row, the picker (`Modal::Rating`) and the stars in lists; skins have `{stars}` and
