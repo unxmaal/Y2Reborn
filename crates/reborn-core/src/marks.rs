@@ -291,7 +291,10 @@ impl Marks {
         mark.at = mark.at.filter(|_| same);
         mark.describe(track);
         self.given.insert(key(track).into_owned());
-        self.changed();
+        self.unsaved = true;
+        if !same {
+            self.changed();
+        }
         true
     }
 

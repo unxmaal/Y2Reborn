@@ -583,3 +583,42 @@ fn an_older_reborn_reads_whole_stars() {
     let text = serde_json::to_string(&marks.songs["/m/a.mp3"]).unwrap();
     assert!(!text.contains("mac") && !text.contains("exact"), "{text}");
 }
+
+/// A rating of the listener that the computer has now: only `mac` is new.
+#[test]
+fn an_agreement_is_no_change_of_the_rating() {
+    let folder = Folder::new();
+    let a = song("sd", "/m/a.mp3", 200);
+    let mut marks = Marks::default();
+    assert!(marks.take(&a, None, 60, 60));
+    marks.rate_at(&a, 5, Some(1_700));
+    marks.save(&folder.file()).unwrap();
+    let generation = marks.generation();
+    assert!(marks.take(&a, Some(100), 100, 100));
+    assert_eq!((marks.generation(), marks.unsaved()), (generation, true));
+    marks.save(&folder.file()).unwrap();
+    let marks = Marks::load(&folder.file());
+    assert_eq!(
+        (marks.rating(&a), time(&marks, &a)),
+        (Some((100, Some(100))), Some(1_700))
+    );
+}
+
+#[test]
+fn a_power_cut_leaves_rating_and_agreement_together() {
+    let folder = Folder::new();
+    let (a, file) = (song("sd", "/m/a.mp3", 200), folder.file());
+    let mut marks = Marks::default();
+    assert!(marks.take(&a, None, 30, 30));
+    marks.save(&file).unwrap();
+    assert!(marks.take(&a, Some(30), 90, 90));
+    marks.save(&file).unwrap();
+    let whole = fs::read(later(&file)).unwrap();
+    let mut seen = BTreeSet::new();
+    for end in 0..=whole.len() {
+        fs::write(later(&file), &whole[..end]).unwrap();
+        seen.insert(Marks::load(&file).rating(&a));
+    }
+    let both = [30, 90].map(|r| Some((r, Some(r))));
+    assert_eq!(seen, BTreeSet::from(both));
+}

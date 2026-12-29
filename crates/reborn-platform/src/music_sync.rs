@@ -52,7 +52,8 @@ pub struct Report {
     pub stars_given: u64,
     pub stars_written: u64,
     pub stars_waiting: u64,
-    pub stars_failed: bool,
+    /// None: the program says nothing of it.
+    pub stars_failed: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]

@@ -19,7 +19,7 @@ echo '{end}'"#
 fn came(path: &str, rating: u8, was: &str) -> String {
     format!(r#"{{"path":"{path}","rating":{rating},"mac":{rating},"was":{was}}}"#)
 }
-const DONE: &str = r#"{"result":"done"}"#;
+const DONE: &str = r#"{"result":"done","stars_failed":false}"#;
 
 /// Songs of the synced folder and one beside it.
 fn songs(p: &mut Player, set: &Set, names: &[&str]) {
@@ -60,11 +60,14 @@ fn done(p: &mut Player) -> bool {
     let SyncView::Done(done) = p.rt.ui.sync.clone() else {
         panic!("{:?}", p.rt.ui.sync)
     };
+    a_moment(p);
+    done.stars_failed
+}
+fn a_moment(p: &mut Player) {
     for _ in 0..50 {
         p.rt.sync_tick();
         std::thread::sleep(Duration::from_millis(2));
     }
-    done.stars_failed
 }
 fn read(set: &Set, name: &str) -> String {
     fs::read_to_string(set.folder.join(name)).unwrap_or_default()
@@ -146,7 +149,7 @@ fn a_song_that_just_came_gets_its_stars_after_the_scan() {
         "new",
         &program(
             &came("Music/new.mp3", 80, "null"),
-            r#"{"result":"done","added":1}"#,
+            r#"{"result":"done","added":1,"stars_failed":false}"#,
         ),
     );
     assert!(!done(&mut p));
@@ -159,6 +162,66 @@ fn a_song_that_just_came_gets_its_stars_after_the_scan() {
     assert_eq!(rating(&p, 0), Some((80, Some(80))));
 }
 
+/// Its star part failed or it says nothing of one: what lies there may be from another time.
+#[test]
+fn only_an_ending_that_says_the_stars_went_well_counts() {
+    for (name, end) in [
+        ("failed-part", r#"{"result":"done","stars_failed":true}"#),
+        ("silent", r#"{"result":"done"}"#),
+        ("odd", r#"{"result":"done","stars_failed":null}"#),
+    ] {
+        let (mut p, _set) = wanted(name, &program(&came("Music/a.mp3", 100, "null"), end));
+        assert!(done(&mut p), "{name}: told on the page");
+        assert_eq!(rating(&p, 0), None, "{name}");
+    }
+}
+
+/// The owner set a song back to what it was before the old answer.
+#[test]
+fn an_old_answer_is_never_taken_in() {
+    let old = came("Music/a.mp3", 100, "80") + "\n";
+    let knows = r#"[ "$*" = --features ] && echo '{"features":["stars"]}' || echo "#;
+    for (name, end) in [
+        ("old-failed", r#"{"result":"failed","why":"unreachable"}"#),
+        ("old-done", DONE),
+        ("old-off", DONE),
+    ] {
+        let (mut p, set) = wanted(name, &format!("{knows}'{end}'"));
+        rate(&mut p, 0, 4);
+        fs::write(set.folder.join("data/stars-out"), &old).unwrap();
+        // A start alone, and scans, do nothing with it.
+        a_moment(&mut p);
+        assert_eq!(rating(&p, 0), Some((80, None)), "{name}");
+        if name == "old-off" {
+            p.rt.effect(Effect::SetSyncStars(false)).unwrap();
+        }
+        ask(&mut p, SyncRequest::Start);
+        follow(&mut p, ended);
+        a_moment(&mut p);
+        assert_eq!(rating(&p, 0), Some((80, None)), "{name}");
+    }
+}
+
+#[test]
+fn the_answer_goes_once_the_stars_are_on_the_disk() {
+    let (mut p, set) = wanted("durable", &program(&came("Music/a.mp3", 100, "null"), DONE));
+    let answer = set.folder.join("data/stars-out");
+    let marks = p.root.join(crate::marks::FILE);
+    // They cannot be saved: a folder is in the way.
+    let _ = fs::remove_file(&marks);
+    fs::create_dir_all(marks.join("full")).unwrap();
+    assert!(!done(&mut p));
+    assert_eq!(rating(&p, 0), Some((100, Some(100))));
+    assert!(answer.exists(), "not saved yet");
+    fs::remove_dir_all(&marks).unwrap();
+    p.rt.model.marks = Marks::default();
+    assert!(!done(&mut p));
+    // Without a checkpoint.
+    let song = &p.rt.model.library.tracks[0];
+    assert_eq!(Marks::load(&marks).rating(song), Some((100, Some(100))));
+    assert!(!answer.exists());
+}
+
 #[test]
 fn stars_given_while_it_runs_stay() {
     let (mut p, set) = wanted("meanwhile", &program(&came("Music/a.mp3", 100, "80"), DONE));
@@ -169,10 +232,7 @@ fn stars_given_while_it_runs_stay() {
     rate(&mut p, 0, 1);
     fs::remove_file(set.folder.join("hold")).unwrap();
     follow(&mut p, ended);
-    for _ in 0..50 {
-        p.rt.sync_tick();
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    a_moment(&mut p);
     assert_eq!(rating(&p, 0), Some((20, None)));
 }
 
@@ -182,10 +242,7 @@ fn a_failed_sync_brings_none() {
     let (mut p, _set) = wanted("failed", &program(&came("Music/a.mp3", 100, "null"), end));
     ask(&mut p, SyncRequest::Start);
     follow(&mut p, ended);
-    for _ in 0..50 {
-        p.rt.sync_tick();
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    a_moment(&mut p);
     assert_eq!((why(&p.rt.ui.sync), rating(&p, 0)), ("unreachable", None));
 }
 

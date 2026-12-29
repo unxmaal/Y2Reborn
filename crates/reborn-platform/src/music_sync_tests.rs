@@ -146,7 +146,7 @@ fn the_ratings_are_counted_in_the_ending() {
     let report = Report {
         stars_given: 3,
         stars_waiting: 2,
-        stars_failed: true,
+        stars_failed: Some(true),
         ..Report::default()
     };
     assert_eq!(outcome(&mut sync), Outcome::Done(report));

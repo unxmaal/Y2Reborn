@@ -34,14 +34,14 @@ impl Runtime {
         if self.model.library.scanning {
             return;
         }
-        let came = SYNC.with_borrow_mut(|s| {
-            let told = s.stars_came.as_ref()?.try_recv();
-            if !matches!(told, Err(TryRecvError::Empty)) {
-                s.stars_came = None;
+        let told = SYNC.with_borrow_mut(|s| {
+            let told = s.stars_came.as_ref()?.0.try_recv();
+            if told == Err(TryRecvError::Empty) {
+                return None;
             }
-            told.ok()
+            Some((told.unwrap_or_default(), s.stars_came.take()?.1))
         });
-        let Some(came) = came.filter(|came| !came.is_empty()) else {
+        let Some((came, answer)) = told else {
             return;
         };
         let folder = SYNC.with_borrow(|s| s.places.folder.clone());
@@ -60,7 +60,12 @@ impl Runtime {
         self.sync_log("sync_stars", json!({"came": came.len(), "taken": taken}));
         if taken > 0 {
             self.save_marks_soon();
+            self.write_marks();
             self.dirty.mark_render();
+        }
+        // Not before the stars are on the disk.
+        if !self.model.marks.unsaved() {
+            let _ = std::fs::remove_file(answer);
         }
     }
 }

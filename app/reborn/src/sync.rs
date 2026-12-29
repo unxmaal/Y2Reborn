@@ -9,7 +9,7 @@ use reborn_platform::party::{Answer, For, Need, Party};
 use reborn_platform::power::AwakeReason;
 use reborn_platform::scrobble::boottime_ms;
 use reborn_platform::sd_window::{Ask, SdWindow};
-use reborn_platform::stars::Came;
+use reborn_platform::stars::{read_soon, Came};
 use reborn_ui::{SyncDone, SyncStep, SyncView};
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -72,7 +72,7 @@ pub(crate) struct Sync {
     /// Where the answer of this run comes to, if it exchanges them.
     stars_to: Option<PathBuf>,
     /// Taken in once the songs that came are in the library.
-    stars_came: Option<Receiver<Vec<Came>>>,
+    stars_came: Option<(Receiver<Vec<Came>>, PathBuf)>,
 }
 
 impl Sync {
@@ -401,10 +401,11 @@ impl Runtime {
             let _ = std::fs::write(s.places.stamp(), "");
             s.scanning = changed;
             let answer = s.stars_to.take()?;
-            s.stars_came = Some(reborn_platform::stars::read_soon(answer));
-            Some(())
+            // Otherwise what lies there may be from another time.
+            (report.stars_failed == Some(false)).then(|| {
+                s.stars_came = Some((read_soon(answer.clone()), answer));
+            })
         });
-        let stars_failed = stars.is_none() || report.stars_failed;
         SyncView::Done(SyncDone {
             added: report.added,
             removed: report.removed,
@@ -412,7 +413,7 @@ impl Runtime {
             deferred: report.deferred.len() as u64,
             stale: report.stale,
             scanning: changed,
-            stars_failed: self.model.settings.sync_stars && stars_failed,
+            stars_failed: self.model.settings.sync_stars && stars.is_none(),
         })
     }
 
