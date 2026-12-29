@@ -42,6 +42,7 @@ impl Ui {
             .unwrap_or_default();
         vec![
             Item::new("Up Next", "show_queue").with_secondary(next),
+            ratings::row(m, current),
             Item::new("Sleep Timer", "sleep_timer").with_secondary(sleep_label(m, false)),
             Item::new("Shuffle", "toggle_shuffle")
                 .with_secondary(m.settings.shuffle_mode().label()),
@@ -360,7 +361,7 @@ impl Ui {
         if matches!(m.screen, Screen::Playlists | Screen::Playlist)
             || key.is_some_and(|k| k.starts_with("playlist:"))
         {
-            return self.playlist_context_rows(m, key.unwrap_or(""));
+            return self.playlist_context_rows(m, tracks, key.unwrap_or(""));
         }
         // A series row opens its books; it has no menu of its own.
         if key.is_some_and(|k| k.starts_with(crate::views_books::SERIES)) {
@@ -382,11 +383,14 @@ impl Ui {
             let mut rows = vec![
                 Item::new("Play Next", "play_next"),
                 Item::new("Add to Queue", "add_queue"),
+            ];
+            rows.extend(Self::rating_row(m, tracks, Some(index)));
+            rows.extend([
                 self.favorite_row(m, tracks, Some(index)),
                 Item::new("Add to Playlist…", "add_playlist"),
                 Item::new("Go to Album", "go_album"),
                 Item::new("Go to Artist", "go_artist"),
-            ];
+            ]);
             if Self::selects(m.screen) {
                 rows.push(Item::new("Select Songs…", "select_songs"));
             }
@@ -425,7 +429,7 @@ impl Ui {
                     Item::new("Station Info", "radio_info"),
                 ]
             }
-            Screen::Queue => self.up_next_menu(m, key),
+            Screen::Queue => self.up_next_menu(m, tracks, key),
             Screen::Bluetooth => self.bluetooth_menu(m, key),
             Screen::Wifi => {
                 let Some(id) = key.and_then(|k| k.strip_prefix("saved:")) else {
@@ -518,6 +522,7 @@ impl Ui {
                 .map(|gain| Item::new(format!("{gain:+} dB"), format!("eq_gain:{gain}")))
                 .collect(),
             Some(Modal::BookSpeed) => vec![],
+            Some(Modal::Rating) => ratings::picker(),
             Some(Modal::DateField(field)) => date_time::picker(self, m, field).0,
             Some(Modal::SleepTimer) => {
                 use reborn_core::SleepChoice;
@@ -624,6 +629,7 @@ impl Ui {
             }
             Some(Modal::DateField(field)) => return date_time::picker_copy(field),
             Some(Modal::QuickMenu) => return self.quick_menu_copy(m),
+            Some(Modal::Rating) => return self.rating_title(),
             Some(Modal::SleepTimer) => (
                 "Sleep Timer",
                 "Turn the wheel to choose. Select starts it; Back cancels.",

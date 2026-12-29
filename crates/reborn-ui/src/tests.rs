@@ -8209,7 +8209,7 @@ fn now_playing_go_rows(ui: &mut Ui, m: &mut AppModel) -> Vec<(String, String)> {
     let tracks = m.library.tracks.clone();
     let rows = ui.modal_rows_public(m, &tracks);
     ui.model_action(m, Action::Back);
-    assert_eq!(rows.len(), 11, "{rows:?}");
+    assert_eq!(rows.len(), 12, "{rows:?}");
     rows.into_iter()
         .filter(|r| r.label.starts_with("Go to"))
         .map(|r| (r.label, r.key))
@@ -8336,7 +8336,7 @@ fn now_playing_names_each_place_music_is_played_from() {
 fn every_menu_lists_its_shared_actions_in_one_order() {
     // 8.36: play it, queue it, what this place changes, keep it, go to it,
     // then many songs at once; the same everywhere.
-    const ORDER: [&str; 13] = [
+    const ORDER: [&str; 14] = [
         "Play",
         "Shuffle",
         "Shuffle Albums",
@@ -8345,6 +8345,7 @@ fn every_menu_lists_its_shared_actions_in_one_order() {
         "Move",
         "Remove from Queue",
         "Remove from Playlist",
+        "Rating",
         "Add to Favorites",
         "Add to Playlist…",
         "Go to Album",
@@ -8367,6 +8368,7 @@ fn every_menu_lists_its_shared_actions_in_one_order() {
         [
             "Play Next",
             "Add to Queue",
+            "Rating",
             "Add to Favorites",
             "Add to Playlist…",
             "Go to Album",
@@ -8385,6 +8387,7 @@ fn every_menu_lists_its_shared_actions_in_one_order() {
             "Add to Queue",
             "Move",
             "Remove from Queue",
+            "Rating",
             "Add to Playlist…",
             "Go to Album",
             "Go to Artist",
@@ -8396,6 +8399,7 @@ fn every_menu_lists_its_shared_actions_in_one_order() {
     assert_eq!(
         playing,
         [
+            "Rating",
             "Add to Playlist…",
             "Go to Album",
             "Go to Artist",
@@ -8406,8 +8410,11 @@ fn every_menu_lists_its_shared_actions_in_one_order() {
     // Now Playing leaves the whole list to Up Next.
     let mut m = app(Screen::NowPlaying);
     let now = menu_labels(&mut ui, &mut m);
-    assert_eq!(now.len(), 11, "{now:?}");
+    assert_eq!(now.len(), 12, "{now:?}");
     assert!(!now.iter().any(|l| l.contains("as Playlist")));
+    // Rating stands above the settings here, in sight without a turn.
+    assert_eq!(now[..2], ["Up Next", "Rating"]);
+    let now: Vec<String> = now.into_iter().filter(|l| l != "Rating").collect();
     // An album, a playlist and a playlist's song.
     let mut m = app(Screen::Albums);
     m.settings.album_view = reborn_core::AlbumView::Grid;

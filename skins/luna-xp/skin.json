@@ -2370,6 +2370,18 @@
     "if": "favorite"
    },
    {
+     "type": "text",
+     "if": "rated",
+     "x": 344,
+     "y": 146,
+     "w": 100,
+     "h": 20,
+     "text": "{stars}",
+     "font": "R13",
+     "color": "#FFFFFF",
+     "align": "right"
+   },
+   {
     "type": "bar",
     "x": 14,
     "y": 212,

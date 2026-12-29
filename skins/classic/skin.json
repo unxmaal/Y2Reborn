@@ -1621,6 +1621,18 @@
      }
     ],
     "if": "!has_track"
+   },
+   {
+    "type": "text",
+    "if": "rated",
+    "x": 360,
+    "y": 199,
+    "w": 100,
+    "h": 20,
+    "text": "{stars}",
+    "font": "R13",
+    "color": "muted",
+    "align": "right"
    }
   ],
   "sheet": [

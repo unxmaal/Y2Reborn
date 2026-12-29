@@ -1970,6 +1970,18 @@
     "size": 20,
     "icon": "pause",
     "color": "text"
+   },
+   {
+    "type": "text",
+    "if": "rated",
+    "x": 240,
+    "y": 188,
+    "w": 100,
+    "h": 20,
+    "text": "{stars}",
+    "font": "R13",
+    "color": "text",
+    "align": "left"
    }
   ],
   "home": [

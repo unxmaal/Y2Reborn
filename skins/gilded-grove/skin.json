@@ -1937,6 +1937,18 @@
     "color": "muted",
     "align": "center",
     "if": "sleep"
+   },
+   {
+    "type": "text",
+    "if": "rated",
+    "x": 342,
+    "y": 184,
+    "w": 100,
+    "h": 20,
+    "text": "{stars}",
+    "font": "R13",
+    "color": "text",
+    "align": "right"
    }
   ],
   "home": [

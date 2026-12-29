@@ -526,7 +526,26 @@ impl Ui {
     }
 
     /// Hold Select on a playlist, or on a song in one.
-    pub(crate) fn playlist_context_rows(&self, m: &AppModel, key: &str) -> Vec<Item> {
+    /// The library's index of the song at `entry` of the playlist open.
+    pub(crate) fn playlist_song(
+        &self,
+        m: &AppModel,
+        tracks: &[Track],
+        entry: usize,
+    ) -> Option<usize> {
+        let playlist = self.playlists.get(Path::new(&m.navigation.filter))?;
+        self.resolved(tracks, playlist)
+            .get(entry)
+            .copied()
+            .flatten()
+    }
+
+    pub(crate) fn playlist_context_rows(
+        &self,
+        m: &AppModel,
+        tracks: &[Track],
+        key: &str,
+    ) -> Vec<Item> {
         if let Some(p) = self.menu_playlist(m, key) {
             // As an album's: Play and Shuffle first (8.36).
             let mut rows = play_options::menu(play_options::Family::Playlist, true);
@@ -548,7 +567,7 @@ impl Ui {
             }
             return rows;
         }
-        if key.starts_with("pl_entry:") {
+        if let Some(entry) = key.strip_prefix("pl_entry:") {
             let playlist = self.playlists.get(Path::new(&m.navigation.filter));
             let read_only = playlist.is_none_or(|p| p.read_only);
             let sort = playlist.map_or(PlaylistSort::Playlist, |p| {
@@ -558,6 +577,13 @@ impl Ui {
                 Item::new("Play Next", "ple_next"),
                 Item::new("Add to Queue", "ple_queue"),
             ];
+            // The song of the row, if the player has it.
+            let song = entry.parse().ok();
+            rows.extend(Self::rating_row(
+                m,
+                tracks,
+                song.and_then(|i| self.playlist_song(m, tracks, i)),
+            ));
             if !read_only {
                 // Moving a song only means something in the file's order.
                 if sort == PlaylistSort::Playlist {

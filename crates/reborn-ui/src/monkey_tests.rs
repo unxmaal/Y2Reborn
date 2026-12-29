@@ -657,7 +657,8 @@ fn same(a: &str, b: &str) -> bool {
 
 /// Drop ever smaller runs of steps while the fault stays.
 fn shorten(mut steps: Vec<Step>, broken: bool, why: &str) -> Vec<Step> {
-    let mut size = steps.len() / 2;
+    let mut whole = steps.len();
+    let mut size = whole / 2;
     while size > 0 {
         let mut at = 0;
         while at < steps.len() {
@@ -670,6 +671,11 @@ fn shorten(mut steps: Vec<Step>, broken: bool, why: &str) -> Vec<Step> {
             }
         }
         size /= 2;
+        // What is left may now go in longer runs.
+        if size == 0 && steps.len() < whole {
+            whole = steps.len();
+            size = whole / 2;
+        }
     }
     steps
 }
