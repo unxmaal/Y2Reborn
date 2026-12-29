@@ -303,13 +303,13 @@ fn a_file_of_an_older_reborn_downloads_nothing_by_itself() {
     let mut all = two_shows();
     all.feeds[0].auto = true;
     come(&mut all);
-    let mut old: serde_json::Value = serde_json::from_slice(&all.write().unwrap()).unwrap();
-    let feeds = old.get_mut("feeds").unwrap().as_array_mut().unwrap();
-    for feed in feeds {
-        let feed = feed.as_object_mut().unwrap();
-        let _ = ["auto", "looked", "had", "failed"].map(|k| feed.remove(k).unwrap());
+    let mut old = String::from_utf8(all.write().unwrap()).unwrap();
+    for field in ["auto", "looked", "had", "failed"] {
+        let name = format!("\"{field}\":");
+        assert!(old.contains(&name), "{field}");
+        old = old.replace(&name, &format!("\"not_{field}\":"));
     }
-    let back = Subscriptions::read(&serde_json::to_vec(&old).unwrap()).unwrap();
+    let back = Subscriptions::read(old.as_bytes()).unwrap();
     assert!(!back.any_auto());
     assert_eq!(back.downloads().count(), 3);
 }
