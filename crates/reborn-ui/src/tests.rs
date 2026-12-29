@@ -4691,6 +4691,33 @@ fn composers_lead_to_their_albums_and_songs() {
 }
 
 #[test]
+fn rows_that_play_many_songs_have_a_sign_among_covers() {
+    let mut m = credited();
+    let ui = radios();
+    m.screen = Screen::Albums;
+    m.navigation.filter = "composer:Busoni".into();
+    m.navigation.focus = 2;
+    let masks = |ui: &Ui, m: &AppModel| {
+        let quads = ui.draw(m, &m.library.tracks, false);
+        let warped = |q: &&reborn_graphics::Quad| q.warp.is_some();
+        let signs = quads.iter().filter(warped);
+        signs
+            .filter(|q| !matches!(q.tex, reborn_graphics::Tex::Solid))
+            .count()
+    };
+    let shown = masks(&ui, &m);
+    m.navigation.filter.clear();
+    assert_eq!(shown, masks(&ui, &m) + 2, "All Songs, Shuffle All");
+    m.navigation.filter = "composer:Busoni".into();
+    m.settings.album_view = reborn_core::AlbumView::Grid;
+    let text = drawn_text(&ui.draw(&m, &m.library.tracks, false));
+    assert!(
+        text.contains("All Songs") && text.contains("Shuffle All"),
+        "{text}"
+    );
+}
+
+#[test]
 fn compilations_are_listed_once_and_their_guests_can_stay_out_of_artists() {
     let mut m = credited();
     let mut ui = radios();

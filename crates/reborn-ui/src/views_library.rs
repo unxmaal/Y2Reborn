@@ -307,17 +307,7 @@ fn song_list(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactiv
                 .position(|t| t.id == q.id && t.source_id == q.source_id)
                 .map(|i| (i, &tracks[i]))
         });
-        // Play All, Shuffle All and a genre's All rows: their sign where a cover would be.
-        let icon = match (
-            crate::play_options::header_choice(&row.key),
-            row.key.as_str(),
-        ) {
-            (Some(crate::play_options::Choice::Play), _) => Some(Icon::Play),
-            (Some(_), _) => Some(Icon::Shuffle),
-            (_, crate::catalog::ALL_ALBUMS) => Some(Icon::Vinyl),
-            (_, crate::catalog::ALL_SONGS) => Some(Icon::Note),
-            _ => None,
-        };
+        let icon = row_sign(&row.key);
         if let Some(icon) = icon {
             c.icon(icon, 39., y + 26., 24., accent);
         } else if artists {
@@ -408,6 +398,30 @@ pub(crate) fn letter_bubble(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Tra
 
 // ---------------------------------------------------------------- album grid
 
+/// The sign of a row that plays or opens many songs, where an album has its cover: Play All,
+/// Shuffle All and a genre's All rows.
+pub(crate) fn row_sign(key: &str) -> Option<Icon> {
+    match (crate::play_options::header_choice(key), key) {
+        (Some(crate::play_options::Choice::Play), _) => Some(Icon::Play),
+        (Some(_), _) => Some(Icon::Shuffle),
+        (_, crate::catalog::ALL_ALBUMS) => Some(Icon::Vinyl),
+        (_, crate::catalog::ALL_SONGS) => Some(Icon::Note),
+        _ => None,
+    }
+}
+/// Such a row among covers: its sign and its name.
+fn sign_tile(c: &mut Canvas, icon: Icon, name: &str, [x, y, size]: [f32; 3], accent: u32) {
+    c.rrect(x, y, size, size, 8., color::GLASS_STRONG);
+    c.icon(icon, x + size / 2., y + size * 0.42, 32., accent);
+    c.text_center(
+        x + size / 2.,
+        y + size * 0.78 + Face::R11.mid_offset(),
+        &text::fit(Face::R11, name, size - 12.),
+        Face::R11,
+        color::TEXT,
+    );
+}
+
 fn albums_grid(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactive: bool) {
     components::status_bar(c, ui, m, &screen_title(m), true);
     let count = ui.row_count(m, tracks);
@@ -428,11 +442,20 @@ fn albums_grid(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interact
         if interactive && index == focus {
             cover_shadow(c, x - 7., y - 7., size + 14.);
             let at = c.draw.len();
-            cover_rounded(c, ui, art, x - 7., y - 7., size + 14., 10.);
+            match row_sign(&row.key) {
+                Some(icon) => {
+                    let at = [x - 7., y - 7., size + 14.];
+                    sign_tile(c, icon, &row.label, at, ui.accent())
+                }
+                None => cover_rounded(c, ui, art, x - 7., y - 7., size + 14., 10.),
+            }
             c.rrect_outline(x - 8., y - 8., size + 16., size + 16., 11., 2., color::TEXT);
             c.mark_focus(at);
         } else {
-            cover_rounded(c, ui, art, x, y, size, 8.);
+            match row_sign(&row.key) {
+                Some(icon) => sign_tile(c, icon, &row.label, [x, y, size], ui.accent()),
+                None => cover_rounded(c, ui, art, x, y, size, 8.),
+            }
             c.rrect(x, y, size, size, 8., 0x00000046);
         }
     }
