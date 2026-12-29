@@ -320,7 +320,9 @@ impl Runtime {
         self.podcast_opening();
         self.podcast_next();
         let old = |at: Instant| at.elapsed() >= Duration::from_secs(1);
-        if page && PODCASTS.with_borrow(|p| p.shown.is_none_or(old)) {
+        // The last job may have ended without an answer: the page must not go on saying so.
+        let over = !PODCASTS.with_borrow(Podcasts::busy);
+        if over || page && PODCASTS.with_borrow(|p| p.shown.is_none_or(old)) {
             self.show_podcasts();
         }
     }
