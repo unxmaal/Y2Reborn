@@ -237,7 +237,7 @@ fn a_list_adds_what_it_can_and_goes_only_when_asked() {
         .join("\n");
     fs::write(&list, lines).unwrap();
     open(&mut p);
-    assert_eq!(p.rt.ui.podcasts.lists, [list.clone()]);
+    assert_eq!(p.rt.ui.podcasts.lists, std::slice::from_ref(&list));
     ask(&mut p, PodcastRequest::Read(list.clone()));
     assert!(p
         .rt
