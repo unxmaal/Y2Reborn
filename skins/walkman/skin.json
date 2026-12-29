@@ -1858,6 +1858,18 @@
     "y": 163,
     "size": 16,
     "color": "orange"
+   },
+   {
+    "type": "text",
+    "if": "rated",
+    "x": 358,
+    "y": 192,
+    "w": 100,
+    "h": 20,
+    "text": "{stars}",
+    "font": "R13",
+    "color": "text",
+    "align": "right"
    }
   ],
   "home": [

@@ -483,6 +483,8 @@ class Skin:
         add_cover_flow(self.id, doc)
         for step in self.finish:
             step(doc)
+        if self.id in STARS:
+            doc["screens"]["now_playing"].append(STARS[self.id])
         (self.dir / "skin.json").write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
 
 
@@ -819,6 +821,33 @@ HEARTS = {
 
 def add_heart(sid, doc):
     doc["screens"]["now_playing"].append({"type": "icon", "if": "favorite", "icon": "heart", **HEARTS[sid]})
+
+
+def stars(x, y, w=100, align="right", font="R13", color="text", text="{stars}"):
+    return {"type": "text", "if": "rated", "x": x, "y": y, "w": w, "h": 20, "text": text, "font": font,
+            "color": color, "align": align}
+
+
+# Where each skin shows the song's stars: a place nothing else uses.
+STARS = {
+    **{sid: stars(358, 180) for sid in
+       ("mini-blue", "mini-gold", "mini-green", "mini-pink", "mini-silver", "nano-glass")},
+    "mono": stars(190, 48, align="center"),
+    "colour": stars(336, 155),
+    "video": stars(336, 185),
+    "cassette": stars(324, 154),
+    "neon": stars(358, 202),
+    "paper": stars(358, 193),
+    "walkman": stars(358, 192),
+    "winamp": stars(190, 115, align="center", color="lcd"),
+    "big-type": stars(320, 304, 110, font="R17", color="yellow"),
+    "zune": stars(358, 213),
+    "bunny-bow": stars(240, 188, align="left"),
+    "pixel-quest": stars(340, 200),
+    "gilded-grove": stars(342, 184),
+    "mosaic": stars(358, 310),
+    "terminal": stars(16, 212, 300, "left", "detail", "muted", "RATING : {stars}"),
+}
 
 
 # ------------------------------------------------------------------ the skins

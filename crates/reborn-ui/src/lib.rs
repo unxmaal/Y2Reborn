@@ -31,6 +31,7 @@ pub mod playlist_index;
 mod playlists_ui;
 pub mod qr;
 mod quick_menu;
+mod ratings;
 mod reorder;
 pub use playlists_ui::{is_favorites as playlists_is_favorites, PlaylistsView};
 mod actions;
@@ -590,6 +591,8 @@ pub struct Ui {
     pub(crate) adjusting_fast: Option<fast_scrolling::Slider>,
     /// Draft audiobook playback speed (in percent, 50..=200) while `Modal::BookSpeed` is open.
     pub(crate) speed_draft: Option<u16>,
+    /// The song `Modal::Rating` is about.
+    pub(crate) rating: Option<Track>,
     /// A Home place carried in Customize > Home Menu (Y2Reborn #53).
     pub(crate) home_moving: Option<reorder::Carry>,
     /// The full-screen keyboard, while it is open.

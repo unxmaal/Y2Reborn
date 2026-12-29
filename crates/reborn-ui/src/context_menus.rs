@@ -53,6 +53,7 @@ impl Ui {
                 }
             }
             Some(Modal::BookSpeed) => Effect::None,
+            Some(Modal::Rating) => self.rate(m, &key),
             Some(Modal::DateField(field)) => {
                 Self::close_modal(m);
                 if let Some(n) = key.strip_prefix("date_value:").and_then(|s| s.parse().ok()) {
@@ -245,6 +246,9 @@ impl Ui {
         if menu_key == "mark_moment" {
             Self::close_modal(m);
             return Effect::MarkMoment;
+        }
+        if menu_key == ratings::ROW {
+            return self.open_rating(m, tracks, &source_key);
         }
         if menu_key == "sleep_timer" {
             Self::open_sleep_timer(m);

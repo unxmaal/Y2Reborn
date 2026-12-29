@@ -1508,6 +1508,18 @@
     "y": 119,
     "size": 16,
     "color": "text"
+   },
+   {
+    "type": "text",
+    "if": "rated",
+    "x": 16,
+    "y": 212,
+    "w": 300,
+    "h": 20,
+    "text": "RATING : {stars}",
+    "font": "detail",
+    "color": "muted",
+    "align": "left"
    }
   ],
   "home": [

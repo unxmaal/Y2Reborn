@@ -243,6 +243,7 @@ pub(crate) fn run() -> Result<(), String> {
         let _ = storage::mount_sd();
     }
     model.play_stats = reborn_core::play_stats::PlayStats::load(&root.join(scrobbling::PLAY_STATS));
+    model.marks = reborn_core::marks::Marks::load(&root.join(marks::FILE));
     model.sources = if headless {
         vec![Source {
             id: "internal".into(),
@@ -394,6 +395,7 @@ pub(crate) fn run() -> Result<(), String> {
         scrobbles_unstamped: vec![],
         scrobble_queue: reborn_platform::scrobble::Queue::new(root.join("state/scrobbles.jsonl")),
         clock_trusted: None,
+        marks_retry: Default::default(),
         lastfm: scrobbling::LastFm::load(&root),
         radio_logos: if headless {
             None
@@ -806,6 +808,7 @@ fn shut_down(
     let _ = rt.listening.sound.release();
     rt.model.playback = PlaybackState::Paused;
     rt.listening.pending_reconfiguration = None;
+    rt.marks_now();
     rt.checkpoint();
     shutdown_ready &= !rt.dirty.persistence;
     rt.scanner.stop();
@@ -2420,6 +2423,7 @@ impl MainLoop {
             if rt.dirty.position_due() {
                 rt.checkpoint_position();
             }
+            rt.write_marks();
             self.checkpoint = Instant::now();
         }
     }
@@ -2561,6 +2565,7 @@ mod tests {
     mod guest_tests;
     mod live_late_tests;
     mod live_tests;
+    mod marks_tests;
     mod music_owner_tests;
     mod notices_tests;
     mod party_tests;
@@ -3756,6 +3761,7 @@ impl Runtime {
                 root.join("state/scrobbles.jsonl"),
             ),
             clock_trusted: None,
+            marks_retry: Default::default(),
             lastfm: scrobbling::LastFm::load(&root),
             radio_logos: None,
             radio_art: None,
