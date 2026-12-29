@@ -2531,7 +2531,7 @@ impl MainLoop {
         } else if rt.sleep_fade_near() {
             interval.min(Duration::from_millis(50))
         } else {
-            interval
+            interval.min(rt.power_sleep_wait())
         };
         let quiet = !prewarming
             && self.monitor.is_none()

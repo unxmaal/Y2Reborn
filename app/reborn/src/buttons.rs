@@ -23,6 +23,12 @@ impl Runtime {
         use reborn_core::PlaybackState::{Buffering, Playing};
         !matches!(self.model.playback, Playing | Buffering)
     }
+    /// How long until a sleep asked for by Power is due.
+    pub(crate) fn power_sleep_wait(&self) -> std::time::Duration {
+        self.power_sleep_at.map_or(std::time::Duration::MAX, |at| {
+            at.saturating_duration_since(Instant::now())
+        })
+    }
     /// The screen goes dark again after a look at the lock, and a sleep asked for by Power begins.
     pub(crate) fn power_tick(&mut self) {
         if self.ui.lock_glance_over() && !self.model.screen_off {
