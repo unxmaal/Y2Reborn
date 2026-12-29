@@ -20,6 +20,7 @@ mod performance;
 mod playback;
 mod playlists;
 mod runtime;
+mod salvage;
 mod scrobbling;
 mod share;
 mod skins;
@@ -884,50 +885,6 @@ fn install_refusal(error: &str) -> String {
     }
 }
 
-/// What can be kept of a session `AppModel::restore` refused (for example one
-/// an update newer than this Reborn wrote, read again after a rollback): every
-/// saved setting this version understands, field by field; the rest stays as in
-/// `base`. The queue is not recovered.
-fn recover_settings(path: &Path, base: &reborn_core::Settings) -> Option<reborn_core::Settings> {
-    use reborn_core::{Settings, BRIGHTNESS_MIN, SESSION_MAX_BYTES};
-    use std::io::Read;
-    let mut bytes = Vec::new();
-    fs::File::open(path)
-        .ok()?
-        .take(SESSION_MAX_BYTES as u64 + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    let value: Value = serde_json::from_slice(&bytes).ok()?;
-    let saved = value
-        .get("model")
-        .unwrap_or(&value)
-        .get("settings")?
-        .as_object()?;
-    let mut merged = serde_json::to_value(base).ok()?;
-    if saved.contains_key("volume") {
-        // A session without the field saved the old volume scale.
-        merged["volume_scale"] = 0.into();
-    }
-    for (key, field) in saved {
-        let mut candidate = merged.clone();
-        candidate[key.as_str()] = field.clone();
-        if serde_json::from_value::<Settings>(candidate.clone()).is_ok() {
-            merged = candidate;
-        }
-    }
-    let mut settings: Settings = serde_json::from_value(merged).ok()?;
-    // Saved while headphones held the volume: the wired one comes back
-    // until they connect again; an old-scale volume moves once.
-    settings.prepare_wired_start();
-    settings.balance = settings
-        .balance
-        .clamp(-reborn_core::MAX_BALANCE, reborn_core::MAX_BALANCE);
-    settings.crossfade_ms = settings.crossfade_ms.min(30_000);
-    settings.sanitize_eq();
-    settings.brightness = settings.brightness.clamp(BRIGHTNESS_MIN, 100);
-    Some(settings)
-}
-
 /// The verdict Y2Linux's update health check reads (`healthy` in `rebornctl
 /// status`): Reborn is drawing, its database works and no worker is stuck.
 /// A library scan that could not read some files is not a reason: one broken
@@ -1084,9 +1041,6 @@ mod jack_and_haptics_tests;
 #[cfg(test)]
 #[path = "main_tests/dsp_rise_tests.rs"]
 mod dsp_rise_tests;
-#[cfg(test)]
-#[path = "main_tests/session_recovery_tests.rs"]
-mod session_recovery_tests;
 
 #[cfg(test)]
 #[path = "main_tests/eq_profile_file_tests.rs"]
