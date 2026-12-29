@@ -1024,6 +1024,9 @@ pub struct Settings {
     /// Audiobooks shows each series as one row that opens its books (Y2Linux #144).
     #[serde(default = "default_true")]
     pub audiobook_series: bool,
+    /// Episodes the player downloaded go a day after they were heard.
+    #[serde(default = "default_true")]
+    pub podcasts_delete_played: bool,
     /// Lists glide to the next row, in Reborn's look and in skins; off: they jump (Y2Reborn #114).
     #[serde(default = "default_true")]
     pub smooth_scrolling: bool,
@@ -1428,6 +1431,7 @@ impl Default for Settings {
             speaker: true,
             audiobooks_on_home: true,
             audiobook_series: true,
+            podcasts_delete_played: true,
             smooth_scrolling: true,
             fast_scroll: FastScroll::default(),
             playlist_sort: Default::default(),
@@ -1723,6 +1727,31 @@ pub enum TailnetRequest {
     Retry,
 }
 
+/// An address the owner typed: it may hold a secret, so `{:?}` does not show it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct TypedAddress(pub String);
+impl std::fmt::Debug for TypedAddress {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("TypedAddress")
+    }
+}
+
+/// What the Podcasts pages ask for. A show goes by its key, an episode by its number.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PodcastRequest {
+    Update,
+    Add(TypedAddress),
+    /// Subscribe to all in this list, a file in a Podcasts folder.
+    Read(PathBuf),
+    DeleteList(PathBuf),
+    /// Download it, or stop that.
+    Get(String, u32),
+    /// Delete a download.
+    Delete(PathBuf),
+    Remove(String),
+    Cancel,
+}
+
 /// What the Sync Music page asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncRequest {
@@ -1739,6 +1768,8 @@ pub enum SyncRequest {
 pub enum Effect {
     None,
     Sync(SyncRequest),
+    Podcast(PodcastRequest),
+    SetPodcastsDeletePlayed(bool),
     Tailnet(TailnetRequest),
     Platform(PlatformTask),
     WifiDisconnect,

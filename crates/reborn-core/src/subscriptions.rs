@@ -86,6 +86,12 @@ fn file_name(name: &str, most: usize) -> String {
     short.trim_matches(['.', ' ']).to_owned()
 }
 
+/// A number made from an episode's id, which itself may hold a secret.
+pub fn episode_number(episode: &Known) -> u32 {
+    let mix = |hash: u32, b: u8| (hash ^ u32::from(b)).wrapping_mul(0x0100_0193);
+    episode.id.bytes().fold(0x811c_9dc5, mix)
+}
+
 /// The name of an episode's file without its ending: date, title and a number made from its id, so
 /// two episodes do not share one.
 pub fn episode_file(episode: &Known) -> String {
@@ -93,9 +99,7 @@ pub fn episode_file(episode: &Known) -> String {
         let day = crate::clock::civil(at);
         format!("{:04}-{:02}-{:02} ", day.year, day.month, day.day)
     });
-    let number = episode.id.bytes().fold(0x811c_9dc5_u32, |hash, b| {
-        (hash ^ u32::from(b)).wrapping_mul(0x0100_0193)
-    });
+    let number = episode_number(episode);
     let title = file_name(&episode.title, 60);
     format!("{}{title} {number:08x}", day.unwrap_or_default())
 }

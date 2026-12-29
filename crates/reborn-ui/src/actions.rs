@@ -590,6 +590,9 @@ impl Ui {
             Self::go(m, Screen::Audiobooks, key);
             return Effect::None;
         }
+        if let Some(effect) = self.podcast_row(m, tracks, key) {
+            return effect;
+        }
         if let Some(book) = key.strip_prefix("book:") {
             Self::go(m, Screen::Book, book);
             return Effect::LoadChapters(book.to_owned());

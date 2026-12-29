@@ -2,7 +2,6 @@ use super::*;
 use std::io::{BufRead, BufReader};
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
 
 /// 127.0.0.1 stands for the internet, 127.0.0.2 for the home network.
 fn names(host: &str, _: u16) -> Result<Vec<IpAddr>, Failure> {
@@ -454,4 +453,68 @@ fn a_file_is_what_its_first_bytes_say() {
     ] {
         assert_eq!(ending(first), name, "{first:?}");
     }
+}
+
+#[test]
+fn an_episode_is_saved_whole_or_not_at_all() {
+    let (port, _) = server(vec![
+        ("/good", "200 OK".into(), b"ID3 sound".to_vec()),
+        ("/page", "200 OK".into(), b"<html>".to_vec()),
+        (
+            "/short",
+            "200 OK\r\nContent-Length: 900".into(),
+            b"ID3".to_vec(),
+        ),
+    ]);
+    let folder = scratch("save").join("Podcasts/Tea");
+    let get = |path: &str, name: &str| {
+        let url = format!("http://out.test:{port}{path}");
+        save(
+            NET,
+            &wanted(&url),
+            &folder,
+            name,
+            &Cancel::default(),
+            &mut |_| {},
+        )
+    };
+    let files = || {
+        let mut names: Vec<_> = std::fs::read_dir(&folder)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(get("/page", "a"), Err(Failure::NoSound));
+    assert_eq!(get("/short", "a"), Err(Failure::CutOff));
+    assert!(files().is_empty());
+    std::fs::write(folder.join(".old.y2part"), "x").unwrap();
+    let saved = get("/good", "a").unwrap();
+    assert_eq!((saved.path.clone(), saved.bytes), (folder.join("a.mp3"), 9));
+    assert_eq!(files(), ["a.mp3"], "and what a loss of power left is gone");
+    std::fs::write(folder.join("mine.mp3"), "the owner's").unwrap();
+    assert_eq!(get("/good", "mine"), Err(Failure::Exists));
+    assert_eq!(
+        std::fs::read(folder.join("mine.mp3")).unwrap(),
+        b"the owner's"
+    );
+}
+
+#[test]
+fn only_what_the_player_wrote_is_deleted() {
+    let folder = scratch("delete");
+    let file = |name: &str, bytes| Download {
+        path: folder.join(name),
+        bytes,
+    };
+    std::fs::write(folder.join("own.mp3"), "12345").unwrap();
+    std::fs::write(folder.join("changed.mp3"), "123456").unwrap();
+    std::fs::create_dir(folder.join("dir.mp3")).unwrap();
+    std::os::unix::fs::symlink(folder.join("changed.mp3"), folder.join("link.mp3")).unwrap();
+    let names = ["own.mp3", "changed.mp3", "dir.mp3", "link.mp3", "gone.mp3"];
+    let files = names.map(|name| file(name, 5));
+    assert_eq!(delete(&files).len(), 5, "none is asked about again");
+    let left = |name: &str| folder.join(name).symlink_metadata().is_ok();
+    assert_eq!(names.map(left), [false, true, true, true, false]);
 }

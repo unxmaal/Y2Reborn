@@ -1,10 +1,11 @@
 //! Fetching podcast feeds and episodes with curl. An address may carry a secret and may lead
 //! anywhere: it goes to curl on its standard input, stands in no error, and every redirect is
 //! checked here before it is followed.
-use reborn_core::feed::web_address;
+use reborn_core::{feed::web_address, subscriptions::Download};
 use std::fs::File;
 use std::io::{self, Read, Seek, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -28,6 +29,11 @@ pub enum Failure {
     Cancelled,
     /// It could not be written.
     Storage,
+    /// Neither a feed, nor a sound file.
+    NoFeed,
+    NoSound,
+    /// A file of this name is there already, and the player did not write it.
+    Exists,
     NoCurl,
 }
 impl Failure {
@@ -53,6 +59,9 @@ impl Failure {
             Self::CutOff => "The connection was lost.",
             Self::Cancelled => "Cancelled.",
             Self::Storage => "It couldn't be saved.",
+            Self::NoFeed => "There is no podcast at this address.",
+            Self::NoSound => "The server sent something that isn't a sound file.",
+            Self::Exists => "A file with this name is there already.",
             Self::NoCurl => "The network tool is missing.",
         }
     }
@@ -442,6 +451,73 @@ fn pour(
         bytes += n as u64;
         progress(bytes);
     }
+}
+
+/// What an unfinished download is called: hidden, so the library never lists it.
+const PART: &str = ".y2part";
+
+/// Fetch an episode into `folder` as `name` and the ending its first bytes ask for.
+pub fn save(
+    net: Net,
+    wanted: &Wanted,
+    folder: &Path,
+    name: &str,
+    cancel: &Cancel,
+    progress: &mut dyn FnMut(u64),
+) -> Result<Download, Failure> {
+    let storage = |_| Failure::Storage;
+    std::fs::create_dir_all(folder).map_err(storage)?;
+    // What a loss of power left; only one download runs at a time.
+    for entry in std::fs::read_dir(folder).map_err(storage)?.flatten() {
+        if entry.file_name().to_string_lossy().ends_with(PART) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    let part = folder.join(format!(".{name}{PART}"));
+    let saved = (|| {
+        let mut options = File::options();
+        let mut file = options
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&part)
+            .map_err(storage)?;
+        let got = fetch(net, wanted, Body::File(&mut file), cancel, progress)?;
+        let mut first = Vec::new();
+        file.rewind().map_err(storage)?;
+        (&file).take(64).read_to_end(&mut first).map_err(storage)?;
+        let path = folder.join(format!(
+            "{name}.{}",
+            ending(&first).ok_or(Failure::NoSound)?
+        ));
+        if path.symlink_metadata().is_ok() {
+            return Err(Failure::Exists);
+        }
+        file.sync_all().map_err(storage)?;
+        std::fs::rename(&part, &path).map_err(storage)?;
+        Ok(Download {
+            path,
+            bytes: got.bytes,
+        })
+    })();
+    if saved.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    saved
+}
+
+/// Delete `files` as far as they are still what the player wrote; which are gone or belong to
+/// somebody else now, so all that need not be remembered.
+pub fn delete(files: &[Download]) -> Vec<PathBuf> {
+    let settled = |file: &&Download| match file.path.symlink_metadata() {
+        Ok(now) if now.is_file() && now.len() == file.bytes => {
+            std::fs::remove_file(&file.path).is_ok()
+        }
+        Ok(_) => true,
+        Err(e) => e.kind() == io::ErrorKind::NotFound,
+    };
+    let settled = files.iter().filter(settled);
+    settled.map(|file| file.path.clone()).collect()
 }
 
 /// The ending of a sound file's name, by its first bytes; `None` for anything else.

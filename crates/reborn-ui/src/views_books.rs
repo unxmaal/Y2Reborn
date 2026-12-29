@@ -29,6 +29,7 @@ pub(crate) struct RowsStamp {
     shelf: books::Shelf,
     chapters: usize,
     playing: Option<String>,
+    podcasts: (u64, bool),
 }
 
 /// The Audiobooks rows with what they were made from.
@@ -121,13 +122,15 @@ impl Ui {
         read: impl FnOnce(&[Item]) -> R,
     ) -> R {
         let playing = m.book.as_ref().map(|l| l.key.clone());
+        let podcasts = (self.podcasts.revision, m.settings.podcasts_delete_played);
         let fresh = matches!(&*self.book_rows.borrow(), Some((s, _))
             if s.library == crate::library_stamp(tracks)
                 && s.filter == m.navigation.filter
                 && s.series == m.settings.audiobook_series
                 && s.shelf == m.library.shelf
                 && s.chapters == m.library.chapters.len()
-                && s.playing == playing);
+                && s.playing == playing
+                && s.podcasts == podcasts);
         if !fresh {
             let stamp = RowsStamp {
                 library: crate::library_stamp(tracks),
@@ -136,6 +139,7 @@ impl Ui {
                 shelf: m.library.shelf.clone(),
                 chapters: m.library.chapters.len(),
                 playing: playing.clone(),
+                podcasts,
             };
             *self.book_rows.borrow_mut() = Some((stamp, book_rows(self, m, tracks)));
         } else if let Some(key) = playing {
@@ -269,18 +273,32 @@ pub(crate) const PODCASTS: &str = "podcasts";
 /// session saved there knows the form and shows an empty page.
 const SHOW: &str = "show:";
 
-/// The shows A to Z, each with its new episodes and all of them.
-fn show_rows(m: &AppModel, tracks: &[Track], all: &[Book]) -> Vec<Item> {
+/// The show whose page this filter opens.
+pub(crate) fn show_key(filter: &str) -> Option<&str> {
+    parse_series(filter)?.0.strip_prefix(SHOW)
+}
+fn show_item(key: &str, name: &str) -> Item {
+    Item::new(name, format!("{SERIES}{SHOW}{key}\u{1f}{name}"))
+}
+
+/// The shows A to Z, each with its new episodes and all of them, then what can be done.
+fn show_rows(ui: &Ui, m: &AppModel, tracks: &[Track], all: &[Book]) -> Vec<Item> {
     let mut shows: std::collections::BTreeMap<&str, (Item, usize, usize)> = Default::default();
     for b in all {
         let Some(show) = &b.show else { continue };
-        let (item, new, count) = shows.entry(&show.key).or_insert_with(|| {
-            let key = format!("{SERIES}{SHOW}{}\u{1f}{}", show.key, show.name);
-            (Item::new(show.name.clone(), key), 0, 0)
-        });
+        let (item, new, count) = shows
+            .entry(&show.key)
+            .or_insert_with(|| (show_item(&show.key, &show.name), 0, 0));
         item.art = item.art.or(b.art);
         *new += usize::from(standing(m, tracks, b).0 == 1);
         *count += 1;
+    }
+    let here = all.iter().filter(|b| b.show.is_some());
+    let here = here.map(|b| tracks[b.parts[0]].path.as_path()).collect();
+    for show in &ui.podcasts.shows {
+        let entry = shows.entry(&show.key);
+        let (_, _, count) = entry.or_insert_with(|| (show_item(&show.key, &show.name), 0, 0));
+        *count += ui.podcasts.elsewhere(&show.key, &here);
     }
     let row = |(mut item, new, count): (Item, usize, usize)| {
         item.secondary = components::count(count, "episode", "episodes");
@@ -289,7 +307,8 @@ fn show_rows(m: &AppModel, tracks: &[Track], all: &[Book]) -> Vec<Item> {
         }
         item
     };
-    shows.into_values().map(row).collect()
+    let rows = shows.into_values().map(row);
+    rows.chain(ui.podcasts.actions(m)).collect()
 }
 
 /// Its place among the last heard and the date of that, the newest first.
@@ -321,12 +340,19 @@ fn book_item(m: &AppModel, tracks: &[Track], b: &Book) -> Item {
 pub(crate) fn book_rows(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Vec<Item> {
     let all = ui.books(tracks);
     if m.navigation.filter == PODCASTS {
-        return show_rows(m, tracks, &all);
+        return show_rows(ui, m, tracks, &all);
+    }
+    if let Some(rows) = crate::podcasts::question_page(&m.navigation.filter) {
+        return rows;
     }
     if let Some((key, _)) = parse_series(&m.navigation.filter) {
         if let Some(show) = key.strip_prefix(SHOW) {
             let list = books::episodes(tracks, &all, show);
-            return list.into_iter().map(|b| book_item(m, tracks, b)).collect();
+            let here = list.into_iter().map(|b| {
+                let file = &tracks[b.parts[0]];
+                (book_item(m, tracks, b), file.path.as_path(), file.mtime)
+            });
+            return ui.podcasts.episodes(show, here.collect());
         }
         return books::series_books(&all, key)
             .into_iter()
@@ -399,7 +425,7 @@ fn listed(l: &Listening) -> usize {
 /// How many rows the page has.
 pub(crate) fn page_len(ui: &Ui, m: &AppModel, tracks: &[Track]) -> usize {
     ui.book(tracks, &m.navigation.filter).map_or(0, |book| {
-        page_buttons(m, tracks, &book).len() + listed(&ui.page_chapters(m, tracks, &book))
+        page_buttons(ui, m, tracks, &book).len() + listed(&ui.page_chapters(m, tracks, &book))
     })
 }
 
@@ -414,7 +440,7 @@ pub(crate) fn page_window(
     let Some(book) = ui.book(tracks, &m.navigation.filter) else {
         return vec![];
     };
-    let buttons = page_buttons(m, tracks, &book);
+    let buttons = page_buttons(ui, m, tracks, &book);
     let l = ui.page_chapters(m, tracks, &book);
     let end = (buttons.len() + listed(&l)).min(offset.saturating_add(count));
     (offset..end)
@@ -425,8 +451,15 @@ pub(crate) fn page_window(
         .collect()
 }
 
-fn page_buttons(m: &AppModel, tracks: &[Track], book: &Book) -> Vec<Item> {
-    buttons(place(m, tracks, book).is_some(), finished(m, tracks, book))
+fn page_buttons(ui: &Ui, m: &AppModel, tracks: &[Track], book: &Book) -> Vec<Item> {
+    let mut rows = buttons(place(m, tracks, book).is_some(), finished(m, tracks, book));
+    rows.extend(delete_button(ui, tracks, book));
+    rows
+}
+/// For an episode the player downloaded itself.
+fn delete_button(ui: &Ui, tracks: &[Track], book: &Book) -> Option<Item> {
+    let own = book.show.is_some() && ui.podcasts.owns(&tracks[book.parts[0]].path);
+    own.then(|| Item::new("Delete", "podcast_delete"))
 }
 
 /// The buttons above a book's chapters: Continue (or Play), and Start Over
@@ -484,7 +517,8 @@ pub(crate) fn book_page(
     let at = place(m, tracks, &book);
     let is_finished = finished(m, tracks, &book);
     let l = ui.page_chapters(m, tracks, &book);
-    let buttons = buttons(at.is_some(), is_finished);
+    let mut buttons = buttons(at.is_some(), is_finished);
+    buttons.extend(delete_button(ui, tracks, &book));
     let pills = buttons.len();
     let count = pills + listed(&l);
     let focus = m.navigation.focus.min(count.saturating_sub(1));
