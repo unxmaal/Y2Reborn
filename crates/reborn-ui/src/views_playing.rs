@@ -81,27 +81,22 @@ pub fn now_playing(
         Some(b) => (b.chapter.clone(), b.book.clone(), b.author.clone()),
         None => lines(ui, t),
     };
-    let lines = text::wrap(Face::S25, &title, 236., 2);
+    let lines = text::wrap_whole(Face::S25, &title, 236., 2);
     // A song needs no label saying it plays: its title takes the label's place.
     // A station keeps the LIVE line above its title.
     let mut baseline = if radio { 107. } else { 84. };
     for line in &lines {
-        c.text(222., baseline, line, Face::S25, color::TEXT);
+        c.title(222., baseline, 236., line, Face::S25, color::TEXT);
         baseline += 28.;
     }
     // `baseline` now sits one pitch below the last title line.
     let artist_baseline = baseline - 1.;
-    c.text(
-        222.,
-        artist_baseline,
-        &text::fit(Face::R15, &second, 236.),
-        Face::R15,
-        0xDEE1E8FF,
-    );
-    c.text(
+    c.title(222., artist_baseline, 236., &second, Face::R15, 0xDEE1E8FF);
+    c.title(
         222.,
         artist_baseline + 20.,
-        &text::fit(Face::R11, &third, 236.),
+        236.,
+        &third,
         Face::R11,
         color::MUTED,
     );

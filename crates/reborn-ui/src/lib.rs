@@ -51,6 +51,7 @@ mod storage_use;
 mod text;
 pub mod theme;
 mod time_zone;
+mod titles;
 mod ui_state;
 mod up_next;
 mod views_books;

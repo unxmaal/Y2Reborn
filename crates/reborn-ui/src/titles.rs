@@ -1,0 +1,267 @@
+//! Long titles in Reborn's own look: the focused row's and Now Playing's lines that are cut slide
+//! through `ROUNDS` times and then stay cut. Frames are drawn only while one slides; in a rest
+//! `Canvas::next_picture` says when the next slide begins.
+use crate::{
+    canvas::Canvas,
+    text::{self, Face},
+};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    hash::{Hash, Hasher},
+    time::{Duration, Instant},
+};
+
+/// Pixels a second: two a frame at the calm rate.
+const SPEED: f32 = 60.;
+/// Seconds a title rests at its start before it slides.
+const REST: f32 = 2.;
+/// Pixels between a title's end and its start coming round again.
+const GAP: f32 = 48.;
+/// How often it slides through after it appeared.
+const ROUNDS: u32 = 2;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Shift {
+    /// At its start, cut; the next slide begins after this many seconds, if one does.
+    Rest(Option<f64>),
+    Slide(f32),
+}
+
+/// The cut titles of the last frame. They move together, from the newest one's start, and a
+/// shorter one waits for the longest.
+#[derive(Default)]
+struct Titles {
+    frame: u64,
+    /// Per title: when it appeared, the last frame it was in, and how far a round takes it.
+    shown: HashMap<u64, (f64, u64, f32)>,
+}
+
+impl Titles {
+    /// A frame begins: a title the last one did not show starts over when it comes back.
+    fn frame(&mut self) {
+        let last = self.frame;
+        self.shown.retain(|_, (_, seen, _)| *seen == last);
+        self.frame += 1;
+    }
+
+    fn shift(&mut self, key: u64, travel: f32, now: f64) -> Shift {
+        let title = self.shown.entry(key).or_insert((now, 0, travel));
+        title.1 = self.frame;
+        title.2 = travel;
+        let (start, longest) = self
+            .shown
+            .values()
+            .fold((0f64, 0f32), |(s, l), (since, _, t)| {
+                (s.max(*since), l.max(*t))
+            });
+        let round = f64::from(REST + longest / SPEED);
+        let gone = (now - start).max(0.);
+        let done = (gone / round) as u32;
+        if done >= ROUNDS {
+            return Shift::Rest(None);
+        }
+        let phase = gone - f64::from(done) * round;
+        let rest = f64::from(REST);
+        if phase < rest {
+            return Shift::Rest(Some(rest - phase));
+        }
+        let slid = ((phase - rest) as f32 * SPEED).round();
+        if slid < travel {
+            Shift::Slide(slid)
+        } else {
+            Shift::Rest((done + 1 < ROUNDS).then_some(round - phase + rest))
+        }
+    }
+}
+
+thread_local! {
+    static TITLES: RefCell<Titles> = RefCell::default();
+    static START: Instant = Instant::now();
+}
+
+/// A frame begins.
+pub(crate) fn frame() {
+    TITLES.with(|t| t.borrow_mut().frame());
+}
+
+#[cfg(test)]
+thread_local!(static AHEAD: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::ZERO) });
+
+/// Now; a test moves it on.
+pub(crate) fn now() -> Instant {
+    #[cfg(test)]
+    return Instant::now() + AHEAD.get();
+    #[cfg(not(test))]
+    Instant::now()
+}
+
+impl Canvas {
+    /// `value` from `x`, cut to `max_width`; where titles move (`titles_move`) a cut one slides.
+    pub(crate) fn title(
+        &mut self,
+        x: f32,
+        baseline: f32,
+        max_width: f32,
+        value: &str,
+        face: Face,
+        color: u32,
+    ) {
+        let width = text::width(face, value);
+        if self.titles_move && width > max_width && max_width > 0. {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (value, x.to_bits(), baseline.to_bits()).hash(&mut h);
+            let (travel, now) = (width + GAP, now());
+            let seconds = START.with(|s| now.duration_since(*s).as_secs_f64());
+            match TITLES.with(|t| t.borrow_mut().shift(h.finish(), travel, seconds)) {
+                Shift::Slide(by) => {
+                    let start = self.draw.len();
+                    for left in [x - by, x - by + travel] {
+                        if left < x + max_width {
+                            self.text(left, baseline, value, face, color);
+                        }
+                    }
+                    self.clip_x(start, x, x + max_width);
+                    self.animated = true;
+                    return;
+                }
+                Shift::Rest(Some(wait)) => {
+                    // A millisecond later, so that rounding never finds it resting still.
+                    let at = now + Duration::from_secs_f64(wait + 0.001);
+                    self.next_picture = Some(self.next_picture.map_or(at, |n| n.min(at)));
+                }
+                Shift::Rest(None) => {}
+            }
+        }
+        self.text(x, baseline, &text::fit(face, value, max_width), face, color);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        tests::{app, radios},
+        AppModel, Screen, Ui,
+    };
+
+    const LONG: &str = "Symphony No. 9 in D Minor, Op. 125 \"Choral\": IV. Finale. Presto, Allegro assai, Andante maestoso";
+
+    /// Draws as the main loop does, at most 29 frames a second for `seconds`; how many frames.
+    fn frames(ui: &Ui, m: &AppModel, seconds: u32) -> u32 {
+        let mut drawn = 0;
+        crate::screens::draw(ui, m, &m.library.tracks, false);
+        for _ in 0..seconds * 29 {
+            AHEAD.set(AHEAD.get() + Duration::from_secs_f64(1. / 29.));
+            if ui.animating() {
+                drawn += 1;
+                crate::screens::draw(ui, m, &m.library.tracks, false);
+            }
+        }
+        drawn
+    }
+
+    fn songs(title: &str) -> (Ui, AppModel) {
+        let mut ui = radios();
+        ui.ui_motion = true;
+        let mut m = app(Screen::Tracks);
+        for t in &mut m.library.tracks {
+            t.title = title.into();
+        }
+        m.queue = m.library.tracks.clone();
+        // Past Shuffle All and the like: a song.
+        m.navigation.focus = 3;
+        frames(&ui, &m, 2);
+        AHEAD.set(AHEAD.get() + Duration::from_secs(120));
+        // Another screen between, so that the titles begin again.
+        let at = std::mem::replace(&mut m.screen, Screen::Home);
+        frames(&ui, &m, 3);
+        m.screen = at;
+        (ui, m)
+    }
+
+    #[test]
+    fn a_title_rests_slides_twice_and_stays() {
+        let mut t = Titles::default();
+        t.frame();
+        assert_eq!(t.shift(1, 600., 10.), Shift::Rest(Some(2.)));
+        // Not drawn while it rests, then drawn for another reason: it does not begin again.
+        t.frame();
+        assert_eq!(t.shift(1, 600., 11.5), Shift::Rest(Some(0.5)));
+        t.frame();
+        assert_eq!(t.shift(1, 600., 13.), Shift::Slide(60.));
+        t.frame();
+        assert_eq!(t.shift(1, 600., 22.5), Shift::Rest(Some(1.5)));
+        t.frame();
+        assert_eq!(t.shift(1, 600., 25.), Shift::Slide(60.));
+        for now in [34.5, 300.] {
+            t.frame();
+            assert_eq!(t.shift(1, 600., now), Shift::Rest(None));
+        }
+        // Gone for a frame: it begins again.
+        t.frame();
+        t.frame();
+        assert_eq!(t.shift(1, 600., 301.), Shift::Rest(Some(2.)));
+    }
+
+    #[test]
+    fn titles_move_together_and_the_shorter_waits() {
+        let mut t = Titles::default();
+        t.frame();
+        t.shift(1, 600., 0.);
+        t.shift(2, 300., 0.);
+        t.frame();
+        assert_eq!(t.shift(1, 600., 4.), Shift::Slide(120.));
+        assert_eq!(t.shift(2, 300., 4.), Shift::Slide(120.));
+        t.frame();
+        assert_eq!(t.shift(1, 600., 8.), Shift::Slide(360.));
+        assert_eq!(t.shift(2, 300., 8.), Shift::Rest(Some(6.)));
+    }
+
+    #[test]
+    fn a_row_draws_frames_only_while_its_title_slides() {
+        let (ui, m) = songs("Short");
+        assert_eq!(frames(&ui, &m, 60), 0, "nothing to show, nothing drawn");
+        let (ui, mut m) = songs(LONG);
+        let first = frames(&ui, &m, 60);
+        // Two rounds of a title at most 1,000 pixels wide.
+        assert!((200..1_200).contains(&first), "{first} frames");
+        assert_eq!(frames(&ui, &m, 60), 0, "it stays after two rounds");
+        m.screen_off = true;
+        assert_eq!(frames(&ui, &m, 60), 0, "the screen is dark");
+        m.screen_off = false;
+        assert!(frames(&ui, &m, 60) > 200, "woken, it begins again");
+    }
+
+    #[test]
+    fn the_battery_saver_keeps_titles_still() {
+        let (mut ui, m) = songs(LONG);
+        ui.ui_motion = false;
+        assert_eq!(frames(&ui, &m, 60), 0);
+    }
+
+    #[test]
+    fn now_playing_shows_the_whole_title_and_keeps_its_place() {
+        let (ui, mut m) = songs(LONG);
+        m.screen = Screen::NowPlaying;
+        let widest = |quads: &[reborn_graphics::Quad]| {
+            quads
+                .iter()
+                .filter(|q| {
+                    q.tex != reborn_graphics::Tex::Solid
+                        && q.x >= 222.
+                        && (60. ..150.).contains(&q.y)
+                })
+                .map(|q| q.x + q.w)
+                .fold(0f32, f32::max)
+        };
+        let still = crate::screens::draw(&ui, &m, &m.library.tracks, true);
+        AHEAD.set(AHEAD.get() + Duration::from_secs(4));
+        assert!(ui.animating());
+        let moved = crate::screens::draw(&ui, &m, &m.library.tracks, true);
+        assert_ne!(still, moved);
+        assert!(widest(&moved) <= 459., "it leaves its column");
+        assert!(frames(&ui, &m, 90) > 100);
+        assert_eq!(frames(&ui, &m, 60), 0);
+    }
+}

@@ -232,6 +232,10 @@ pub struct Canvas {
     pub(crate) visual: bool,
     /// When the first of a skin's sprite sheets shows its next picture (Y2Reborn #141).
     pub(crate) next_picture: Option<std::time::Instant>,
+    /// Cut titles slide (`titles`): off in Battery Saver.
+    pub(crate) titles_move: bool,
+    /// The focused row's top and bottom: a cut line in it is a title.
+    pub(crate) focused: Option<(f32, f32)>,
     /// Where Cover Flow's captions ride while the row glides, for a skin's
     /// own captions: how far right of the centre and how much they show
     /// (Y2Reborn #112). `None` at rest or off Cover Flow.
@@ -346,6 +350,8 @@ impl Canvas {
             animated: false,
             visual: false,
             next_picture: None,
+            titles_move: false,
+            focused: None,
             flow_caption: None,
             rows: Vec::new(),
             label: 0..0,
@@ -359,6 +365,8 @@ impl Canvas {
             animated: false,
             visual: false,
             next_picture: None,
+            titles_move: false,
+            focused: None,
             flow_caption: None,
             rows: Vec::new(),
             label: 0..0,
@@ -725,7 +733,7 @@ impl Canvas {
         self.text_tracked(cx - w / 2., baseline, text, face, color, tracking);
     }
 
-    /// Text vertically centred on `cy`, truncated to `max_width`.
+    /// Text vertically centred on `cy`, truncated to `max_width`; in the focused row it slides.
     pub fn text_mid(
         &mut self,
         x: f32,
@@ -735,8 +743,13 @@ impl Canvas {
         face: Face,
         color: u32,
     ) {
+        let baseline = cy + face.mid_offset();
+        if self.focused.is_some_and(|(top, end)| cy > top && cy < end) {
+            self.title(x, baseline, max_width, text, face, color);
+            return;
+        }
         let shown = text::fit(face, text, max_width);
-        self.text(x, cy + face.mid_offset(), &shown, face, color);
+        self.text(x, baseline, &shown, face, color);
     }
 
     pub fn text_mid_right(&mut self, right: f32, cy: f32, text: &str, face: Face, color: u32) {
