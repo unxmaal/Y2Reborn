@@ -76,11 +76,11 @@ fn on_the_newest_three_come_once_and_without_a_word() {
     assert!(saved(&p).downloads().all(|d| d.auto && d.at > 0));
     assert!(!needs_wifi(&p));
     hours_later();
+    change(|s| s.asked = 5);
     a_while(&mut p);
     assert_eq!((served.count("/five?"), served.count(".mp3")), (2, 3));
     assert_eq!(p.rt.ui.notice, "");
-    let state = saved(&p);
-    assert!(state.due(state.asked + 3600), "opening Podcasts asks all");
+    assert_eq!(saved(&p).asked, 5, "opening Podcasts still asks all");
 }
 
 #[test]
@@ -97,7 +97,7 @@ fn switching_it_on_tells_of_the_end_of_heard_downloads() {
 #[test]
 fn nothing_begins_while_one_condition_is_missing() {
     type Lack = (&'static str, fn(&mut Player));
-    let lacks: [Lack; 11] = [
+    let lacks: [Lack; 13] = [
         ("Wi-Fi", |p| p.rt.wifi_state = wifi::Status::default()),
         ("screen", |p| p.rt.model.screen_off = true),
         ("battery", |p| {
@@ -120,19 +120,12 @@ fn nothing_begins_while_one_condition_is_missing() {
             p.rt.model.playback = PlaybackState::Playing;
         }),
         ("sleep", |p| p.rt.sleep_prepared = true),
-        ("scan", |p| p.rt.model.library.scanning = true),
-        ("own", |p| {
-            let _ = p;
-            change(|s| {
-                let e = &mut s.feeds[0].episodes[4];
-                e.file = Some(Download {
-                    path: "/five1".into(),
-                    bytes: 998_000_000,
-                    at: 1,
-                    auto: true,
-                });
-            });
+        ("night", |p| p.rt.power_sleep_at = Some(Instant::now())),
+        ("other work", |p| {
+            p.rt.model.platform.busy = Some(reborn_core::PlatformTask::ReportSend);
         }),
+        ("scan", |p| p.rt.model.library.scanning = true),
+        ("own", |_| here_already(998)),
     ];
     for (what, lack) in lacks {
         let (mut p, served) = automatic(&format!("auto-no-{what}"));
@@ -141,11 +134,45 @@ fn nothing_begins_while_one_condition_is_missing() {
             PODCASTS.with_borrow_mut(|s| s.auto_at = None);
             p.rt.podcasts_tick();
             assert!(p.rt.ui.podcasts.busy.is_none(), "{what}");
-            assert!(p.rt.parties.needs(Instant::now()).next().is_none());
+            assert!(
+                p.rt.parties.needs(Instant::now()).next().is_none(),
+                "{what}"
+            );
         }
         assert_eq!(served.count(".mp3"), 0, "{what}");
         assert_eq!(p.rt.ui.notice, "", "{what}");
     }
+}
+
+/// One that came by itself, of `mb` megabytes, stands for all others.
+fn here_already(mb: u64) {
+    change(|s| {
+        s.feeds[0].episodes[4].file = Some(Download {
+            path: "/five1".into(),
+            bytes: mb * 1_000_000,
+            at: 1,
+            auto: true,
+        });
+    });
+}
+
+#[test]
+fn the_gigabyte_holds_for_what_comes_too() {
+    let (mut p, served) = automatic("auto-gigabyte");
+    here_already(990);
+    change(|s| s.feeds[0].episodes[0].bytes = Some(11_000_000));
+    a_while(&mut p);
+    assert_eq!(served.count("five5.mp3"), 0, "the newest is too large");
+    assert_eq!(files(&p).len(), 2, "others fit");
+    // A feed says less than the server sends.
+    let (mut p, served) = player("auto-liar");
+    add(&mut p, &served, "fivebig");
+    here_already(998);
+    change(|s| s.feeds[0].episodes.iter_mut().for_each(|e| e.bytes = None));
+    switch(&mut p, "fivebig", true);
+    look(&mut p);
+    settle(&mut p);
+    assert_eq!((served.count(".mp3"), files(&p).len()), (1, 0));
 }
 
 #[test]
@@ -215,6 +242,10 @@ fn sleep_card_battery_and_switch_stop_it_without_a_trace() {
         served.held.store(false, SeqCst);
         assert!(files(&p).is_empty(), "{how}: {:?}", files(&p));
         assert!(!needs_wifi(&p));
+        assert!(
+            saved(&p).feeds[0].failed.is_empty(),
+            "{how}: no fault of its"
+        );
         assert!(how == "off" || rests() > Duration::from_secs(600), "{how}");
         p.rt.model.platform.battery.level = Default::default();
         p.rt.wifi_state = online();
@@ -315,12 +346,21 @@ fn the_owners_wishes_come_beside_it_and_are_told() {
     let own: Vec<bool> = state.downloads().map(|d| d.auto).collect();
     assert_eq!(own, [true, false], "each has its sign");
     hours_later();
-    PODCASTS.with_borrow_mut(|s| s.auto_at = None);
-    p.rt.model.library.scanning = false;
-    p.rt.podcasts_tick();
+    change(|s| s.feeds[0].episodes.retain(|e| e.title != "five 2"));
+    // The first look is the library's.
+    look(&mut p);
+    look(&mut p);
+    assert!(p.rt.ui.podcasts.busy.is_some());
     ask(&mut p, PodcastRequest::Update);
     settle(&mut p);
-    assert_eq!(p.rt.ui.notice, "No new episodes");
+    assert_eq!(p.rt.ui.notice, "1 new episode");
+    // A feed asked by itself does not answer: that is not counted with the owner's.
+    PODCASTS.with_borrow_mut(|s| s.places.net.look_up = |_, _| Err(Failure::NotFound));
+    hours_later();
+    look(&mut p);
+    assert!(p.rt.ui.podcasts.busy.is_some());
+    add(&mut p, &served, "tea");
+    assert_eq!(p.rt.ui.notice, Failure::NotFound.text(true));
 }
 
 #[test]

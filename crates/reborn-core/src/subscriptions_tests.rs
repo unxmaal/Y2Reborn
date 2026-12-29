@@ -239,6 +239,17 @@ fn by_themselves_come_a_shows_newest_three_and_all_together_a_gigabyte() {
 }
 
 #[test]
+fn a_new_episode_waits_until_one_of_three_is_gone() {
+    let mut all = two_shows();
+    all.feeds[0].auto = true;
+    come(&mut all);
+    all.feeds[0].merge(news(vec![episode("106", 106)]), "");
+    assert!(come(&mut all).is_empty(), "three unheard ones are here");
+    all.let_go(Path::new(&format!("/{}", number(103))));
+    assert_eq!(come(&mut all), [106].map(number));
+}
+
+#[test]
 fn what_was_here_or_was_stopped_does_not_come_again() {
     let mut all = two_shows();
     all.feeds[0].auto = true;

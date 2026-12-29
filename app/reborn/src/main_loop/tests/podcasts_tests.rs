@@ -72,6 +72,9 @@ fn serve() -> Served {
             let body = match name {
                 "gone" => String::new(),
                 "page" => "<html>".into(),
+                _ if name.starts_with("fivebig") && name.ends_with(".mp3") => {
+                    format!("ID3 {}", "x".repeat(3_000_000))
+                }
                 _ if name.ends_with(".mp3") => format!("ID3 {name}"),
                 _ => feed(port, name),
             };
