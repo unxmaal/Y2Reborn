@@ -124,6 +124,8 @@ impl Runtime {
             e,
             Effect::None
                 | Effect::Platform(_)
+                | Effect::Apps(_)
+                | Effect::Store(_)
                 | Effect::WifiPower
                 | Effect::WifiScan
                 | Effect::WifiConnect { .. }
@@ -169,6 +171,16 @@ impl Runtime {
             Effect::Sync(request) => self.sync_request(request),
             Effect::Podcast(request) => self.podcast_request(request),
             Effect::Tailnet(request) => self.tailnet_request(request),
+            Effect::Apps(request) => {
+                if let Err(why) = self.apps_request(request) {
+                    self.ui.flash(why);
+                }
+            }
+            Effect::Store(request) => {
+                if let Err(why) = self.store_request(request) {
+                    self.ui.flash(why);
+                }
+            }
             Effect::Radio(request) => self.radio(request)?,
             Effect::LastFm(request) => self.lastfm_request(request)?,
             Effect::SetScrobbleLog(on) => {
@@ -327,7 +339,9 @@ impl Runtime {
                 if !self.headless {
                     power::set_brightness(self.model.effective_brightness())?;
                 }
-                self.checkpoint();
+                // One wheel step of a slider, as with the volume (`on_adjust_volume`): saving the
+                // session here held up every step (Y2Linux #205).
+                self.dirty.mark_persistence();
             }
             Effect::ResetSettings => self.on_reset_settings()?,
             Effect::ForgetAllWifi => self.on_forget_all_wifi()?,
@@ -340,13 +354,18 @@ impl Runtime {
                     .playback
                     .set_balance(self.model.settings.balance);
                 self.dirty.mark_both();
-                self.checkpoint();
             }
             Effect::SetCrossfade(milliseconds) => self.on_set_crossfade(milliseconds)?,
             Effect::SetGapless(enabled) => self.on_set_gapless(enabled)?,
-            Effect::ScanThemes => self.scan_themes(),
+            Effect::ScanThemes => {
+                self.scan_themes();
+                self.read_own_skins();
+            }
             Effect::SetTheme(id) => match self.apply_theme(&id, true) {
                 Ok(()) => {
+                    skin_guard::fine(&self.root);
+                    self.skin_on_trial = false;
+                    self.ui.store.held_back = None;
                     self.model.settings.theme = id;
                     self.checkpoint();
                 }
@@ -380,7 +399,7 @@ impl Runtime {
             }
             Effect::SetFastScroll(fast) => {
                 self.model.settings.fast_scroll = fast;
-                self.checkpoint();
+                self.dirty.mark_persistence();
             }
             Effect::PlayBook(key, start) => self.start_book(&key, start)?,
             Effect::SetSleepTimer(choice) => self.set_sleep_timer(choice),

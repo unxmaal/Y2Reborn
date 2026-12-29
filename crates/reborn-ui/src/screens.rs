@@ -134,6 +134,9 @@ fn native_screen(
         Screen::SettingsLibrary if !ui.share.address.is_empty() => {
             views_settings::screen(c, ui, m, tracks, interactive)
         }
+        Screen::SettingsSystem if ui.on_drawer(m) => {
+            crate::app_drawer::screen(c, ui, m, interactive)
+        }
         _ => views_system::page(c, ui, m, tracks, interactive),
     }
 }
@@ -207,6 +210,7 @@ fn layout_keys(m: &AppModel, page: Option<&Page>, empty: bool) -> &'static [&'st
         Screen::Audiobooks => keys!("audiobooks"),
         Screen::Videos => keys!("videos"),
         Screen::Book => keys!("book"),
+        Screen::SettingsSystem if crate::apps_page::is_page(&m.navigation.filter) => keys!("apps"),
         Screen::SettingsSystem => keys!("service"),
         Screen::Battery if m.navigation.filter == crate::SLEEP => keys!("list"),
         Screen::Battery => keys!("battery"),
@@ -280,6 +284,10 @@ pub(crate) fn skin_layout<'s>(
     // So is Wi-Fi Share's address with its code, and the drawing of the player's buttons.
     if (m.screen == Screen::SettingsLibrary && !ui.share.address.is_empty())
         || crate::buttons_page::face(m).is_some()
+        // The store's pages hold pictures and more rows than a skin's own list may show.
+        || (m.screen == Screen::Theme && crate::skin_store::is_page(&m.navigation.filter))
+        // The drawer is a gallery, which no list layout can show.
+        || ui.on_drawer(m)
         || film_playing(m)
         || crate::photos::own_page(ui, m)
     {
@@ -1048,6 +1056,9 @@ pub(crate) fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
         Screen::DacFilter => "DAC Filter".into(),
         Screen::ErrorReports if filter == "save" => "Save Report".into(),
         Screen::ErrorReports => "Error Reports".into(),
+        Screen::Theme if crate::skin_store::is_page(filter) => {
+            crate::skin_store::title(filter).into()
+        }
         Screen::Theme => "Skin".into(),
         // A country page names its country; as the page before another it is "Time Zone".
         Screen::TimeZone if filter == m.navigation.filter.as_str() => {
@@ -1072,6 +1083,9 @@ pub(crate) fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
         Screen::Videos => "Videos".into(),
         Screen::Book if filter.starts_with(reborn_core::books::EPISODE) => "Episode".into(),
         Screen::Book => "Audiobook".into(),
+        Screen::SettingsSystem if crate::apps_page::is_page(filter) => {
+            crate::apps_page::title(m, filter)
+        }
         Screen::SettingsSystem => "Service".into(),
         Screen::Battery if filter == crate::SLEEP => "Sleep".into(),
         Screen::Battery => "Battery".into(),

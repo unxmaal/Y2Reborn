@@ -690,6 +690,8 @@ pub struct PlatformSnapshot {
     /// Opt-in error reports (`y2-platform report status`); None on a platform
     /// without them.
     pub reports: Option<ReportState>,
+    /// The other programs of the player; None on a platform without them.
+    pub apps: Option<crate::apps::Apps>,
 }
 impl PlatformSnapshot {
     pub fn enabled(&self, capability: &str) -> bool {

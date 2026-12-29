@@ -7,9 +7,11 @@ mod library;
 mod radio;
 mod sync;
 pub(crate) mod tailnet;
+use crate::apps_page;
 use crate::{
     components::output_label, BluetoothDeviceView, Item, NetworkView, RowKind, Ui, WifiStatus,
 };
+use reborn_core::home::Shelves;
 use reborn_core::{
     platform::{
         human_bytes, ChargingState, HealthLevel, LowBattery, SdCard, SleepPhase, SleepProblem,
@@ -48,7 +50,7 @@ impl Page {
             ..Default::default()
         }
     }
-    fn with_rows(mut self, rows: Vec<Item>) -> Self {
+    pub(crate) fn with_rows(mut self, rows: Vec<Item>) -> Self {
         self.rows = rows;
         self
     }
@@ -61,15 +63,13 @@ impl Page {
 /// Home (UI v4): the places a listener starts from, in the listener's order (Y2Reborn #53):
 /// Audiobooks once the library holds a book (Beta 8.19, can be switched off), any Music lists
 /// pinned, and Home's own places unless taken off (#52, #55). Now Playing stays first, Settings
-/// last. `shelves` is whether the library holds a book and a film (`Ui::home_shelves`).
-pub(crate) fn home_rows(s: &Settings, shelves: (bool, bool), photos: bool) -> Vec<Item> {
-    let (has_books, has_videos) = shelves;
+/// last. `shelves` is what the player holds (`Ui::home_shelves`).
+pub(crate) fn home_rows(s: &Settings, shelves: Shelves) -> Vec<Item> {
     let mut rows = vec![row("Now Playing", "now_playing", "")];
     rows.extend(
         s.home_places()
             .into_iter()
-            .filter(|(key, _)| s.home_place_shown(key, has_books, has_videos))
-            .filter(|(key, _)| photos || *key != crate::photos::PHOTOS)
+            .filter(|(key, _)| s.home_place_shown(key, shelves))
             .map(|(key, label)| row(label, key, "")),
     );
     rows.push(row("Settings", "settings", ""));
@@ -77,11 +77,11 @@ pub(crate) fn home_rows(s: &Settings, shelves: (bool, bool), photos: bool) -> Ve
 }
 
 /// Customize > Home Menu: every place Home can show, in Home's order, each switched on or off; hold
-/// Select to move one (Y2Reborn #53). Audiobooks and Videos say when Home leaves them out for an
+/// Select to move one (Y2Reborn #53). Audiobooks, Videos and Apps say when Home leaves them out for an
 /// empty shelf, so a switch that is on does not look broken (Y2Reborn #195).
 fn home_menu(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
     let carried = ui.home_moving.map(|c| c.to);
-    let (has_books, has_videos) = ui.home_shelves(tracks);
+    let shelves = ui.home_shelves(m, tracks);
     let [.., composers, compilations] = ui.library_counts(m, tracks);
     let rows = ui
         .home_menu_places(m)
@@ -100,9 +100,10 @@ fn home_menu(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
             };
             let note = match key {
                 _ if carried == Some(place) => "Moving",
-                "audiobooks" if !has_books => "No books yet",
-                "videos" if !has_videos => "No videos yet",
-                crate::photos::PHOTOS if !ui.photos.any => "No photos yet",
+                "audiobooks" if !shelves.books => "No books yet",
+                "videos" if !shelves.videos => "No videos yet",
+                "apps" if !shelves.apps => "No apps yet",
+                crate::photos::PHOTOS if !shelves.photos => "No photos yet",
                 crate::COMPOSERS if composers == 0 => "None in the tags",
                 crate::COMPILATIONS if compilations == 0 => "None yet",
                 _ => "",
@@ -223,11 +224,7 @@ pub fn page(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
 
 fn page_of(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
     match m.screen {
-        Screen::Home => Page::rows(home_rows(
-            &m.settings,
-            ui.home_shelves(tracks),
-            ui.photos.any,
-        )),
+        Screen::Home => Page::rows(home_rows(&m.settings, ui.home_shelves(m, tracks))),
         Screen::Music => Page::rows(music(ui, m, tracks)),
         Screen::HomeMenu => home_menu(ui, m, tracks),
         Screen::NowPlaying if m.current().is_none() => Page::hero(
@@ -258,6 +255,9 @@ fn page_of(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
         Screen::HeadphoneLevel => headphone_level(m),
         Screen::DacFilter => dac_filter(m),
         Screen::ErrorReports => error_reports(m),
+        Screen::Theme if crate::skin_store::is_page(&m.navigation.filter) => {
+            crate::skin_store::page(ui, m)
+        }
         Screen::Theme => theme(ui, m),
         // Sound > Playback: how one song leads to the next (Shuffle and Repeat are on Now Playing).
         Screen::SettingsPlayback => Page::rows(vec![
@@ -334,6 +334,9 @@ fn page_of(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
             let mut page = Page::rows(rows);
             page.status = Some(crate::date_time::hint(m).into());
             page
+        }
+        Screen::SettingsSystem if apps_page::is_page(&m.navigation.filter) => {
+            apps_page::page(ui, m)
         }
         Screen::SettingsSystem => system(ui, m),
         Screen::Battery if m.navigation.filter == crate::SLEEP => crate::sleep_page::page(ui),
@@ -774,6 +777,7 @@ fn theme(ui: &Ui, m: &AppModel) -> Page {
         row("Reborn", "theme_set:", "").with_kind(RowKind::Check(m.settings.theme.is_empty())),
         row("Reborn Light", &format!("theme_set:{light}"), "")
             .with_kind(RowKind::Check(m.settings.theme == light)),
+        row("Get Skins", crate::skin_store::STORE, "").with_kind(RowKind::Chevron),
     ];
     for skin in &ui.themes {
         // A skin's swatch says more than its author; only a problem is told.
@@ -782,6 +786,11 @@ fn theme(ui: &Ui, m: &AppModel) -> Page {
             .problem
             .as_ref()
             .map(|_| "Can't be used · Select for why".to_owned())
+            // A message at the start is soon covered by the next one: it stands here too.
+            .or_else(|| {
+                let held = ui.store.held_back.as_deref() == Some(&*skin.id);
+                held.then(|| "Kept Reborn from starting · Select to try again".to_owned())
+            })
             .unwrap_or_default();
         rows.push(
             row(&skin.name, &format!("theme_set:{}", skin.id), detail)
@@ -789,11 +798,17 @@ fn theme(ui: &Ui, m: &AppModel) -> Page {
         );
     }
     let mut page = Page::rows(rows);
-    page.status = Some(if ui.themes.is_empty() {
-        "Copy a skin folder into Skins on Internal Storage or the SD card.".into()
-    } else {
-        "Add skins by copying their folder into Skins on Internal Storage or the SD card.".into()
-    });
+    let chosen = &m.settings.theme;
+    let missing =
+        !chosen.is_empty() && chosen != light && !ui.themes.iter().any(|t| t.id == *chosen);
+    page.status = Some(
+        if missing {
+            "The skin you chose isn't on the player. Look for it under Get Skins."
+        } else {
+            "Hold Select on a skin for more. Skins copied into the Skins folder show here too."
+        }
+        .into(),
+    );
     page
 }
 

@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*", "app/reborn"]
 
 [workspace.package]
-version = "1.0.0-beta.9.3.73"
+version = "1.0.0-beta.9.3.81"
 edition = "2021"
 rust-version = "1.99"
 license = "MIT"
@@ -19,6 +19,9 @@ dbus = "=0.9.9"
 flate2 = { version = "=1.1.5", default-features = false, features = ["rust_backend"] }
 tar = "=0.4.44"
 rustix = { version = "=1.1.3", features = ["event", "fs"] }
+# The skin store's signature and hashes: pure Rust, no dependencies of their own.
+ed25519-compact = { version = "=2.8.0", default-features = false }
+hmac-sha256 = { version = "=1.1.17", default-features = false }
 
 [profile.release]
 opt-level = "s"

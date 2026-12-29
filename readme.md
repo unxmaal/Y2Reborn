@@ -21,16 +21,16 @@ Reborn has no installer of its own: it is part of the Y2Linux image.
 | Radio | Internet radio from radio-browser.info with favorites and imported station lists. FM radio on Y2 revisions whose hardware receives it. |
 | Spoken word | Audiobooks and podcasts, subscribed to or copied, with chapters, a saved position and a speed per book from 0.75 to 2×. |
 | Photos | JPEG, PNG and WebP in albums, a grid and full screen, with a slideshow that runs beside the music. |
-| Appearance | 23 skins, and others copied onto the player as folders. |
+| Appearance | 23 skins, others copied onto the player as folders, and a skin store on the player. |
 | Controls | Every button except Power, and every turn of the wheel, can be given another command. |
 
 ## What this fork adds
 
-This repository is a fork of [SchulzCode/Y2Reborn](https://github.com/SchulzCode/Y2Reborn), based on its 1.0 Beta 9.3.73.
+This repository is a fork of [SchulzCode/Y2Reborn](https://github.com/SchulzCode/Y2Reborn), based on its 1.0 Beta 9.3.81.
 The picture compares the two, together with the system each belongs to, as of 29 December 2026.
 
 <p align="center">
-  <img src="docs/images/fork-features.png" alt="Two boxes of features side by side, upstream and this fork. Both: Cover Flow, audiobooks, lyrics, internet and FM radio, Bluetooth, equalizer, sleep timer, Last.fm, skins. Only upstream: skin store, app store, app sandbox, app toolkit. Only this fork: star ratings, smart playlists, a podcasts folder, visualizers, stopwatch and timer, Hold lock, Tailscale access, updates over SSH, a player without root, container builds." width="100%">
+  <img src="docs/images/fork-features.png" alt="Two boxes of features side by side, upstream and this fork. Both: Cover Flow, audiobooks, lyrics, internet and FM radio, Bluetooth, equalizer, sleep timer, Last.fm, skins, skin store. Only upstream: app store, app sandbox, app toolkit. Only this fork: star ratings, smart playlists, podcasts, visualizers, stopwatch and timer, Hold lock, Tailscale access, updates over SSH, a player without root, photos." width="100%">
 </p>
 
 - [Star ratings](#star-ratings) and [smart playlists](#smart-playlists)

@@ -7,6 +7,9 @@ use reborn_platform::{changes, party::For};
 use std::ops::ControlFlow;
 use std::sync::mpsc::TryRecvError;
 
+/// After a start the platform tells of a cable that was plugged in all along within this.
+const CABLE_SETTLES: Duration = Duration::from_secs(10);
+
 fn chapter_reader(headless: bool) -> Option<books::ChapterReader> {
     if headless {
         None
@@ -333,6 +336,7 @@ pub(crate) fn run() -> Result<(), String> {
     )
     .map_err(|e| e.to_string())?;
     let background = background::Gate::new(&model.settings.music_directory, &model.sources);
+    let booting = headless || reborn_platform::contract::boot_screen_is_up();
     let mut rt = Runtime {
         queued_platform: None,
         update_idle_since: None,
@@ -357,10 +361,20 @@ pub(crate) fn run() -> Result<(), String> {
             Some(client::Client::spawn().map_err(|e| e.to_string())?)
         },
         platform_refresh_pending: false,
+        apps_reply: Some(crate::runtime::list_apps()),
+        skin_store: Default::default(),
+        app_store: Default::default(),
+        skin_on_trial: false,
         platform_observed: false,
         announced_setup: false,
         asked_reports: false,
-        boot_fade: reborn_ui::BOOT_FADE_FRAMES,
+        // After an app (or a restart) no boot screen is up whose place the first frame takes.
+        boot_fade: if booting {
+            reborn_ui::BOOT_FADE_FRAMES
+        } else {
+            0
+        },
+        cable_known_until: (!booting).then(|| Instant::now() + CABLE_SETTLES),
         thumbs: if headless {
             None
         } else {
@@ -453,23 +467,14 @@ pub(crate) fn run() -> Result<(), String> {
         .collect();
     rt.lastfm_view();
     if !rt.model.settings.theme.is_empty() {
-        let id = rt.model.settings.theme.clone();
         // A skin on a missing SD card or a refused skin falls back to Reborn's
         // own look for this session; the choice stays for the next start.
-        if let Err(e) = rt.apply_theme(&id, false) {
-            rt.log.emit(
-                Level::Warn,
-                "ui",
-                "skin_unavailable",
-                &e,
-                None,
-                json!({"skin":id}),
-            );
-        }
+        rt.start_saved_skin();
     }
     if !headless {
         rt.idle_restore_after_restart();
     }
+    rt.after_app();
     startup_phase(&log, process_started, "runtime_ready");
     let last_snapshot = Arc::new(Mutex::new(json!({"starting":true})));
     let watcher = last_snapshot.clone();
@@ -821,6 +826,7 @@ fn shut_down(
     rt.listening.pending_reconfiguration = None;
     rt.marks_now();
     rt.checkpoint();
+    rt.skin_lasted();
     // One that failed is not mended by the platform's waiting for it.
     shutdown_ready &= !rt.dirty.persistence || rt.session_retry.failed();
     rt.scanner.stop();
@@ -1083,7 +1089,9 @@ impl MainLoop {
                     (Some(mut rgba), Some(renderer)) => {
                         // Shaped for the look now: a reply asked for before a skin
                         // switch gets the new shape (Y2Reborn #100).
-                        if rt.ui.round_covers() {
+                        if rt.ui.is_icon(reply.thumb) {
+                            reborn_ui::art::round_icon(&mut rgba, reborn_graphics::THUMB_SIZE);
+                        } else if rt.ui.round_covers() {
                             reborn_ui::art::round_corners(&mut rgba, reborn_graphics::THUMB_SIZE);
                         }
                         if renderer.upload_thumb(reply.thumb, &rgba).is_ok() {
@@ -1140,7 +1148,7 @@ impl MainLoop {
                     if file.exists() {
                         jobs.push(artwork::Job {
                             thumb: key,
-                            art: artwork::Art::Logo(file),
+                            art: artwork::Art::Logo { file, icon: false },
                             cache: cache.clone(),
                         });
                     } else if rt.ui.radio.online {
@@ -1149,6 +1157,12 @@ impl MainLoop {
                         }
                     }
                 }
+                let icons = rt.ui.take_wanted_icons().into_iter();
+                jobs.extend(icons.map(|(thumb, file)| artwork::Job {
+                    thumb,
+                    art: artwork::Art::Logo { file, icon: true },
+                    cache: cache.clone(),
+                }));
                 if !jobs.is_empty() {
                     worker.want(jobs);
                 }
@@ -1168,7 +1182,7 @@ impl MainLoop {
                                 rt.radio_art_pending = Some(key);
                                 worker.want_cover(artwork::Job {
                                     thumb: key,
-                                    art: artwork::Art::Logo(file),
+                                    art: artwork::Art::Logo { file, icon: false },
                                     cache: cache.clone(),
                                 });
                             }
@@ -1271,6 +1285,12 @@ impl MainLoop {
     /// The platform snapshot and tasks, and the live update download and report records.
     fn platform(&mut self, rt: &mut Runtime) {
         rt.poll_platform();
+        rt.poll_apps();
+        rt.poll_app_store();
+        rt.poll_store();
+        if rt.skin_on_trial && self.process_started.elapsed() > skin_guard::LASTED {
+            rt.skin_lasted();
+        }
         if rt.platform_observed && !self.initial_platform_ready {
             self.initial_platform_ready = true;
             self.log.emit(
@@ -1384,6 +1404,9 @@ impl MainLoop {
         rt.wifi_alone_tick(Instant::now());
         rt.bluetooth_idle_tick();
         self.log.heartbeat("ui", 10);
+        if rt.cable_known_until.is_some_and(|at| Instant::now() < at) {
+            rt.ui.know_usb(rt.model.platform.snapshot.usb);
+        }
         if rt.ui.observe(&rt.model) | rt.ui.expire_notice() | rt.ui.animating() {
             rt.dirty.mark_render();
         }
@@ -2212,6 +2235,10 @@ impl MainLoop {
                                 "notice":rt.ui.notice,
                                 "installed":rt.ui.themes.iter().map(diagnostics::theme).collect::<Vec<_>>()})
                         })
+                }
+                Command::Store { request } => {
+                    let done = request.map_or(Ok(()), |request| rt.store_request(request));
+                    done.map(|()| rt.store_state())
                 }
                 Command::InputMonitor { seconds } => {
                     if self.monitor.is_some() {
@@ -3878,6 +3905,11 @@ impl Runtime {
         background: background::Gate,
     ) -> Runtime {
         Runtime {
+            app_store: Default::default(),
+            apps_reply: None,
+            cable_known_until: None,
+            skin_store: Default::default(),
+            skin_on_trial: false,
             queued_platform: None,
             bt_restoring: None,
             update_idle_since: None,

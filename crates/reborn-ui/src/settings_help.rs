@@ -204,8 +204,9 @@ const HELP: &[Help] = &[
         "theme",
         "How Reborn looks: its own dark or light look, or an installed skin.",
         "Reborn and Reborn Light are the player's own looks. Skins change everything you see, \
-         from Home to Now Playing; the player comes with several, and more can be copied into \
-         the Skins folder on Internal Storage.",
+         from Home to Now Playing; the player comes with several, and Get Skins has more, over \
+         Wi-Fi. Hold Select on a skin to update or remove it. Skins copied into the Skins \
+         folder on Internal Storage show here too.",
     ),
     help(
         "smooth_scrolling",

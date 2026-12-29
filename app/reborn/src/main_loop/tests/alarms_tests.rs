@@ -253,7 +253,7 @@ fn without_the_chip_it_stays_awake_only_for_a_near_one_and_says_so() {
     // The next try is neither said nor logged again.
     let logged = |s: &Set| {
         let events = s.p.rt.log.events(500, None, None, None);
-        let ours = events.iter().filter(|e| e["event"] == "wake_alarm");
+        let ours = events.iter().filter(|e| e.event == "wake_alarm");
         ours.count()
     };
     let (before, _) = (logged(&s), std::mem::take(&mut s.p.rt.ui.notice));

@@ -57,9 +57,9 @@
 
   // Skins: one picture, a chip for each.
   const skins = [
-    ['classic', 'Classic'], ['video', 'Video'], ['colour', 'Colour'], ['mono', 'Mono'], ['nano-glass', 'Nano Glass'], ['walkman', 'Walkman'], ['terminal', 'Terminal'],
-    ['winamp', 'Winamp'], ['paper', 'Paper'], ['big-type', 'Big Type'], ['cassette', 'Cassette'],
-    ['neon', 'Neon Night'], ['zune', 'Zune'], ['bunny-bow', 'Bunny Bow'], ['luna-xp', 'Luna XP'],
+    ['classic', 'Classic'], ['video', 'Video'], ['colour', 'Colour'], ['mono', 'Mono'], ['nano-glass', 'Nano Glass'], ['walkman', 'Tangerine'], ['terminal', 'Terminal'],
+    ['winamp', 'Green Display'], ['paper', 'Paper'], ['big-type', 'Big Type'], ['cassette', 'Cassette'],
+    ['neon', 'Neon Night'], ['zune', 'Lowercase'], ['bunny-bow', 'Bunny Bow'], ['luna-xp', 'Luna XP'],
     ['mini-blue', 'Mini Blue'], ['mini-gold', 'Mini Gold'], ['mini-green', 'Mini Green'],
     ['mini-pink', 'Mini Pink'], ['mini-silver', 'Mini Silver'], ['pixel-quest', 'Pixel Quest'],
     ['gilded-grove', 'Gilded Grove'], ['mosaic', 'Mosaic'],
