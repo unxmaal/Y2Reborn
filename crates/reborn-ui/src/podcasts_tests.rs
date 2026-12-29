@@ -1,6 +1,6 @@
 use super::*;
-use reborn_core::TypedAddress;
 use reborn_core::Action;
+use reborn_core::TypedAddress;
 
 const DAY: i64 = 86_400;
 
@@ -36,7 +36,7 @@ fn tea() -> (Ui, AppModel) {
     }
     let mut ui = Ui::default();
     let mut loading = feed_episode(4, None);
-    loading.state = Some("Downloading, 1 of 22 MB".into());
+    loading.state = Some("1 of 22 MB".into());
     ui.podcasts.shows = vec![Show {
         key: "tea".into(),
         name: "Tea".into(),
@@ -77,10 +77,10 @@ fn a_feeds_episodes_stand_between_the_files_by_date() {
     assert_eq!(
         rows(&ui, &m),
         [
-            "E4|Downloading, 1 of 22 MB",
+            "E4|1 of 22 MB",
             "E3|Downloaded, being added",
             "2.mp3|30 min",
-            "E1|Download · 30 December 2026 · 31 min · 23 MB",
+            "E1|Download · 30 Dec 2026 · 23 MB · 31 min",
             "mine.mp3|30 min",
             "Remove Podcast|",
         ]
@@ -98,14 +98,14 @@ fn the_list_offers_what_can_be_done() {
     let (mut ui, mut m) = tea();
     go(&mut m, PODCASTS);
     let request = |r| Effect::Podcast(r);
-    let after = "Delete Downloads|A day after they were heard".to_owned();
+    let after = "Heard Downloads|Deleted after a day".to_owned();
     assert!(rows(&ui, &m).contains(&after));
     assert_eq!(
-        select(&mut ui, &mut m, "Delete Downloads"),
+        select(&mut ui, &mut m, "Heard Downloads"),
         Effect::SetPodcastsDeletePlayed(false)
     );
     m.settings.podcasts_delete_played = false;
-    assert!(rows(&ui, &m).contains(&"Delete Downloads|Never".to_owned()));
+    assert!(rows(&ui, &m).contains(&"Heard Downloads|Kept".to_owned()));
     let update = select(&mut ui, &mut m, "Look for New Episodes");
     assert_eq!(update, request(PodcastRequest::Update));
     let list = "/m/Podcasts/my.opml".into();
@@ -182,5 +182,21 @@ fn an_older_page_is_no_podcast_page() {
     }
     for filter in [PODCASTS, "series:show:tea\u{1f}Tea", "podcasts:ask:list:/x"] {
         assert!(is_podcasts(filter), "{filter}");
+    }
+}
+
+#[test]
+fn every_row_that_does_something_has_its_sign() {
+    let (ui, mut m) = tea();
+    for filter in [
+        PODCASTS,
+        "series:show:tea\u{1f}Tea",
+        "podcasts:ask:remove:tea",
+    ] {
+        go(&mut m, filter);
+        for row in ui.rows(&m, &m.library.tracks) {
+            let own = row.key.starts_with("podcast_");
+            assert_eq!(sign(&row.key).is_some(), own, "{row:?}");
+        }
     }
 }

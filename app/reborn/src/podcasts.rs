@@ -116,9 +116,9 @@ impl Podcasts {
         let done = self.run.as_ref().map_or(0, |r| r.bytes.load(Relaxed)) / MB;
         let of = e.bytes.map_or(0, |b| b / MB);
         Some(if of > done {
-            format!("Downloading, {done} of {of} MB")
+            format!("{done} of {of} MB")
         } else {
-            format!("Downloading, {done} MB")
+            format!("{done} MB so far")
         })
     }
 }

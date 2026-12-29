@@ -1,6 +1,6 @@
 //! What the Podcasts pages show of the subscriptions. Never an address, nor an id from a feed.
 use crate::views_books::{show_key, PODCASTS};
-use crate::{Item, Ui};
+use crate::{canvas::Icon, Item, Ui};
 use reborn_core::{AppModel, Effect, PodcastRequest, Screen, Track};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -61,15 +61,11 @@ pub(crate) fn title(filter: &str) -> Option<&'static str> {
 fn question_rows(what: &str) -> Vec<Item> {
     let (no, yes, about) = match what {
         REMOVE => ("Keep", "Remove", "Its files stay on the player"),
-        DELETE => (
-            "Keep",
-            "Delete",
-            "It can be downloaded again while the feed has it",
-        ),
+        DELETE => ("Keep", "Delete", "It can be downloaded again"),
         _ => (
             "Keep the File",
             "Delete the File",
-            "Anyone with the card can read the addresses in it",
+            "Addresses readable on the card",
         ),
     };
     vec![
@@ -78,12 +74,25 @@ fn question_rows(what: &str) -> Vec<Item> {
     ]
 }
 
+/// The sign of a row of these pages that is no episode in the library.
+pub(crate) fn sign(key: &str) -> Option<Icon> {
+    Some(match key.split(':').next()? {
+        "podcast_get" => Icon::Download,
+        "podcast_update" => Icon::Refresh,
+        "podcast_add" | "podcast_list" => Icon::Plus,
+        "podcast_no" => Icon::Back,
+        "podcast_stop" | "podcast_yes" | "podcast_remove" => Icon::Close,
+        "podcast_old" => Icon::Sliders,
+        _ => return None,
+    })
+}
+
 fn day(at: i64) -> String {
     let t = reborn_core::clock::civil(at);
     format!(
         "{} {} {}",
         t.day,
-        crate::date_time::month_name(t.month),
+        &crate::date_time::month_name(t.month)[..3],
         t.year
     )
 }
@@ -97,8 +106,8 @@ fn row(key: &str, e: &Episode) -> Item {
             let parts = [
                 Some("Download".into()),
                 e.published.map(day),
-                e.seconds.map(minutes),
                 e.bytes.map(size),
+                e.seconds.map(minutes),
             ];
             parts
                 .into_iter()
@@ -139,16 +148,16 @@ impl PodcastsView {
             let name = list.file_name().unwrap_or_default().to_string_lossy();
             rows.push(
                 Item::new(format!("Add All in {name}"), format!("podcast_list:{n}"))
-                    .with_secondary("The addresses in it can be read by anyone with the card"),
+                    .with_secondary("Addresses readable on the card"),
             );
         }
         if !self.shows.is_empty() {
             let after = if m.settings.podcasts_delete_played {
-                "A day after they were heard"
+                "Deleted after a day"
             } else {
-                "Never"
+                "Kept"
             };
-            rows.push(Item::new("Delete Downloads", "podcast_old").with_secondary(after));
+            rows.push(Item::new("Heard Downloads", "podcast_old").with_secondary(after));
         }
         rows
     }

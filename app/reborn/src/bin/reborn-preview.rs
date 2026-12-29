@@ -657,7 +657,7 @@ fn podcasts(ui: &mut Ui, m: &mut AppModel) {
             ..Default::default()
         })
         .collect();
-    episodes[0].state = Some("Downloading, 12 of 23 MB".into());
+    episodes[0].state = Some("12 of 23 MB".into());
     episodes[1].path = Some(here.into());
     m.library.tracks.push(Track {
         id: 950,
