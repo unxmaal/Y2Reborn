@@ -22,6 +22,12 @@ impl Runtime {
         result
     }
     fn run_effect(&mut self, e: Effect) -> Result<(), String> {
+        // Saving does not wait for an output that is still starting.
+        if e == Effect::SaveSoon {
+            self.save_marks_soon();
+            self.dirty.mark_render();
+            return Ok(());
+        }
         // Holding Previous/Next seeks every 90 ms: steps are collected and
         // applied once, so they never meet a restart still in progress.
         if let Effect::Seek(direction) = e {

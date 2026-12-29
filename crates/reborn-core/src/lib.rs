@@ -37,6 +37,7 @@ pub use screens::Screen;
 pub mod listen;
 pub mod scrobble;
 mod sleep;
+pub mod smart;
 pub mod sort;
 pub mod whats_new;
 mod zones;
@@ -1645,6 +1646,9 @@ pub struct AppModel {
     /// The stars given to songs (kept in its own file).
     #[serde(skip)]
     pub marks: marks::Marks,
+    /// The listener's own smart playlists (kept in their own file).
+    #[serde(skip)]
+    pub smart: smart::SmartLists,
     #[serde(skip)]
     pub screen_off: bool,
     #[serde(skip)]

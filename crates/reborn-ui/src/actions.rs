@@ -779,6 +779,9 @@ impl Ui {
         }
         // Music's Recently Added, Recently Played and Most Played: Songs in their order.
         if let Some(filter) = key.strip_prefix("list:") {
+            if let Some(effect) = self.smart_select(m, tracks, key) {
+                return effect;
+            }
             if play_options::list_title(filter).is_some() {
                 Self::go(m, Screen::Tracks, filter);
             }

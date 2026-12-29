@@ -1,11 +1,12 @@
-//! The stars given to songs, saved with the session's checkpoints.
+//! The stars given to songs and the own smart playlists, saved with the session's checkpoints.
 use crate::{retry::Retry, *};
 
 pub(crate) const FILE: &str = "state/song-marks.json";
+pub(crate) const SMART_FILE: &str = "state/smart-lists.json";
 const LONGEST_WAIT: Duration = Duration::from_secs(3600);
 
 impl Runtime {
-    /// Stars were given: saved with the next checkpoint, whatever failed before.
+    /// Stars were given or a list changed: saved with the next checkpoint, whatever failed before.
     pub(crate) fn save_marks_soon(&mut self) {
         self.marks_retry.tell = true;
         self.marks_now();
@@ -19,10 +20,20 @@ impl Runtime {
         self.write_marks_at(Instant::now());
     }
     pub(crate) fn write_marks_at(&mut self, now: Instant) {
-        if !self.model.marks.unsaved() || self.marks_retry.waits(now) {
+        let (marks, smart) = (self.model.marks.unsaved(), self.model.smart.unsaved());
+        if !(marks || smart) || self.marks_retry.waits(now) {
             return;
         }
-        let Err(e) = self.model.marks.save(&self.root.join(FILE)) else {
+        let mut failed = None;
+        if marks {
+            let saved = self.model.marks.save(&self.root.join(FILE));
+            failed = saved.err().map(|e| ("ratings", e));
+        }
+        if smart {
+            let saved = self.model.smart.save(&self.root.join(SMART_FILE));
+            failed = saved.err().map(|e| ("smart playlists", e)).or(failed);
+        }
+        let Some((what, e)) = failed else {
             self.marks_retry = Retry::default();
             return;
         };
@@ -31,14 +42,14 @@ impl Runtime {
                 Level::Warn,
                 "library",
                 "marks_failed",
-                "Ratings not saved",
+                "Ratings or smart playlists not saved",
                 None,
-                json!({"error": e.to_string()}),
+                json!({"what": what, "error": e.to_string()}),
             );
         }
         if self.marks_retry.tell && !self.model.screen_off {
             self.marks_retry.tell = false;
-            self.ui.flash("Couldn't save your ratings.");
+            self.ui.flash(format!("Couldn't save your {what}."));
             self.dirty.mark_render();
         }
     }
