@@ -545,7 +545,7 @@ impl Ui {
     pub(crate) fn overlay_action(&mut self, m: &AppModel, action: Action) -> Option<Effect> {
         if let Some(alert) = self.alert.clone() {
             let buttons = match alert {
-                Alert::BluetoothFailed { .. } => 2,
+                Alert::BluetoothFailed { .. } | Alert::Feel => 2,
                 Alert::BatteryLow => 1,
             };
             return Some(match action {
@@ -559,12 +559,16 @@ impl Ui {
                 }
                 Action::Back | Action::Home => {
                     self.dismiss_alert(m);
+                    if alert == Alert::Feel {
+                        return Some(Effect::AnswerFeel(false));
+                    }
                     Effect::None
                 }
                 Action::Select => {
                     let retry = self.alert_focus == 1;
                     self.dismiss_alert(m);
                     match alert {
+                        Alert::Feel => Effect::AnswerFeel(retry),
                         Alert::BluetoothFailed {
                             path, operation, ..
                         } if retry => {
@@ -590,6 +594,26 @@ impl Ui {
             });
         }
         None
+    }
+
+    /// The offer of the wheel's click and the haptics: once, on Home with nothing over it, so also
+    /// once after an update. Whether it is asked now.
+    pub fn offer_feel(&mut self, m: &AppModel) -> bool {
+        let free = m.screen == Screen::Home
+            && !m.screen_off
+            && m.navigation.modal.is_none()
+            && self.alert.is_none()
+            && self.pairing.is_none()
+            && self.keyboard.is_none()
+            && self.home_moving.is_none()
+            && self.power_hold.is_none()
+            && !self.update_run;
+        if !free || !m.settings.feel_to_offer() {
+            return false;
+        }
+        self.alert = Some(Alert::Feel);
+        self.alert_focus = 0;
+        true
     }
 
     pub(crate) fn dismiss_alert(&mut self, m: &AppModel) {

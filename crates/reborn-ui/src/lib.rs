@@ -804,7 +804,14 @@ pub enum Alert {
     },
     /// The battery crossed a warning level.
     BatteryLow,
+    /// The wheel's click and the haptics, offered once on Home.
+    Feel,
 }
+
+pub(crate) const FEEL_TITLE: &str = "Feel the Buttons?";
+pub(crate) const FEEL_BODY: &str =
+    "A soft tick for each step of the wheel while no music plays, and \
+     a light buzz for each button. Both are in Settings > Buttons & Wheel, also ticks over music.";
 
 /// Library lists at least this long may use cadence-based wheel acceleration.
 const ACCELERATED_LIST_MINIMUM: usize = 40;

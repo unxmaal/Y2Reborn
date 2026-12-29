@@ -1017,6 +1017,7 @@ fn stop_send_deadline_covers_a_full_command_queue() {
         balance: Arc::new(AtomicI8::new(0)),
         hold: Arc::new(AtomicBool::new(false)),
         click: Arc::new(AtomicBool::new(false)),
+        click_over: Arc::default(),
         click_spec: Arc::new(Mutex::new(None)),
         upcoming: Arc::new(Mutex::new(None)),
         cancel: None,
@@ -1058,6 +1059,7 @@ fn stop_with_unavailable_worker_fails_without_blocking() {
         balance: Arc::new(AtomicI8::new(0)),
         hold: Arc::new(AtomicBool::new(false)),
         click: Arc::new(AtomicBool::new(false)),
+        click_over: Arc::default(),
         click_spec: Arc::new(Mutex::new(None)),
         upcoming: Arc::new(Mutex::new(None)),
         cancel: None,
@@ -2057,7 +2059,7 @@ fn played_with(name: &str, during: impl FnOnce(&mut Playback, &ClickDevice)) -> 
 }
 
 /// #67, #77: clicks while paused play over silence and the music goes on where it paused; a click
-/// asked for while the music plays is not mixed into it.
+/// asked for the pause is not mixed into music that plays.
 #[test]
 fn wheel_clicks_sound_while_paused_and_never_over_the_music() {
     let plain = played_with("plain", |_, _| {});
@@ -2087,6 +2089,45 @@ fn wheel_clicks_sound_while_paused_and_never_over_the_music() {
     });
     let silence = inserted_stretch(&paused, &plain);
     assert!(silence >= 176, "the clicks played over silence: {silence}");
+}
+
+/// A click over the music is added to it: the music itself stays whole and in time.
+#[test]
+fn a_wheel_click_over_the_music_is_mixed_into_it() {
+    let plain = played_with("over-plain", |_, _| {});
+    let clicked = played_with("over", move |p, _| {
+        for _ in 0..3 {
+            p.click_over_music();
+            thread::sleep(Duration::from_millis(60));
+        }
+    });
+    assert_eq!(clicked.len(), plain.len(), "nothing lost or put between");
+    let mut changed: Vec<usize> = (0..plain.len())
+        .filter(|&i| clicked[i] != plain[i])
+        .collect();
+    let last = *changed.last().unwrap();
+    changed.dedup_by(|b, a| *b - *a < 400);
+    assert_eq!(changed.len(), 3, "three clicks: {changed:?}");
+    assert!(
+        last - changed[2] < 200,
+        "the click ends: {changed:?}, {last}"
+    );
+}
+
+/// A click asked for just before a pause is not heard when the music goes on.
+#[test]
+fn a_click_over_music_does_not_outlive_a_pause() {
+    let plain = played_with("over-pause-plain", |_, _| {});
+    let paused = played_with("over-pause", |p, device| {
+        p.hold(true);
+        while device.pauses.lock().unwrap().is_empty() {
+            thread::sleep(Duration::from_millis(2));
+        }
+        p.click_over_music();
+        thread::sleep(Duration::from_millis(80));
+        p.hold(false);
+    });
+    assert_eq!(paused, plain);
 }
 
 /// The wired device as it runs dry: a write more than 50 ms after the one before finds the stream
