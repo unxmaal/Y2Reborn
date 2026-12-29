@@ -239,7 +239,7 @@ pub fn read(bytes: &[u8]) -> Option<Feed> {
                 empty,
             } => {
                 let name = name.to_ascii_lowercase();
-                known |= open.is_empty() && matches!(name.as_str(), "rss" | "feed" | "rdf:rdf");
+                known |= matches!(name.as_str(), "rss" | "feed" | "rdf:rdf");
                 if !known || open.len() >= MAX_DEPTH {
                     break;
                 }

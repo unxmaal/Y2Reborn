@@ -3,7 +3,7 @@ use super::*;
 const RSS: &str = r#"<?xml version="1.0"?><!DOCTYPE rss [<!ENTITY x "boom">]>
 <rss version="2.0"><!-- <item> --><channel><title>Tea &amp; Talk</title>
 <image><title>Not this</title><url>https://a.example/i.png</url></image>
-<item><title><![CDATA[Two <b> & three]]></title><guid isPermaLink="false">ep-2</guid>
+<item><title><![CDATA[Two <b> &lt; three]]></title><guid isPermaLink="false">ep-2</guid>
 <pubDate>Tue, 29 Dec 2026 07:00:00 +0100</pubDate><itunes:duration>1:02:03</itunes:duration>
 <enclosure url="https://a.example/2.mp3?a=1&amp;b=2" length="9" type="audio/mpeg"/></item>
 <item><title>A page without a file</title><guid>ep-x</guid></item>
@@ -18,7 +18,7 @@ fn a_feed_gives_the_episodes_that_have_a_sound_file() {
     assert_eq!(feed.title, "Tea & Talk");
     let two = Episode {
         id: "ep-2".into(),
-        title: "Two <b> & three".into(),
+        title: "Two <b> &lt; three".into(),
         url: "https://a.example/2.mp3?a=1&b=2".into(),
         bytes: Some(9),
         published: Some(1_798_524_000),

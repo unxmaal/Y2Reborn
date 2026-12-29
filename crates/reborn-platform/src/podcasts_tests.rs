@@ -139,7 +139,7 @@ fn nothing_from_outside_leads_into_the_home_network() {
 
 #[test]
 fn what_the_server_says_becomes_a_reason() {
-    let (port, _) = server(vec![
+    let (port, asked) = server(vec![
         ("/loop", to("/loop"), vec![]),
         ("/file", to("file:///etc/passwd"), vec![]),
         ("/big", "200 OK".into(), vec![1; 1001]),
@@ -169,6 +169,21 @@ fn what_the_server_says_becomes_a_reason() {
         let url = format!("http://out.test:{port}{path}");
         assert_eq!(get(NET, &wanted(&url)).0, Err(reason), "{path}");
     }
+    let asked = asked.lock().unwrap();
+    let loops = asked.iter().filter(|r| r.contains("/loop")).count();
+    assert_eq!(loops, MAX_HOPS + 1);
+    let mut bytes = Vec::new();
+    let read = pour(
+        &mut &[1; 11][..],
+        10,
+        &mut Body::Memory(&mut bytes),
+        &mut |_| {},
+    );
+    assert_eq!(
+        (read, bytes.len()),
+        (Err(Failure::TooBig), 0),
+        "without curl's help"
+    );
     let free = TcpListener::bind("127.0.0.1:0").unwrap();
     let closed = format!("http://out.test:{}/", free.local_addr().unwrap().port());
     drop(free);
@@ -196,7 +211,7 @@ fn an_unchanged_feed_is_not_sent_again() {
 
 #[test]
 fn a_file_is_written_and_a_cancel_ends_the_fetch() {
-    let (port, _) = server(vec![
+    let (port, asked) = server(vec![
         ("/a", to("/b"), vec![7; 900]),
         ("/b", "200 OK\r\nContent-Length: 1000".into(), vec![1; 500]),
         ("/c", "200 OK".into(), vec![2; 500]),
@@ -218,6 +233,8 @@ fn a_file_is_written_and_a_cancel_ends_the_fetch() {
     let body = Body::File(&mut file);
     let again = fetch(NET, &wanted(&url), body, &cancel, &mut |_| {});
     assert_eq!(again, Err(Failure::Cancelled), "none after it");
+    let asked = asked.lock().unwrap().len();
+    assert_eq!(asked, 2, "the server never heard of it");
     let body = Body::File(&mut file);
     fetch(NET, &wanted(&url), body, &Cancel::default(), &mut |_| {}).unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), [2; 500], "nothing of before");
