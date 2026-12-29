@@ -99,6 +99,8 @@ pub enum AwakeReason {
     HeadsetPause,
     /// The platform refused sleep for the charger and the cable is still in.
     ChargerHold,
+    /// A timer the listener set runs.
+    Timer,
     /// Dark or untouched for less than the minute automatic sleep waits.
     RecentActivity,
     /// A refused sleep waits before the next try.
@@ -116,6 +118,7 @@ impl AwakeReason {
             AwakeReason::Busy => "busy",
             AwakeReason::HeadsetPause => "headset_pause",
             AwakeReason::ChargerHold => "charger_hold",
+            AwakeReason::Timer => "timer",
             AwakeReason::RecentActivity => "recent_activity",
             AwakeReason::RetryWait => "retry_wait",
             AwakeReason::Requested => "requested",

@@ -466,6 +466,14 @@ fn skinned_overlays(
                 false,
                 true,
             ),
+            Alert::TimerOver { length } => (
+                crate::clocks::OVER_TITLE.into(),
+                crate::clocks::over_body(length),
+                vec![Item::new("OK", "")],
+                0,
+                false,
+                true,
+            ),
             Alert::Feel => (
                 crate::FEEL_TITLE.into(),
                 crate::FEEL_BODY.into(),
@@ -654,6 +662,14 @@ fn overlays(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track]) {
                 &format!("{name} did not answer. Check that it is on and in range."),
                 &[ok("Cancel"), ok("Try Again")],
                 ui.alert_focus(),
+                false,
+            ),
+            Alert::TimerOver { length } => components::dialog(
+                c,
+                crate::clocks::OVER_TITLE,
+                &crate::clocks::over_body(length),
+                &[ok("OK")],
+                0,
                 false,
             ),
             Alert::Feel => components::dialog(
@@ -945,7 +961,7 @@ pub(crate) fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
             crate::time_zone::title(m).unwrap_or("Time Zone").into()
         }
         Screen::TimeZone => "Time Zone".into(),
-        Screen::DateTime => "Date & Time".into(),
+        Screen::DateTime => crate::clocks::title(filter).into(),
         Screen::HomeMenu => "Home Menu".into(),
         Screen::SettingsLibrary if filter == crate::SHARE => "Wi-Fi Share".into(),
         Screen::SettingsLibrary if filter == crate::SYNC => "Sync Music".into(),

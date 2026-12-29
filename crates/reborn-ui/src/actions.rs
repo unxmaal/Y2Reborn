@@ -707,6 +707,11 @@ impl Ui {
                 .get(index)
                 .map_or(Effect::None, |f| Effect::ImportEqProfile(f.path.clone()));
         }
+        if m.screen == Screen::DateTime {
+            if let Some(effect) = crate::clocks::select(self, m, key) {
+                return effect;
+            }
+        }
         if key == "date_time" {
             // From the clock as it reads now.
             date_time::begin(self, m);

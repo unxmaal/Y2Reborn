@@ -393,7 +393,9 @@ fn home_menu_switches_pin_and_unpin_from_library() {
             "home_pin:folders",
             "home_show:playlists",
             "home_show:radio",
-            "home_show:search"
+            "home_show:search",
+            "home_pin:stopwatch",
+            "home_pin:timer"
         ]
     );
     assert_eq!(rows[1].kind, crate::RowKind::Toggle(true));
@@ -1810,7 +1812,10 @@ fn date_and_time_are_set_by_hand_from_system() {
         .map(|r| r.secondary)
         .collect();
     // Settings v2: the time zone is the page's first row.
-    assert_eq!(values, ["Berlin", "2026", "October", "12", "14:40", ""]);
+    assert_eq!(
+        values[..6],
+        ["Berlin", "2026", "October", "12", "14:40", ""]
+    );
     // Busy with another task: nothing is sent.
     m.platform.busy = Some(PlatformTask::Refresh);
     assert_eq!(select_key(&mut ui, &mut m, "date_set"), Effect::None);
@@ -10334,15 +10339,16 @@ fn home_menu_moves_a_place_and_home_follows_its_order() {
         m.navigation.modal.is_none(),
         "no menu: the place is carried"
     );
-    for _ in 0..12 {
+    let last = reborn_core::home::HOME_PLACES.len() - 1;
+    for _ in 0..last {
         ui.model_action(&mut m, Action::WheelClockwise(1));
     }
     assert_eq!(
-        keys(&ui, &m)[12],
+        keys(&ui, &m)[last],
         "home_show:music",
         "drawn at its new place"
     );
-    assert_eq!(m.navigation.focus, 12);
+    assert_eq!(m.navigation.focus, last);
     let Effect::SetHomeOrder(order) = ui.model_action(&mut m, Action::Select) else {
         panic!("Select places it");
     };
