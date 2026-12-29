@@ -1127,14 +1127,19 @@ mod tests {
         );
     }
 
-    /// The shortest of five runs of `work` on what `make` prepares.
-    fn best<T>(make: impl Fn() -> T, work: impl Fn(&mut T)) -> f64 {
+    /// Five runs of `work` on what `make` prepares: microseconds and page faults of each.
+    fn measured<T>(make: impl Fn() -> T, work: impl Fn(&mut T)) -> Vec<(f64, u64)> {
         (0..5)
             .map(|_| {
                 let mut made = make();
-                crate::cpu_time::cpu_time(|| work(&mut made)).1
+                let before = crate::page_faults::page_faults();
+                let took = crate::cpu_time::cpu_time(|| work(&mut made)).1;
+                (took * 1e6, crate::page_faults::page_faults() - before)
             })
-            .fold(f64::MAX, f64::min)
+            .collect()
+    }
+    fn shortest(runs: &[(f64, u64)]) -> f64 {
+        runs.iter().map(|run| run.0).fold(f64::MAX, f64::min)
     }
     fn queued_to(n: i64) -> AppModel {
         let mut m = album(n);
@@ -1163,11 +1168,13 @@ mod tests {
             ("Repeat All", |m, _| assert!(m.wrap())),
         ];
         for (name, work) in steps {
-            let time = |n: i64| best(|| queued_to(n), |m| work(m, n));
-            let (small, large) = (time(400), time(1_600));
+            let time = |n: i64| measured(|| queued_to(n), |m| work(m, n));
+            let (few, many) = (time(400), time(1_600));
+            let (small, large) = (shortest(&few), shortest(&many));
             assert!(
                 large < small * 11.,
-                "{name}: 4 times the songs took {:.0} times as long",
+                "{name}: 4 times the songs took {:.0} times as long; \
+                 us and page faults of each run: {few:.0?} and {many:.0?}",
                 large / small
             );
         }

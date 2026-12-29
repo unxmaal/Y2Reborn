@@ -11,6 +11,9 @@ mod countries;
 mod cpu_time;
 pub mod eq;
 pub mod fast_scroll;
+#[cfg(test)]
+#[path = "../../../app/reborn/tests/common/page_faults.rs"]
+mod page_faults;
 pub use fast_scroll::FastScroll;
 pub mod home;
 pub use home::{HOME_HIDEABLE, HOME_PINNABLE};
