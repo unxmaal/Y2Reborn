@@ -48,6 +48,13 @@ pub enum PowerOwner {
     Program,
 }
 
+/// A user of the image that a program can have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProgramUser {
+    Player,
+}
+
 /// `manifest.json`: strict, so a mistake is told to its author instead of being ignored.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -80,6 +87,9 @@ pub struct Manifest {
     /// It takes the display over from the boot screen itself.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub splash_handoff: bool,
+    /// The user it runs as, root without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<ProgramUser>,
     /// Private directories made before it starts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub directories: Vec<String>,
