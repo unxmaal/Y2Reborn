@@ -228,7 +228,7 @@ fn visible_text(ui: &Ui, m: &AppModel) -> String {
     text
 }
 
-const NORMAL_SCREENS: [Screen; 34] = [
+pub(crate) const NORMAL_SCREENS: [Screen; 34] = [
     Screen::Home,
     Screen::Music,
     Screen::Albums,

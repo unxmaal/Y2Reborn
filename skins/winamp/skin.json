@@ -92,7 +92,7 @@
     "type": "image",
     "x": 70,
     "y": 0,
-    "w": 58,
+    "w": 50,
     "h": 24,
     "image": "stripes",
     "if": "has_clock"
@@ -180,16 +180,16 @@
   "title": [
    {
     "type": "text",
-    "x": 140,
+    "x": 124,
     "y": 0,
-    "w": 200,
+    "w": 194,
     "h": 24,
     "text": "REBORN · {screen}",
     "font": "bartitle",
     "color": "bar_text",
     "align": "center",
     "case": "upper",
-    "tracking": 1
+    "tracking": 0
    }
   ],
   "playlist": [
@@ -1957,16 +1957,16 @@
    },
    {
     "type": "text",
-    "x": 130,
+    "x": 124,
     "y": 0,
-    "w": 220,
+    "w": 194,
     "h": 24,
     "text": "REBORN · {sheet_title}",
     "font": "bartitle",
     "color": "bar_text",
     "align": "center",
     "case": "upper",
-    "tracking": 1
+    "tracking": 0
    }
   ],
   "cover_flow": [
