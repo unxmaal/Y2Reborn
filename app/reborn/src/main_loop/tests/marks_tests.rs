@@ -112,7 +112,7 @@ fn stars_follow_a_song_the_library_finds_elsewhere() {
     assert_eq!(saved(&p, &song), 4);
 }
 
-fn unplayed() -> reborn_core::smart::SmartList {
+pub(super) fn unplayed() -> reborn_core::smart::SmartList {
     let list = json!({"id": "y2-1", "name": "New to Me", "rule": {"all": [
         {"number": {"field": "plays", "op": "is", "value": 0}}]}});
     serde_json::from_value(list).unwrap()
@@ -194,4 +194,14 @@ fn the_queue_keeps_a_song_that_left_its_smart_playlist() {
     let has = |key: &str| shown.iter().any(|r| r.key == key);
     assert!(!has("track:0") && has("track:1"), "gone from the list");
     assert_eq!(queue(&p), before);
+}
+
+#[test]
+fn the_smart_playlists_have_a_time_only_from_a_set_clock() {
+    let mut p = quiet_player("smart-clock");
+    for set in [true, false] {
+        p.rt.clock_trusted = Some((Instant::now(), set));
+        p.rt.scrobble_tick();
+        assert_eq!(p.rt.model.smart.now().is_some(), set);
+    }
 }

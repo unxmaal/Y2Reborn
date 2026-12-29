@@ -337,3 +337,65 @@ fn select_on_an_own_list_opens_its_songs() {
     ui.smart_menu_action(&mut m, &tracks, "list:own:y2-1", "smart_edit");
     assert_eq!(labels(&ui, &m)[1], "Genre is Jazz");
 }
+
+#[test]
+fn the_page_on_screen_follows_stars_plays_and_the_hour() {
+    let (mut ui, mut m) = setup();
+    let tracks = m.library.tracks.clone();
+    let count = |ui: &Ui, m: &AppModel| ui.visible_rows(m, &tracks, 0, 1)[0].secondary.clone();
+    make(
+        &mut ui,
+        &mut m,
+        &["New Smart Playlist", "Rating", "Is", "★★★★★"],
+    );
+    assert_eq!(count(&ui, &m), "0 songs");
+    m.marks.rate(&tracks[3], 5);
+    assert_eq!(count(&ui, &m), "1 song");
+    let steps = ["Rating is ★★★★★", "Plays", "Is more than", "0"];
+    make(&mut ui, &mut m, &steps);
+    assert_eq!(count(&ui, &m), "0 songs");
+    let mut long = tracks[3].clone();
+    long.duration_ms = 200_000;
+    m.play_stats.record(&long);
+    assert_eq!(count(&ui, &m), "1 song");
+    // Days go by without a press: a list that asks for them is made again each hour.
+    m.smart.clock_is_set(true);
+    let without = follows(&m, "own:y2-1").unwrap();
+    let steps = [
+        "Plays is more than 0",
+        "Last Played",
+        "In the last",
+        "1 Day",
+    ];
+    make(&mut ui, &mut m, &steps);
+    let hours = m.smart.now().unwrap().unsigned_abs() / 3600;
+    assert!(follows(&m, "own:y2-1").unwrap() >= without + hours);
+}
+
+#[test]
+fn a_limit_keeps_the_order_and_play_leaves_out_songs_that_are_away() {
+    let (mut ui, mut m) = setup();
+    for t in m.library.tracks.iter_mut().skip(20) {
+        t.online = false;
+    }
+    make(
+        &mut ui,
+        &mut m,
+        &["New Smart Playlist", "Genre", "Is", "Jazz"],
+    );
+    make(&mut ui, &mut m, &["Order", "Most Played First"]);
+    make(&mut ui, &mut m, &["Limit", "25 Songs"]);
+    let limit = m.smart.get("y2-1").unwrap().limit.unwrap();
+    assert_eq!((limit.amount, limit.pick), (25, Pick::MostPlayed));
+    let menu = Ui::smart_menu(&m, "list:own:y2-1").unwrap();
+    let tracks = m.library.tracks.clone();
+    let play = ui.smart_menu_action(&mut m, &tracks, "list:own:y2-1", &menu[0].key);
+    let Some(Effect::PlayCollection {
+        members, source, ..
+    }) = play
+    else {
+        panic!("{play:?}");
+    };
+    assert_eq!(source, "Genre is Jazz");
+    assert!(!members.is_empty() && members.iter().all(|&n| n < 20));
+}

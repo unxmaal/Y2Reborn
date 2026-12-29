@@ -129,7 +129,7 @@ impl Runtime {
                 }
                 TransportEpochState::Current => unreachable!(),
             };
-            let timeout_changed = keep_since_open(&mut self.model, &mut pending.previous);
+            let unsaved = keep_since_open(&mut self.model, &mut pending.previous);
             self.restore_failed_reconfiguration(
                 pending.previous,
                 pending.dirty_before,
@@ -137,7 +137,7 @@ impl Runtime {
                 true,
                 Some(pending.generation),
             );
-            if timeout_changed {
+            if unsaved {
                 self.dirty.mark_persistence();
             }
             self.tell(error);
@@ -160,7 +160,7 @@ impl Runtime {
                 }
             }
             Err(error) => {
-                let timeout_changed = keep_since_open(&mut self.model, &mut pending.previous);
+                let unsaved = keep_since_open(&mut self.model, &mut pending.previous);
                 self.restore_failed_reconfiguration(
                     pending.previous,
                     pending.dirty_before,
@@ -168,7 +168,7 @@ impl Runtime {
                     true,
                     Some(pending.generation),
                 );
-                if timeout_changed {
+                if unsaved {
                     self.dirty.mark_persistence();
                 }
                 self.tell(format!("Playback could not start: {error}"));
@@ -183,12 +183,12 @@ impl Runtime {
             // facts (`with_model_action`): they stay as they are now. Restoring the snapshot alone
             // emptied the library and the next checkpoint wrote an empty shelf (Y2Reborn #92).
             keep_live_parts(&mut self.model, &mut pending.previous);
-            let timeout_changed = keep_since_open(&mut self.model, &mut pending.previous);
+            let unsaved = keep_since_open(&mut self.model, &mut pending.previous);
             self.listening
                 .keep_held_volume(&self.model, &mut pending.previous);
             self.model = pending.previous;
             self.dirty = pending.dirty_before;
-            if timeout_changed {
+            if unsaved {
                 self.dirty.mark_persistence();
             }
             self.log_output_rolled_back(&from, "start abandoned");
@@ -413,8 +413,8 @@ pub(crate) fn keep_live_parts(live: &mut AppModel, previous: &mut AppModel) {
 }
 
 /// The listener and the player went on while the output opened: page, light, storage, counted
-/// plays, sleep timer and screen timeout are not part of the change that failed. True if the
-/// timeout differs, which then has to be saved.
+/// plays, sleep timer and screen timeout are not part of the change that failed. True if some
+/// of it still has to be saved.
 fn keep_since_open(live: &mut AppModel, previous: &mut AppModel) -> bool {
     let timeout = live.settings.screen_timeout_seconds;
     let changed = previous.settings.screen_timeout_seconds != timeout;
@@ -427,5 +427,5 @@ fn keep_since_open(live: &mut AppModel, previous: &mut AppModel) -> bool {
     previous.smart = std::mem::take(&mut live.smart);
     previous.sleep_timer = live.sleep_timer;
     previous.settings.screen_timeout_seconds = timeout;
-    changed
+    changed || previous.marks.unsaved() || previous.smart.unsaved()
 }
