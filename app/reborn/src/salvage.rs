@@ -61,7 +61,9 @@ fn settings_of(model: &Map<String, Value>, base: &Settings) -> Option<Settings> 
     let mut merged = serde_json::to_value(base).ok()?;
     if saved.contains_key("volume") {
         // A session without the field saved the old volume scale.
-        merged["volume_scale"] = 0.into();
+        merged
+            .as_object_mut()?
+            .insert("volume_scale".into(), 0.into());
     }
     lay_over(&mut merged, saved, &|all| {
         serde_json::from_value::<Settings>(all.clone()).is_ok()
@@ -100,7 +102,8 @@ pub(crate) fn session(path: &Path) -> Option<AppModel> {
             return None;
         }
     }
-    merged["settings"] = serde_json::to_value(settings).ok()?;
+    let settings = serde_json::to_value(settings).ok()?;
+    merged.as_object_mut()?.insert("settings".into(), settings);
     let whole = json!({"schema": schema, "model": merged});
     let model = AppModel::read(&serde_json::to_vec(&whole).ok()?).ok()?;
     Some(model.at_saved_position(path))

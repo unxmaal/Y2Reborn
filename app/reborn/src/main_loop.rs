@@ -59,6 +59,8 @@ fn open_session(path: &Path, log: &Observer) -> AppModel {
     let mut model = salvaged.unwrap_or(copy);
     if let Some(settings) = settings {
         model.settings = settings;
+        // Until something changes nothing is saved, and the file is the older copy by now.
+        let _ = model.checkpoint(path);
     }
     model
 }
@@ -3518,6 +3520,8 @@ mod tests {
         let back = open_session(&path, &p.main.log);
         assert_eq!((back.queue.len(), back.position_ms), (1, 42_000));
         assert_eq!((back.settings.volume, back.queue_origin), (20, None));
+        let next = AppModel::restore(&path).unwrap();
+        assert_eq!((next.queue.len(), next.position_ms), (1, 42_000));
         // A reset removes the file: nothing comes back, now or later.
         fs::remove_file(&path).unwrap();
         assert!(open_session(&path, &p.main.log).queue.is_empty());
