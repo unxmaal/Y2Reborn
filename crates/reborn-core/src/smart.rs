@@ -2,7 +2,7 @@
 //! the names ponticello gives it, and may come from there; `order` is this player's own.
 use crate::{copies, marks::Marks, play_stats::PlayStats, Track};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::value::{to_raw_value, RawValue};
 use std::cmp::Reverse;
 use std::path::Path;
 
@@ -82,11 +82,22 @@ pub struct SmartList {
 }
 
 /// A list of the file: one this player reads, or one it keeps as it is.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub enum Entry {
     List(SmartList),
     /// Its name, what is wrong with it, and what the file says.
-    Unread(String, String, Value),
+    Unread(String, String, Box<RawValue>),
+}
+/// What can be told of a list this player does not read.
+#[derive(Default, Deserialize)]
+struct Head {
+    id: Option<String>,
+    name: Option<String>,
+}
+impl Head {
+    fn of(text: &RawValue) -> Self {
+        serde_json::from_str(text.get()).unwrap_or_default()
+    }
 }
 
 /// The lists in the file's order.
@@ -103,15 +114,16 @@ impl SmartLists {
         copies::load(path, Self::read).unwrap_or_default()
     }
     fn read(bytes: &[u8]) -> Option<Self> {
-        let values: Vec<Value> = serde_json::from_slice(bytes).ok()?;
-        let entry = |value: Value| match SmartList::deserialize(&value) {
+        let values: Vec<Box<RawValue>> = serde_json::from_slice(bytes).ok()?;
+        let entry = |text: Box<RawValue>| match serde_json::from_str::<SmartList>(text.get()) {
             Ok(list) => match wrong(&list) {
                 None => Entry::List(list),
-                Some(why) => Entry::Unread(list.name, why.into(), value),
+                Some(why) => Entry::Unread(list.name, why.into(), text),
             },
             Err(why) => {
-                let name = value["name"].as_str().unwrap_or("A list without a name");
-                Entry::Unread(name.into(), why.to_string(), value)
+                let name = Head::of(&text).name;
+                let name = name.unwrap_or_else(|| "A list without a name".into());
+                Entry::Unread(name, why.to_string(), text)
             }
         };
         Some(Self {
@@ -121,10 +133,10 @@ impl SmartLists {
     }
     pub fn save(&mut self, path: &Path) -> std::io::Result<()> {
         let value = |entry: &Entry| match entry {
-            Entry::List(list) => serde_json::to_value(list),
-            Entry::Unread(_, _, value) => Ok(value.clone()),
+            Entry::List(list) => to_raw_value(list),
+            Entry::Unread(_, _, text) => Ok(text.clone()),
         };
-        let values: Result<Vec<Value>, _> = self.entries.iter().map(value).collect();
+        let values: Result<Vec<_>, _> = self.entries.iter().map(value).collect();
         let bytes = serde_json::to_vec_pretty(&values.map_err(std::io::Error::other)?)?;
         copies::save(path, &bytes, |b| {
             Self::read(b).map(|l| !l.entries.is_empty())
@@ -183,7 +195,7 @@ impl SmartLists {
         let taken = |id: &str| {
             self.entries.iter().any(|e| match e {
                 Entry::List(l) => l.id == id,
-                Entry::Unread(_, _, v) => v["id"] == id,
+                Entry::Unread(_, _, text) => Head::of(text).id.as_deref() == Some(id),
             })
         };
         let mut ids = (1..).map(|n| format!("y2-{n}"));

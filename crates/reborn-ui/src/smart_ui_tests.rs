@@ -4,7 +4,6 @@ use reborn_core::Action;
 
 fn setup() -> (Ui, AppModel) {
     let mut m = AppModel::default();
-    m.sources = vec![];
     m.library.tracks = (0..60)
         .map(|n: usize| Track {
             id: n as i64 + 1,

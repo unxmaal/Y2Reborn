@@ -1,6 +1,6 @@
 //! Own smart playlists: the songs the rules name, unknown times, and the file.
 use super::*;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::path::PathBuf;
 
 const NOW: i64 = 1_800_000_000;
@@ -39,7 +39,7 @@ impl Shelf {
                 stats.record(t);
                 stats.stamp(&t.path, false, NOW - (n as i64 * 13 % 90) * DAY);
             }
-            if n % 5 == 0 {
+            if n.is_multiple_of(5) {
                 stats.skip(t);
             }
         }
@@ -58,18 +58,18 @@ impl Shelf {
         }
         .find(list)
     }
-    fn songs(&self, rule: serde_json::Value) -> Vec<usize> {
+    fn songs(&self, rule: Value) -> Vec<usize> {
         self.find(&list(rule), Some(NOW)).songs
     }
 }
-fn list(rule: serde_json::Value) -> SmartList {
+fn list(rule: Value) -> SmartList {
     let list = json!({"id": "a", "name": "A", "rule": rule});
     SmartList::deserialize(list).unwrap()
 }
-fn text_rule(field: &str, op: &str, value: &str) -> serde_json::Value {
+fn text_rule(field: &str, op: &str, value: &str) -> Value {
     json!({"text": {"field": field, "op": op, "value": value}})
 }
-fn last_days(count: u32, not: bool) -> serde_json::Value {
+fn last_days(count: u32, not: bool) -> Value {
     json!({"inTheLast": {"field": "lastPlayed", "count": count, "unit": "days", "not": not}})
 }
 
@@ -92,7 +92,7 @@ fn rules_name_the_songs_a_plain_reading_names() {
         shelf.songs(rule),
         want(&|n, _| n * 5 % 4 == 0 && n % 5 == 0)
     );
-    let days = |n: usize| (n % 4 > 0).then_some(n * 13 % 90);
+    let days = |n: usize| (!n.is_multiple_of(4)).then_some(n * 13 % 90);
     assert_eq!(
         shelf.songs(last_days(30, false)),
         want(&|n, _| days(n).is_some_and(|d| d <= 30))
@@ -184,7 +184,9 @@ fn a_time_from_a_clock_that_was_wrong_counts_as_unknown() {
 
 #[test]
 fn the_file_reads_ponticellos_names_and_keeps_what_it_cannot_use() {
-    let dir = std::env::temp_dir().join(format!("smart-{}", std::process::id()));
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let nanos = now.unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("smart-{nanos}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("smart-lists.json");
