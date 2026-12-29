@@ -492,7 +492,7 @@ impl Ui {
         let clock = self.clock(m);
         let ticked = clock != self.clock_shown && !m.screen_off;
         self.clock_shown = clock;
-        // The song changed or something covered Now Playing: the seek screen is gone.
+        // The song changed, something covered Now Playing or no button came: the seek screen is gone.
         let closed_scrub = self.scrub.is_some() && !self.scrubbing(m);
         if closed_scrub {
             self.scrub = None;

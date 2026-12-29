@@ -1,12 +1,16 @@
-//! Now Playing's seek screen ("Scrub Track", a command the Buttons pages offer; Reborn Default
-//! binds it nowhere). The wheel picks a time while the song plays on; Select seeks there, Back
-//! leaves without seeking. A skin may draw it with its `scrub` layout.
+//! Now Playing's seek screen ("Scrub Track": Select on Now Playing in Reborn Default). The wheel
+//! picks a time while the song plays on; Select seeks there, Back leaves without seeking, and so
+//! does a while without a button. A skin may draw it with its `scrub` layout.
 //!
 //! From Monty Anderson's y2k fork of Reborn (MIT).
 use crate::{
     canvas::Canvas, components, text::Face, theme::color, Action, AppModel, Effect, Screen, Ui,
 };
 use reborn_core::{QueueEntryId, Track};
+use std::time::{Duration, Instant};
+
+/// Left alone this long the seek screen closes, so the wheel is the volume again.
+const LEFT_ALONE: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy)]
 pub(crate) struct Scrub {
@@ -14,6 +18,7 @@ pub(crate) struct Scrub {
     generation: u64,
     start: u64,
     target: u64,
+    touched: Instant,
 }
 
 impl Ui {
@@ -53,13 +58,15 @@ impl Ui {
             generation: m.generation,
             start,
             target: start,
+            touched: Instant::now(),
         });
     }
 
     /// The seek screen shows: still the same song, still on a bare Now Playing.
     pub(crate) fn scrubbing(&self, m: &AppModel) -> bool {
         self.scrub.is_some_and(|s| {
-            m.current_entry_id() == Some(s.entry)
+            s.touched.elapsed() < LEFT_ALONE
+                && m.current_entry_id() == Some(s.entry)
                 && m.generation == s.generation
                 && self.scrub_screen(m)
         })
@@ -94,8 +101,16 @@ impl Ui {
         } else {
             s.target.saturating_sub(step)
         };
+        s.touched = Instant::now();
         self.scrub = Some(s);
         Some(Effect::None)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn age_scrub(&mut self, by: Duration) {
+        if let Some(s) = &mut self.scrub {
+            s.touched -= by;
+        }
     }
 
     /// The picked time while the seek screen shows.

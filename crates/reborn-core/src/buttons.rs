@@ -464,6 +464,14 @@ impl<'de> Deserialize<'de> for Layout {
         }
         let raw = Raw::deserialize(deserializer)?;
         let mut layout = Layout::default();
+        // Saved before Select scrubbed on Now Playing (or taken off since): as in the menus.
+        if !raw.bindings.iter().any(|b| {
+            (Layer::from_key(&b.layer) == Some(Layer::NowPlaying))
+                && Control::from_key(&b.control) == Some(Control::Select)
+                && Gesture::from_key(&b.gesture) == Some(Gesture::Press)
+        }) {
+            layout.set(Layer::NowPlaying, Control::Select, Gesture::Press, None);
+        }
         for b in raw.bindings {
             let known = Layer::from_key(&b.layer)
                 .zip(Control::from_key(&b.control))
@@ -484,7 +492,7 @@ impl Default for Layout {
         use Control::*;
         use Gesture::*;
         use Layer::*;
-        let rows: [(Layer, Control, Gesture, Command); 30] = [
+        let rows: [(Layer, Control, Gesture, Command); 31] = [
             (Menus, Select, Press, C::Select),
             (Menus, Select, Hold, C::Options),
             (Menus, Back, Press, C::Back),
@@ -499,6 +507,7 @@ impl Default for Layout {
             (Menus, WheelBack, Press, C::ScrollBack),
             (Menus, VolumeUp, Press, C::VolumeUp),
             (Menus, VolumeDown, Press, C::VolumeDown),
+            (NowPlaying, Select, Press, C::Scrub),
             (NowPlaying, WheelForward, Press, C::VolumeUp),
             (NowPlaying, WheelBack, Press, C::VolumeDown),
             (ScreenOff, Select, Press, C::Nothing),
