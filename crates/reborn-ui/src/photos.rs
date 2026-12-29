@@ -257,7 +257,7 @@ impl Photos {
             ),
             (_, Some(Page::Albums)) => (
                 "No Photos Yet",
-                "Make a folder named Photos in Internal Storage or on the SD card and copy pictures into it.",
+                "Copy pictures into a folder named Photos, in Internal Storage or on the SD card.",
             ),
             _ => ("This Album Is Gone", "Press Back to see the others."),
         }
@@ -552,7 +552,10 @@ pub(crate) fn grid(c: &mut Canvas, ui: &Ui, m: &AppModel, interactive: bool) {
         let y = TOP + LINES as f32 * (CELL + GAP) + 13.;
         let count = format!("{} of {count}", focus + 1);
         let end = left + COLUMNS as f32 * (CELL + GAP) - GAP;
-        let (name, count) = ((photo.name.as_str(), color::TEXT), (count.as_str(), color::MUTED));
+        let (name, count) = (
+            (photo.name.as_str(), color::TEXT),
+            (count.as_str(), color::MUTED),
+        );
         if let Some(skin) = &ui.skin {
             crate::skin::two_words(c, skin, (left, end, y), name, count);
         } else {

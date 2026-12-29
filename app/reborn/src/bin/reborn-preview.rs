@@ -377,7 +377,8 @@ fn photo_albums(ui: &mut Ui) {
     ];
     ui.photos.card = reborn_ui::photos::Card::In;
     ui.photos.found(albums);
-    ui.photos.failed(PHOTOS + 9, reborn_media::PhotoError::Heic.message());
+    ui.photos
+        .failed(PHOTOS + 9, reborn_media::PhotoError::Heic.message());
 }
 /// Select, `select` times from the list of albums; the photo is there.
 fn photo_page(ui: &mut Ui, m: &mut AppModel, select: usize, at: u8) {
@@ -1015,30 +1016,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             photo_page(ui, m, select, wheel);
         });
     }
-    case!("ph4-grid-further", at(Screen::Videos, "photos"), move |ui, m| {
-        ui.accent = orange;
-        photo_page(ui, m, 1, 0);
-        ui.action(m, &[], reborn_core::Action::WheelClockwise(23));
-    });
+    case!(
+        "ph4-grid-further",
+        at(Screen::Videos, "photos"),
+        move |ui, m| {
+            ui.accent = orange;
+            photo_page(ui, m, 1, 0);
+            ui.action(m, &[], reborn_core::Action::WheelClockwise(23));
+        }
+    );
     case!("ph8-menu", at(Screen::Videos, "photos"), move |ui, m| {
         ui.accent = orange;
         photo_page(ui, m, 1, 0);
         ui.action(m, &[], reborn_core::Action::ContextMenu);
     });
-    case!("ph9-card-lent", at(Screen::Videos, "photos"), move |ui, m| {
-        ui.accent = orange;
-        photo_page(ui, m, 0, 0);
-        ui.photos.card_gone();
-        ui.photos.card = reborn_ui::photos::Card::Lent;
-        m.navigation.filter = "photos:gone".into();
-    });
-    case!("ph9b-albums-card-lent", at(Screen::Videos, "photos"), move |ui, m| {
-        ui.accent = orange;
-        photo_page(ui, m, 0, 0);
-        ui.photos.card_gone();
-        ui.photos.card = reborn_ui::photos::Card::Lent;
-        m.navigation.focus = 0;
-    });
+    case!(
+        "ph9-card-lent",
+        at(Screen::Videos, "photos"),
+        move |ui, m| {
+            ui.accent = orange;
+            photo_page(ui, m, 0, 0);
+            ui.photos.card_gone();
+            ui.photos.card = reborn_ui::photos::Card::Lent;
+            m.navigation.filter = "photos:gone".into();
+        }
+    );
+    case!(
+        "ph9b-albums-card-lent",
+        at(Screen::Videos, "photos"),
+        move |ui, m| {
+            ui.accent = orange;
+            photo_page(ui, m, 0, 0);
+            ui.photos.card_gone();
+            ui.photos.card = reborn_ui::photos::Card::Lent;
+            m.navigation.focus = 0;
+        }
+    );
     case!("ph9c-none", at(Screen::Videos, "photos"), |ui, _| {
         ui.photos.card = reborn_ui::photos::Card::In;
         ui.photos.found(vec![]);
