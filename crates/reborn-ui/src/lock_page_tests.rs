@@ -27,7 +27,7 @@ fn three_presses_lock_and_leave_the_screen_as_it_was() {
         // The same lifts it, and the screen stays lit after it.
         let effect = ui.model_action(&mut m, Action::PowerTriple(lit));
         assert_eq!(effect, Effect::ScreenWake);
-        assert!(!ui.locked && !ui.lock_page_shows() && !ui.lock_glance_over());
+        assert!(!ui.locked && ui.lock_page.is_none() && !ui.lock_glance_over());
         assert_eq!(ui.notice, "Unlocked");
     }
 }
@@ -63,6 +63,18 @@ fn a_locked_press_of_power_shows_the_lock_and_the_dark_returns() {
     );
     ui.lock_page = ui.lock_page.map(|t| t - PAST);
     assert!(!ui.lock_page_shows() && !ui.lock_glance_over());
+}
+
+#[test]
+fn a_timer_that_rings_during_a_look_at_the_lock_keeps_the_screen_lit() {
+    let (mut ui, m) = player(true);
+    ui.locked = true;
+    ui.show_lock_glance();
+    ui.show_timer_over("5 min".into());
+    assert!(!ui.lock_page_shows() && !ui.lock_glance_over());
+    ui.close_timer_alert(&m);
+    ui.lock_page = ui.lock_page.map(|t| t - PAST);
+    assert!(!ui.lock_glance_over(), "the usual time from here on");
 }
 
 #[test]

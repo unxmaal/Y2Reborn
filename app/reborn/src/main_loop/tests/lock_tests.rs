@@ -233,6 +233,34 @@ fn the_sleep_waits_until_no_third_press_can_follow() {
 }
 
 #[test]
+fn a_sleep_that_is_due_is_not_asked_for_when_things_changed() {
+    let changes: [(&str, fn(&mut Player), bool); 4] = [
+        ("nothing", |_| (), true),
+        ("lit", |p| p.rt.model.screen_off = false, false),
+        ("asleep", |p| p.rt.sleep_prepared = true, false),
+        (
+            "music",
+            |p| p.rt.model.playback = PlaybackState::Playing,
+            false,
+        ),
+    ];
+    for (what, change, sleeps) in changes {
+        let mut p = stopped("lock-due");
+        dark(&mut p, true);
+        p.rt.power_sleep_at = Some(Instant::now());
+        change(&mut p);
+        p.rt.power_tick();
+        assert_eq!(p.rt.sleep_requested_at.is_some(), sleeps, "{what}");
+        assert_eq!(
+            p.rt.sleep_attempt.is_some(),
+            sleeps,
+            "{what}: not even refused"
+        );
+        assert!(p.rt.power_sleep_at.is_none());
+    }
+}
+
+#[test]
 fn a_locked_player_woken_from_sleep_shows_the_lock_and_goes_dark_again() {
     let mut p = stopped("lock-woken");
     p.rt.ui.locked = true;

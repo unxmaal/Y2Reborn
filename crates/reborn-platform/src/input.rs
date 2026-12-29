@@ -1924,6 +1924,34 @@ mod tests {
     }
 
     #[test]
+    fn the_rest_of_a_press_begun_in_the_dark_counts_as_dark() {
+        use PhysicalControl::Select;
+        for lit in [true, false] {
+            let mut router = ActionRouter::default();
+            let [down, up] = short(monotonic_us().unwrap(), 0, Select);
+            router.route(&down, lit);
+            assert_eq!(router.began_dark(&up), !lit);
+        }
+    }
+
+    #[test]
+    fn presses_acted_on_before_the_sleep_do_not_count_in_it() {
+        use PhysicalControl::Power;
+        let mut router = ActionRouter::default();
+        let from = monotonic_us().unwrap() - 500_000;
+        for ms in [0, 200] {
+            for event in short(from, ms, Power) {
+                router.route(&event, true);
+            }
+        }
+        router.fall_asleep();
+        for event in short(from, 700, Power) {
+            router.asleep(&event);
+        }
+        assert_eq!(router.wake_up(), None);
+    }
+
+    #[test]
     fn older_presses_and_a_pocket_do_not_lock_at_the_wake() {
         use PhysicalControl::{Next, Power};
         // Before the sleep, already acted on or still queued.
