@@ -25,6 +25,8 @@ end lists everything a skin can use.
 
 ## Install a skin
 
+The easy way: **Settings → Display & Skin → Skin → Get Skins** on the player, over Wi-Fi. To copy one from a computer:
+
 1. Connect the player to your computer.
 2. Make a folder named **`Skins`** on **Internal Storage** or on the **SD card**, if there isn't one yet. Internal
    Storage may look empty on the computer at first: that is normal, just make the folder there. (A folder named
@@ -329,7 +331,7 @@ stretched fill would squeeze it into the filled part.
 
 **The volume where it belongs.** The `volume` layout knows the screen under it (`screen_now_playing` and the other
 `screen_` names) and whether the wheel or the buttons changed the volume (`volume_wheel`, `volume_buttons`).
-Classic, Nano Glass and the Minis show it in the progress bar's place on Now Playing, as an iPod does; Winamp leaves
+Classic, Nano Glass and the Minis show it in the progress bar's place on Now Playing, as an iPod does; Green Display leaves
 it out on Now Playing, which shows the volume already; Console turns it upright for the buttons.
 
 **Your own icons.** `"icons"` swaps Reborn's icons for your pictures in `icon` and `indicators` elements: Pixel
@@ -388,13 +390,14 @@ python3 tools/preview/render_previews.py out/preview
 
 ## Sharing your skin
 
-- Share the whole folder (zipped is fine). Others install it the same way, into `Skins`.
-- Only include fonts and pictures you may share. Free fonts under the SIL Open Font License or similar are fine;
-  fonts that came with your computer usually are not. Put their licence files in the folder, and a `LICENSE.txt`
-  saying where your pictures come from.
-- Want your skin shipped with Reborn? Open an issue or pull request on
-  [Y2Reborn](https://github.com/SchulzCode/Y2Reborn) with the folder. It needs the [checklist](#checklist-for-a-complete-skin)
-  and licences that allow sharing, as Luna XP (contributed by eNKay) does.
+[Submit a skin](https://schulzcode.github.io/Y2Reborn/skins/submit.html): drop the folder on the page, answer three
+questions and hand it over on GitHub (a free account is enough). The page and then GitHub tell you what to fix, if anything.
+After a person has looked at it, it is in **Get Skins** on every player and in the
+[gallery](https://schulzcode.github.io/Y2Reborn/skins/).
+
+- Only include pictures and fonts you may share, and say where they come from. No copied logos or product pictures.
+- Pictures and fonts are saved anew on the way: they look the same, but notes hidden in them are gone.
+- For a new version, drag the new zip into a comment of your submission. Raise `version` in `skin.json`.
 
 ## When something goes wrong
 
@@ -627,8 +630,8 @@ them white to take the element's colour, or give that element `"#FFFFFF"` to kee
 ### The shipped skins
 
 Reborn ships 23 skins in [`skins/`](https://github.com/SchulzCode/Y2Reborn/tree/main/skins): Classic (from Monty
-Anderson's y2k), Mono, Colour, Video, Nano Glass, Walkman, Terminal, Winamp, Paper, Big Type, Cassette, Neon Night,
-Zune, Bunny Bow, Pixel Quest, Gilded Grove, Mosaic, Mini Silver, Pink, Blue, Green and Gold, and Luna XP (contributed by
+Anderson's y2k), Mono, Colour, Video, Nano Glass, Tangerine, Terminal, Green Display, Paper, Big Type, Cassette, Neon Night,
+Lowercase, Bunny Bow, Pixel Quest, Gilded Grove, Mosaic, Mini Silver, Pink, Blue, Green and Gold, and Luna XP (contributed by
 eNKay). Mono, Colour, Video and Classic follow the click-wheel players from 2004 to 2009, one look each, and show
 song lengths on album pages (`{row_duration}`) and the seek screen (`scrub`). Each is a complete example to read and copy. Classic's pictures are
 made by `tools/assets/build_classic_skin.py` and most others by `tools/assets/build_skins.py`; Luna XP is written by
@@ -640,7 +643,7 @@ Where to see the newer parts of the engine:
 | --- | --- |
 | Sprite sheets (`frames`, `fps`) | Cassette (turning reels), Terminal (cursor), Pixel Quest (text-box arrow), Bunny Bow (sparkles), Gilded Grove (fireflies) |
 | `fill_mode` | Terminal (`tile`), Neon Night and Mosaic (`reveal`) |
-| `screen_` conditions in `volume` | Classic, Nano Glass, the Minis, Winamp |
+| `screen_` conditions in `volume` | Classic, Nano Glass, the Minis, Green Display |
 | `icons` | Pixel Quest, Bunny Bow |
 | `angle`, `volume_wheel`, `no_cover` | the example skins Ember and Console |
 | `spin`, meters (`level`), `output_` and `usb` conditions, Play All rows | the example skins Ember and Console |

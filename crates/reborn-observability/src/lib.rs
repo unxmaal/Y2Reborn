@@ -48,6 +48,8 @@ pub const SUBSYSTEMS: &[&str] = &[
     "scrobble",
     "books",
     "video",
+    "apps",
+    "skins",
     "photos",
 ];
 pub const METRICS: &[&str] = &[

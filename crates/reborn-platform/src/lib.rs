@@ -9,6 +9,7 @@ mod device;
 pub mod fm;
 pub mod geo;
 pub mod haptics;
+pub mod hardware;
 pub mod input;
 pub mod jack;
 pub mod kernel_events;

@@ -27,6 +27,7 @@ mod runtime;
 mod salvage;
 mod scrobbling;
 mod share;
+mod skin_guard;
 mod skins;
 mod sleep_timer;
 mod spectrum;
@@ -308,6 +309,12 @@ struct Runtime {
     platform: Option<client::Client>,
     /// A refresh (not a user operation) is in flight.
     platform_refresh_pending: bool,
+    /// The answer of a running apps request, or the list asked for at the start.
+    apps_reply: Option<runtime::AppReply>,
+    skin_store: runtime::SkinStore,
+    app_store: runtime::AppStore,
+    /// The start with the chosen skin is still being watched (`skin_guard`).
+    skin_on_trial: bool,
     platform_observed: bool,
     /// "Internal Storage is ready" was said this start.
     announced_setup: bool,
@@ -315,6 +322,9 @@ struct Runtime {
     asked_reports: bool,
     /// Remaining frames of the first-frame fade from the boot mark into the UI.
     boot_fade: u8,
+    /// Reborn is back from an app (not the player's start): until then a cable that shows up was
+    /// there before.
+    cable_known_until: Option<Instant>,
     thumbs: Option<artwork::Worker>,
     listening: Listening,
     log: Observer,
