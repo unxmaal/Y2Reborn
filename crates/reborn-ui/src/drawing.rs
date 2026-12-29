@@ -23,7 +23,7 @@ impl Ui {
 
     /// What moved on the last screen is forgotten before any way of drawing the next one, one
     /// that leaves early too: a flag left standing keeps the main loop drawing.
-    fn nothing_moves_until<T>(&self, draw: impl FnOnce() -> T) -> T {
+    pub(crate) fn nothing_moves_until<T>(&self, draw: impl FnOnce() -> T) -> T {
         self.spinner_drawn.set(false);
         self.skin_animated.set(false);
         self.skin_visual.set(false);

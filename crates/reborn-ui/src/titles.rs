@@ -235,6 +235,44 @@ mod tests {
     }
 
     #[test]
+    fn a_title_stops_sliding_when_something_else_takes_the_screen() {
+        let (ui, m) = songs(LONG);
+        let draw = || drop(ui.draw(&m, &m.library.tracks, false));
+        draw();
+        AHEAD.set(AHEAD.get() + Duration::from_millis(2_300));
+        draw();
+        assert!(ui.titles_sliding() && ui.animating());
+        // A running app's picture: drawn without the screen's own drawing.
+        ui.nothing_moves_until(|| ());
+        assert!(!ui.titles_sliding());
+        assert!(!ui.skin_animated.get());
+    }
+
+    #[test]
+    fn now_playings_second_line_begins_with_its_own_words_and_rests_there() {
+        let lines = text::wrap_whole(Face::S25, LONG, 236., 2);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(format!("{} {}", lines[0], lines[1]), LONG);
+        let line = |seconds: f32| {
+            AHEAD.set(AHEAD.get() + Duration::from_secs_f32(seconds));
+            crate::titles::frame();
+            let mut c = Canvas::new();
+            c.titles_move = true;
+            c.title(20., 60., 236., &lines[1], Face::S25, 0);
+            (c.title_slides, c.draw)
+        };
+        let mut still = Canvas::new();
+        let begins = text::fit(Face::S25, &lines[1], 236.);
+        still.text(20., 60., &begins, Face::S25, 0);
+        for seconds in [0., 1., 0.9] {
+            let (slides, drawn) = line(seconds);
+            assert!(!slides, "it rests for two seconds");
+            assert_eq!(format!("{drawn:?}"), format!("{:?}", still.draw));
+        }
+        assert!(line(0.3).0);
+    }
+
+    #[test]
     fn a_row_draws_frames_only_while_its_title_slides() {
         let (mut ui, m) = songs("Short");
         assert_eq!(frames(&mut ui, &m, 60), 0, "nothing to show, nothing drawn");
