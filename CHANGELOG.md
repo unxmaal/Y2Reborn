@@ -9,6 +9,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 ## Not in an image yet
 
 - Playlists of up to 20,000 songs play whole, also shuffled. Before, playing ended after 5,000 songs and Shuffle took only 5,000 of them. A song change now saves one kilobyte with the place in the queue instead of the whole queue, which is written when anything else changes; an older Reborn reads the same session and goes back to the song it was last written at. (#163)
+- Restarting and switching off: when the power service is busy for a moment just as everything is saved, the player waits for it instead of ending at once. Before, that answer could be lost, and the dark screen stayed up to ten seconds longer. (#161)
 - The contribution page is this fork's own: any pull request is welcome, without an issue, approval or size limit first. Issues are open, and their forms point to this fork. (#162)
 - Upstream's 1.0.0-beta.9.3.74 to 9.3.81 are in: Get Skins with its skins, smooth edges in Cover Flow, a slider's step that no longer waits, Play after the queue ran out, a song's own cover before its folder's. Upstream's app drawer and app store are in the code and switched off: this fork starts its apps beside the player, which goes on running. (#158)
 - Sync Music can exchange star ratings with the computer, with a switch that is off at first. The computer's rating stays when both sides changed one, and ratings that do not fall on whole stars are kept exactly. It needs a sync program that can do it; with an older one the music syncs as before. (#160)
