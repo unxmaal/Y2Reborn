@@ -32,6 +32,8 @@ pub(crate) struct Places {
     pub window: Ask,
     pub clock: PathBuf,
     pub free: fn(&Path) -> Result<u64, String>,
+    /// Whether the computer has the card.
+    pub lent: fn() -> bool,
 }
 impl Default for Places {
     fn default() -> Self {
@@ -40,6 +42,7 @@ impl Default for Places {
             window: client::sd_write_window,
             clock: CLOCK.into(),
             free: reborn_platform::free_bytes,
+            lent: reborn_platform::storage::sd_lent,
         }
     }
 }
@@ -71,7 +74,7 @@ struct Run {
 #[derive(Default)]
 pub(crate) struct Podcasts {
     pub places: Places,
-    subs: Option<Subscriptions>,
+    pub subs: Option<Subscriptions>,
     waiting: VecDeque<Want>,
     run: Option<Run>,
     /// The job that waits for the card, and its window.
@@ -286,13 +289,14 @@ impl Runtime {
 
     /// Where new episodes go: the card when there is one, else inside.
     fn podcast_root(&self) -> Result<PathBuf, &'static str> {
+        let lent = PODCASTS.with_borrow(|p| p.places.lent);
         let card = self
             .model
             .sources
             .iter()
             .find(|s| s.online && matches!(s.kind, reborn_core::MediaSource::SdCard(_)));
         match (card, &self.model.platform.snapshot.storage.sd) {
-            _ if reborn_platform::storage::sd_lent() => Err("The computer has the SD card."),
+            _ if lent() => Err("The computer has the SD card."),
             (Some(card), _) => Ok(card.root.clone()),
             (None, SdCard::Absent) => Ok(self.model.settings.music_directory.clone()),
             _ => Err("The SD card isn't ready."),

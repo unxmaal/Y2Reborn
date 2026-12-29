@@ -105,6 +105,7 @@ fn player(name: &str) -> (Player, Served) {
             window: |_| Ok(()),
             clock: p.root.join("clock"),
             free: |_| Ok(50_000_000_000),
+            lent: || false,
         }
     });
     p.rt.wifi_state = online();
@@ -386,6 +387,73 @@ fn only_own_downloads_heard_a_day_ago_go_and_only_if_wanted() {
         assert!(files(&p).contains(&"mine.mp3".to_owned()));
         assert_eq!(saved(&p).downloads().count(), left - 1, "{name}");
     }
+}
+
+#[test]
+fn a_starred_or_playing_download_stays() {
+    for (name, left) in [("starred", 1), ("playing", 1), ("neither", 0)] {
+        let (mut p, served) = player(&format!("pod-stay-{name}"));
+        add(&mut p, &served, "tea");
+        get(&mut p, "tea", "tea 1");
+        settle(&mut p);
+        heard(&mut p, true, 2);
+        let track = p.rt.model.library.tracks.last().unwrap().clone();
+        match name {
+            "starred" => p.rt.model.marks.rate(&track, 3),
+            "playing" => p.rt.model.replace_queue(vec![track], 0).unwrap(),
+            _ => {}
+        }
+        open(&mut p);
+        settle(&mut p);
+        assert_eq!(files(&p).len(), left, "{name}");
+    }
+}
+
+#[test]
+fn all_downloads_together_and_the_queue_have_a_limit() {
+    let (mut p, served) = player("pod-limits");
+    add(&mut p, &served, "tea");
+    get(&mut p, "tea", "tea 1");
+    settle(&mut p);
+    PODCASTS.with_borrow_mut(|s| {
+        let known = s.subs.as_mut().unwrap().get_mut("tea").unwrap();
+        let mut own = known.episodes.iter_mut().filter_map(|e| e.file.as_mut());
+        own.next().unwrap().bytes = 3_998_000_000;
+    });
+    get(&mut p, "tea", "tea 2");
+    settle(&mut p);
+    assert!(
+        p.rt.ui.notice.contains("Not enough space"),
+        "{}",
+        p.rt.ui.notice
+    );
+    assert_eq!(served.count("tea2.mp3"), 0, "3 MB more would be over 4 GB");
+    for n in 0..60 {
+        ask(&mut p, PodcastRequest::Get("tea".into(), n));
+    }
+    assert_eq!(p.rt.ui.notice, "Too many episodes are waiting.");
+    ask(&mut p, PodcastRequest::Cancel);
+}
+
+#[test]
+fn a_lent_card_is_left_alone_and_nothing_goes_inside_instead() {
+    let (mut p, served) = player("pod-lent");
+    add(&mut p, &served, "tea");
+    PODCASTS.with_borrow_mut(|s| s.places.lent = || true);
+    get(&mut p, "tea", "tea 1");
+    settle(&mut p);
+    assert_eq!(p.rt.ui.notice, "The computer has the SD card.");
+    assert_eq!((served.count(".mp3"), files(&p).len()), (0, 0));
+}
+
+#[test]
+fn a_feed_at_home_that_the_owner_typed_gives_its_episodes_too() {
+    let (mut p, served) = player("pod-home");
+    PODCASTS.with_borrow_mut(|s| s.places.net.at_home = |_| true);
+    add(&mut p, &served, "tea");
+    get(&mut p, "tea", "tea 1");
+    settle(&mut p);
+    assert_eq!(files(&p).len(), 1, "{}", p.rt.ui.notice);
 }
 
 #[test]
