@@ -658,6 +658,61 @@ fn a_song_that_cannot_play_is_the_tone_at_once() {
     }
 }
 
+/// An app is open: the alert comes first, then the app's sound is released, then it rings. Answered,
+/// the app has not been told to go and nothing of Reborn's plays.
+fn over_an_app(name: &str, sounding: bool, dark: bool) {
+    let (mut p, guest) = super::guest_tests::with_guest(name);
+    guest.see().sounding = sounding;
+    p.rt.model.screen_off = dark;
+    let mut s = evening_of(p);
+    s.p.rt.model.screen_off = dark;
+    s.at(SEVEN);
+    assert!(s.rings() && !s.p.rt.model.screen_off);
+    assert_eq!(guest.see().released, 0, "the alert comes first");
+    s.until_it_sounds();
+    assert!(guest.see().released == 1 && !guest.see().sounding);
+    assert!(s.input(N::Press(C::PlayPause)) && !s.rings());
+    let closed = |p: &Player| p.rt.listening.alarm.rings.is_none();
+    passes(&mut s.p, "closed", closed);
+    assert!(s.p.rt.listening.sound.taken(), "the app is still there");
+    assert!(guest.see().quiet.is_empty() && guest.see().admitted.len() == 1);
+    assert_ne!(s.p.rt.model.playback, PlaybackState::Playing);
+    let events = s.p.rt.log.events(500, None, None, None);
+    let ours = events.iter().filter(|e| e.event.starts_with("alarm_"));
+    let ours: Vec<_> = ours.map(|e| e.event.as_str()).collect();
+    assert_eq!(ours, ["alarm_rings", "alarm_answered"]);
+}
+
+#[test]
+fn it_rings_over_an_open_app() {
+    over_an_app("alarm-app", false, false);
+}
+
+#[test]
+fn it_rings_over_an_app_that_makes_sound() {
+    over_an_app("alarm-app-sound", true, false);
+}
+
+#[test]
+fn it_rings_over_an_app_in_the_dark() {
+    over_an_app("alarm-app-dark", true, true);
+}
+
+#[test]
+fn an_app_that_opens_while_it_rings_gets_the_output_after_it() {
+    let mut s = evening("alarm-late-app");
+    s.at(SEVEN);
+    s.until_it_sounds();
+    let guest = super::guest_tests::Stand::default();
+    let entered = s.p.rt.listening.sound.enter(Box::new(guest.clone()));
+    entered.unwrap();
+    s.p.run(Duration::from_millis(60));
+    assert!(guest.see().admitted.is_empty(), "the alarm has it");
+    s.input(N::Press(C::Back));
+    let seen = guest.clone();
+    passes(&mut s.p, "let in", move |_| seen.see().admitted == [Ok(())]);
+}
+
 #[test]
 fn a_weekday_alarm_stays_on() {
     let mut s = evening("alarm-weekday");
