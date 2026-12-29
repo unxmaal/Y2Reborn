@@ -9,7 +9,7 @@ use std::{
     os::unix::net::UnixStream,
     path::{Path, PathBuf},
     process::Command,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use y2p_contract::power::{
     BatterySource, BatteryState as Level, Intent, IntentState, PowerRecord, ShutdownAction,
@@ -163,29 +163,17 @@ pub fn set_brightness(percent: u8) -> Result<(), String> {
 /// minutes later (false), through the Y2Linux kernel's hold (Beta 8.23). The
 /// stock firmware keeps the DAC and its crystal running while the screen is
 /// on; a marginal crystal stops after enough power cycles (#52). Best effort:
-/// Ok(false) where the kernel has no hold (older Y2Linux), nothing written.
+/// Ok(false) on a player without one, nothing written.
 pub fn dac_hold(on: bool) -> Result<bool, String> {
-    dac_hold_at(Path::new("/sys/bus/i2c/devices"), on)
+    dac_hold_at(&crate::hardware::path(crate::hardware::DAC_HOLD), on)
 }
-fn dac_hold_at(devices: &Path, on: bool) -> Result<bool, String> {
-    let Some(path) = dac_hold_path(devices) else {
+fn dac_hold_at(path: &Path, on: bool) -> Result<bool, String> {
+    if !path.exists() {
         return Ok(false);
-    };
-    fs::write(&path, if on { "1\n" } else { "0\n" })
+    }
+    fs::write(path, if on { "1\n" } else { "0\n" })
         .map(|()| true)
         .map_err(|e| format!("{}: {e}", path.display()))
-}
-/// The DAC (I2C address 0x30) sits on bus 0 or 1, by probe order.
-fn dac_hold_path(devices: &Path) -> Option<PathBuf> {
-    let mut holds = fs::read_dir(devices)
-        .ok()?
-        .filter_map(Result::ok)
-        .filter(|e| e.file_name().to_str().is_some_and(|n| n.ends_with("-0030")))
-        .map(|e| e.path().join("y2_hp/hold"))
-        .filter(|p| p.is_file())
-        .collect::<Vec<_>>();
-    holds.sort();
-    holds.into_iter().next()
 }
 
 fn brightness_value(max: u32, percent: u8) -> u32 {
@@ -241,12 +229,29 @@ impl TurnOff<'_> {
 }
 
 fn platform_request(socket: &Path, request: Value) -> Result<Value, String> {
+    accepted(&exchange(
+        socket,
+        &request.to_string(),
+        Duration::from_millis(500),
+    )?)
+}
+
+/// What the daemon answered: its result, or its refusal.
+fn accepted(response: &Value) -> Result<Value, String> {
+    if response["ok"] != true {
+        return Err(response["error"].to_string());
+    }
+    Ok(response["result"].clone())
+}
+
+/// One request line and its answer; an error is a daemon that did not answer.
+fn exchange(socket: &Path, request: &str, patience: Duration) -> Result<Value, String> {
     let mut client = UnixStream::connect(socket).map_err(|e| e.to_string())?;
     client
-        .set_read_timeout(Some(Duration::from_millis(500)))
+        .set_read_timeout(Some(patience))
         .map_err(|e| e.to_string())?;
     client
-        .set_write_timeout(Some(Duration::from_millis(500)))
+        .set_write_timeout(Some(patience))
         .map_err(|e| e.to_string())?;
     writeln!(client, "{request}").map_err(|e| e.to_string())?;
     let mut data = Vec::new();
@@ -260,11 +265,7 @@ fn platform_request(socket: &Path, request: Value) -> Result<Value, String> {
         }
         data.push(byte[0]);
     }
-    let response: Value = serde_json::from_slice(&data).map_err(|e| e.to_string())?;
-    if response["ok"] != true {
-        return Err(response["error"].to_string());
-    }
-    Ok(response["result"].clone())
+    serde_json::from_slice(&data).map_err(|e| e.to_string())
 }
 
 pub fn shutdown_intent() -> Option<ShutdownIntent> {
@@ -294,12 +295,44 @@ fn intent(value: &Intent, boot: &str) -> Option<ShutdownIntent> {
     })
 }
 
+/// Told until the daemon took it: it refuses the answer of a process that is gone.
 pub fn acknowledge_shutdown(id: &str, ready: bool) -> Result<(), String> {
-    platform_request(
+    acknowledge(
         Path::new(POWER_SOCKET),
-        json!({"operation":"ack","id":id,"outcome":if ready {"Ready"} else {"Failed"}}),
-    )?;
-    Ok(())
+        id,
+        ready,
+        Duration::from_secs(10),
+        &|| shutdown_intent().is_some_and(|i| i.id == id),
+    )
+}
+
+/// `wanted`: the shutdown still waits for this answer. Each try waits 3 s, so that `limit` stays
+/// within the daemon's queue of four clients.
+fn acknowledge(
+    socket: &Path,
+    id: &str,
+    ready: bool,
+    limit: Duration,
+    wanted: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    let end = Instant::now() + limit;
+    let request =
+        json!({"operation":"ack","id":id,"outcome":if ready {"Ready"} else {"Failed"}}).to_string();
+    loop {
+        let left = end.saturating_duration_since(Instant::now());
+        let error = match exchange(
+            socket,
+            &request,
+            left.clamp(Duration::from_millis(100), Duration::from_secs(3)),
+        ) {
+            Ok(response) => return accepted(&response).map(|_| ()),
+            Err(error) => error,
+        };
+        if Instant::now() + Duration::from_millis(100) >= end || !wanted() {
+            return Err(error);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 pub use y2p_contract::sleep::AwakeReason;
@@ -402,25 +435,17 @@ mod tests {
     }
 
     #[test]
-    fn dac_hold_finds_the_dac_on_either_bus_and_is_quiet_without_one() {
+    fn dac_hold_writes_the_hold_and_is_quiet_without_one() {
         let root = std::env::temp_dir().join(format!("reborn-dac-hold-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
-        // An older kernel: the DAC without a hold, other devices, no hold.
-        fs::create_dir_all(root.join("1-0030")).unwrap();
-        fs::create_dir_all(root.join("0-0050/y2_hp")).unwrap();
-        fs::write(root.join("0-0050/y2_hp/hold"), "0\n").unwrap();
-        fs::create_dir_all(root.join("i2c-1")).unwrap();
-        assert_eq!(dac_hold_path(&root), None);
-        assert_eq!(dac_hold_at(&root, true), Ok(false));
-        assert_eq!(dac_hold_at(&root.join("missing"), true), Ok(false));
-        // This kernel: bus 1 here (probe order), written as asked.
-        fs::create_dir_all(root.join("1-0030/y2_hp")).unwrap();
-        let hold = root.join("1-0030/y2_hp/hold");
+        fs::create_dir_all(&root).unwrap();
+        let hold = root.join("dac-hold");
+        assert_eq!(dac_hold_at(&hold, true), Ok(false));
+        assert!(!hold.exists(), "nothing written");
         fs::write(&hold, "0\n").unwrap();
-        assert_eq!(dac_hold_path(&root), Some(hold.clone()));
-        assert_eq!(dac_hold_at(&root, true), Ok(true));
+        assert_eq!(dac_hold_at(&hold, true), Ok(true));
         assert_eq!(fs::read_to_string(&hold).unwrap(), "1\n");
-        assert_eq!(dac_hold_at(&root, false), Ok(true));
+        assert_eq!(dac_hold_at(&hold, false), Ok(true));
         assert_eq!(fs::read_to_string(&hold).unwrap(), "0\n");
         fs::remove_dir_all(root).unwrap();
     }
@@ -546,5 +571,98 @@ mod busy_output_tests {
         // Cheap and safe off the device (no /run/y2, no sound card).
         let holders = output_busy_holders();
         assert!(holders.get("activity_lease").is_some());
+    }
+}
+
+#[cfg(test)]
+mod acknowledgement_tests {
+    use super::*;
+    use std::{
+        io::BufRead,
+        os::unix::net::UnixListener,
+        sync::atomic::{AtomicBool, Ordering},
+        sync::Arc,
+        thread,
+    };
+
+    /// A power daemon that is busy for `busy` before each client; each of `answers` is one client.
+    fn daemon(
+        name: &str,
+        busy: Duration,
+        answers: &'static [&'static str],
+    ) -> (PathBuf, Arc<AtomicBool>) {
+        let dir = std::env::temp_dir().join(format!("reborn-ack-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let socket = dir.join("power.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let taken = Arc::new(AtomicBool::new(false));
+        let told = taken.clone();
+        thread::spawn(move || {
+            for answer in answers {
+                thread::sleep(busy);
+                let (mut client, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                std::io::BufReader::new(&client)
+                    .read_line(&mut line)
+                    .unwrap();
+                assert!(line.contains("\"ack\"") && line.contains("Ready"), "{line}");
+                told.store(answer.contains("true"), Ordering::SeqCst);
+                let _ = client.write_all(answer.as_bytes());
+            }
+        });
+        (socket, taken)
+    }
+
+    #[test]
+    fn a_daemon_busy_for_two_seconds_still_gets_the_answer_before_the_player_ends() {
+        let (socket, taken) = daemon(
+            "busy",
+            Duration::from_secs(2),
+            &["{\"ok\":true,\"result\":{}}\n"],
+        );
+        let answer = acknowledge(&socket, "an-id", true, Duration::from_secs(10), &|| true);
+        // The daemon refuses the answer of a process that is gone, so it has to be taken by now.
+        assert!(taken.load(Ordering::SeqCst), "{answer:?}");
+        assert_eq!(answer, Ok(()));
+    }
+
+    #[test]
+    fn an_answer_that_broke_off_is_said_again() {
+        let (socket, _) = daemon(
+            "broken",
+            Duration::ZERO,
+            &["", "{\"ok\":true,\"result\":{}}\n"],
+        );
+        assert_eq!(
+            acknowledge(&socket, "an-id", true, Duration::from_secs(10), &|| true),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn a_refusal_a_silent_daemon_and_a_shutdown_already_running_end_the_wait() {
+        let (socket, _) = daemon(
+            "refused",
+            Duration::ZERO,
+            &["{\"ok\":false,\"error\":\"stale_shutdown_ack\"}\n"],
+        );
+        let started = Instant::now();
+        let refused = acknowledge(&socket, "an-id", true, Duration::from_secs(10), &|| true);
+        assert!(refused.unwrap_err().contains("stale_shutdown_ack"));
+        assert!(started.elapsed() < Duration::from_secs(2));
+
+        let (socket, _) = daemon("silent", Duration::from_secs(60), &[""]);
+        let started = Instant::now();
+        assert!(acknowledge(&socket, "an-id", true, Duration::from_secs(1), &|| true).is_err());
+        let took = started.elapsed();
+        assert!(
+            took >= Duration::from_millis(900) && took < Duration::from_secs(3),
+            "{took:?}"
+        );
+
+        let started = Instant::now();
+        assert!(acknowledge(&socket, "an-id", true, Duration::from_secs(10), &|| false).is_err());
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 }

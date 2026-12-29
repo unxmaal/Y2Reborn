@@ -11,6 +11,9 @@ use std::io::{BufRead, BufReader};
 use std::net::{IpAddr, Ipv4Addr, TcpListener};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 
+#[path = "podcasts_auto_tests.rs"]
+mod auto;
+
 /// In every address the server gives, and in what it is asked for.
 const SECRET: &str = "s3cretT0ken";
 
@@ -40,11 +43,9 @@ fn feed(port: u16, show: &str) -> String {
 url=\"http://feeds.test:{port}/{show}{n}.mp3?k={SECRET}\"/></item>"
         )
     };
-    format!(
-        "<rss><channel><title>{show}</title>{}{}</channel></rss>",
-        item(2),
-        item(1)
-    )
+    let most = if show.starts_with("five") { 5 } else { 2 };
+    let items: String = (1..=most).rev().map(item).collect();
+    format!("<rss><channel><title>{show}</title>{items}</channel></rss>")
 }
 /// `/NAME` is a feed, `/NAME.mp3` a sound, `/page` a web page, `/gone` nothing.
 fn serve() -> Served {
@@ -71,6 +72,9 @@ fn serve() -> Served {
             let body = match name {
                 "gone" => String::new(),
                 "page" => "<html>".into(),
+                _ if name.starts_with("fivebig") && name.ends_with(".mp3") => {
+                    format!("ID3 {}", "x".repeat(3_000_000))
+                }
                 _ if name.ends_with(".mp3") => format!("ID3 {name}"),
                 _ => feed(port, name),
             };

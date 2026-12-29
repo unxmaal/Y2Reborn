@@ -9,8 +9,8 @@ permissions:
   contents: read
 jobs:
   hint:
-    # The owner's own issues need no hint.
-    if: github.event.issue.user.login != github.repository_owner
+    # The owner's own issues need no hint, nor does a submitted skin (Y2Reborn's skin.yml answers it).
+    if: github.event.issue.user.login != github.repository_owner && !contains(github.event.issue.labels.*.name, 'skin')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

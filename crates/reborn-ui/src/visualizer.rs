@@ -5,17 +5,38 @@ use crate::{
     components, maskdata as mask,
     theme::{color, mix, HEIGHT, WIDTH},
     visual::Visual,
-    Ui,
+    visual_patterns as patterns, Ui,
 };
 use reborn_core::{Action, AppModel, Effect, Screen, BANDS};
 use reborn_graphics::{Quad, Tex, Warp};
 use std::f32::consts::{PI, TAU};
 
-/// The chosen pattern; none: each song brings the next one.
-const HEXAGONS: &str = "hexagons";
-const ORBITS: &str = "orbits";
-const BLACK: u32 = 0x0000_00FF;
-const CENTRE: [f32; 2] = [WIDTH / 2., HEIGHT / 2.];
+/// In the order in which songs bring them and Select goes through them.
+const PATTERNS: [(&str, Pattern); 7] = [
+    ("blocks", Pattern::Blocks),
+    ("orbits", Pattern::Orbits),
+    ("scope", Pattern::Scope),
+    ("hexagons", Pattern::Hexagons),
+    ("fire", Pattern::Fire),
+    ("tunnel", Pattern::Tunnel),
+    ("stars", Pattern::Stars),
+];
+/// The patterns' names, for previews.
+pub fn visualizer_names() -> impl Iterator<Item = &'static str> {
+    PATTERNS.iter().map(|(name, _)| *name)
+}
+#[derive(Clone, Copy)]
+enum Pattern {
+    Blocks,
+    Orbits,
+    Scope,
+    Hexagons,
+    Fire,
+    Tunnel,
+    Stars,
+}
+pub(crate) const BLACK: u32 = 0x0000_00FF;
+pub(crate) const CENTRE: [f32; 2] = [WIDTH / 2., HEIGHT / 2.];
 /// The round cover's radius.
 const COVER: f32 = 62.;
 /// A hexagon's radius, and the gap between two.
@@ -32,14 +53,14 @@ impl Ui {
         Some(Effect::None)
     }
 
-    fn shows_hexagons(&self, m: &AppModel) -> bool {
-        match m.navigation.filter.as_str() {
-            "" => self.visual_songs(m) % 2 == 1,
-            chosen => chosen == HEXAGONS,
-        }
+    /// The chosen pattern; none chosen: each song brings the next one.
+    fn pattern(&self, m: &AppModel) -> usize {
+        let chosen = |(name, _): &(&str, Pattern)| *name == m.navigation.filter;
+        let at = PATTERNS.iter().position(chosen);
+        at.unwrap_or_else(|| self.visual_songs(m) % PATTERNS.len())
     }
 
-    /// Select shows the other one, and that stays.
+    /// Select shows the next one, and that stays.
     pub(crate) fn visualizer_action(&mut self, m: &mut AppModel, action: Action) -> Option<Effect> {
         if m.screen != Screen::Visualizer || !self.page_takes_keys(m) {
             return None;
@@ -47,8 +68,8 @@ impl Ui {
         if action != Action::Select {
             return None;
         }
-        let hexagons = self.shows_hexagons(m);
-        m.navigation.filter = if hexagons { ORBITS } else { HEXAGONS }.into();
+        let next = (self.pattern(m) + 1) % PATTERNS.len();
+        m.navigation.filter = PATTERNS[next].0.into();
         Some(Effect::None)
     }
 }
@@ -59,10 +80,18 @@ pub(crate) fn draw(c: &mut Canvas, ui: &Ui, m: &AppModel, has_art: bool) {
     c.animated |= ui.wave_levels().is_some() || v.moves();
     c.rect(0., 0., WIDTH, HEIGHT, BLACK);
     let accent = ui.cover_accent();
-    if ui.shows_hexagons(m) {
-        hexagons(c, &v, accent);
-    } else {
-        orbits(c, m, &v, accent, has_art);
+    match PATTERNS[ui.pattern(m)].1 {
+        Pattern::Blocks => patterns::blocks(c, ui, &v, accent),
+        Pattern::Orbits => orbits(c, m, &v, accent, has_art),
+        Pattern::Scope => patterns::scope(c, &v, accent),
+        Pattern::Hexagons => hexagons(c, &v, accent),
+        Pattern::Fire => {
+            let mut fire = ui.fire.borrow_mut();
+            patterns::fire(c, &mut fire, &v);
+            c.animated |= fire.burns();
+        }
+        Pattern::Tunnel => patterns::tunnel(c, &v, accent),
+        Pattern::Stars => patterns::stars(c, &v, accent),
     }
 }
 
@@ -179,16 +208,18 @@ fn ray(c: &mut Canvas, angle: f32, from: f32, to: f32, wide: f32, tint: u32) {
     shape(c, [at(from, -w), at(to, -w), at(to, w), at(from, w)], tint);
 }
 
-fn shape(c: &mut Canvas, corners: [[f32; 2]; 4], tint: u32) {
+pub(crate) fn shape(c: &mut Canvas, corners: [[f32; 2]; 4], tint: u32) {
+    tinted(c, corners, [tint; 4]);
+}
+
+/// A colour for each corner, and what lies between them.
+pub(crate) fn tinted(c: &mut Canvas, corners: [[f32; 2]; 4], colors: [u32; 4]) {
     let least = |i: usize| corners.iter().map(|p| p[i]).fold(f32::MAX, f32::min);
     let most = |i: usize| corners.iter().map(|p| p[i]).fold(f32::MIN, f32::max);
     let (x, y) = (least(0), least(1));
     c.draw.push(Quad {
-        warp: Some(Warp {
-            corners,
-            colors: [tint; 4],
-        }),
-        ..Quad::rect(x, y, most(0) - x, most(1) - y, tint)
+        warp: Some(Warp { corners, colors }),
+        ..Quad::rect(x, y, most(0) - x, most(1) - y, colors[0])
     });
 }
 
@@ -197,7 +228,7 @@ fn dot(c: &mut Canvas, x: f32, y: f32, r: f32, tint: u32) {
 }
 
 /// `color` with its hue turned by `angle` (radians); greys stay grey.
-fn turned(color: u32, angle: f32) -> u32 {
+pub(crate) fn turned(color: u32, angle: f32) -> u32 {
     let (sin, cos) = angle.sin_cos();
     let rgb = [24, 16, 8].map(|shift| (color >> shift & 0xFF) as f32);
     let (a, b) = ((1. - cos) / 3., sin / 3f32.sqrt());

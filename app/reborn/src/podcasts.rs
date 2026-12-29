@@ -18,6 +18,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{channel, TryRecvError};
 
+#[path = "podcasts_auto.rs"]
+mod auto;
+
 const FILE: &str = "state/podcasts.json";
 const MB: u64 = 1_000_000;
 /// The largest episode, what always stays free, and all downloads together.
@@ -95,6 +98,10 @@ pub(crate) struct Podcasts {
     asked_by_owner: bool,
     shown: Option<Instant>,
     lists: Vec<PathBuf>,
+    /// What the player asked for by itself: it goes without a word.
+    auto: Vec<Want>,
+    /// Nothing is begun by itself before.
+    pub auto_at: Option<Instant>,
 }
 thread_local! {
     pub(crate) static PODCASTS: RefCell<Podcasts> = RefCell::default();
@@ -107,6 +114,7 @@ impl Podcasts {
     fn cancel(&mut self) {
         self.waiting.clear();
         self.opening = None;
+        self.forget_auto();
         if let Some(run) = &self.run {
             run.cancel.cancel();
         }
@@ -192,8 +200,10 @@ impl Runtime {
 
     pub(crate) fn podcast_request(&mut self, request: PodcastRequest) {
         match request {
+            PodcastRequest::ByItself(show, on) => self.podcast_by_itself(&show, on),
             PodcastRequest::Update => {
                 let online = self.wifi_connected();
+                PODCASTS.with_borrow_mut(Podcasts::news_are_the_owners);
                 PODCASTS.with_borrow_mut(|p| p.asked_by_owner = online);
                 self.ask_feeds();
             }
@@ -203,6 +213,7 @@ impl Runtime {
             PodcastRequest::Get(show, number) => {
                 let want = Want::Get(show, number);
                 if PODCASTS.with_borrow(|p| p.is_wanted(&want)) {
+                    self.decline_podcasts(Some(&want));
                     PODCASTS.with_borrow_mut(|p| {
                         p.waiting.retain(|w| *w != want);
                         p.opening.take_if(|(w, _)| *w == want);
@@ -236,7 +247,10 @@ impl Runtime {
                     self.ui.flash("Podcast removed. Its files stay.");
                 }
             }
-            PodcastRequest::Cancel => PODCASTS.with_borrow_mut(Podcasts::cancel),
+            PodcastRequest::Cancel => {
+                self.decline_podcasts(None);
+                PODCASTS.with_borrow_mut(Podcasts::cancel);
+            }
         }
         self.show_podcasts();
     }
@@ -287,6 +301,9 @@ impl Runtime {
         if full {
             self.ui.flash("Too many episodes are waiting.");
         }
+        self.podcasts_party();
+    }
+    fn podcasts_party(&mut self) {
         if !PODCASTS.with_borrow_mut(|p| std::mem::replace(&mut p.party, true)) {
             self.parties.add(Box::new(Awake));
         }
@@ -325,6 +342,7 @@ impl Runtime {
         if page && !was {
             self.podcasts_opened();
         }
+        self.podcasts_auto_tick();
         if !PODCASTS.with_borrow(Podcasts::busy) {
             if PODCASTS.with_borrow(|p| p.scan) && !self.model.library.scanning {
                 PODCASTS.with_borrow_mut(|p| p.scan = false);
@@ -353,6 +371,16 @@ impl Runtime {
     fn podcasts_opened(&mut self) {
         let lists = self.podcast_lists();
         PODCASTS.with_borrow_mut(|p| p.lists = lists);
+        self.tidy_podcasts();
+        if self.wifi_connected() && self.subs(|s| s.due(now())) {
+            // Also when none answers: not again at each opening.
+            self.subs(|s| s.asked = now());
+            self.ask_feeds();
+        }
+        self.show_podcasts();
+    }
+    /// Downloads heard a day ago go.
+    fn tidy_podcasts(&mut self) {
         self.forget_missing_podcasts();
         // The card's in a job of their own: it alone waits for a write window. Out of the player or
         // with the computer it is left alone.
@@ -363,12 +391,6 @@ impl Runtime {
         for old in [inside, card].into_iter().filter(|old| !old.is_empty()) {
             self.podcast_want(Want::Tidy(old));
         }
-        if self.wifi_connected() && self.subs(|s| s.due(now())) {
-            // Also when none answers: not again at each opening.
-            self.subs(|s| s.asked = now());
-            self.ask_feeds();
-        }
-        self.show_podcasts();
     }
     /// Downloads somebody else deleted can be fetched again; a card that is out says nothing.
     fn forget_missing_podcasts(&self) {
@@ -458,11 +480,16 @@ impl Runtime {
         let Some((want, answer)) = answer else {
             return;
         };
+        let auto = PODCASTS.with_borrow_mut(|p| p.take_auto(&want));
         match (want, answer) {
+            (Want::Get(key, number), Some(Told::Saved(result, gone))) if auto => {
+                self.podcasts_gone(&gone);
+                self.podcast_came(&key, number, result);
+            }
             (Want::Add(name, url), Some(Told::Feed(result))) => {
                 self.podcast_added(&name, &url, result)
             }
-            (Want::News(key), Some(Told::Feed(result))) => self.podcast_news(&key, result),
+            (Want::News(key), Some(Told::Feed(result))) => self.podcast_news(&key, result, auto),
             (Want::Get(key, number), Some(Told::Saved(result, gone))) => {
                 self.podcasts_gone(&gone);
                 self.podcast_saved(&key, number, result);
@@ -565,6 +592,7 @@ impl Runtime {
             let key = s.subscribe(&name, url)?;
             if let Some(show) = s.get_mut(&key) {
                 show.home = got.home;
+                show.looked = now();
                 show.merge(feed, &got.etag);
             }
             Ok(())
@@ -583,16 +611,25 @@ impl Runtime {
         &mut self,
         key: &str,
         result: Result<(Option<feed::Feed>, podcasts::Got), Failure>,
+        auto: bool,
     ) {
+        if !matches!(result, Err(Failure::Cancelled)) {
+            self.subs(|s| s.get_mut(key).into_iter().for_each(|f| f.looked = now()));
+        } else if auto {
+            self.podcasts_auto_pause();
+        }
         match result {
             Ok((feed, got)) => {
                 let new = self.subs(|s| {
-                    s.asked = now();
+                    if !auto {
+                        s.asked = now();
+                    }
                     let show = s.get_mut(key)?;
                     show.home = got.home;
                     Some(feed.map_or(0, |feed| show.merge(feed, &got.etag)))
                 });
-                PODCASTS.with_borrow_mut(|p| p.new += new.unwrap_or(0));
+                let new = new.filter(|_| !auto).unwrap_or(0);
+                PODCASTS.with_borrow_mut(|p| p.new += new);
                 // One write for all feeds, unless the player is stopped before.
                 if !PODCASTS.with_borrow(|p| p.waiting.iter().any(|w| matches!(w, Want::News(_)))) {
                     self.write_podcasts();
@@ -600,7 +637,7 @@ impl Runtime {
             }
             Err(failure) => {
                 self.podcast_failed("podcast_not_asked", key, failure);
-                PODCASTS.with_borrow_mut(|p| p.failed += 1);
+                PODCASTS.with_borrow_mut(|p| p.failed += usize::from(!auto));
             }
         }
     }
@@ -662,6 +699,13 @@ impl Runtime {
 
     /// The card can't be written: what waits for it is dropped, the feeds are still asked.
     fn podcast_card_refused(&mut self, want: &Want, why: &str) {
+        if PODCASTS.with_borrow_mut(|p| p.take_auto(want)) {
+            self.podcasts_auto_pause();
+            if !PODCASTS.with_borrow(Podcasts::busy) {
+                self.podcasts_done();
+            }
+            return self.show_podcasts();
+        }
         let done = PODCASTS.with_borrow_mut(|p| {
             p.waiting
                 .retain(|w| matches!(w, Want::Add(..) | Want::News(_)));
@@ -779,6 +823,12 @@ impl Runtime {
                 let root = self.podcast_root().ok()?;
                 let free = PODCASTS.with_borrow(|p| p.places.free);
                 let used: u64 = self.subs(|s| s.downloads().map(|d| d.bytes).sum());
+                let auto = PODCASTS.with_borrow(|p| p.auto.contains(want));
+                let limit = if auto {
+                    self.subs(|s| s.auto_room())
+                } else {
+                    u64::MAX
+                };
                 let need = e.bytes.unwrap_or(0).max(MB);
                 let old = if room(free, &root, used) < need {
                     self.podcasts_for_room(&root)
@@ -797,6 +847,7 @@ impl Runtime {
                         let less: u64 = less.map(|d| d.bytes).sum();
                         most = room(free, &root, used.saturating_sub(less));
                     }
+                    most = most.min(limit);
                     if most < need {
                         return Told::Saved(Err(Failure::Full), gone);
                     }
@@ -902,6 +953,7 @@ impl Runtime {
                 Show {
                     name: f.folder.clone(),
                     episodes: f.episodes.iter().map(|e| episode(&key, e)).collect(),
+                    auto: f.auto,
                     key,
                 }
             });

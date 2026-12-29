@@ -277,3 +277,32 @@ fn top_25_holds_twenty_five() {
     let top = list_songs(&m, &tracks, TOP_25).unwrap();
     assert_eq!(top, (15..40).rev().collect::<Vec<_>>());
 }
+
+#[test]
+fn opened_again_the_smart_playlists_stand_at_the_row_they_were_left_at() {
+    let tracks = [];
+    let mut ui = Ui::default();
+    let mut m = AppModel::default();
+    let turn = |ui: &mut Ui, m: &mut AppModel, clicks: usize| {
+        for _ in 0..clicks {
+            ui.model_action(m, Action::NavigateDown);
+        }
+        let row = &ui.rows(m, &tracks)[m.navigation.focus];
+        row.label.clone()
+    };
+    Ui::go(&mut m, Screen::Playlists, "");
+    assert_eq!(turn(&mut ui, &mut m, 1), "Smart Playlists");
+    ui.model_action(&mut m, Action::Select);
+    assert_eq!(turn(&mut ui, &mut m, 3), "Top 25 Most Played");
+    ui.model_action(&mut m, Action::Select);
+    ui.model_action(&mut m, Action::Home);
+    assert_eq!(m.screen, Screen::Home);
+
+    Ui::go(&mut m, Screen::Playlists, "");
+    assert_eq!(turn(&mut ui, &mut m, 0), "Smart Playlists");
+    ui.model_action(&mut m, Action::Select);
+    assert_eq!(turn(&mut ui, &mut m, 0), "Top 25 Most Played");
+    assert_eq!(turn(&mut ui, &mut m, 1), "Never Played");
+    // The own lists and this row stand below the ready ones.
+    assert_eq!(turn(&mut ui, &mut m, 3), "New Smart Playlist");
+}

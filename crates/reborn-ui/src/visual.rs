@@ -1,6 +1,6 @@
 //! The bars and the waveform of a skin's `visual` element: how they move between two frames.
 use crate::Ui;
-use reborn_core::{AppModel, Spectrum, BANDS};
+use reborn_core::{AppModel, Spectrum, BANDS, POINTS};
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
     time::Instant,
@@ -11,10 +11,11 @@ const FALL: f32 = 0.6;
 /// A cap rests this long where the bar left it, then falls ever faster.
 const CAP_RESTS: f32 = 0.35;
 const CAP_PULL: f32 = 2.5;
+const WAVES: usize = 3;
 const BEATS: usize = 24;
 const BEAT: f32 = 0.05;
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Visual {
     heard: Option<Spectrum>,
     pub bars: [f32; BANDS],
@@ -29,13 +30,37 @@ pub(crate) struct Visual {
     /// The newest beats, one each `BEAT` seconds, for what runs across the screen.
     beats: [f32; BEATS],
     since: f32,
+    /// The last waveforms, newest first, one each `BEAT` seconds.
+    pub waves: [[f32; POINTS]; WAVES],
+    /// How far a flight has come, 0 to 1 and again; the beat gives it speed.
+    pub travel: f32,
     /// The song the visualizer last showed, and how many came since it was opened.
     song: Option<u64>,
     songs: usize,
 }
 
+impl Default for Visual {
+    fn default() -> Self {
+        Self {
+            heard: None,
+            bars: [0.; BANDS],
+            caps: [0.; BANDS],
+            left: [0.; BANDS],
+            at: None,
+            turns: [0.; 4],
+            push: 0.,
+            beats: [0.; BEATS],
+            since: 0.,
+            waves: [[0.; POINTS]; WAVES],
+            travel: 0.,
+            song: None,
+            songs: 0,
+        }
+    }
+}
+
 impl Visual {
-    pub(crate) fn wave(&self) -> [f32; reborn_core::POINTS] {
+    pub(crate) fn wave(&self) -> [f32; POINTS] {
         self.heard.unwrap_or_default().wave
     }
 
@@ -66,11 +91,14 @@ impl Visual {
         for (turn, speed) in self.turns.iter_mut().zip(speeds) {
             *turn = (*turn + speed * seconds) % std::f32::consts::TAU;
         }
+        self.travel = (self.travel + (0.06 + 0.5 * self.push) * seconds).fract();
         self.since += seconds;
         while self.since >= BEAT {
             self.since -= BEAT;
             self.beats.rotate_right(1);
             self.beats[0] = self.push;
+            self.waves.rotate_right(1);
+            self.waves[0] = self.wave();
         }
     }
 

@@ -17,6 +17,8 @@ impl Ui {
         } else {
             frame
         };
+        let mut frame = frame;
+        crate::app_drawer::draw_launch(self, m, &mut frame);
         glyph_cache::end_frame(&frame);
         frame
     }

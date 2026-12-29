@@ -898,7 +898,7 @@ def nano_glass():
 
 
 def walkman():
-    s = Skin("walkman", "Walkman", "Black with a bold orange accent, after the portable players of the 2000s.")
+    s = Skin("walkman", "Tangerine", "Black with a bold orange accent, after the portable players of the 2000s.")
     s.palette = {"bg": "#0B0B0B", "text": "#F2F2F2", "muted": "#B5B5B5", "dim": "#8E8E8E", "accent": "#FF7A1A",
                  "glass": "#FFFFFF", "sheet": "#1A1A1A", "track": "#333333"}
     s.colors = {"bar_text": "#FF7A1A", "panel": "#141414", "accent_text": "#0B0B0B", "orange": "#FF7A1A"}
@@ -1048,7 +1048,7 @@ def terminal():
 
 
 def winamp():
-    s = Skin("winamp", "Winamp", "A dark beveled player with a green digital display and a playlist.")
+    s = Skin("winamp", "Green Display", "A dark beveled player with a green digital display and a playlist.")
     s.palette = {"bg": "#2B2B3A", "text": "#E8E8F0", "muted": "#B7B7C8", "dim": "#9A9AB0", "accent": "#00E000",
                  "glass": "#FFFFFF", "scrim": "#000000", "sheet": "#2B2B3A", "track": "#1A1A24"}
     s.colors = {"bar_text": "#F0E6A0", "panel": "#000000", "accent_text": "#000000", "lcd": "#00E000",
@@ -1328,7 +1328,7 @@ def neon():
 
 
 def zune():
-    s = Skin("zune", "Zune", "Huge lowercase headings, plain lists and a magenta accent.")
+    s = Skin("zune", "Lowercase", "Huge lowercase headings, plain lists and a magenta accent.")
     s.palette = {"bg": "#000000", "text": "#FFFFFF", "muted": "#A6A6A6", "dim": "#8A8A8A", "accent": "#EC008C",
                  "glass": "#FFFFFF", "sheet": "#141414", "track": "#2E2E2E"}
     s.colors = {"bar_text": "#3A3A3A", "panel": "#000000", "accent_text": "#FFFFFF", "ghost": "#2E2E2E", "magenta": "#EC008C"}

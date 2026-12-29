@@ -856,10 +856,14 @@ fn the_picker_lists_skins_and_selecting_one_asks_for_it() {
     assert_eq!(rows[1].label, "Reborn Light");
     assert_eq!(rows[1].kind, crate::RowKind::Check(false));
     // No author line (UI v4): the picker shows each look's swatch instead.
-    assert_eq!(rows[2].secondary, "");
+    assert_eq!(
+        (&*rows[2].key, &*rows[2].label),
+        ("skins:store", "Get Skins")
+    );
+    assert_eq!(rows[3].secondary, "");
     // A skin that can't be used says so, and Select shows the whole reason (Y2Linux #161).
-    assert!(rows[3].enabled && rows[3].secondary.starts_with("Can't be used"));
-    m.navigation.focus = 3;
+    assert!(rows[4].enabled && rows[4].secondary.starts_with("Can't be used"));
+    m.navigation.focus = 4;
     assert_eq!(
         ui.action(&mut m, &tracks, reborn_core::Action::Select),
         Effect::None
@@ -870,7 +874,7 @@ fn the_picker_lists_skins_and_selecting_one_asks_for_it() {
         .filter
         .contains("can't be used: Made for skin format 9"));
     ui.action(&mut m, &tracks, reborn_core::Action::Back);
-    m.navigation.focus = 2;
+    m.navigation.focus = 3;
     match ui.action(&mut m, &tracks, reborn_core::Action::Select) {
         Effect::SetTheme(id) => assert_eq!(id, "classic"),
         other => panic!("{other:?}"),

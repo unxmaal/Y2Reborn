@@ -1,8 +1,10 @@
-//! The lock screen: a short press of Power shows it for a few seconds while the player is locked.
+//! The lock screen: while the player is locked, a short press of Power shows it for a few seconds,
+//! on a lit screen every other button and the wheel too.
 //! A skin that names its pages in a bar gets that bar, its fonts and its colours.
 use crate::skin::{Align, Bx, El, FillMode, Level, Node, Paint, Seg, Skin, Var};
 use crate::theme::{color, HEIGHT, WIDTH};
 use crate::{canvas::Canvas, components, text::Face, *};
+use reborn_core::NormalizedInput;
 
 /// How long it stays up after a press of Power.
 pub const SHOWN: Duration = Duration::from_secs(4);
@@ -12,6 +14,21 @@ pub(crate) const HOW: &str = "Press Power three times to unlock";
 impl Ui {
     pub fn show_lock_page(&mut self) {
         self.lock_page = Some(Instant::now() + SHOWN);
+    }
+
+    /// A new press or turn that the lock took shows the lock screen, unless it is up already or the
+    /// screen is about to go dark again.
+    pub fn lock_says(&mut self, input: NormalizedInput) -> bool {
+        use NormalizedInput::*;
+        let new = matches!(
+            input,
+            Press(_) | WheelClockwise(_) | WheelCounterClockwise(_)
+        );
+        let says = new && !self.lock_glance && !self.lock_page_shows();
+        if says {
+            self.show_lock_page();
+        }
+        says
     }
 
     /// The player woke locked: the lock screen, then dark again.

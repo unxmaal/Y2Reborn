@@ -6,7 +6,7 @@ body:
     id: searched
     attributes:
       label: Before you send this
-      description: "The same thing may have been reported or asked already. Please look through the [Y2Linux issues](https://github.com/SchulzCode/Y2Linux/issues?q=is%3Aissue), the [Y2Reborn issues](https://github.com/SchulzCode/Y2Reborn/issues?q=is%3Aissue) (open and closed) and the [ideas that won't be built](https://github.com/SchulzCode/Y2Linux/blob/main/docs/NOT-PLANNED.md). If it is there, add to that issue instead."
+      description: "The same thing may have been reported or asked already. Please look through the [Y2Linux issues](https://github.com/unxmaal/Y2Linux/issues?q=is%3Aissue) and the [Y2Reborn issues](https://github.com/unxmaal/Y2Reborn/issues?q=is%3Aissue) (open and closed). If it is there, add to that issue instead."
       options:
         - label: I searched, and this isn't there yet.
           required: true
@@ -95,7 +95,7 @@ body:
         Right after it happens: Settings → System → Error Reports → **Send Report Now**, then paste the **Install ID**
         shown on that page. Without Wi-Fi: **Save Report** and attach the file from the *Error Reports* folder under
         "Anything else". Reports hold no song titles, file names, Wi-Fi names or passwords
-        ([what is in a report](https://github.com/SchulzCode/Y2Linux/blob/main/docs/ERROR-REPORTS.md)).
+        ([what is in a report](https://github.com/unxmaal/Y2Linux/blob/main/docs/ERROR-REPORTS.md)).
       placeholder: Install ID, "attached", or why not (e.g. the player won't start)
     validations:
       required: true

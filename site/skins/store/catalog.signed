@@ -1,0 +1,2237 @@
+y2reborn-skins/1 skins-2026-a 297ee2c2f1a1fc72be048ac65a2bcbd974b9035789e42e82726c9c67db7f4cfc3c9abb329c6f07b5c4ee5ca16a9ddeabfc81972d1a796e4cb06d19f305310f0e
+{
+ "schema": 1,
+ "serial": 1798546793,
+ "skins": [
+  {
+   "id": "adwaita-blue",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "adwaita-blue/1-skin-32f59b59.tar.gz",
+   "sha256": "32f59b596b2cda38a1ab7f3ffa96a93e54fd2120fa1f89dd603b69b435cc10af",
+   "size": 135838,
+   "unpacked": 246564,
+   "zip": "adwaita-blue/1-skin-9d0ab37c.zip",
+   "pictures": [
+    {
+     "path": "adwaita-blue/1-now-playing-4eca4fb0.webp",
+     "sha256": "4eca4fb0c50375670a5dba2d7f1a826d08f401552c62c8c72d88382257b7dce5",
+     "label": "Now Playing"
+    },
+    {
+     "path": "adwaita-blue/1-home-0f42e4ad.webp",
+     "sha256": "0f42e4adf60ae2aec84a68fcdce66458eec053ce617aefac6090bb4fe47d582f",
+     "label": "Home"
+    },
+    {
+     "path": "adwaita-blue/1-songs-8558316e.webp",
+     "sha256": "8558316e8da7ad6c0be6846498bd7c1fb5f83b667e762ca775a4b0e48435a26e",
+     "label": "Songs"
+    },
+    {
+     "path": "adwaita-blue/1-cover-flow-7f6684a4.webp",
+     "sha256": "7f6684a49b10ec89d0ae29f6baab3fa7b26708033d7be3de00d19ad7fe5f03f4",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "adwaita-blue/1-settings-54911875.webp",
+     "sha256": "54911875273a89c6efe4c7200e41972d1a90d76c1c9226c759a0203d10769315",
+     "label": "Settings"
+    }
+   ],
+   "name": "Adwaita Blue",
+   "author": "Claude for Scott",
+   "description": "A GNOME desktop in deep blue: black top bar with Activities, light header bars, a blue wallpaper and an overview home.",
+   "version": "1.2",
+   "license": "CC0-1.0, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "light"
+   ],
+   "swatch": [
+    "#FAFAFA",
+    "#3584E4"
+   ]
+  },
+  {
+   "id": "ambiance-12",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "ambiance-12/1-skin-229587a3.tar.gz",
+   "sha256": "229587a385cae273ab2313da373ef63af13c314e5c40fcaed39b70f558204ad5",
+   "size": 156663,
+   "unpacked": 277042,
+   "zip": "ambiance-12/1-skin-584bbb97.zip",
+   "pictures": [
+    {
+     "path": "ambiance-12/1-now-playing-7881ab3a.webp",
+     "sha256": "7881ab3a22118ca6cbe02c502dbdf87d8984e5b281ffadd6c2e5453f0b2a2ddb",
+     "label": "Now Playing"
+    },
+    {
+     "path": "ambiance-12/1-home-5870de2d.webp",
+     "sha256": "5870de2dea45b0d3cf5f07b3042b91bbe61ee69a44acc6b588e04bd9b933b3f5",
+     "label": "Home"
+    },
+    {
+     "path": "ambiance-12/1-songs-d2721af7.webp",
+     "sha256": "d2721af746c16a270ae2abff3185f4c16652657bfe34de3c37ef13823aee3b2d",
+     "label": "Songs"
+    },
+    {
+     "path": "ambiance-12/1-cover-flow-d5baaab5.webp",
+     "sha256": "d5baaab53192fe663f24425666f9772f7406312aed5273b80a9e8d2e6f81ecc9",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "ambiance-12/1-settings-8a482ba4.webp",
+     "sha256": "8a482ba416e9c6f9a893f98a5f696e66e1852e7dbe229ade2f4b995806060896",
+     "label": "Settings"
+    }
+   ],
+   "name": "Ambiance 12",
+   "author": "Claude for Scott",
+   "description": "A Unity-style desktop: dark top panel, a launcher on the left, the Dash on an aubergine wallpaper, and orange highlights.",
+   "version": "1.1",
+   "license": "CC0-1.0, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "light"
+   ],
+   "swatch": [
+    "#F2F1F0",
+    "#E95420"
+   ]
+  },
+  {
+   "id": "big-type",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "big-type/1-skin-71c6782b.tar.gz",
+   "sha256": "71c6782b0d0815a7fa72a7444ec341d76d783430163ba2cd7978dff575927af8",
+   "size": 61568,
+   "unpacked": 146052,
+   "zip": "big-type/1-skin-c1e8a9bf.zip",
+   "pictures": [
+    {
+     "path": "big-type/1-now-playing-a3c2746e.webp",
+     "sha256": "a3c2746ef1e9fbaead1154d076f2a588c6a7be4b6dd6057d8915fe502e794565",
+     "label": "Now Playing"
+    },
+    {
+     "path": "big-type/1-home-e81b7bad.webp",
+     "sha256": "e81b7badce7c46c53c81c9bdaa2f9f60702a66d76460b92f8b7fe4be37c0c809",
+     "label": "Home"
+    },
+    {
+     "path": "big-type/1-songs-e5c81d91.webp",
+     "sha256": "e5c81d91ed4bbb6efe196e36db15b99e6d6b14743bd24e1402585c615935d6a8",
+     "label": "Songs"
+    },
+    {
+     "path": "big-type/1-cover-flow-28020b52.webp",
+     "sha256": "28020b52c5b51772cbf7a737c2fffb41e470a9ec64743bfef9a4c1daa7eeeb83",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "big-type/1-settings-236a1b58.webp",
+     "sha256": "236a1b58d22f74c2cbf28ec8de286d88012f9b9b9f3f72865dc66b96fddb1805",
+     "label": "Settings"
+    }
+   ],
+   "name": "Big Type",
+   "author": "Reborn",
+   "description": "Five large rows, yellow on black, for reading at a glance.",
+   "version": "1.0",
+   "license": "MIT, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "simple",
+    "dark"
+   ],
+   "swatch": [
+    "#000000",
+    "#FFD600"
+   ]
+  },
+  {
+   "id": "blades-360",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "blades-360/1-skin-326b2731.tar.gz",
+   "sha256": "326b27312062f2d48431c1c096c70868842b6601e557476e00e84ce5cc2a7d20",
+   "size": 129077,
+   "unpacked": 238157,
+   "zip": "blades-360/1-skin-a5adf6b8.zip",
+   "pictures": [
+    {
+     "path": "blades-360/1-now-playing-73893636.webp",
+     "sha256": "738936368c020ae52e3e2450ba01a794f2029873e682db4b9d590099fc976ac5",
+     "label": "Now Playing"
+    },
+    {
+     "path": "blades-360/1-home-4948e4fa.webp",
+     "sha256": "4948e4faba5bb14bb2392e6396000a88e614777e22f3d8faaaf6328ed31da388",
+     "label": "Home"
+    },
+    {
+     "path": "blades-360/1-songs-0d227deb.webp",
+     "sha256": "0d227deba097f3af363d8806ae355c8225f1ce01ec75a17d2ad0d90dd589bdc0",
+     "label": "Songs"
+    },
+    {
+     "path": "blades-360/1-cover-flow-3abf2329.webp",
+     "sha256": "3abf2329c6c095486b1cf2ee5a6249887a2f4b57accae49f8e056c9c6acaed60",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "blades-360/1-settings-60e7b2d2.webp",
+     "sha256": "60e7b2d2658f371c04df464fe9817ce4274f8dc314a24a6c5557c8197f516224",
+     "label": "Settings"
+    }
+   ],
+   "name": "Blades 360",
+   "author": "Claude for Scott",
+   "description": "A blades-style console dashboard: coloured tabs along the top, a bright white page, green highlights and A/B hints.",
+   "version": "1.1",
+   "license": "CC0-1.0, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "game",
+    "light"
+   ],
+   "swatch": [
+    "#F4F6F7",
+    "#3F8A1E"
+   ]
+  },
+  {
+   "id": "breeze-plasma-dark",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "breeze-plasma-dark/1-skin-963d6933.tar.gz",
+   "sha256": "963d69337887dbe8ddf0837754f081943fadfc1ae1ccb4db48bb6ff39e35f0cb",
+   "size": 397087,
+   "unpacked": 828750,
+   "zip": "breeze-plasma-dark/1-skin-30f9a677.zip",
+   "pictures": [
+    {
+     "path": "breeze-plasma-dark/1-now-playing-8d7d0f3b.webp",
+     "sha256": "8d7d0f3b66fd3d80c3f61ebabfa633fdfff74fa94c3c7323f76e3d87082520bf",
+     "label": "Now Playing"
+    },
+    {
+     "path": "breeze-plasma-dark/1-home-64322c8e.webp",
+     "sha256": "64322c8e6c143444afff1c01e8610a8caa03ef10d58991c483fddb3cfe9e4c67",
+     "label": "Home"
+    },
+    {
+     "path": "breeze-plasma-dark/1-songs-cd58771a.webp",
+     "sha256": "cd58771a8b0d12b541dc6f45fd1175d8953fb1a32b278a20ae00be30bd3aad1d",
+     "label": "Songs"
+    },
+    {
+     "path": "breeze-plasma-dark/1-cover-flow-d49a5790.webp",
+     "sha256": "d49a5790e617c3b3b208890e03cf001a4c818a4d602acc689988292610454bf8",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "breeze-plasma-dark/1-settings-69c59cbe.webp",
+     "sha256": "69c59cbeccca822bae910852dedd7b650cbb7f2ae33d1a271444a478e323fcf5",
+     "label": "Settings"
+    }
+   ],
+   "name": "Breeze Plasma Dark",
+   "author": "remlap",
+   "description": "KDE Plasma Breeze Dark with Breeze icons and Noto Sans.",
+   "version": "1.3",
+   "license": "CC0-1.0, icons LGPL-3.0-or-later, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "dark"
+   ],
+   "swatch": [
+    "#1B1E20",
+    "#3DAEE9"
+   ]
+  },
+  {
+   "id": "bsd-fvwm",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "bsd-fvwm/1-skin-b1f3ec25.tar.gz",
+   "sha256": "b1f3ec2582209959a18e77c1efea5250e9061b15b244197bd0370476546655b9",
+   "size": 69458,
+   "unpacked": 228682,
+   "zip": "bsd-fvwm/1-skin-50177bd8.zip",
+   "pictures": [
+    {
+     "path": "bsd-fvwm/1-now-playing-8cce5ad4.webp",
+     "sha256": "8cce5ad42a65ef152db1f3d4591aa79c4da6811d35c3202fe274b0e0b433b742",
+     "label": "Now Playing"
+    },
+    {
+     "path": "bsd-fvwm/1-home-a1e9a6ef.webp",
+     "sha256": "a1e9a6ef39351d89235b734ec968a616d81a3bb5c2b83f50df5cc776ce34dbff",
+     "label": "Home"
+    },
+    {
+     "path": "bsd-fvwm/1-songs-0d9d7694.webp",
+     "sha256": "0d9d7694c02140c9b3faa9668e374ffe3c7a4073ad51f83c8a49baa6017c67a0",
+     "label": "Songs"
+    },
+    {
+     "path": "bsd-fvwm/1-cover-flow-d9651c43.webp",
+     "sha256": "d9651c437cd92f3ba75db0a76bb820ac5bd6d3a19cd534d569856a824d15bfd4",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "bsd-fvwm/1-settings-4b349efd.webp",
+     "sha256": "4b349efde4574ff58f1ff455da3294fb0af1ddcb9c429d2ac4e5f5f50222b080",
+     "label": "Settings"
+    }
+   ],
+   "name": "BSD fvwm",
+   "author": "Claude for Scott",
+   "description": "The classic OpenBSD X desktop: fvwm frames with mauve title bars, the grey X stipple, black-on-white xterms and an FvwmButtons bar.",
+   "version": "1.1",
+   "license": "CC0-1.0, fonts OFL-1.1 and X11",
+   "needs": "",
+   "tags": [
+    "retro",
+    "light"
+   ],
+   "swatch": [
+    "#FFFFFF",
+    "#C06077"
+   ]
+  },
+  {
+   "id": "bsd-installer",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "bsd-installer/1-skin-9d20d7d9.tar.gz",
+   "sha256": "9d20d7d9f6070565546aa29a04f5810a41ffcb71da04f8b37bb5224b12bb7a6b",
+   "size": 33147,
+   "unpacked": 103745,
+   "zip": "bsd-installer/1-skin-0ef58da9.zip",
+   "pictures": [
+    {
+     "path": "bsd-installer/1-now-playing-5f683129.webp",
+     "sha256": "5f6831291269671d9533ffc9c5e4aec5e58674087415223ae92c91d6f9df3713",
+     "label": "Now Playing"
+    },
+    {
+     "path": "bsd-installer/1-home-850bb8ae.webp",
+     "sha256": "850bb8ae3fc6783ab4403512d3526830534fb5631f7f0d9109efe5f53c027fbc",
+     "label": "Home"
+    },
+    {
+     "path": "bsd-installer/1-songs-9543ee67.webp",
+     "sha256": "9543ee67cb4e4fe4fb0072a313a1eb0fef33d690f3475fdeb994dcd4489f1f02",
+     "label": "Songs"
+    },
+    {
+     "path": "bsd-installer/1-cover-flow-ae1644fc.webp",
+     "sha256": "ae1644fc6c17d0cdb5b1a1dc7e34d1d3c6b55b6e7b8110dc6ab56ad9c2a5745b",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "bsd-installer/1-settings-fabba438.webp",
+     "sha256": "fabba4384e95683744a6b75694d363c27303e9f867d133e948d0eeafb6af634f",
+     "label": "Settings"
+    }
+   ],
+   "name": "BSD Installer",
+   "author": "Claude for Scott",
+   "description": "A text-mode installer on a VGA blue console: grey dialog boxes with drop shadows, reverse-video menus, [X] check boxes and a progress gauge.",
+   "version": "1.1",
+   "license": "CC0-1.0, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "retro",
+    "dark"
+   ],
+   "swatch": [
+    "#0000AA",
+    "#00AAAA"
+   ]
+  },
+  {
+   "id": "bunny-bow",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "bunny-bow/1-skin-e197c1d3.tar.gz",
+   "sha256": "e197c1d3e5c39305ae1094a14e4ca52668b2f0e5ccd55a85b3f903cb0b936cd5",
+   "size": 69483,
+   "unpacked": 192482,
+   "zip": "bunny-bow/1-skin-541b99da.zip",
+   "pictures": [
+    {
+     "path": "bunny-bow/1-now-playing-53b10996.webp",
+     "sha256": "53b1099621519f0a1fdd310c14fb86534410620c58551c8a08eb8e932a1efdeb",
+     "label": "Now Playing"
+    },
+    {
+     "path": "bunny-bow/1-home-d3adc5ce.webp",
+     "sha256": "d3adc5ce86f3600a1a2dff0709df9a50bafb23b22600bd4fb98b987d533e2a45",
+     "label": "Home"
+    },
+    {
+     "path": "bunny-bow/1-songs-aa9765a1.webp",
+     "sha256": "aa9765a1cc1395feff0554857d43d9ab9a39eac03eac84863d00e51af1745a4b",
+     "label": "Songs"
+    },
+    {
+     "path": "bunny-bow/1-cover-flow-c1ef8b9c.webp",
+     "sha256": "c1ef8b9ca505bf057176d898186a6330b1f6bbdbb8fc59c8e895a2858a6e0686",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "bunny-bow/1-settings-4af9ead7.webp",
+     "sha256": "4af9ead77433666a44e7e2be4d2cd0a569f1aa8336dd88c6c5f9fd0883064cea",
+     "label": "Settings"
+    }
+   ],
+   "name": "Bunny Bow",
+   "author": "Reborn",
+   "description": "Pastel pink pixel art: a bunny with a bow, clouds, sparkles and hearts.",
+   "version": "1.0",
+   "license": "MIT, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "cute",
+    "light"
+   ],
+   "swatch": [
+    "#FFE4EF",
+    "#FF5C9A"
+   ]
+  },
+  {
+   "id": "cassette",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "cassette/1-skin-856f31ab.tar.gz",
+   "sha256": "856f31ab3f1ce234ed247ede0a89fc20fe006c76138c244d2449ca9e48f4f8cd",
+   "size": 89145,
+   "unpacked": 185847,
+   "zip": "cassette/1-skin-dca97321.zip",
+   "pictures": [
+    {
+     "path": "cassette/1-now-playing-c3890329.webp",
+     "sha256": "c3890329e5da93378b7b6fcd09de261f47a2827a42c490dbc5e3242ffe8073a8",
+     "label": "Now Playing"
+    },
+    {
+     "path": "cassette/1-home-2242d46c.webp",
+     "sha256": "2242d46c090451937013d8806ca7ce322bdcc7b12dfcc1fe0984726fbdac1807",
+     "label": "Home"
+    },
+    {
+     "path": "cassette/1-songs-a03af78b.webp",
+     "sha256": "a03af78b34eef838be2b82a6db970ec974550289803a296bb19b9fe56f66ba48",
+     "label": "Songs"
+    },
+    {
+     "path": "cassette/1-cover-flow-e686f1f2.webp",
+     "sha256": "e686f1f2da2a5f36cbf04640bb9897770aaa308cf59db447f8560163ba0ddb0c",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "cassette/1-settings-69f4530e.webp",
+     "sha256": "69f4530e033f929cd37f3c0ca79ba113a189ef3c6aea46a7362d4a78c6d2a0a6",
+     "label": "Settings"
+    }
+   ],
+   "name": "Cassette",
+   "author": "Reborn",
+   "description": "Warm beige and brown with a tape for Now Playing.",
+   "version": "1.0",
+   "license": "MIT, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "retro",
+    "light"
+   ],
+   "swatch": [
+    "#E9DFC9",
+    "#B8471F"
+   ]
+  },
+  {
+   "id": "cassette-deck",
+   "revision": 1,
+   "added": "2026-12-29",
+   "updated": "2026-12-29",
+   "package": "cassette-deck/1-skin-550f8099.tar.gz",
+   "sha256": "550f809922ca1d4b5e9ba288028a97845ee4728d09a5f9f6620ef7cde308a43b",
+   "size": 339918,
+   "unpacked": 600284,
+   "zip": "cassette-deck/1-skin-24f0ef40.zip",
+   "pictures": [
+    {
+     "path": "cassette-deck/1-now-playing-f7aa59c0.webp",
+     "sha256": "f7aa59c06ed44ec9f2061ef102de50f3ad80ab23dc8a3373ebb84cabc2c399fe",
+     "label": "Now Playing"
+    },
+    {
+     "path": "cassette-deck/1-home-8e3a7dee.webp",
+     "sha256": "8e3a7dee06b93ef551f059785e221b2cf5ab21c259590547731c81e0a6db5b87",
+     "label": "Home"
+    },
+    {
+     "path": "cassette-deck/1-songs-73a8c7e7.webp",
+     "sha256": "73a8c7e72b8f4600653016dcac17cfde212d237300834f952db060a351ceed79",
+     "label": "Songs"
+    },
+    {
+     "path": "cassette-deck/1-cover-flow-2e660a18.webp",
+     "sha256": "2e660a1836a7e05696c9989003bfaf7611f3a1d709e5b8deb261333736dc4f93",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "cassette-deck/1-settings-e7a44329.webp",
+     "sha256": "e7a44329035ac665aef1bbde482a1c79b20fe9a50ad4cc020eee62df4df080de",
+     "label": "Settings"
+    }
+   ],
+   "name": "Cassette Deck",
+   "author": "BorderPrimary and Claude",
+   "description": "Cassette deck: wood, VU meters, paper labels and mechanical keys.",
+   "version": "1.0",
+   "license": "CC-BY-4.0, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "dark"
+   ],
+   "swatch": [
+    "#1B1917",
+    "#6EA0FF"
+   ]
+  },
+  {
+   "id": "cde-motif",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "cde-motif/1-skin-7fa6c7ca.tar.gz",
+   "sha256": "7fa6c7ca5722b883f338d835b7523fa3d820c4e7ee03bc385bf8ee4481c7c903",
+   "size": 90178,
+   "unpacked": 333274,
+   "zip": "cde-motif/1-skin-f90cd986.zip",
+   "pictures": [
+    {
+     "path": "cde-motif/1-now-playing-f37131ef.webp",
+     "sha256": "f37131ef0c3842dd5124acf05ab31528608339aa0aa69857008dab44f7d12d70",
+     "label": "Now Playing"
+    },
+    {
+     "path": "cde-motif/1-home-248b3943.webp",
+     "sha256": "248b3943c8e3b1cc0b7b52b701df13cb1ff3ceb937b72bf82bc33a9a815bd79b",
+     "label": "Home"
+    },
+    {
+     "path": "cde-motif/1-songs-fdb0305d.webp",
+     "sha256": "fdb0305d8073b66a86d262851ff411e1023b80e231b5773dd8863f1c667b9cb5",
+     "label": "Songs"
+    },
+    {
+     "path": "cde-motif/1-cover-flow-30f1c77f.webp",
+     "sha256": "30f1c77f62f7440e5747da337fc16ca37bab54defd69be78f83a07eb76201710",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "cde-motif/1-settings-0f0eede5.webp",
+     "sha256": "0f0eede5e15a41d8ae4786cc9a1fff5f238ffb0fbfb95ea5ba6db98814e83210",
+     "label": "Settings"
+    }
+   ],
+   "name": "CDE Motif",
+   "author": "Claude for Scott",
+   "description": "Classic commercial UNIX: Motif windows in steel blue and grey, a patterned backdrop, and the CDE Front Panel with workspaces One to Four.",
+   "version": "1.2",
+   "license": "CC0-1.0, fonts OFL-1.1 and X11",
+   "needs": "",
+   "tags": [
+    "retro",
+    "light"
+   ],
+   "swatch": [
+    "#AEB2C3",
+    "#8394B8"
+   ]
+  },
+  {
+   "id": "classic",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "classic/1-skin-b8a62fb6.tar.gz",
+   "sha256": "b8a62fb6089f0c08356804bd700395b64ea577ed403ec0c8f967dd66a30440ab",
+   "size": 175018,
+   "unpacked": 326612,
+   "zip": "classic/1-skin-8bdd8f1c.zip",
+   "pictures": [
+    {
+     "path": "classic/1-now-playing-57be5540.webp",
+     "sha256": "57be5540438fcf256806fca77a27d17c967c3a83567d30c812cbbc00d565125a",
+     "label": "Now Playing"
+    },
+    {
+     "path": "classic/1-home-dee14f74.webp",
+     "sha256": "dee14f74396237580d736fa140f653a7f7460ee14bcd3a8aac5b9b04e178920a",
+     "label": "Home"
+    },
+    {
+     "path": "classic/1-songs-42d7d3c1.webp",
+     "sha256": "42d7d3c185f8c7c8c10d19f50a1ca66a37db5676ca293ca84852676b4aeaabce",
+     "label": "Songs"
+    },
+    {
+     "path": "classic/1-cover-flow-365480df.webp",
+     "sha256": "365480df85e55b0776083c4c12dba3e07a071c6c21da8ff9f4756c25b66353f3",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "classic/1-settings-8248933e.webp",
+     "sha256": "8248933ea4f3f6fc536de97492ff1e243c4e852b55dd727ade14d27669b562ab",
+     "label": "Settings"
+    }
+   ],
+   "name": "Classic",
+   "author": "Reborn, Monty Anderson (y2k)",
+   "description": "Silver title bars, blue selections and split-screen artwork in the spirit of the classic click-wheel players.",
+   "version": "2.2",
+   "license": "MIT, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "wheel",
+    "light"
+   ],
+   "swatch": [
+    "#FFFFFF",
+    "#2A69D2"
+   ]
+  },
+  {
+   "id": "colour",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "colour/1-skin-02ba33fd.tar.gz",
+   "sha256": "02ba33fdf64f896aa5f19c38e3647e53cb51c407ebdc483755cfbd5efb61711f",
+   "size": 89550,
+   "unpacked": 205876,
+   "zip": "colour/1-skin-92b43810.zip",
+   "pictures": [
+    {
+     "path": "colour/1-now-playing-440da56a.webp",
+     "sha256": "440da56a4c1c38fb10ca720e1c5b98fb00e9646b74dbe30253f8afead8a143a4",
+     "label": "Now Playing"
+    },
+    {
+     "path": "colour/1-home-cc7bbe51.webp",
+     "sha256": "cc7bbe512eb278eaee683676757c71118082745d11cb9cc87cc4054a60b5a04c",
+     "label": "Home"
+    },
+    {
+     "path": "colour/1-songs-80ff5274.webp",
+     "sha256": "80ff52742db054ff22004695e6a8ecadadc36ba430eeb8cccbb890b5f05daf67",
+     "label": "Songs"
+    },
+    {
+     "path": "colour/1-cover-flow-498dc386.webp",
+     "sha256": "498dc386df655951ff9347950333a5c2496cdb0f48f91768c1a887fd8e1ab306",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "colour/1-settings-23a71103.webp",
+     "sha256": "23a71103897d365328c3bf93c51c4efa7cf0bba6d656f91b47f5b53b148884aa",
+     "label": "Settings"
+    }
+   ],
+   "name": "Colour",
+   "author": "Reborn",
+   "description": "White menus with a soft blue selection and a small cover, after the first colour click-wheel players.",
+   "version": "1.0",
+   "license": "MIT, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "wheel",
+    "light"
+   ],
+   "swatch": [
+    "#FFFFFF",
+    "#2F78D2"
+   ]
+  },
+  {
+   "id": "flat-10",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "flat-10/1-skin-b04456e4.tar.gz",
+   "sha256": "b04456e435816146aba2be7a0fb502967258c156b39a1850ceadda50106e0218",
+   "size": 145172,
+   "unpacked": 260929,
+   "zip": "flat-10/1-skin-3d8e9b60.zip",
+   "pictures": [
+    {
+     "path": "flat-10/1-now-playing-cb8fba44.webp",
+     "sha256": "cb8fba445b1f0a7087814935be28da0298c0a987cdca194de727f8a81d86b27e",
+     "label": "Now Playing"
+    },
+    {
+     "path": "flat-10/1-home-b8665a37.webp",
+     "sha256": "b8665a3756099e3c41df3e1cbd6105d9342643544e7b6bc467b360de9cbcec97",
+     "label": "Home"
+    },
+    {
+     "path": "flat-10/1-songs-275034ef.webp",
+     "sha256": "275034ef0108931c006b35118f4ebe95475f8775e91519f3ca281f38837d2e19",
+     "label": "Songs"
+    },
+    {
+     "path": "flat-10/1-cover-flow-75a4d7d6.webp",
+     "sha256": "75a4d7d6e6901d1becfe0729be203a668c0c0e1baf7d89c50aa7067ddfce09ab",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "flat-10/1-settings-185d1968.webp",
+     "sha256": "185d196836f181ea7c2777631944fa0f2da50180c9d21ca03190493c24c9e879",
+     "label": "Settings"
+    }
+   ],
+   "name": "Flat 10",
+   "author": "Claude for Scott",
+   "description": "Flat white title bars, a dark taskbar with a search box, a dark Start menu with tiles, and a blue accent.",
+   "version": "1.2",
+   "license": "CC0-1.0, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "light"
+   ],
+   "swatch": [
+    "#FFFFFF",
+    "#0078D7"
+   ]
+  },
+  {
+   "id": "gilded-grove",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "gilded-grove/1-skin-e7f1674b.tar.gz",
+   "sha256": "e7f1674b2f6df635429945182477c566c21b2179bc21044599ec992d01158096",
+   "size": 151867,
+   "unpacked": 300786,
+   "zip": "gilded-grove/1-skin-44a8b00d.zip",
+   "pictures": [
+    {
+     "path": "gilded-grove/1-now-playing-90dbe6be.webp",
+     "sha256": "90dbe6bef1d8e820ac9bea3241b72ded3ba4450e19e28cfea5b187f641da358a",
+     "label": "Now Playing"
+    },
+    {
+     "path": "gilded-grove/1-home-44dafc06.webp",
+     "sha256": "44dafc06c6da1a16244ff32ffe1e662d15c402278d8a35aade810cf36e5b4550",
+     "label": "Home"
+    },
+    {
+     "path": "gilded-grove/1-songs-bbff7065.webp",
+     "sha256": "bbff7065fb2dd069df06166d94b865e6a4c9a1c63899df3aad7b320c4c005af2",
+     "label": "Songs"
+    },
+    {
+     "path": "gilded-grove/1-cover-flow-02bead57.webp",
+     "sha256": "02bead5788192e016a1cb8824c1d969b5f28cb82a0667814370e66d0d05e6ced",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "gilded-grove/1-settings-f469b9df.webp",
+     "sha256": "f469b9df16092f9b905b32806dd844179c8163f74cb0e3e747daf0e8fd8978f9",
+     "label": "Settings"
+    }
+   ],
+   "name": "Gilded Grove",
+   "author": "Reborn",
+   "description": "A storybook forest: gold-framed panels with emerald gems, a glowing medallion and serif type.",
+   "version": "1.0",
+   "license": "MIT, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "game",
+    "dark"
+   ],
+   "swatch": [
+    "#0E1F1A",
+    "#E3B54A"
+   ]
+  },
+  {
+   "id": "glass-7",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "glass-7/1-skin-7e2086b8.tar.gz",
+   "sha256": "7e2086b889501504dffaca597850bfec6af275fa5e0f21c9692c85ab48a760f9",
+   "size": 172182,
+   "unpacked": 293400,
+   "zip": "glass-7/1-skin-644be62a.zip",
+   "pictures": [
+    {
+     "path": "glass-7/1-now-playing-d0abdc7d.webp",
+     "sha256": "d0abdc7df288e3477cb54fd9fb184197df65902f6dced57fc19db3d16c37ef4b",
+     "label": "Now Playing"
+    },
+    {
+     "path": "glass-7/1-home-626b53af.webp",
+     "sha256": "626b53afe3497846e8666dfa05aaf3407fa03955569d396c5acd0b6eae60ffc2",
+     "label": "Home"
+    },
+    {
+     "path": "glass-7/1-songs-cadefe7a.webp",
+     "sha256": "cadefe7a69f8b5e52072341d7194793fc2cca5238cab9c4a39fc2e0de7103c49",
+     "label": "Songs"
+    },
+    {
+     "path": "glass-7/1-cover-flow-4367b8d0.webp",
+     "sha256": "4367b8d0b8bc48db2ea77c7eec51bb87f8a0bdb53be5c76cff530db1580f9594",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "glass-7/1-settings-88dd443c.webp",
+     "sha256": "88dd443c70be4e9cdf3076d212dc7dc563f82c0f844ef148c2d01df9b21a7c42",
+     "label": "Settings"
+    }
+   ],
+   "name": "Glass 7",
+   "author": "Claude for Scott",
+   "description": "Sky-blue glass title bars, a blue orb on a glass taskbar, a glowing blue wallpaper, and green progress bars.",
+   "version": "1.2",
+   "license": "CC0-1.0, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "retro",
+    "light"
+   ],
+   "swatch": [
+    "#FFFFFF",
+    "#3C8CE0"
+   ]
+  },
+  {
+   "id": "glass-vista",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "glass-vista/1-skin-21c649a7.tar.gz",
+   "sha256": "21c649a7026a15ec38ae0eaf8dc0c2fb775d86ea903872577be14b1e64d2c525",
+   "size": 169611,
+   "unpacked": 288669,
+   "zip": "glass-vista/1-skin-e504388f.zip",
+   "pictures": [
+    {
+     "path": "glass-vista/1-now-playing-b96aa274.webp",
+     "sha256": "b96aa2747f0276b16a05662c42f830d850f927770ef200c3e1b0d1e3103d8a75",
+     "label": "Now Playing"
+    },
+    {
+     "path": "glass-vista/1-home-090248a1.webp",
+     "sha256": "090248a1dc3ff46bc45c83ac97db79abd6017b3bf21592701e18a18396f4cdf9",
+     "label": "Home"
+    },
+    {
+     "path": "glass-vista/1-songs-917b6060.webp",
+     "sha256": "917b6060f725835a3d1f4bd5745390cf33a2b7e73a1c15c847b1920ee36a99ba",
+     "label": "Songs"
+    },
+    {
+     "path": "glass-vista/1-cover-flow-54801ea0.webp",
+     "sha256": "54801ea0740aa0a684a1826cc2fe0217350a682a694218b9644e2c24ba16646f",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "glass-vista/1-settings-ff6b9e6e.webp",
+     "sha256": "ff6b9e6e2aabe267524a22c2e9b2b0e578b68752f62a9612ffd0dcbe3dc175ec",
+     "label": "Settings"
+    }
+   ],
+   "name": "Glass Vista",
+   "author": "Claude for Scott",
+   "description": "Black glass title bars, a glowing orb on a black taskbar, an aurora wallpaper with a sidebar, and green progress bars.",
+   "version": "1.2",
+   "license": "CC0-1.0, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "retro",
+    "light"
+   ],
+   "swatch": [
+    "#FFFFFF",
+    "#3399FF"
+   ]
+  },
+  {
+   "id": "green-orb",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "green-orb/1-skin-616d771e.tar.gz",
+   "sha256": "616d771e70d34745b4b5db1f06161f9c8ded658290a788a7f5c559c9a4946863",
+   "size": 243251,
+   "unpacked": 387525,
+   "zip": "green-orb/1-skin-8457d23b.zip",
+   "pictures": [
+    {
+     "path": "green-orb/1-now-playing-fce4037d.webp",
+     "sha256": "fce4037d0831791072d668359589e5536302dcede2c271ffeca4b26c41b2cf5e",
+     "label": "Now Playing"
+    },
+    {
+     "path": "green-orb/1-home-ec910700.webp",
+     "sha256": "ec9107004dcfb3dcf115e767b6c233ae34981933a42126b50161b8987e4d0694",
+     "label": "Home"
+    },
+    {
+     "path": "green-orb/1-songs-38056e88.webp",
+     "sha256": "38056e88b25d1e9d8d5344d016d46eaf5a3aa8ca5fa8cfd83b8962b87db2ace2",
+     "label": "Songs"
+    },
+    {
+     "path": "green-orb/1-cover-flow-fcec7baa.webp",
+     "sha256": "fcec7baa3584a1b2c65b24635bb19d8408ce1e99632c50ac8344d6729fa07d75",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "green-orb/1-settings-28ff75da.webp",
+     "sha256": "28ff75da2ddff11531fdb82db159c9d0064d6911e32866284e9a20d753a3576e",
+     "label": "Settings"
+    }
+   ],
+   "name": "Green Orb",
+   "author": "Claude for Scott",
+   "description": "A console dashboard in glowing green: a pulsing orb, tendrils of light on black, and green pill-shaped buttons.",
+   "version": "1.1",
+   "license": "CC0-1.0, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "game",
+    "dark"
+   ],
+   "swatch": [
+    "#0E2208",
+    "#8EE032"
+   ]
+  },
+  {
+   "id": "ipod-dunkelblau",
+   "revision": 1,
+   "added": "2026-12-29",
+   "updated": "2026-12-29",
+   "package": "ipod-dunkelblau/1-skin-32d4f607.tar.gz",
+   "sha256": "32d4f6070d7403a297bc7352aa3965c71d2b94ae82d6e95dced3e4724f490d2e",
+   "size": 63866,
+   "unpacked": 287283,
+   "zip": "ipod-dunkelblau/1-skin-e859b0e4.zip",
+   "pictures": [
+    {
+     "path": "ipod-dunkelblau/1-now-playing-7cc2b81b.webp",
+     "sha256": "7cc2b81bd9118dba464b20f492502533f49974f1e3e7ebc39d61a76eabcd3037",
+     "label": "Now Playing"
+    },
+    {
+     "path": "ipod-dunkelblau/1-home-19523bad.webp",
+     "sha256": "19523bad0a6eebcba77c8425999c78bf8b29c9ef39200cfa4699c8c4f3183543",
+     "label": "Home"
+    },
+    {
+     "path": "ipod-dunkelblau/1-songs-15a2a09e.webp",
+     "sha256": "15a2a09ed0c37103ee2ad49362657a766933ae799ecebfebb092ae3ee4347ef8",
+     "label": "Songs"
+    },
+    {
+     "path": "ipod-dunkelblau/1-cover-flow-5cb34d5e.webp",
+     "sha256": "5cb34d5e9112a7a70cc779fb2d78603a3e3eb6ddb3005c8d18305935a9309222",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "ipod-dunkelblau/1-settings-558208e4.webp",
+     "sha256": "558208e488c6f3dc5f8821572280325e308bcbf32d35804ecc073cc106ebba58",
+     "label": "Settings"
+    }
+   ],
+   "name": "Dunkelblau",
+   "author": "BeniBasti57",
+   "description": "Dark blue iPod classic theme with X11 fonts.",
+   "version": "1.3",
+   "license": "CC-BY-4.0, based on y2k (MIT), fonts X11",
+   "needs": "",
+   "tags": [
+    "dark"
+   ],
+   "swatch": [
+    "#0A192F",
+    "#2563EB"
+   ]
+  },
+  {
+   "id": "ipod-retro",
+   "revision": 1,
+   "added": "2026-12-29",
+   "updated": "2026-12-29",
+   "package": "ipod-retro/1-skin-23c4bc72.tar.gz",
+   "sha256": "23c4bc72feefe808494ac2d4ba332ad11cac78ebdcdda7b12e031bbedb35fd05",
+   "size": 25090,
+   "unpacked": 85281,
+   "zip": "ipod-retro/1-skin-212db2fc.zip",
+   "pictures": [
+    {
+     "path": "ipod-retro/1-now-playing-dbef9335.webp",
+     "sha256": "dbef9335f4831029717a76c01764b3d08805fc34a95e38024f4053bec4e49d49",
+     "label": "Now Playing"
+    },
+    {
+     "path": "ipod-retro/1-home-354aa0c3.webp",
+     "sha256": "354aa0c3e9ac2bed364da17361bbdd482acd17b0dfb2f198063f2076f65b037e",
+     "label": "Home"
+    },
+    {
+     "path": "ipod-retro/1-songs-efc47763.webp",
+     "sha256": "efc47763182057cae2de9204994d59b08ca716c5ff0cd7d7ca5d1af48d82fd20",
+     "label": "Songs"
+    },
+    {
+     "path": "ipod-retro/1-cover-flow-2987e90f.webp",
+     "sha256": "2987e90f12164611e55c50958c383312a62eab1878a296031f20c0d3d8e962b7",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "ipod-retro/1-settings-332eac20.webp",
+     "sha256": "332eac202250692c38d43676babb39ee8cfd5b4ace432965196b51cc8fe462ba",
+     "label": "Settings"
+    }
+   ],
+   "name": "Click Wheel Retro",
+   "author": "By Adyaan using Gemini",
+   "description": "Full-width 1st-4th Gen iPod look with full-screen sheet menu, no scrollbars, queue counter on top-left, ordered icons on top-right, larger album text, scaled full-height Now Playing layout, wider header title slot, and pill volume bar.",
+   "version": "1.14",
+   "license": "CC-BY-4.0, font public domain",
+   "needs": "",
+   "tags": [
+    "light"
+   ],
+   "swatch": [
+    "#C8CDC0",
+    "#232722"
+   ]
+  },
+  {
+   "id": "luna-xp",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "luna-xp/1-skin-2e6a6fec.tar.gz",
+   "sha256": "2e6a6fec306e877d0960875e5cbe4a48cee584fdfddf5602db6446c3b33cf5b5",
+   "size": 109765,
+   "unpacked": 210269,
+   "zip": "luna-xp/1-skin-429a53f2.zip",
+   "pictures": [
+    {
+     "path": "luna-xp/1-now-playing-6f9f090a.webp",
+     "sha256": "6f9f090a63295e363ce7672cb955b511a69bb090871a89122727637e8c8adab0",
+     "label": "Now Playing"
+    },
+    {
+     "path": "luna-xp/1-home-c6fd3140.webp",
+     "sha256": "c6fd3140fbe01d2a091b3ffa9b8d27adbe6f14556ae307ca7d52fa96fffa4e8b",
+     "label": "Home"
+    },
+    {
+     "path": "luna-xp/1-songs-21b0c00b.webp",
+     "sha256": "21b0c00b2a64bc04f6e40a778d6ae208de53d027f7990fddb4f3329c082b7dc6",
+     "label": "Songs"
+    },
+    {
+     "path": "luna-xp/1-cover-flow-e7f1bd14.webp",
+     "sha256": "e7f1bd144fc564da0c683edd58744a8faf109e59658ff1524f54e357ec3ccee1",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "luna-xp/1-settings-4a701d22.webp",
+     "sha256": "4a701d225c254a29fd6382f06b7cd162abeced24bd4ab2c665e6e7900bce5896",
+     "label": "Settings"
+    }
+   ],
+   "name": "Luna XP",
+   "author": "eNKay",
+   "description": "Blue title bars, a green start button and a beige window look, with a taskbar at the bottom.",
+   "version": "1.0",
+   "license": "CC0-1.0, fonts Bitstream-Vera",
+   "needs": "",
+   "tags": [
+    "retro",
+    "light"
+   ],
+   "swatch": [
+    "#ECE9D8",
+    "#316AC5"
+   ]
+  },
+  {
+   "id": "mini-blue",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "mini-blue/1-skin-aab6f666.tar.gz",
+   "sha256": "aab6f666f571e01edb6a8c12ccd424c2a6e8c65b51c934b32dcda4cec1bfaf57",
+   "size": 72866,
+   "unpacked": 141332,
+   "zip": "mini-blue/1-skin-d42c7f97.zip",
+   "pictures": [
+    {
+     "path": "mini-blue/1-now-playing-19b040ed.webp",
+     "sha256": "19b040ed81e610619e117f79f6b9760cd516ddac53f05b8f5cb31a7d22735153",
+     "label": "Now Playing"
+    },
+    {
+     "path": "mini-blue/1-home-2ea96071.webp",
+     "sha256": "2ea960717c122be9b7a2c2787755d0c65e2cd255e626f542496a5ec19b1eae1f",
+     "label": "Home"
+    },
+    {
+     "path": "mini-blue/1-songs-48cf3791.webp",
+     "sha256": "48cf3791058698f0583521eb405efb3ca1dd69355526eb491f4dea929d412a7b",
+     "label": "Songs"
+    },
+    {
+     "path": "mini-blue/1-cover-flow-dd909234.webp",
+     "sha256": "dd9092341cb15157d72b5992fbb9031467ee3bfd2bcd1ff3c0ae973f5531f33d",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "mini-blue/1-settings-a38efa63.webp",
+     "sha256": "a38efa631229051b6f18e9ac7204ead7aedc2bef203676582f9e0dac0027aada",
+     "label": "Settings"
+    }
+   ],
+   "name": "Mini Blue",
+   "author": "Reborn",
+   "description": "Classic menus in blue, after the coloured minis.",
+   "version": "1.0",
+   "license": "MIT, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "wheel",
+    "light"
+   ],
+   "swatch": [
+    "#FFFFFF",
+    "#2F6FAD"
+   ]
+  },
+  {
+   "id": "mini-gold",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "mini-gold/1-skin-c7cd6b85.tar.gz",
+   "sha256": "c7cd6b853c4049d8a2758ec6dfefeba6b34f7737373eee49eae60d74062f1e23",
+   "size": 72841,
+   "unpacked": 141309,
+   "zip": "mini-gold/1-skin-7acc36cd.zip",
+   "pictures": [
+    {
+     "path": "mini-gold/1-now-playing-5746915a.webp",
+     "sha256": "5746915a43e0520b331834199c9dcfbd45476022be15aab8a72189ba6bfe4f3f",
+     "label": "Now Playing"
+    },
+    {
+     "path": "mini-gold/1-home-1b9562f6.webp",
+     "sha256": "1b9562f66ccbe852db3847d86f8d48c9e30e76b08eed9f504a160b98b3e6cfa2",
+     "label": "Home"
+    },
+    {
+     "path": "mini-gold/1-songs-32d17c5d.webp",
+     "sha256": "32d17c5d7d868e7048951be1c3508f203e7df1d3fcad2f5d89ee4599e10c1d95",
+     "label": "Songs"
+    },
+    {
+     "path": "mini-gold/1-cover-flow-3d69e9ad.webp",
+     "sha256": "3d69e9ad42c481fe000e4bbae5e5484313a373339d06b6f213c3e7c3bd230dba",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "mini-gold/1-settings-af77773b.webp",
+     "sha256": "af77773bc8d27a15f0d0cefb83156ab5e950d47f7e7e42107d1369ab57191e66",
+     "label": "Settings"
+    }
+   ],
+   "name": "Mini Gold",
+   "author": "Reborn",
+   "description": "Classic menus in gold, after the coloured minis.",
+   "version": "1.0",
+   "license": "MIT, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "wheel",
+    "light"
+   ],
+   "swatch": [
+    "#FFFFFF",
+    "#8A6A12"
+   ]
+  },
+  {
+   "id": "mini-green",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "mini-green/1-skin-049850bb.tar.gz",
+   "sha256": "049850bbdbff8b4aa6a86212b3a06c38a65eb96c289253a8358a4ced83b2645c",
+   "size": 72854,
+   "unpacked": 141318,
+   "zip": "mini-green/1-skin-5fdb7621.zip",
+   "pictures": [
+    {
+     "path": "mini-green/1-now-playing-bc46c20f.webp",
+     "sha256": "bc46c20f157ef308739be16ec86d20ef57b080db72e82089d62003841fec6694",
+     "label": "Now Playing"
+    },
+    {
+     "path": "mini-green/1-home-9d870422.webp",
+     "sha256": "9d87042200056acb8c90235d020d1021b601714cb9eb42bacdfee066640f29c1",
+     "label": "Home"
+    },
+    {
+     "path": "mini-green/1-songs-928fd72f.webp",
+     "sha256": "928fd72f44b7d2055163b146ab8748ab55d17008b79dc12ed545e3ebc10d61dc",
+     "label": "Songs"
+    },
+    {
+     "path": "mini-green/1-cover-flow-3ef985fc.webp",
+     "sha256": "3ef985fceeebfb7da569db6b453a9c427ac152c729b59f12119876d4af80da5c",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "mini-green/1-settings-8603bc1f.webp",
+     "sha256": "8603bc1feff645a2a722b8dbfe37acb19719651312c0d789bc1097970f0682f9",
+     "label": "Settings"
+    }
+   ],
+   "name": "Mini Green",
+   "author": "Reborn",
+   "description": "Classic menus in green, after the coloured minis.",
+   "version": "1.0",
+   "license": "MIT, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "wheel",
+    "light"
+   ],
+   "swatch": [
+    "#FFFFFF",
+    "#3F7F1F"
+   ]
+  },
+  {
+   "id": "mini-pink",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "mini-pink/1-skin-567c2d75.tar.gz",
+   "sha256": "567c2d756ce92d3f6bd03b93f274b510ac5ce3db7f122be57431db0164d71c4c",
+   "size": 72838,
+   "unpacked": 141308,
+   "zip": "mini-pink/1-skin-5dc00d19.zip",
+   "pictures": [
+    {
+     "path": "mini-pink/1-now-playing-7e1ec88f.webp",
+     "sha256": "7e1ec88fc842e86b75ac0c76afff51d4721276908b57b74ad472a9f326f06f15",
+     "label": "Now Playing"
+    },
+    {
+     "path": "mini-pink/1-home-51cffc83.webp",
+     "sha256": "51cffc83f26316afe7ee30482271bf5bbbf2c2ac6c1801f127cb32b6b9fe1aaa",
+     "label": "Home"
+    },
+    {
+     "path": "mini-pink/1-songs-f7a382e6.webp",
+     "sha256": "f7a382e68eb8810be261fe9303e847f7c57396cfc9633f3b85e4f12a9a2d0a71",
+     "label": "Songs"
+    },
+    {
+     "path": "mini-pink/1-cover-flow-11cda8f4.webp",
+     "sha256": "11cda8f43c5d55b225419e3edc6457c0edfcb5bb223c9afe9eefec54a688a020",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "mini-pink/1-settings-d9811e59.webp",
+     "sha256": "d9811e5904249a70fc9cea6980e97be798b0387c0887f48169c0864c5a5b6ee8",
+     "label": "Settings"
+    }
+   ],
+   "name": "Mini Pink",
+   "author": "Reborn",
+   "description": "Classic menus in pink, after the coloured minis.",
+   "version": "1.0",
+   "license": "MIT, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "wheel",
+    "light"
+   ],
+   "swatch": [
+    "#FFFFFF",
+    "#C2386F"
+   ]
+  },
+  {
+   "id": "mini-silver",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "mini-silver/1-skin-afad3fa1.tar.gz",
+   "sha256": "afad3fa10a79c586c1b23533ecf0c22264e2b5d3ee1c3e6fc22c3e39f209f28d",
+   "size": 72846,
+   "unpacked": 141316,
+   "zip": "mini-silver/1-skin-6c53d84a.zip",
+   "pictures": [
+    {
+     "path": "mini-silver/1-now-playing-62275bdd.webp",
+     "sha256": "62275bddd1c8d502b514d2c8b9750198fcc6a69a532d42dffa78fde30158cbcd",
+     "label": "Now Playing"
+    },
+    {
+     "path": "mini-silver/1-home-03e95bc1.webp",
+     "sha256": "03e95bc121a2e17852a3e9fcfc62d9a2421330fb11e9b8476df37a859dfdceaf",
+     "label": "Home"
+    },
+    {
+     "path": "mini-silver/1-songs-01c50356.webp",
+     "sha256": "01c5035639f8df7c0c9704b5e6f28e40dede104a984454bbcb834694e75a3753",
+     "label": "Songs"
+    },
+    {
+     "path": "mini-silver/1-cover-flow-f410856c.webp",
+     "sha256": "f410856c1746cdfc0bd0343bb710edac22ef8e211f74b5fb90204818f8fc33c0",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "mini-silver/1-settings-68788fa7.webp",
+     "sha256": "68788fa78c0a4281098b75dfb3e8f940249619056d6a460e2b24d0dbecba0543",
+     "label": "Settings"
+    }
+   ],
+   "name": "Mini Silver",
+   "author": "Reborn",
+   "description": "Classic menus in silver, after the coloured minis.",
+   "version": "1.0",
+   "license": "MIT, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "wheel",
+    "light"
+   ],
+   "swatch": [
+    "#FFFFFF",
+    "#5E6670"
+   ]
+  },
+  {
+   "id": "mono",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "mono/1-skin-d7edc9bc.tar.gz",
+   "sha256": "d7edc9bcc3942f9aef21ac7f14f51d6b012082d0e2df3159fac7aa4321aae6fa",
+   "size": 50621,
+   "unpacked": 148395,
+   "zip": "mono/1-skin-d3aaaa7d.zip",
+   "pictures": [
+    {
+     "path": "mono/1-now-playing-e6933432.webp",
+     "sha256": "e693343207f1619afdb9b1b0886f9fcff46c1fda2f7da4e5047a7377bf1c725b",
+     "label": "Now Playing"
+    },
+    {
+     "path": "mono/1-home-fd62573d.webp",
+     "sha256": "fd62573d630a2704292e81c25d69843f60769ffa48e277ea6c388ff14ebcc9e9",
+     "label": "Home"
+    },
+    {
+     "path": "mono/1-songs-d54a9d1a.webp",
+     "sha256": "d54a9d1a4ec70f628fd77f8577c1be65fdf1daffaee2ade9fd5685b368d02f8d",
+     "label": "Songs"
+    },
+    {
+     "path": "mono/1-cover-flow-8ca94004.webp",
+     "sha256": "8ca94004774d4e3ea2bee8a3fb07c789178545e2e0573c926fd490845cc5848f",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "mono/1-settings-ea981f8b.webp",
+     "sha256": "ea981f8b1d736dbafea332b928c7a02d648d739f3a26cafed4f1c8340a0e897c",
+     "label": "Settings"
+    }
+   ],
+   "name": "Mono",
+   "author": "Reborn",
+   "description": "A pale grey screen with an inverted selection and a pixel font, after the 2004 click-wheel players.",
+   "version": "1.0",
+   "license": "MIT, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "wheel",
+    "retro",
+    "light"
+   ],
+   "swatch": [
+    "#D4D9D0",
+    "#20241F"
+   ]
+  },
+  {
+   "id": "mono-7",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "mono-7/1-skin-fb0c7381.tar.gz",
+   "sha256": "fb0c73813e2642f3e0c393cbba96a7984a8d79adeefc43718613f6a44c90783d",
+   "size": 68830,
+   "unpacked": 291710,
+   "zip": "mono-7/1-skin-24f40e93.zip",
+   "pictures": [
+    {
+     "path": "mono-7/1-now-playing-d947f7ca.webp",
+     "sha256": "d947f7ca5b83237f8c4f74bb9be73ead2be090b4edba283b86c5e3d6012c0fd3",
+     "label": "Now Playing"
+    },
+    {
+     "path": "mono-7/1-home-686aa865.webp",
+     "sha256": "686aa8650cb5cdb5c6ec4471d1275404b8ad220e9fe8f6eaa3b4be664adc76b9",
+     "label": "Home"
+    },
+    {
+     "path": "mono-7/1-songs-8d9f1f4e.webp",
+     "sha256": "8d9f1f4eb7f0657de9e80d76b942d405897c91b4793d04cce3940d8b5fd282b6",
+     "label": "Songs"
+    },
+    {
+     "path": "mono-7/1-cover-flow-f3bae293.webp",
+     "sha256": "f3bae2934e9827de1cbad45446c7132e1a30cec392aec668633e81789fc4d810",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "mono-7/1-settings-97a81589.webp",
+     "sha256": "97a81589a557619034834ff9493dc9d971c6622d1671d515968235dab48fe707",
+     "label": "Settings"
+    }
+   ],
+   "name": "Mono 7",
+   "author": "Claude for Scott",
+   "description": "Black-and-white classic Mac: pin-striped title bars, a grey desktop, inverted selections and Balloon Help.",
+   "version": "1.1",
+   "license": "CC0-1.0, fonts X11",
+   "needs": "",
+   "tags": [
+    "retro",
+    "light"
+   ],
+   "swatch": [
+    "#FFFFFF",
+    "#000000"
+   ]
+  },
+  {
+   "id": "nano-glass",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "nano-glass/1-skin-e747540b.tar.gz",
+   "sha256": "e747540b4aa080ba76f066dc384da206575e4b903a1c00f930a4f3055987c340",
+   "size": 72998,
+   "unpacked": 141383,
+   "zip": "nano-glass/1-skin-9b16f9b0.zip",
+   "pictures": [
+    {
+     "path": "nano-glass/1-now-playing-6c4f9e02.webp",
+     "sha256": "6c4f9e02b0c6bdddba92755475c739a96dd6db5b586b5634b5698bbad207f3a9",
+     "label": "Now Playing"
+    },
+    {
+     "path": "nano-glass/1-home-1132c28c.webp",
+     "sha256": "1132c28c16724f84c9f95371c3b5a5b267a7e43d8576857cae08d1e3f3096c56",
+     "label": "Home"
+    },
+    {
+     "path": "nano-glass/1-songs-efbddd0c.webp",
+     "sha256": "efbddd0c97e2d258aac12d905ec557bd916fc2bf20d0f5f0fc5cf0d46a0fbda5",
+     "label": "Songs"
+    },
+    {
+     "path": "nano-glass/1-cover-flow-dd90be3e.webp",
+     "sha256": "dd90be3e177daaa9d463e9e139603d47b1afd597e8aff9d62a33f111c3968a5b",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "nano-glass/1-settings-c204974f.webp",
+     "sha256": "c204974f011a4787cc4eee5601bbccbc166d6118623c3b1c8a7d3e0e611fb4b7",
+     "label": "Settings"
+    }
+   ],
+   "name": "Nano Glass",
+   "author": "Reborn",
+   "description": "Black glass with a silver-blue highlight, a dark partner to Classic.",
+   "version": "1.0",
+   "license": "MIT, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "wheel",
+    "dark"
+   ],
+   "swatch": [
+    "#000000",
+    "#4FA3FF"
+   ]
+  },
+  {
+   "id": "neon",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "neon/1-skin-c88df372.tar.gz",
+   "sha256": "c88df372c990ee699ef5080b36d228e0da3919b39e6dedffac0f8757919af50c",
+   "size": 132272,
+   "unpacked": 279456,
+   "zip": "neon/1-skin-991862e2.zip",
+   "pictures": [
+    {
+     "path": "neon/1-now-playing-00a7f46a.webp",
+     "sha256": "00a7f46a138d5da2b30592a5cd8250f9f418dab2007594bf36e98267b4464ff8",
+     "label": "Now Playing"
+    },
+    {
+     "path": "neon/1-home-6ac0ec90.webp",
+     "sha256": "6ac0ec90cd60eadb870a61b57c8d68acc0cccea16d2829e1ae6a284c06421648",
+     "label": "Home"
+    },
+    {
+     "path": "neon/1-songs-ffa35b55.webp",
+     "sha256": "ffa35b550a7cab0d3181a3a55744e34813fc279f3fc9cc346d95d0db90803147",
+     "label": "Songs"
+    },
+    {
+     "path": "neon/1-cover-flow-5b07d3a0.webp",
+     "sha256": "5b07d3a0779b997bb3e893e7493bf9f5512a2604c50e65609fc7c2d8e1793761",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "neon/1-settings-807630e2.webp",
+     "sha256": "807630e251e4151dd370e8a59c37202d5fb9e2c3c790d62d3c7a114753772997",
+     "label": "Settings"
+    }
+   ],
+   "name": "Neon Night",
+   "author": "Reborn",
+   "description": "Synthwave purple with pink and cyan glow.",
+   "version": "1.0",
+   "license": "MIT, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "dark"
+   ],
+   "swatch": [
+    "#12081F",
+    "#FF3EA5"
+   ]
+  },
+  {
+   "id": "paper",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "paper/1-skin-e0f57a12.tar.gz",
+   "sha256": "e0f57a1216ffb854d88e5cac88e6a56c14366658fbaf42422e40c14e38d959a4",
+   "size": 101542,
+   "unpacked": 229098,
+   "zip": "paper/1-skin-de499258.zip",
+   "pictures": [
+    {
+     "path": "paper/1-now-playing-d86c32fb.webp",
+     "sha256": "d86c32fb7504c12527787b9d8d150a4f813c13f15323c04bd2267c8de48b9f31",
+     "label": "Now Playing"
+    },
+    {
+     "path": "paper/1-home-ad0eb044.webp",
+     "sha256": "ad0eb0448b0c4b9ab8639cb61f29ef02d3bcf853c003fb029e0697d679c9102d",
+     "label": "Home"
+    },
+    {
+     "path": "paper/1-songs-b81a818c.webp",
+     "sha256": "b81a818c2a12b026591ec16e62acd3e95604b0e9640ec780affb68c49080d7a0",
+     "label": "Songs"
+    },
+    {
+     "path": "paper/1-cover-flow-111d8192.webp",
+     "sha256": "111d8192318df3f6a3d3910e3f6b681c02fdc5f50595962da1f9ee883c081c3d",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "paper/1-settings-677d1acc.webp",
+     "sha256": "677d1acc03af5e92e2492ccbb0f5bda35039c675fc030c14542dba5d083e2c31",
+     "label": "Settings"
+    }
+   ],
+   "name": "Paper",
+   "author": "Reborn",
+   "description": "Black ink on warm paper with a book typeface, like an e-reader.",
+   "version": "1.0",
+   "license": "MIT, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "simple",
+    "light"
+   ],
+   "swatch": [
+    "#F3EFE6",
+    "#161513"
+   ]
+  },
+  {
+   "id": "pixel-quest",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "pixel-quest/1-skin-b28b0a50.tar.gz",
+   "sha256": "b28b0a50b57ecdff20ec4e4ba3936f900dd78fc1df53ce2e22513b4a0133e359",
+   "size": 72078,
+   "unpacked": 211599,
+   "zip": "pixel-quest/1-skin-c5381fdb.zip",
+   "pictures": [
+    {
+     "path": "pixel-quest/1-now-playing-1f6d663c.webp",
+     "sha256": "1f6d663c3c6a99cbc5f1c5a195c5de89f24b489fdfd8fff771de59c0bd09ee07",
+     "label": "Now Playing"
+    },
+    {
+     "path": "pixel-quest/1-home-fc36a45d.webp",
+     "sha256": "fc36a45d952cda03c9b50b2dc67f0b5d6ffada87758c6a018b45dd55d7f93cf9",
+     "label": "Home"
+    },
+    {
+     "path": "pixel-quest/1-songs-73efdb4f.webp",
+     "sha256": "73efdb4f32132ae3b3391648e6cb15dcbbde65b886bdf9e4119340b74c91b393",
+     "label": "Songs"
+    },
+    {
+     "path": "pixel-quest/1-cover-flow-b18d291b.webp",
+     "sha256": "b18d291b8b0beb34bda27ce21487571d5c87f8c621194021cc5a209250e5b8f9",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "pixel-quest/1-settings-3d77b75a.webp",
+     "sha256": "3d77b75ab92560aa94ee2c923e4d9778759437b4dbc29e58efb608a035764678",
+     "label": "Settings"
+    }
+   ],
+   "name": "Pixel Quest",
+   "author": "Reborn",
+   "description": "A pixel-art adventure at dusk: bevelled windows with gold gems, name plates and a gem cursor.",
+   "version": "1.0",
+   "license": "MIT, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "game",
+    "retro",
+    "dark"
+   ],
+   "swatch": [
+    "#0B0A1A",
+    "#FFD45A"
+   ]
+  },
+  {
+   "id": "platinum-8",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "platinum-8/1-skin-fb0b3c49.tar.gz",
+   "sha256": "fb0b3c4955a391541a2273f107378f6957c016a92e54edd4d4d2c56338dc2401",
+   "size": 146859,
+   "unpacked": 398305,
+   "zip": "platinum-8/1-skin-9b0f5504.zip",
+   "pictures": [
+    {
+     "path": "platinum-8/1-now-playing-fc35efaf.webp",
+     "sha256": "fc35efaf2ae13298bbe46c4b3f33007c643260d52b011b841f4a83c0f880b37f",
+     "label": "Now Playing"
+    },
+    {
+     "path": "platinum-8/1-home-e27516e6.webp",
+     "sha256": "e27516e6bc06d99e173509db1b8fb7419643a11dafedf3f7f55597d305370cf7",
+     "label": "Home"
+    },
+    {
+     "path": "platinum-8/1-songs-1d29fd87.webp",
+     "sha256": "1d29fd87392807af45f549a5e680d077ca5062163925c3b902020c3bf12feb4f",
+     "label": "Songs"
+    },
+    {
+     "path": "platinum-8/1-cover-flow-c42e32d6.webp",
+     "sha256": "c42e32d646ca95325cbfa89b4c997d11a973e7c0c127099a11562c5350dac750",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "platinum-8/1-settings-66d7a56c.webp",
+     "sha256": "66d7a56c17d15ad69ce9d2c37f7d017c56ab5b13ce57cd0b80311798fa74ee13",
+     "label": "Settings"
+    }
+   ],
+   "name": "Platinum 8",
+   "author": "Claude for Scott",
+   "description": "Mac OS 8 Platinum: grey grooved windows, lavender highlights, a violet desktop, a CD player LCD and the Control Strip.",
+   "version": "1.1",
+   "license": "CC0-1.0, fonts OFL-1.1 and X11",
+   "needs": "",
+   "tags": [
+    "retro",
+    "light"
+   ],
+   "swatch": [
+    "#DDDDDD",
+    "#3A3AA0"
+   ]
+  },
+  {
+   "id": "retro-95",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "retro-95/1-skin-b12a9bf6.tar.gz",
+   "sha256": "b12a9bf60396fb4679967967e48248216ddadd0ee72caa5b625e84588db4db60",
+   "size": 67495,
+   "unpacked": 291949,
+   "zip": "retro-95/1-skin-a4015145.zip",
+   "pictures": [
+    {
+     "path": "retro-95/1-now-playing-5fa3f749.webp",
+     "sha256": "5fa3f7490e9bc2606d0edd4899879326c286d9c830ef9fa32257c1a4f96f57d5",
+     "label": "Now Playing"
+    },
+    {
+     "path": "retro-95/1-home-f5480246.webp",
+     "sha256": "f54802469b8da0140ef89a65f6906b1c3515957a058406332cd4028c79f9e87e",
+     "label": "Home"
+    },
+    {
+     "path": "retro-95/1-songs-d3492187.webp",
+     "sha256": "d3492187b4448a0ca9bc53f30562a90f21fb7f4c00116f50cc62348e3b86d0cb",
+     "label": "Songs"
+    },
+    {
+     "path": "retro-95/1-cover-flow-dbd642d4.webp",
+     "sha256": "dbd642d46f2e296c0271c7e0d104403579ad8eac8e2a1a2bdb1e9ff3972cac6b",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "retro-95/1-settings-5aa7fbf1.webp",
+     "sha256": "5aa7fbf12e65aeb5208d9b33637bbf596313b09d1ff3032784466341ba7d94a7",
+     "label": "Settings"
+    }
+   ],
+   "name": "Retro 95",
+   "author": "Claude for Scott",
+   "description": "Grey beveled windows, solid navy title bars, a teal desktop with a grey Start banner, and a taskbar at the bottom.",
+   "version": "1.1",
+   "license": "CC0-1.0, fonts X11",
+   "needs": "",
+   "tags": [
+    "retro",
+    "light"
+   ],
+   "swatch": [
+    "#C0C0C0",
+    "#000080"
+   ]
+  },
+  {
+   "id": "retro-98",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "retro-98/1-skin-49af0e2a.tar.gz",
+   "sha256": "49af0e2a6264bf104ed4bfaa60a4f95b8dc4b615cb86c1301698128a5478aa7f",
+   "size": 68372,
+   "unpacked": 292807,
+   "zip": "retro-98/1-skin-fb4617a6.zip",
+   "pictures": [
+    {
+     "path": "retro-98/1-now-playing-3391d439.webp",
+     "sha256": "3391d439ea66eab23a96b5235e75daf5c2f4e5d2e9dd9c14b23e548b382b7c5e",
+     "label": "Now Playing"
+    },
+    {
+     "path": "retro-98/1-home-a62899e5.webp",
+     "sha256": "a62899e5a687a044acd2fe4f981fd24b66f44364345d14ef72c1b4a20326aa09",
+     "label": "Home"
+    },
+    {
+     "path": "retro-98/1-songs-cd22fcb6.webp",
+     "sha256": "cd22fcb6775fe5911f851df6addac92f3b025af566fd61667a786bdf440e4115",
+     "label": "Songs"
+    },
+    {
+     "path": "retro-98/1-cover-flow-b51e1a00.webp",
+     "sha256": "b51e1a0027d80a523d3ba945740ce6fff21217460bb008694170c0bace7380ae",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "retro-98/1-settings-27f4d026.webp",
+     "sha256": "27f4d026e8de70d1c46b96908ff2c227bc5ad4087f0edf2c7513b4fbc1a22c74",
+     "label": "Settings"
+    }
+   ],
+   "name": "Retro 98",
+   "author": "Claude for Scott",
+   "description": "Grey beveled windows, navy gradient title bars, a teal desktop with a Start menu, and a taskbar at the bottom.",
+   "version": "1.1",
+   "license": "CC0-1.0, fonts X11",
+   "needs": "",
+   "tags": [
+    "retro",
+    "light"
+   ],
+   "swatch": [
+    "#C0C0C0",
+    "#000080"
+   ]
+  },
+  {
+   "id": "terminal",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "terminal/1-skin-6841932c.tar.gz",
+   "sha256": "6841932c6ca4a285511ca88c59a54832de5d28a2f8061784dc5c0cfcdc8d3f12",
+   "size": 51247,
+   "unpacked": 113002,
+   "zip": "terminal/1-skin-26ad4c24.zip",
+   "pictures": [
+    {
+     "path": "terminal/1-now-playing-bb0202a3.webp",
+     "sha256": "bb0202a39551a43c31fd3e26fd5322b8b4c0eab62b5f0c35e01460a2f1ded9c8",
+     "label": "Now Playing"
+    },
+    {
+     "path": "terminal/1-home-9335d8b9.webp",
+     "sha256": "9335d8b913d06a421d2e143af7e7a8d0c540852c8ddf953277af7f4434f5ed05",
+     "label": "Home"
+    },
+    {
+     "path": "terminal/1-songs-63b6d112.webp",
+     "sha256": "63b6d1122455c1c6abdb3517a10a2d95c656df8564e288b36f8de914b352f7a7",
+     "label": "Songs"
+    },
+    {
+     "path": "terminal/1-cover-flow-89cbd518.webp",
+     "sha256": "89cbd518dd34a06dfdeb8f6b4ab1d5e3c3da13e636cc8e34a7d88bcccd7e283e",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "terminal/1-settings-01666b8d.webp",
+     "sha256": "01666b8d683cbd6c9c6c3ab5145ee0a770ffd1dcf620ce91ad8e4c1607dc736a",
+     "label": "Settings"
+    }
+   ],
+   "name": "Terminal",
+   "author": "Reborn",
+   "description": "Green phosphor on black, in a monospace font.",
+   "version": "1.0",
+   "license": "MIT, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "retro",
+    "dark"
+   ],
+   "swatch": [
+    "#050805",
+    "#3DFF6E"
+   ]
+  },
+  {
+   "id": "towers-2000",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "towers-2000/1-skin-11a023fe.tar.gz",
+   "sha256": "11a023febd352bf8d0e2d430c42896ec1cb4847aa3351d9ed8f1faba69ed7638",
+   "size": 147232,
+   "unpacked": 252970,
+   "zip": "towers-2000/1-skin-164a1dd1.zip",
+   "pictures": [
+    {
+     "path": "towers-2000/1-now-playing-b2e0bd8a.webp",
+     "sha256": "b2e0bd8a331203157cdf95f25dcf1bcc86d48f0a329be0a027667f25927cacdc",
+     "label": "Now Playing"
+    },
+    {
+     "path": "towers-2000/1-home-1ba9dfee.webp",
+     "sha256": "1ba9dfee096dd26eca87bad679885cb20b549e0a6f846d4e1f3445176462a1c1",
+     "label": "Home"
+    },
+    {
+     "path": "towers-2000/1-songs-bc20a26d.webp",
+     "sha256": "bc20a26d7bbbe3ad9aff33af9e0e7f2b06c4a8fb316fdb4879f4c8aa8de9537d",
+     "label": "Songs"
+    },
+    {
+     "path": "towers-2000/1-cover-flow-11035c48.webp",
+     "sha256": "11035c48b270f8d5bbcd173c1350baa16dc437a01468e252251a7923bf0bc36f",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "towers-2000/1-settings-91cd1502.webp",
+     "sha256": "91cd15026578752ec4c2cc106cd9eaf2b7738bc5b67a8b13bd8098ec0b10de78",
+     "label": "Settings"
+    }
+   ],
+   "name": "Towers 2000",
+   "author": "Claude for Scott",
+   "description": "A turn-of-the-millennium console browser: glowing blue towers rising out of the dark, thin pale-blue text and soft blue glows.",
+   "version": "1.1",
+   "license": "CC0-1.0, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "game",
+    "dark"
+   ],
+   "swatch": [
+    "#02040A",
+    "#BFD8FF"
+   ]
+  },
+  {
+   "id": "video",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "video/1-skin-a1a8d11a.tar.gz",
+   "sha256": "a1a8d11aac914bd14eddb93438bf9ac43c3fece9a4f7ddac79a37a12c903f7d7",
+   "size": 72928,
+   "unpacked": 136582,
+   "zip": "video/1-skin-fc6da627.zip",
+   "pictures": [
+    {
+     "path": "video/1-now-playing-ebe71a61.webp",
+     "sha256": "ebe71a61116ca05f261c247eb6860fde45e5c7b63769dc9e218bc084a18b3ce1",
+     "label": "Now Playing"
+    },
+    {
+     "path": "video/1-home-654c3e28.webp",
+     "sha256": "654c3e288d7402f88847c11d01cfa63a4c766227ac6cae3c596fe95dc0abc18e",
+     "label": "Home"
+    },
+    {
+     "path": "video/1-songs-89e227ff.webp",
+     "sha256": "89e227ff6c66f1bea9e7146e6b18aa95dccbe899a1bf5b2904dabaf3801d4781",
+     "label": "Songs"
+    },
+    {
+     "path": "video/1-cover-flow-48ba478b.webp",
+     "sha256": "48ba478b4a5bac08fab0be5701460f4053c3160934e8d054473c3b79a9f9764a",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "video/1-settings-7e10ed39.webp",
+     "sha256": "7e10ed390f6d3be5e64ab5ff09e3d4d5afd6c21ddfb3e797696038b567af2e19",
+     "label": "Settings"
+    }
+   ],
+   "name": "Video",
+   "author": "Reborn",
+   "description": "A glossy silver bar, a deep blue selection and a large cover, after the 2005 video click-wheel players.",
+   "version": "1.0",
+   "license": "MIT, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "wheel",
+    "light"
+   ],
+   "swatch": [
+    "#FFFFFF",
+    "#1E63CF"
+   ]
+  },
+  {
+   "id": "walkman",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "walkman/1-skin-96bb111b.tar.gz",
+   "sha256": "96bb111ba5173958e066e02d4b288adfaadf5127a1b678d61d90714bf6946ee9",
+   "size": 89064,
+   "unpacked": 209325,
+   "zip": "walkman/1-skin-f1854f33.zip",
+   "pictures": [
+    {
+     "path": "walkman/1-now-playing-10243245.webp",
+     "sha256": "1024324540712e55d46594d9818b25959f0d195c20b9f554d41162bf806d81e1",
+     "label": "Now Playing"
+    },
+    {
+     "path": "walkman/1-home-c24dd0d9.webp",
+     "sha256": "c24dd0d9c7707003e7045522a9180f6bd1bc7d687c36341049a6fa56ba6f2a2d",
+     "label": "Home"
+    },
+    {
+     "path": "walkman/1-songs-15763217.webp",
+     "sha256": "15763217af43f06d5e9c99c767a0b557e9ca1ee1614c7e0e71d70e35d1f463b7",
+     "label": "Songs"
+    },
+    {
+     "path": "walkman/1-cover-flow-6c2cfe45.webp",
+     "sha256": "6c2cfe45580e01597c4bd3d6285af78405541b67e5debf30e54cc691c9f19fe1",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "walkman/1-settings-e9dc3ca4.webp",
+     "sha256": "e9dc3ca4b449b19547a6ea3554d8025ac868711b4cd7a1e8a73091b152490c93",
+     "label": "Settings"
+    }
+   ],
+   "name": "Tangerine",
+   "author": "Reborn",
+   "description": "Black with a bold orange accent, after the portable players of the 2000s.",
+   "version": "1.0",
+   "license": "MIT, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "retro",
+    "dark"
+   ],
+   "swatch": [
+    "#0B0B0B",
+    "#FF7A1A"
+   ]
+  },
+  {
+   "id": "wave-2006",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "wave-2006/1-skin-e8f286d3.tar.gz",
+   "sha256": "e8f286d359913d64f6e214e91fb312767fead47fedc9bedec0f7602ccc06f947",
+   "size": 146007,
+   "unpacked": 251999,
+   "zip": "wave-2006/1-skin-8e46c9ef.zip",
+   "pictures": [
+    {
+     "path": "wave-2006/1-now-playing-f2291640.webp",
+     "sha256": "f2291640c339b7d54d8136f4ef0544da3e7901f445dcd920b8c0a870d7c502db",
+     "label": "Now Playing"
+    },
+    {
+     "path": "wave-2006/1-home-ad303d02.webp",
+     "sha256": "ad303d020d2e024cd717d8f8b64c80dcace3fbd5ed55f60a6a180b1b3d55316e",
+     "label": "Home"
+    },
+    {
+     "path": "wave-2006/1-songs-5b9f4419.webp",
+     "sha256": "5b9f441997d60d17ea26ba2689d91fd429eb3b98310447fcbced4e572ab12bf7",
+     "label": "Songs"
+    },
+    {
+     "path": "wave-2006/1-cover-flow-f33c6a31.webp",
+     "sha256": "f33c6a315285ee45675ff96090f4403141ee8e44cca12508c56133700e394390",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "wave-2006/1-settings-939bdb10.webp",
+     "sha256": "939bdb10deab6b48a13102112d9839e2e4ba94481fb2557e425fb1b5e7033389",
+     "label": "Settings"
+    }
+   ],
+   "name": "Wave 2006",
+   "author": "Claude for Scott",
+   "description": "A cross-media console menu: a row of category icons over a deep blue sky with a glowing ribbon of light, and a list under the music icon.",
+   "version": "1.1",
+   "license": "CC0-1.0, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "game",
+    "dark"
+   ],
+   "swatch": [
+    "#0A2E6E",
+    "#FFFFFF"
+   ]
+  },
+  {
+   "id": "winamp",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "winamp/1-skin-dabae9a7.tar.gz",
+   "sha256": "dabae9a7e47df1d693301144fe2fc20b049a95d2d5f644e3a4d24c1d1d45d678",
+   "size": 105879,
+   "unpacked": 227856,
+   "zip": "winamp/1-skin-3c272ea9.zip",
+   "pictures": [
+    {
+     "path": "winamp/1-now-playing-e58131d1.webp",
+     "sha256": "e58131d13a23d83e39a486ddc81093f3ac3bcb87cafb91e055bcf8d313a5a0a4",
+     "label": "Now Playing"
+    },
+    {
+     "path": "winamp/1-home-5d9934ec.webp",
+     "sha256": "5d9934ecc9ae69366f5efaf432fef936b8574aecd18b861962824748f9a46e19",
+     "label": "Home"
+    },
+    {
+     "path": "winamp/1-songs-e08346eb.webp",
+     "sha256": "e08346ebc979883e992ace7e86446d9a525534e9282ae9cfc7b20b4c691abafb",
+     "label": "Songs"
+    },
+    {
+     "path": "winamp/1-cover-flow-e1463c01.webp",
+     "sha256": "e1463c017d5701214620c04fbc4c6b74c08db34f6269d9cac57acfaf18ce438f",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "winamp/1-settings-bc712e5b.webp",
+     "sha256": "bc712e5b5ac2c409dc3856fbdaab146d0331840e10e54ad382479971e4d3f5ac",
+     "label": "Settings"
+    }
+   ],
+   "name": "Green Display",
+   "author": "Reborn",
+   "description": "A dark beveled player with a green digital display and a playlist.",
+   "version": "1.0",
+   "license": "MIT, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "retro",
+    "dark"
+   ],
+   "swatch": [
+    "#2B2B3A",
+    "#00E000"
+   ]
+  },
+  {
+   "id": "yaru-20",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "yaru-20/1-skin-53dc5ae7.tar.gz",
+   "sha256": "53dc5ae7cdb533f6d974a8a7ec212a56a7b6be872964ae9526d3062a0b5f5047",
+   "size": 144508,
+   "unpacked": 258022,
+   "zip": "yaru-20/1-skin-5ffe98bf.zip",
+   "pictures": [
+    {
+     "path": "yaru-20/1-now-playing-c5044918.webp",
+     "sha256": "c50449187b2f5d7341f7322510424dfa1c9066e384bbaf2eaf4da5b42a86d4c4",
+     "label": "Now Playing"
+    },
+    {
+     "path": "yaru-20/1-home-f3bd359b.webp",
+     "sha256": "f3bd359b48043bdc5487d3a121eaeb1e49d8a9ff7b1a8825cf89f7dc4ddbee63",
+     "label": "Home"
+    },
+    {
+     "path": "yaru-20/1-songs-9583c96a.webp",
+     "sha256": "9583c96ad372ff200d15afa40dc8854e91a6482ce0688fc57da4a0b2cb5cdad3",
+     "label": "Songs"
+    },
+    {
+     "path": "yaru-20/1-cover-flow-25a47862.webp",
+     "sha256": "25a4786258b60cc108d9ce69c355cc10fe699a953c1885b8ade9a5346c79e63c",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "yaru-20/1-settings-8963be55.webp",
+     "sha256": "8963be553905eb3f7ab1859170cc3778ae477e01faa3e3e5f885b617b7aa8517",
+     "label": "Settings"
+    }
+   ],
+   "name": "Yaru 20",
+   "author": "Claude for Scott",
+   "description": "Modern Ubuntu: dark header bars, an orange accent, the dock on the left and a purple-to-orange wallpaper.",
+   "version": "1.2",
+   "license": "CC0-1.0, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "light"
+   ],
+   "swatch": [
+    "#FAFAFA",
+    "#E95420"
+   ]
+  },
+  {
+   "id": "zune",
+   "revision": 1,
+   "added": "2026-12-28",
+   "updated": "2026-12-28",
+   "package": "zune/1-skin-fb2729b4.tar.gz",
+   "sha256": "fb2729b4b4400243c4f03d73c9f80adcf6938d2bbe0cb54ac557e6ff8e953fc1",
+   "size": 60702,
+   "unpacked": 144905,
+   "zip": "zune/1-skin-89e5e83b.zip",
+   "pictures": [
+    {
+     "path": "zune/1-now-playing-9509c20f.webp",
+     "sha256": "9509c20f56bd07e2d02996b4d3e468ec0090ba6b0e2f49f3b0eb7eaab0a2cd45",
+     "label": "Now Playing"
+    },
+    {
+     "path": "zune/1-home-bf31765d.webp",
+     "sha256": "bf31765df9ae8262d118760cecdf1c53db0c14d22c9b2a707f7b8dcdcf022495",
+     "label": "Home"
+    },
+    {
+     "path": "zune/1-songs-92d23e15.webp",
+     "sha256": "92d23e15f405be672bc263476fe7f8c01f2598a8cca9791b757af9c2ed7ec94c",
+     "label": "Songs"
+    },
+    {
+     "path": "zune/1-cover-flow-7e14de85.webp",
+     "sha256": "7e14de85bf2bb10b6a3b484fb4af565aa47048c54606461975305b2dc20d2716",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "zune/1-settings-2cc26408.webp",
+     "sha256": "2cc2640845462a45010fdd5e96457d1ab0bf42afb65d4b0529b8d85325ac4ae4",
+     "label": "Settings"
+    }
+   ],
+   "name": "Lowercase",
+   "author": "Reborn",
+   "description": "Huge lowercase headings, plain lists and a magenta accent.",
+   "version": "1.0",
+   "license": "MIT, fonts OFL-1.1",
+   "needs": "",
+   "tags": [
+    "simple",
+    "dark"
+   ],
+   "swatch": [
+    "#000000",
+    "#EC008C"
+   ]
+  }
+ ],
+ "withdrawn": []
+}
