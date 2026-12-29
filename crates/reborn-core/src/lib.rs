@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+pub mod alarms;
 pub mod albums;
 pub use buttons::{NowPlayingWheel, ScreenOffButtons};
 pub mod books;
