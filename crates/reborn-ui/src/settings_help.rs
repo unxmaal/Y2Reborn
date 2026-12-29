@@ -194,6 +194,13 @@ const HELP: &[Help] = &[
          short time saves battery. Never keeps the screen on and drains the battery faster.",
     ),
     help(
+        "choose:playing_return",
+        "When a list gives way to Now Playing while music plays.",
+        "With no button pressed for this long while music plays, the player goes back to Now \
+         Playing, also while the screen is off. Back returns to the list, at the same row. It \
+         never leaves a question, the keyboard or a list you are changing.",
+    ),
+    help(
         "theme",
         "How Reborn looks: its own dark or light look, or an installed skin.",
         "Reborn and Reborn Light are the player's own looks. Skins change everything you see, \
@@ -553,6 +560,7 @@ fn default_label(key: &str) -> Option<String> {
         | "choose:haptics"
         | "choose:wheel_click"
         | "choose:wrap_around"
+        | "choose:playing_return"
         | "choose:artist_albums" => crate::customize::default_name(key)?.to_owned(),
         _ => return None,
     })
@@ -636,6 +644,10 @@ pub(crate) fn restore(m: &AppModel, key: &str) -> Option<Effect> {
         "choose:wrap_around" => {
             differs(s.wrap_around == d.wrap_around)?;
             Effect::SetWrapAround(d.wrap_around)
+        }
+        "choose:playing_return" => {
+            differs(s.playing_return == d.playing_return)?;
+            Effect::SetPlayingReturn(d.playing_return)
         }
         "choose:artist_albums" => {
             differs(s.artist_albums == d.artist_albums)?;

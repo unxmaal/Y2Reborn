@@ -80,6 +80,7 @@ pub(crate) fn focus_row_on(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, layer
     let start = c.draw.len();
     c.rrect(x, y, w, h, 12., FOCUS_FILL);
     c.mark_focus(start);
+    c.focused = Some((y, y + h));
     let end = c.draw.len();
     c.mark_moving(Moving::Focus {
         start,
@@ -543,6 +544,8 @@ pub fn cover_shadow(c: &mut Canvas, x: f32, y: f32, size: f32) {
 
 /// A dimmed backdrop for a modal sheet.
 pub fn scrim(c: &mut Canvas, strong: bool) {
+    // What comes now is over the list.
+    c.focused = None;
     c.rect(
         0.,
         0.,

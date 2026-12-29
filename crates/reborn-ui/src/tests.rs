@@ -1319,6 +1319,20 @@ fn the_click_and_the_haptics_are_offered_once_on_home() {
 }
 
 #[test]
+fn home_names_the_player_and_about_has_its_version() {
+    let ui = radios();
+    let version = pages::short_version(reborn_core::VERSION).replace(' ', "");
+    let shown = |screen| {
+        let m = app(screen);
+        drawn_text(&ui.draw(&m, &m.library.tracks, false)).replace(' ', "")
+    };
+    let home = shown(Screen::Home);
+    assert!(home.contains("Reborn"), "{home}");
+    assert!(!home.contains(&version), "{home}");
+    assert!(shown(Screen::SettingsSystem).contains(&version));
+}
+
+#[test]
 fn storage_offers_the_computer_page_only_while_a_cable_is_in() {
     let ui = radios();
     let mut m = app(Screen::Storage);
@@ -2024,9 +2038,15 @@ fn settings_has_eight_places_and_each_setting_has_one_home() {
     select_key(&mut ui, &mut m, "display");
     assert_eq!(
         keys(&ui, &m),
-        ["brightness", "screen_timeout", "theme", "smooth_scrolling"]
+        [
+            "brightness",
+            "screen_timeout",
+            "choose:playing_return",
+            "theme",
+            "smooth_scrolling"
+        ]
     );
-    m.navigation.focus = 3;
+    m.navigation.focus = 4;
     assert!(hint(&ui, &m).starts_with("Lists glide"));
     ui.model_action(&mut m, Action::Back);
 

@@ -2391,6 +2391,11 @@ impl MainLoop {
             {
                 self.observed = Instant::now();
             }
+            // Before the screen goes off, so that it wakes on Now Playing.
+            let idle = rt.last_activity.elapsed();
+            if rt.ui.return_to_playing(&mut rt.model, idle) {
+                rt.dirty.mark_render();
+            }
             if !rt.headless
                 && !rt.model.screen_off
                 && !matches!(
@@ -2465,6 +2470,7 @@ impl MainLoop {
                 self.render_time.elapsed(),
             )
         };
+        let interval = title_interval(interval, rt.ui.titles_sliding(), self.render_time.elapsed());
         let interval = if rt.sound_due() {
             Duration::ZERO
         } else if rt.sleep_fade_near() {
@@ -2576,6 +2582,7 @@ mod tests {
     mod music_owner_tests;
     mod notices_tests;
     mod party_tests;
+    mod playing_return_tests;
     mod remote_tests;
     mod rollback_tests;
     mod same_card_tests;

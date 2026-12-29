@@ -58,7 +58,7 @@ Settings                     (a line under the places says what the one in focus
 ├ Sound                      Equalizer › · Normalize Volume · Balance › · Playback › · Output ›
 │  ├ Playback                Gapless Playback · Crossfade ›
 │  └ Output                  Headphone Jack / Bluetooth devices · Speaker · Headphone Level › · DAC Filter ›
-├ Display & Skin             Brightness card · Screen Off After › · Skin › · Smooth Scrolling
+├ Display & Skin             Brightness card · Screen Off After › · Back to Now Playing › · Skin › · Smooth Scrolling
 ├ Buttons & Wheel            Buttons › · Hold Time › · Fast Scrolling › · Wheel Click › · Haptics ›
 │                            · Lists Wrap Around ›
 │  ├ Buttons                 Layout › · In Menus › · On Now Playing › · Screen Off › · Save/Discard

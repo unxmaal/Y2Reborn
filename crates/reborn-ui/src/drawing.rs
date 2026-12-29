@@ -4,9 +4,8 @@ use crate::*;
 impl Ui {
     pub fn draw(&self, m: &AppModel, tracks: &[Track], has_art: bool) -> Vec<Quad> {
         self.motion.begin_frame();
-        self.spinner_drawn.set(false);
         glyph_cache::begin_frame();
-        let mut frame = screens::draw(self, m, tracks, has_art);
+        let mut frame = self.nothing_moves_until(|| screens::draw(self, m, tracks, has_art));
         self.flow.borrow_mut().end_frame();
         // Each screen is recoloured before the slide keeps it, so a slide into or out of a film
         // recolours only the other screen.
@@ -20,6 +19,17 @@ impl Ui {
         };
         glyph_cache::end_frame(&frame);
         frame
+    }
+
+    /// What moved on the last screen is forgotten before any way of drawing the next one, one
+    /// that leaves early too: a flag left standing keeps the main loop drawing.
+    pub(crate) fn nothing_moves_until<T>(&self, draw: impl FnOnce() -> T) -> T {
+        self.spinner_drawn.set(false);
+        self.skin_animated.set(false);
+        self.skin_visual.set(false);
+        self.title_slides.set(false);
+        self.skin_next_picture.set(None);
+        draw()
     }
 
     /// A new screen slides in from the right over the last one (Back: the
@@ -102,5 +112,27 @@ impl Ui {
                 skin.list_rows(key)
             })
             .unwrap_or_else(|| screens::visible_rows_for(m.screen))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drawing_that_leaves_early_forgets_what_moved_before_it() {
+        let ui = Ui::default();
+        ui.skin_animated.set(true);
+        ui.skin_visual.set(true);
+        ui.title_slides.set(true);
+        ui.skin_next_picture.set(Some(Instant::now()));
+        assert!(ui.animating() && ui.shows_spectrum());
+        ui.nothing_moves_until(|| ());
+        assert!(!ui.animating(), "nothing moves, so nothing is drawn again");
+        assert!(!ui.shows_spectrum());
+        assert!(!ui.titles_sliding(), "no title is on the screen");
+        // What the drawing itself sets stays.
+        ui.nothing_moves_until(|| ui.skin_animated.set(true));
+        assert!(ui.animating());
     }
 }

@@ -264,6 +264,9 @@ fn page_of(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
                 )
                 .with_kind(RowKind::Chevron),
             );
+            let key = "choose:playing_return";
+            let after = crate::customize::current(m, "playing_return");
+            rows.push(row("Back to Now Playing", key, after).with_kind(RowKind::Chevron));
             // Settings v2: the look lives with the screen (Skin was a place of its own).
             rows.push(row("Skin", "theme", skin_name(ui)).with_kind(RowKind::Chevron));
             rows.push(
