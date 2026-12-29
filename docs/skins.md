@@ -512,7 +512,7 @@ The screen names `screens` can use. Each falls back as described in
 | `list` | every list without its own layout |
 | `page` | pages with a heading or facts (About, Storage, Song Info…) |
 | `music`, `artists`, `albums`, `genres`, `songs`, `folders`, `album`, `artist`, `queue` | Music and its library screens; `queue` is Up Next |
-| `audiobooks`, `book` | Audiobooks and one book |
+| `audiobooks`, `book` | Audiobooks and one book; also Podcasts, a show and one episode |
 | `playlists`, `playlist`, `search` | Playlists, one playlist, Search |
 | `radio`, `radio_stations`, `radio_categories`, `radio_info` | Radio, a station list, countries or genres, Station Info |
 | `cover_flow` | Albums in Cover Flow (only this name), also while a cover is turned over to its songs, which the native part draws and `{flow_title}` to `{flow_detail}` stay out of: see [step 5](#step-5-cover-flow-and-square-covers) |

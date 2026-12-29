@@ -71,6 +71,11 @@ impl Ui {
     pub(crate) fn books(&self, tracks: &[Track]) -> Vec<Book> {
         self.with_books(tracks, <[Book]>::to_vec)
     }
+    pub(crate) fn episode_count(&self, tracks: &[Track]) -> usize {
+        self.with_books(tracks, |books| {
+            books.iter().filter(|b| b.show.is_some()).count()
+        })
+    }
     pub(crate) fn book(&self, tracks: &[Track], key: &str) -> Option<Book> {
         self.with_books(tracks, |books| books.iter().find(|b| b.key == key).cloned())
     }
@@ -208,6 +213,15 @@ pub(crate) fn status(m: &AppModel, tracks: &[Track], book: &Book) -> String {
 /// What `status` says of a book not finished: where the listener is in its
 /// chapters `l`, else its author and length.
 fn place_line(book: &Book, l: &Listening, at: Option<(usize, u64)>) -> String {
+    if book.show.is_some() {
+        let progress = at.and_then(|(part, position)| l.progress(part, position));
+        return match progress.filter(|(_, total)| *total > 0) {
+            Some((done, total)) => format!("{} left", length(total.saturating_sub(done))),
+            None if at.is_some() => "Started".into(),
+            None if book.duration_ms > 0 => length(book.duration_ms),
+            None => String::new(),
+        };
+    }
     match at {
         Some((part, position)) => {
             let chapter = l.chapter_at(part, position).map_or(1, |c| c + 1);
@@ -249,6 +263,35 @@ pub(crate) fn parse_series(filter: &str) -> Option<(&str, &str)> {
     filter.strip_prefix(SERIES)?.split_once('\u{1f}')
 }
 
+/// The filter of the list of shows.
+pub(crate) const PODCASTS: &str = "podcasts";
+/// A show's row and page are a series' with this before the key: an older Reborn that reads a
+/// session saved there knows the form and shows an empty page.
+const SHOW: &str = "show:";
+
+/// The shows A to Z, each with its new episodes and all of them.
+fn show_rows(m: &AppModel, tracks: &[Track], all: &[Book]) -> Vec<Item> {
+    let mut shows: std::collections::BTreeMap<&str, (Item, usize, usize)> = Default::default();
+    for b in all {
+        let Some(show) = &b.show else { continue };
+        let (item, new, count) = shows.entry(&show.key).or_insert_with(|| {
+            let key = format!("{SERIES}{SHOW}{}\u{1f}{}", show.key, show.name);
+            (Item::new(show.name.clone(), key), 0, 0)
+        });
+        item.art = item.art.or(b.art);
+        *new += usize::from(standing(m, tracks, b).0 == 1);
+        *count += 1;
+    }
+    let row = |(mut item, new, count): (Item, usize, usize)| {
+        item.secondary = components::count(count, "episode", "episodes");
+        if new > 0 {
+            item.secondary = format!("{new} new · {}", item.secondary);
+        }
+        item
+    };
+    shows.into_values().map(row).collect()
+}
+
 /// Its place among the last heard and the date of that, the newest first.
 type Recent = std::cmp::Reverse<(u64, i64)>;
 
@@ -277,7 +320,14 @@ fn book_item(m: &AppModel, tracks: &[Track], b: &Book) -> Item {
 /// its page lists its books in series order.
 pub(crate) fn book_rows(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Vec<Item> {
     let all = ui.books(tracks);
+    if m.navigation.filter == PODCASTS {
+        return show_rows(m, tracks, &all);
+    }
     if let Some((key, _)) = parse_series(&m.navigation.filter) {
+        if let Some(show) = key.strip_prefix(SHOW) {
+            let list = books::episodes(tracks, &all, show);
+            return list.into_iter().map(|b| book_item(m, tracks, b)).collect();
+        }
         return books::series_books(&all, key)
             .into_iter()
             .map(|b| book_item(m, tracks, b))
@@ -286,7 +336,7 @@ pub(crate) fn book_rows(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Vec<Item> {
     let grouped = m.settings.audiobook_series;
     let mut rows: Vec<((u8, Recent, String), Item)> = vec![];
     let mut series: std::collections::HashMap<&str, usize> = Default::default();
-    for b in &all {
+    for b in all.iter().filter(|b| b.show.is_none()) {
         let (group, recent) = standing(m, tracks, b);
         let order = (group, std::cmp::Reverse(recent), String::new());
         match b.series.as_ref().filter(|_| grouped) {
@@ -338,10 +388,18 @@ pub(crate) fn page_rows(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Vec<Item> {
     page_window(ui, m, tracks, 0, usize::MAX)
 }
 
+/// The chapters a page lists: none for an episode that is one chapter, itself.
+fn listed(l: &Listening) -> usize {
+    match l.chapters.len() {
+        1 if l.key.starts_with(books::EPISODE) => 0,
+        count => count,
+    }
+}
+
 /// How many rows the page has.
 pub(crate) fn page_len(ui: &Ui, m: &AppModel, tracks: &[Track]) -> usize {
     ui.book(tracks, &m.navigation.filter).map_or(0, |book| {
-        page_buttons(m, tracks, &book).len() + ui.page_chapters(m, tracks, &book).chapters.len()
+        page_buttons(m, tracks, &book).len() + listed(&ui.page_chapters(m, tracks, &book))
     })
 }
 
@@ -358,7 +416,7 @@ pub(crate) fn page_window(
     };
     let buttons = page_buttons(m, tracks, &book);
     let l = ui.page_chapters(m, tracks, &book);
-    let end = (buttons.len() + l.chapters.len()).min(offset.saturating_add(count));
+    let end = (buttons.len() + listed(&l)).min(offset.saturating_add(count));
     (offset..end)
         .filter_map(|row| match row.checked_sub(buttons.len()) {
             Some(chapter) => chapter_row(&l, chapter),
@@ -409,7 +467,8 @@ pub(crate) fn book_page(
     interactive: bool,
 ) {
     let accent = ui.accent();
-    components::status_bar(c, ui, m, "Audiobook", true);
+    let title = crate::screens::screen_title(m);
+    components::status_bar(c, ui, m, &title, true);
     let Some(book) = ui.book(tracks, &m.navigation.filter) else {
         c.text_center(
             240.,
@@ -427,7 +486,7 @@ pub(crate) fn book_page(
     let l = ui.page_chapters(m, tracks, &book);
     let buttons = buttons(at.is_some(), is_finished);
     let pills = buttons.len();
-    let count = pills + l.chapters.len();
+    let count = pills + listed(&l);
     let focus = m.navigation.focus.min(count.saturating_sub(1));
     // The header stays; only the chapters under it scroll (8.37).
     let first = components::header_list_first(focus, pills, count, m.navigation.scroll);
@@ -472,25 +531,33 @@ pub(crate) fn book_page(
     c.rect(0., 38., WIDTH, components::PAGE_LIST_TOP - 38., color::BG);
     {
         let art = book.art.and_then(|i| tracks.get(i).map(|t| (i, t)));
-        cover_rounded(c, ui, art, 24., 44., 104., 9.);
+        match book.parts.first().and_then(|&i| tracks.get(i)) {
+            Some(t) if art.is_none() && ui.skin_no_cover(None).is_none() => {
+                components::placeholder_of(c, 24., 44., 104., 9., components::art_key(t), Some(t));
+            }
+            _ => cover_rounded(c, ui, art, 24., 44., 104., 9.),
+        }
         c.text_mid(144., 72., 316., &book.title, Face::S25, color::TEXT);
         c.text_mid(144., 98., 310., &book.author, Face::R15, color::TEXT);
         // The author stands above: a new book's line is its length alone.
         let mut line = match at {
             None if !is_finished => {
-                let parts = components::count(l.chapters.len(), "chapter", "chapters");
-                if book.duration_ms > 0 {
-                    format!("{} · {parts}", length(book.duration_ms))
-                } else {
-                    parts
-                }
+                let parts = match listed(&l) {
+                    0 => String::new(),
+                    count => components::count(count, "chapter", "chapters"),
+                };
+                let time = (book.duration_ms > 0).then(|| length(book.duration_ms));
+                let said = time.into_iter().chain(Some(parts));
+                said.filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" · ")
             }
             _ if is_finished => FINISHED.into(),
             _ => place_line(&book, &l, at),
         };
         if let Some((done, total)) = at
             .and_then(|(part, pos)| l.progress(part, pos))
-            .filter(|(d, t)| *t > *d)
+            .filter(|(d, t)| *t > *d && book.show.is_none())
         {
             line += &format!(" · {} left", length(total - done));
         }
@@ -546,7 +613,11 @@ pub(crate) fn now(m: &AppModel) -> Option<BookNow> {
     let (done, total) = l.progress(part, m.position_ms).unwrap_or((0, 0));
     Some(BookNow {
         chapter: l.chapters[at].title.clone(),
-        book: l.title.clone(),
+        // An episode's one chapter has its title already.
+        book: match listed(l) {
+            0 => String::new(),
+            _ => l.title.clone(),
+        },
         author: l.author.clone(),
         chapter_start: start,
         chapter_ms: ms,

@@ -208,6 +208,7 @@ pub fn music(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactiv
             crate::COMPOSERS => (0xF2B84BFF, Icon::Person),
             crate::COMPILATIONS => (0xFF6F91FF, Icon::Vinyl),
             "folders" => (0x5CCB7AFF, Icon::Folder),
+            crate::views_books::PODCASTS => (0xF0708CFF, Icon::Broadcast),
             key => list_tile(key),
         };
         let y = 42. + (i - first) as f32 * MUSIC_H;

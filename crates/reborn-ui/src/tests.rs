@@ -9048,6 +9048,181 @@ fn with_series(m: &mut AppModel) {
     }
 }
 
+/// Two shows below Podcasts, one with two episodes.
+fn with_podcasts(m: &mut AppModel) {
+    for (n, path) in [
+        "News/7 Late.mp3",
+        "Tech Talk/01 One.mp3",
+        "Tech Talk/02 Two.mp3",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut t = m.library.tracks[0].clone();
+        t.id = 300 + n as i64;
+        t.title = ["Late", "One", "Two"][n].into();
+        t.duration_ms = 1_800_000;
+        t.path = format!("/data/music/Podcasts/{path}").into();
+        t.filename = path.rsplit('/').next().unwrap().into();
+        t.book = reborn_core::books::is_book(&t);
+        m.library.tracks.push(t);
+    }
+}
+
+#[test]
+fn podcasts_are_shows_with_their_episodes_and_stand_in_no_other_list() {
+    use reborn_core::books::{books, Shelf};
+    let mut ui = radios();
+    let mut m = app(Screen::Music);
+    with_book(&mut m);
+    let shown = |ui: &Ui, m: &AppModel| -> Vec<(String, String)> {
+        let rows = ui.rows(m, &m.library.tracks).into_iter();
+        rows.map(|r| (r.label, r.secondary)).collect()
+    };
+    let podcasts = |rows: &[(String, String)]| rows.iter().any(|r| r.0 == "Podcasts");
+    assert!(!podcasts(&shown(&ui, &m)), "none in the library");
+    let songs = m.library.tracks.iter().filter(|t| t.is_music()).count();
+    with_podcasts(&mut m);
+    let tracks = m.library.tracks.clone();
+    assert_eq!(tracks.iter().filter(|t| t.is_music()).count(), songs);
+    ui.invalidate_catalog();
+    let row = ("Podcasts".to_owned(), "3 episodes".to_owned());
+    assert!(shown(&ui, &m).contains(&row));
+    m.screen = Screen::Audiobooks;
+    assert_eq!(shown(&ui, &m).len(), 1, "Audiobooks has the book alone");
+    m.screen = Screen::Music;
+    select_key(&mut ui, &mut m, "podcasts");
+    assert_eq!(crate::screens::screen_title(&m), "Podcasts");
+    let two = books(&tracks)
+        .into_iter()
+        .find(|b| b.title == "Two")
+        .unwrap();
+    m.library.shelf = Shelf::default();
+    m.library.shelf.record(&two, &tracks, 0, 600_000, 1.0, 1);
+    let line = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+    let shows = [
+        line("News", "1 new · 1 episode"),
+        line("Tech Talk", "1 new · 2 episodes"),
+    ];
+    assert_eq!(shown(&ui, &m), shows);
+    let show = ui.rows(&m, &tracks)[1].key.clone();
+    select_key(&mut ui, &mut m, &show);
+    assert_eq!(crate::screens::screen_title(&m), "Tech Talk");
+    let episodes = [line("Two", "20 min left"), line("One", "30 min")];
+    assert_eq!(shown(&ui, &m), episodes);
+    let episode = ui.rows(&m, &tracks)[0].key.clone();
+    select_key(&mut ui, &mut m, &episode);
+    assert_eq!(m.screen, Screen::Book);
+    assert_eq!(crate::screens::screen_title(&m), "Episode");
+    assert_eq!(
+        select_key(&mut ui, &mut m, "book_resume"),
+        Effect::PlayBook(two.key, reborn_core::BookStart::Resume)
+    );
+}
+
+#[test]
+fn a_podcast_episode_without_chapters_is_said_once() {
+    use reborn_core::books::{books, Listening};
+    let ui = radios();
+    let mut m = app(Screen::Book);
+    with_podcasts(&mut m);
+    let tracks = m.library.tracks.clone();
+    let two = books(&tracks)
+        .into_iter()
+        .find(|b| b.title == "Two")
+        .unwrap();
+    m.navigation.filter = two.key.clone();
+    let labels = |m: &AppModel| -> Vec<String> {
+        ui.rows(m, &tracks).into_iter().map(|r| r.label).collect()
+    };
+    assert_eq!(labels(&m), ["Play"]);
+    let text = drawn_text(&ui.draw(&m, &tracks, false));
+    assert!(
+        text.contains("30 min") && !text.contains("chapter"),
+        "{text}"
+    );
+    m.replace_queue(vec![tracks[two.parts[0]].clone()], 0)
+        .unwrap();
+    m.book = Some(Listening::new(&two, &tracks, 1.0));
+    m.position_ms = 600_000;
+    assert_eq!(labels(&m), ["Continue", "Start Over"]);
+    assert_eq!(ui.row_count(&m, &tracks), 2);
+    let text = drawn_text(&ui.draw(&m, &tracks, false));
+    assert_eq!(text.matches("20 min left").count(), 1, "{text}");
+    let now = crate::views_books::now(&m).unwrap();
+    assert_eq!(
+        (&*now.chapter, &*now.book, &*now.author),
+        ("Two", "", "Tech Talk")
+    );
+    m.screen = Screen::NowPlaying;
+    let text = drawn_text(&ui.draw(&m, &tracks, false));
+    assert_eq!(text.matches("Two").count(), 1, "{text}");
+    // With chapters of its own it lists them.
+    let l = m.book.as_mut().unwrap();
+    l.chapters.push(l.chapters[0].clone());
+    m.screen = Screen::Book;
+    assert_eq!(labels(&m).len(), 4);
+}
+
+#[test]
+fn an_episode_and_a_book_without_a_cover_show_their_own_sign() {
+    use crate::maskdata as mask;
+    let ui = radios();
+    let mut m = app(Screen::Book);
+    with_book(&mut m);
+    with_podcasts(&mut m);
+    m.library.tracks.iter_mut().for_each(|t| t.artwork = false);
+    let tracks = m.library.tracks.clone();
+    let has = |list: &[reborn_graphics::Quad], sprite: [u16; 4]| {
+        list.iter().filter(|q| q.src == sprite).count()
+    };
+    for book in reborn_core::books::books(&tracks) {
+        let (page, playing) = if book.show.is_some() {
+            (mask::BROADCAST_36, mask::BROADCAST_64)
+        } else {
+            (mask::BOOK_36, mask::BOOK_64)
+        };
+        m.screen = Screen::Book;
+        m.navigation.filter = book.key.clone();
+        let list = ui.draw(&m, &tracks, false);
+        assert_eq!(
+            (has(&list, page), has(&list, mask::NOTE_36)),
+            (1, 0),
+            "{}",
+            book.title
+        );
+        m.replace_queue(vec![tracks[book.parts[0]].clone()], 0)
+            .unwrap();
+        m.screen = Screen::NowPlaying;
+        assert_eq!(
+            has(&ui.draw(&m, &tracks, false), playing),
+            1,
+            "{}",
+            book.title
+        );
+    }
+}
+
+#[test]
+fn podcasts_are_named_as_such_in_search_and_storage_and_are_no_audiobooks_on_home() {
+    let ui = radios();
+    let mut m = app(Screen::Search);
+    with_podcasts(&mut m);
+    let tracks = m.library.tracks.clone();
+    assert!(!reborn_core::home::home_shelves(&tracks).0, "no book yet");
+    m.navigation.filter = "tech".into();
+    let rows = ui.rows(&m, &tracks);
+    let at = rows.iter().position(|r| r.label == "Podcasts").unwrap();
+    assert_eq!(rows[at + 1].secondary, "Tech Talk");
+    assert!(!rows.iter().any(|r| r.label == "Audiobooks"));
+    let books = reborn_core::books::books(&tracks);
+    let kinds = crate::storage_use::by_source(&tracks, &books);
+    let sum = |f: fn(&crate::storage_use::Kinds) -> usize| kinds.values().map(f).sum::<usize>();
+    assert_eq!((sum(|k| k.podcasts.count), sum(|k| k.books.count)), (3, 0));
+    let sizes: u64 = tracks.iter().map(|t| t.size).sum();
+    assert_eq!(kinds.values().map(|k| k.bytes()).sum::<u64>(), sizes);
+}
+
 #[test]
 fn a_series_is_one_row_that_opens_its_books_in_order() {
     use reborn_core::books::{books, Shelf};
