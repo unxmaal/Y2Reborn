@@ -1334,6 +1334,7 @@
       "w": 232,
       "h": 51,
       "text": "{title}",
+      "scroll": true,
       "font": "big",
       "lines": 2,
       "line_height": 25

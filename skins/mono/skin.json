@@ -1581,6 +1581,7 @@
     "w": 432,
     "h": 30,
     "text": "{title}",
+    "scroll": true,
     "font": "big",
     "color": "text",
     "align": "center",
