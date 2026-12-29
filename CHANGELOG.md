@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- Sync Music can exchange star ratings with the computer, with a switch that is off at first. The computer's rating stays when both sides changed one, and ratings that do not fall on whole stars are kept exactly. It needs a sync program that can do it; with an older one the music syncs as before.
 - Star ratings: the player keeps when each one was given, once its clock is set, for a later sync with a music library. Nothing shows it and nothing is sent; an older Reborn reads the same file. (#156)
 - Skins: a long title (a photo album's folder, Last.fm Username, Headphone Level) no longer runs into the icons or the clock beside it; it ends with an ellipsis where the free place does. Mono shows 12:58 PM whole. Measured in all 23 skins with every icon on. (#155)
 - Three quick presses of Power lock the buttons and the wheel, with the screen on or off, and three more unlock them. While locked, one press of Power shows a lock screen in the look's own style, and a small lock stands in the status bar, whose icons now stay clear of its frame, clock and title in every look. Holding Power no longer unlocks. In the dark any button or the wheel lights the screen, and Play/Pause, Previous, Next and the volume still act; Settings › Display & Skin › Buttons Light Screen turns that off (#154).

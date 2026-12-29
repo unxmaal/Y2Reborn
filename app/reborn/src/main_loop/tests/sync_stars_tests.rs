@@ -1,0 +1,221 @@
+//! The star ratings that go with a sync, both ways.
+use super::*;
+use reborn_core::{marks::Marks, Settings};
+
+/// Knows stars, brings `answer` and ends with `end`.
+fn program(answer: &str, end: &str) -> String {
+    format!(
+        r#"here="${{0%/*}}"; echo "$*" >>"$here/calls"
+if [ "$*" = --features ]; then echo '{{"features":["listens","stars"]}}'; exit; fi
+while [ $# -gt 0 ]; do case $1 in --stars) cp "$2" "$here/told";; --stars-out) out=$2;; esac; shift; done
+if [ -n "$out" ]; then cat >"$out" <<'END'
+{answer}
+END
+fi
+while [ -e "$here/hold" ]; do sleep 0.01; done
+echo '{end}'"#
+    )
+}
+fn came(path: &str, rating: u8, was: &str) -> String {
+    format!(r#"{{"path":"{path}","rating":{rating},"mac":{rating},"was":{was}}}"#)
+}
+const DONE: &str = r#"{"result":"done"}"#;
+
+/// Songs of the synced folder and one beside it.
+fn songs(p: &mut Player, set: &Set, names: &[&str]) {
+    let first = p.rt.model.library.tracks[0].clone();
+    let tracks = names.iter().map(|name| Track {
+        path: set.folder.join("card").join(name),
+        title: (*name).into(),
+        online: true,
+        ..first.clone()
+    });
+    p.rt.model.library.tracks = tracks.collect();
+}
+fn wanted(name: &str, script: &str) -> (Player, Set) {
+    let mut p = quiet_player(&format!("sync-stars-{name}"));
+    let set = set(&format!("stars-{name}"), &mut p, script);
+    songs(
+        &mut p,
+        &set,
+        &[
+            "Ponticello/Music/a.mp3",
+            "Ponticello/Music/b.mp3",
+            "Other/a.mp3",
+        ],
+    );
+    p.rt.effect(Effect::SetSyncStars(true)).unwrap();
+    (p, set)
+}
+fn rate(p: &mut Player, song: usize, stars: u8) {
+    let track = p.rt.model.library.tracks[song].clone();
+    p.rt.model.marks.rate(&track, stars);
+}
+fn rating(p: &Player, song: usize) -> Option<(u8, Option<u8>)> {
+    p.rt.model.marks.rating(&p.rt.model.library.tracks[song])
+}
+fn done(p: &mut Player) -> bool {
+    ask(p, SyncRequest::Start);
+    follow(p, ended);
+    let SyncView::Done(done) = p.rt.ui.sync.clone() else {
+        panic!("{:?}", p.rt.ui.sync)
+    };
+    for _ in 0..50 {
+        p.rt.sync_tick();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    done.stars_failed
+}
+fn read(set: &Set, name: &str) -> String {
+    fs::read_to_string(set.folder.join(name)).unwrap_or_default()
+}
+
+#[test]
+fn off_nothing_is_asked_told_or_taken() {
+    let (mut p, set) = wanted("off", &program(&came("Music/a.mp3", 100, "null"), DONE));
+    assert!(!Settings::default().sync_stars);
+    p.rt.effect(Effect::SetSyncStars(false)).unwrap();
+    rate(&mut p, 1, 3);
+    assert!(!done(&mut p));
+    assert_eq!(read(&set, "calls").lines().count(), 1);
+    assert!(!read(&set, "calls").contains(" --stars"));
+    assert_eq!(rating(&p, 0), None);
+}
+
+#[test]
+fn the_player_tells_what_the_listener_said_and_takes_what_comes() {
+    let answer = [
+        came("Music/a.mp3", 30, "80"),
+        came("Music/b.mp3", 100, "null"),
+        came("Music/none.mp3", 100, "null"),
+        came("../Other/a.mp3", 100, "null"),
+    ];
+    let (mut p, set) = wanted("both", &program(&answer.join("\n"), DONE));
+    rate(&mut p, 0, 4);
+    rate(&mut p, 2, 5);
+    assert!(!done(&mut p));
+    let told = read(&set, "told");
+    assert_eq!(
+        told,
+        "{\"path\":\"Music/a.mp3\",\"rating\":80,\"mac\":null}\n"
+    );
+    let calls = read(&set, "calls");
+    let calls: Vec<_> = calls.lines().collect();
+    assert!(calls[0] == "--features" && calls.len() == 2, "{calls:?}");
+    assert!(calls[1].contains(" --stars ") && calls[1].contains(" --stars-out "));
+    assert_eq!(rating(&p, 0), Some((30, Some(30))));
+    assert_eq!(rating(&p, 1), Some((100, Some(100))));
+    assert_eq!(rating(&p, 2), Some((100, None)), "not a synced song");
+    p.rt.checkpoint();
+    let saved = Marks::load(&p.root.join(crate::marks::FILE));
+    let song = &p.rt.model.library.tracks[0];
+    assert_eq!(saved.rating(song), Some((30, Some(30))));
+    // The next one tells both.
+    assert!(!done(&mut p));
+    assert!(read(&set, "told").contains(r#""rating":30,"mac":30}"#));
+}
+
+#[test]
+fn an_older_program_syncs_the_music_without_them() {
+    let old = r#"echo "$*" >>"${0%/*}/calls"; case "$*" in *" --stars"*|--features) exit 2;; esac; echo '{"result":"done"}'"#;
+    let (mut p, set) = wanted("old", old);
+    rate(&mut p, 0, 4);
+    assert!(done(&mut p), "told on the page");
+    assert_eq!(read(&set, "calls").lines().count(), 2);
+}
+
+#[test]
+fn trouble_with_them_does_not_fail_the_sync() {
+    let failed = r#"{"result":"done","stars_failed":true}"#;
+    let (mut p, set) = wanted("trouble", &program("nonsense", failed));
+    assert!(done(&mut p));
+    // The list cannot be written: neither of the two is passed.
+    fs::remove_file(set.folder.join("data/stars")).unwrap();
+    fs::create_dir(set.folder.join("data/stars")).unwrap();
+    assert!(done(&mut p));
+    assert!(!read(&set, "calls")
+        .lines()
+        .last()
+        .unwrap()
+        .contains(" --stars"));
+}
+
+#[test]
+fn a_song_that_just_came_gets_its_stars_after_the_scan() {
+    let (mut p, set) = wanted(
+        "new",
+        &program(
+            &came("Music/new.mp3", 80, "null"),
+            r#"{"result":"done","added":1}"#,
+        ),
+    );
+    assert!(!done(&mut p));
+    assert!(p.rt.model.library.scanning);
+    songs(&mut p, &set, &["Ponticello/Music/new.mp3"]);
+    p.rt.sync_tick();
+    assert_eq!(rating(&p, 0), None, "the scan still runs");
+    p.rt.model.library.scanning = false;
+    p.rt.sync_tick();
+    assert_eq!(rating(&p, 0), Some((80, Some(80))));
+}
+
+#[test]
+fn stars_given_while_it_runs_stay() {
+    let (mut p, set) = wanted("meanwhile", &program(&came("Music/a.mp3", 100, "80"), DONE));
+    rate(&mut p, 0, 4);
+    fs::write(set.folder.join("hold"), "").unwrap();
+    ask(&mut p, SyncRequest::Start);
+    follow(&mut p, |_| set.folder.join("told").exists());
+    rate(&mut p, 0, 1);
+    fs::remove_file(set.folder.join("hold")).unwrap();
+    follow(&mut p, ended);
+    for _ in 0..50 {
+        p.rt.sync_tick();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(rating(&p, 0), Some((20, None)));
+}
+
+#[test]
+fn a_failed_sync_brings_none() {
+    let end = r#"{"result":"failed","why":"unreachable"}"#;
+    let (mut p, _set) = wanted("failed", &program(&came("Music/a.mp3", 100, "null"), end));
+    ask(&mut p, SyncRequest::Start);
+    follow(&mut p, ended);
+    for _ in 0..50 {
+        p.rt.sync_tick();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!((why(&p.rt.ui.sync), rating(&p, 0)), ("unreachable", None));
+}
+
+#[test]
+fn a_card_that_writes_names_otherwise_is_still_understood() {
+    let (mut p, _set) = wanted("case", &program(&came("MUSIC/A.mp3", 100, "null"), DONE));
+    assert!(!done(&mut p));
+    assert_eq!(rating(&p, 0), Some((100, Some(100))));
+}
+
+#[test]
+fn a_card_that_is_out_or_another_one_says_nothing() {
+    let (mut p, set) = wanted("offline", &program(&came("Music/a.mp3", 100, "20"), DONE));
+    rate(&mut p, 0, 1);
+    p.rt.model.library.tracks[0].online = false;
+    assert!(!done(&mut p));
+    assert_eq!(
+        (read(&set, "told").as_str(), rating(&p, 0)),
+        ("", Some((20, None)))
+    );
+}
+
+#[test]
+fn a_cancel_while_the_program_is_asked_ends_it() {
+    let slow = r#"[ "$*" = --features ] && sleep 1; echo "$*" >>"${0%/*}/calls"; echo '{"result":"done"}'"#;
+    let (mut p, set) = wanted("cancel", slow);
+    ask(&mut p, SyncRequest::Start);
+    p.rt.sync_tick();
+    ask(&mut p, SyncRequest::Cancel);
+    follow(&mut p, ended);
+    assert_eq!(why(&p.rt.ui.sync), "cancelled");
+    assert!(!read(&set, "calls").contains("--lines"));
+}

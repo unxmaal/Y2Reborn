@@ -284,7 +284,7 @@ impl Marks {
         self.seq += 1;
         let mark = self.songs.entry(key(track).into_owned()).or_default();
         mark.stars = whole_stars(rating);
-        mark.exact = (rating % 20 != 0).then_some(rating);
+        mark.exact = (!rating.is_multiple_of(20)).then_some(rating);
         mark.mac = Some(mac);
         mark.seq = self.seq;
         // The computer does not say when.

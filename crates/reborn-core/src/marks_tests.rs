@@ -539,10 +539,8 @@ fn the_time_goes_with_a_rating_that_came_and_stays_with_one_only_agreed_on() {
 
 #[test]
 fn what_came_is_there_after_a_start_and_follows_its_song() {
-    let folder = std::env::temp_dir().join(format!("marks-mac-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&folder);
-    fs::create_dir_all(&folder).unwrap();
-    let file = folder.join("marks.json");
+    let folder = Folder::new();
+    let file = folder.file();
     let (a, b) = (song("sd", "/m/a.mp3", 200), song("sd", "/m/b.mp3", 300));
     let mut marks = rated(&[&b]);
     marks.save(&file).unwrap();

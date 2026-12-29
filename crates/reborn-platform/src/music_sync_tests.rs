@@ -137,3 +137,66 @@ fn a_player_that_goes_takes_the_program_with_it() {
     assert!(mark.exists());
     std::fs::remove_dir_all(folder).unwrap();
 }
+
+#[test]
+fn the_ratings_are_counted_in_the_ending() {
+    let mut sync = start(
+        r#"echo '{"result":"done","stars_given":3,"stars_written":0,"stars_waiting":2,"stars_failed":true}'"#,
+    );
+    let report = Report {
+        stars_given: 3,
+        stars_waiting: 2,
+        stars_failed: true,
+        ..Report::default()
+    };
+    assert_eq!(outcome(&mut sync), Outcome::Done(report));
+}
+
+/// The answer of a program that is `script`, and whether it was given in time.
+fn asked(name: &str, script: &str) -> Vec<String> {
+    use std::os::unix::fs::PermissionsExt;
+    let file = std::env::temp_dir().join(format!("features-{name}-{}", std::process::id()));
+    std::fs::write(&file, format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    features(&file.to_string_lossy(), Duration::from_secs(1))
+}
+
+#[test]
+fn a_program_says_what_it_can_do() {
+    let told = asked(
+        "new",
+        r#"[ "$*" = --features ] && echo '{"features":["listens","stars"]}'"#,
+    );
+    assert_eq!(told, ["listens", "stars"]);
+}
+
+#[test]
+fn anything_else_is_no_answer() {
+    for (name, script) in [
+        ("old", r#"echo '{"features":["stars"]}'; exit 2"#),
+        ("words", "echo stars"),
+        ("silent", ""),
+        ("form", r#"echo '{"features":"stars"}'"#),
+        (
+            "long",
+            r#"printf '%9999s' ''; echo '{"features":["stars"]}'"#,
+        ),
+        (
+            "endless",
+            "while :; do echo '{\"features\":[\"stars\"]}'; done",
+        ),
+    ] {
+        assert!(asked(name, script).is_empty(), "{name}");
+    }
+    assert!(features("/no/such/program", Duration::from_secs(1)).is_empty());
+}
+
+#[test]
+fn a_program_that_does_not_answer_is_not_waited_for() {
+    let begun = Instant::now();
+    assert!(asked("stuck", "exec sleep 30").is_empty());
+    // One of its own holds the pipe open.
+    let told = asked("child", "sleep 9 & echo '{\"features\":[\"stars\"]}'");
+    assert_eq!(told, ["stars"]);
+    assert!(begun.elapsed() < Duration::from_secs(8));
+}

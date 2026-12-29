@@ -2,6 +2,7 @@
 use serde::Deserialize;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -47,6 +48,11 @@ pub struct Report {
     /// The songs heard: some stay for the next sync, or the computer did not take them.
     pub listens_failed: bool,
     pub listens_refused: u64,
+    /// Taken from the computer, written there, and waiting to be.
+    pub stars_given: u64,
+    pub stars_written: u64,
+    pub stars_waiting: u64,
+    pub stars_failed: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -218,6 +224,64 @@ impl Drop for MusicSync {
             let _ = child.wait();
         });
     }
+}
+
+/// Longest wait for `--features`.
+const FEATURES_WAIT: Duration = Duration::from_secs(5);
+const FEATURES_LIMIT: u64 = 4096;
+
+/// Whether the program can exchange star ratings. An older one refuses a whole sync that asks.
+pub fn knows_stars(program: &str) -> Receiver<bool> {
+    let (tell, answer) = channel();
+    let program = program.to_owned();
+    let _ = std::thread::Builder::new()
+        .name("sync-features".into())
+        .spawn(move || {
+            tell.send(
+                features(&program, FEATURES_WAIT)
+                    .iter()
+                    .any(|f| f == "stars"),
+            )
+        });
+    answer
+}
+
+fn features(program: &str, wait: Duration) -> Vec<String> {
+    #[derive(Deserialize)]
+    struct Told {
+        features: Vec<String>,
+    }
+    let until = Instant::now() + wait;
+    let child = Command::new(program)
+        .arg("--features")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn();
+    let Ok(mut child) = child else {
+        return vec![];
+    };
+    let status = loop {
+        match child.try_wait() {
+            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
+            Ok(Some(status)) => break status,
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return vec![];
+            }
+        }
+    };
+    let Some(output) = child.stdout.take().filter(|_| status.success()) else {
+        return vec![];
+    };
+    // Whoever still holds the other end is not waited for.
+    if rustix::fs::fcntl_setfl(&output, rustix::fs::OFlags::NONBLOCK).is_err() {
+        return vec![];
+    }
+    let mut text = Vec::new();
+    let _ = output.take(FEATURES_LIMIT).read_to_end(&mut text);
+    serde_json::from_slice::<Told>(&text).map_or(vec![], |told| told.features)
 }
 
 /// Where the system says whether the clock is set.

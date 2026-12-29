@@ -105,6 +105,10 @@ on the player, and changes are written back into the file.
 Choose Rating in Now Playing's menu or in a song's menu and give one to five stars. Reborn keeps ratings itself and never
 writes into a music file. A song without a rating on the player shows the stars its tags contain.
 
+**Sync Star Ratings**, in Settings › Library › Sync Music, exchanges them with the computer the songs are synced from.
+It is off at first and needs a sync program that can do it. When a song's rating changed in both places, the
+computer's stays.
+
 ### Smart playlists
 
 Playlists › Smart Playlists holds lists that fill themselves: My Top Rated, Recently Added, Recently Played, Top 25 Most

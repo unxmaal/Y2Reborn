@@ -6,6 +6,9 @@ use reborn_core::{PlatformTask, SyncRequest};
 use reborn_ui::{SyncStep, SyncView, WifiStatus};
 use std::os::unix::fs::PermissionsExt;
 
+#[path = "sync_stars_tests.rs"]
+mod stars;
+
 struct Set {
     folder: PathBuf,
 }
