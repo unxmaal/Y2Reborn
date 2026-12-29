@@ -18,7 +18,7 @@ use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     fs,
     os::{fd::AsRawFd, unix::fs::MetadataExt},
     path::{Path, PathBuf},
@@ -1519,6 +1519,7 @@ struct Order {
     sources: Vec<Source>,
     mode: ScanMode,
     retry: bool,
+    at: Instant,
 }
 /// Internal storage while its files may not be the player's yet.
 #[derive(Default)]
@@ -1565,15 +1566,11 @@ impl Scanner {
                     };
                     drop(idle);
                     if order.retry {
-                        let inside = order.sources.iter().filter(|s| is_internal(s));
-                        forget_unreadable(
-                            &db,
-                            &inside.cloned().collect::<Vec<_>>(),
-                            &mut unreadable,
-                        );
+                        forget_unreadable(&db, &order.sources, &mut unreadable);
                     }
-                    let back = mounts.came_back(&order.sources);
-                    forget_unreadable(&db, &back, &mut unreadable);
+                    for id in mounts.gone(&order.sources) {
+                        forget_doubtful(&db, id, order.at, &mut unreadable);
+                    }
                     let result = scan_with(
                         &db,
                         &order.sources,
@@ -1638,6 +1635,7 @@ impl Scanner {
             sources,
             mode,
             retry: false,
+            at: Instant::now(),
         };
         if waits {
             order.sources.retain(|source| !is_internal(source));
@@ -1728,30 +1726,37 @@ fn name_failed(log: &Observer, id: u64, source: &Source, failed: &[UnreadableKey
     }
 }
 
-/// The mount each source had in the last scan; none while it was out.
+/// A pulled card gives read errors before its mount is gone: a file that failed this shortly
+/// before is opened again when the card is back. One that failed earlier is broken.
+const DOUBTFUL: Duration = Duration::from_secs(30);
+/// The mount each source had in the last scan.
 #[derive(Default)]
-struct Mounts(HashMap<String, Option<Option<u64>>>);
+struct Mounts(HashMap<String, Option<u64>>);
 impl Mounts {
-    /// The sources that were out or are mounted anew. Songs of a card that is pulled while they
-    /// are read fail before its mount is gone, and nothing is wrong with them.
-    fn came_back(&mut self, sources: &[Source]) -> Vec<Source> {
-        let online = || sources.iter().filter(|s| s.online);
-        for (id, mount) in &mut self.0 {
-            if !online().any(|s| s.id == *id) {
-                *mount = None;
-            }
-        }
-        let mut anew = |s: &&Source| {
-            let before = self.0.insert(s.id.clone(), Some(s.mount_id));
-            before.is_some_and(|mount| mount != Some(s.mount_id))
-        };
-        online().filter(|s| anew(s)).cloned().collect()
+    /// The sources that left, or left and came back, since the last scan.
+    fn gone(&mut self, sources: &[Source]) -> Vec<String> {
+        let now: HashMap<_, _> = sources
+            .iter()
+            .filter(|s| s.online)
+            .map(|s| (s.id.clone(), s.mount_id))
+            .collect();
+        let before = std::mem::replace(&mut self.0, now);
+        let left = |(id, mount): &(String, _)| self.0.get(id) != Some(mount);
+        before.into_iter().filter(left).map(|(id, _)| id).collect()
     }
 }
-/// The files of `sources` that could not be opened are opened by the next scan.
+fn forget_doubtful(db: &Database, source: String, left: Instant, unreadable: &mut Unreadable) {
+    let known = unreadable.len();
+    unreadable.retain(|(id, ..), failed| *id != source || *failed + DOUBTFUL < left);
+    if unreadable.len() < known {
+        // A database that fails here fails the scan too.
+        let _ = db.doubt_unreadable(source);
+    }
+}
+/// The internal files that could not be opened are opened by the next scan.
 fn forget_unreadable(db: &Database, sources: &[Source], unreadable: &mut Unreadable) {
-    for source in sources {
-        unreadable.retain(|(id, ..)| *id != source.id);
+    for source in sources.iter().filter(|source| is_internal(source)) {
+        unreadable.retain(|(id, ..), _| *id != source.id);
         // A database that fails here fails the scan too.
         let _ = db.doubt_unreadable(source.id.clone());
     }
@@ -1772,7 +1777,7 @@ fn same_file(before: &fs::Metadata, after: &fs::Metadata) -> bool {
 /// process: an incremental scan does not open them again until they change.
 /// A rebuild retries every file.
 type UnreadableKey = (String, PathBuf, u64, i64);
-type Unreadable = HashSet<UnreadableKey>;
+type Unreadable = HashMap<UnreadableKey, Instant>;
 enum Decoded {
     Track(Box<Track>),
     /// The file changed while it was read: try again on the next scan.
@@ -1940,7 +1945,7 @@ impl ScanBatch<'_, '_> {
                 file.size,
                 file.mtime,
             );
-            if self.reuse && self.unreadable.contains(&key) {
+            if self.reuse && self.unreadable.contains_key(&key) {
                 self.stats.unreadable += 1;
                 self.count_unreadable(&file.path);
                 retained.push(file.path);
@@ -2554,7 +2559,8 @@ fn scan_with(
         }
         if identity_is_current(source) {
             name_failed(log, id, source, &failed);
-            unreadable.extend(failed);
+            let now = Instant::now();
+            unreadable.extend(failed.into_iter().map(|key| (key, now)));
         } else {
             complete = false;
             stats.failures += 1;
@@ -3597,7 +3603,7 @@ mod scan_safety_tests {
     }
 
     #[test]
-    fn a_card_that_was_out_is_asked_for_all_its_songs_again() {
+    fn songs_that_failed_as_the_card_left_are_read_when_it_is_back() {
         let root = root("card-back");
         let media = root.join("media");
         fs::create_dir_all(&media).unwrap();
@@ -3623,32 +3629,55 @@ mod scan_safety_tests {
         file.set_modified(time).unwrap();
         assert_eq!(scan(all), (0, 1), "not opened again while the card stays");
         assert_eq!(scan(&[]), (0, 0));
-        assert_eq!(scan(all), (1, 0), "back");
+        fs::write(media.join("2.flac"), &tone).unwrap();
+        assert_eq!(scan(all), (2, 0), "back, with another song on it");
         drop(scanner);
         db.stop();
     }
 
     #[test]
-    fn a_source_comes_back_after_an_absence_or_on_a_new_mount() {
+    fn a_file_that_failed_long_before_the_card_left_stays_known_as_broken() {
+        let root = root("card-broken");
+        let (db, _log) = database(&root);
+        let key = |id: &str, n: i64| (id.to_owned(), PathBuf::from("/m/1.mp3"), 1, n);
+        let start = Instant::now();
+        let left = start + Duration::from_secs(100);
+        let mut known: Unreadable = [
+            (key("card", 1), start),
+            (key("card", 2), left - Duration::from_secs(5)),
+            // It failed after the order of the scan without the card.
+            (key("card", 3), left + Duration::from_secs(5)),
+            (key("other", 4), left),
+        ]
+        .into();
+        forget_doubtful(&db, "card".into(), left, &mut known);
+        let mut kept: Vec<_> = known.keys().map(|k| k.3).collect();
+        kept.sort();
+        assert_eq!(kept, [1, 4]);
+        db.stop();
+    }
+
+    #[test]
+    fn a_source_is_gone_after_an_absence_or_on_a_new_mount() {
         let mut mounts = Mounts::default();
         let mut card = source("card", Path::new("/m"));
         card.mount_id = Some(7);
         let other = source("internal", Path::new("/i"));
-        let mut back = |s: &[&Source]| -> usize {
+        let mut gone = |s: &[&Source]| -> usize {
             let sources: Vec<_> = s.iter().map(|s| (*s).clone()).collect();
-            mounts.came_back(&sources).len()
+            mounts.gone(&sources).len()
         };
-        assert_eq!(back(&[&other]), 0);
-        assert_eq!(back(&[&other, &card]), 0, "the first time");
-        assert_eq!(back(&[&other, &card]), 0, "it stayed");
-        assert_eq!(back(&[&other]), 0);
-        assert_eq!(back(&[&other, &card]), 1, "the same mount number again");
+        assert_eq!(gone(&[&other]), 0);
+        assert_eq!(gone(&[&other, &card]), 0, "the first time");
+        assert_eq!(gone(&[&other, &card]), 0, "it stayed");
+        assert_eq!(gone(&[&other]), 1);
+        assert_eq!(gone(&[&other, &card]), 0, "told once");
         let mut offline = card.clone();
         offline.online = false;
-        assert_eq!(back(&[&other, &offline]), 0);
-        assert_eq!(back(&[&other, &card]), 1);
+        assert_eq!(gone(&[&other, &offline]), 1);
+        assert_eq!(gone(&[&other, &card]), 0);
         card.mount_id = Some(8);
-        assert_eq!(back(&[&other, &card]), 1, "out and in between two scans");
+        assert_eq!(gone(&[&other, &card]), 1, "out and in between two scans");
     }
 
     #[test]
