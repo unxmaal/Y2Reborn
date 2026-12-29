@@ -8,7 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
-- Playlists has Smart Playlists, lists that fill themselves: My Top Rated, Recently Added, Recently Played, Top 25 Most Played and Never Played. For later ones the player also keeps how often a song was skipped and when it was last played, as far as its clock was set. (#120)
+- Playlists has Smart Playlists, lists that fill themselves: My Top Rated, Recently Added, Recently Played, Top 25 Most Played and Never Played. For later ones the player also keeps how often a song was skipped and when it was last played, as far as its clock was set. (#121)
 - Songs can be rated with one to five stars, from Now Playing's menu and from a song's menu. Now Playing, song lists and the skins show them. The player keeps them itself and never writes into a song's file; they stay with a song that was moved or encoded anew, and with a card that is out. (#119)
 - Settings has a page for Tailscale where the system comes with it: on for one hour or until switched off, sign in by scanning a code, and the name and address other devices reach the player at. It is off until switched on, and Sign Out asks first. (#115)
 - The visualizer changes by itself: each song brings the next pattern. Select changes it at once, and the one chosen then stays until the page is left. (#114)

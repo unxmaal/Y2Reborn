@@ -200,9 +200,13 @@ fn the_smart_playlists_open_from_playlists_and_follow_plays_and_stars() {
         screen: Screen::Playlists,
         ..Default::default()
     };
-    m.sources.push(reborn_core::MediaSource {
+    m.sources.push(reborn_core::Source {
+        id: "internal".into(),
+        kind: reborn_core::MediaSource::Internal,
+        root: "/m".into(),
         online: true,
-        ..Default::default()
+        mount: String::new(),
+        mount_id: None,
     });
     m.library.tracks = vec![song("a", 1), song("b", 2), song("c", 3)];
     let tracks = m.library.tracks.clone();
