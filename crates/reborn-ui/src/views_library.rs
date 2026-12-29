@@ -270,6 +270,7 @@ pub fn browse(
         }
         Screen::Folders => folder_list(c, ui, m, tracks, interactive),
         Screen::Queue => song_list(c, ui, m, tracks, interactive),
+        Screen::Videos if crate::photos::here(m) => crate::photos::draw(c, ui, m, interactive),
         _ => song_list(c, ui, m, tracks, interactive),
     }
 }
@@ -845,7 +846,13 @@ fn folder_roots(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interac
     }
 }
 
-fn folder_list(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactive: bool) {
+pub(crate) fn folder_list(
+    c: &mut Canvas,
+    ui: &Ui,
+    m: &AppModel,
+    tracks: &[Track],
+    interactive: bool,
+) {
     let accent = ui.accent();
     components::status_bar(c, ui, m, &screen_title(m), true);
     let count = ui.row_count(m, tracks);
@@ -912,7 +919,7 @@ fn folder_list(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interact
 // --------------------------------------------------------------- empty states
 
 pub(crate) fn empty(c: &mut Canvas, ui: &Ui, m: &AppModel, interactive: bool) {
-    let (title, body, action) = empty_copy(m);
+    let (title, body, action) = empty_words(ui, m);
     let mark = if m.library.scanning {
         components::Mark::Busy(ui.spin_phase())
     } else {
@@ -926,6 +933,18 @@ pub(crate) fn empty(c: &mut Canvas, ui: &Ui, m: &AppModel, interactive: bool) {
 
 /// The empty library's one button; Select on the empty list presses it.
 pub(crate) const SCAN_FOR_MUSIC: &str = "Scan for Music";
+
+/// `empty_copy`, or what Photos says.
+pub(crate) fn empty_words(
+    ui: &Ui,
+    m: &AppModel,
+) -> (&'static str, &'static str, Option<&'static str>) {
+    if crate::photos::here(m) {
+        let (title, body) = ui.photos.empty_copy(m);
+        return (title, body, None);
+    }
+    empty_copy(m)
+}
 
 pub(crate) fn empty_copy(m: &AppModel) -> (&'static str, &'static str, Option<&'static str>) {
     if m.screen == Screen::Queue {

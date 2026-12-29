@@ -249,7 +249,7 @@ impl Scene<'_> {
     }
 
     fn empty_copy(&self) -> (&'static str, &'static str, Option<&'static str>) {
-        crate::views_library::empty_copy(self.m)
+        crate::views_library::empty_words(self.ui, self.m)
     }
 
     /// A value outside any row, for the skin tests.

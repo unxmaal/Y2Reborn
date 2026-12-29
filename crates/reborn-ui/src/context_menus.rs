@@ -131,6 +131,7 @@ impl Ui {
             Some(Modal::ContextMenu) => self
                 .lyrics_menu(m, &key)
                 .or_else(|| self.visualizer_menu(m, &key))
+                .or_else(|| self.photo_menu(m, &key))
                 .unwrap_or_else(|| self.context_action(m, tracks, &key)),
             Some(Modal::PlaylistPicker) => self.picker_action(m, tracks, &key),
             Some(Modal::QuickMenu) => self.quick_menu_action(m, &key),

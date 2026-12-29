@@ -62,13 +62,14 @@ impl Page {
 /// Audiobooks once the library holds a book (Beta 8.19, can be switched off), any Music lists
 /// pinned, and Home's own places unless taken off (#52, #55). Now Playing stays first, Settings
 /// last. `shelves` is whether the library holds a book and a film (`Ui::home_shelves`).
-pub(crate) fn home_rows(s: &Settings, shelves: (bool, bool)) -> Vec<Item> {
+pub(crate) fn home_rows(s: &Settings, shelves: (bool, bool), photos: bool) -> Vec<Item> {
     let (has_books, has_videos) = shelves;
     let mut rows = vec![row("Now Playing", "now_playing", "")];
     rows.extend(
         s.home_places()
             .into_iter()
             .filter(|(key, _)| s.home_place_shown(key, has_books, has_videos))
+            .filter(|(key, _)| photos || *key != crate::photos::PHOTOS)
             .map(|(key, label)| row(label, key, "")),
     );
     rows.push(row("Settings", "settings", ""));
@@ -101,6 +102,7 @@ fn home_menu(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
                 _ if carried == Some(place) => "Moving",
                 "audiobooks" if !has_books => "No books yet",
                 "videos" if !has_videos => "No videos yet",
+                crate::photos::PHOTOS if !ui.photos.any => "No photos yet",
                 crate::COMPOSERS if composers == 0 => "None in the tags",
                 crate::COMPILATIONS if compilations == 0 => "None yet",
                 _ => "",
@@ -220,7 +222,11 @@ pub fn page(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
 
 fn page_of(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
     match m.screen {
-        Screen::Home => Page::rows(home_rows(&m.settings, ui.home_shelves(tracks))),
+        Screen::Home => Page::rows(home_rows(
+            &m.settings,
+            ui.home_shelves(tracks),
+            ui.photos.any,
+        )),
         Screen::Music => Page::rows(music(ui, m, tracks)),
         Screen::HomeMenu => home_menu(ui, m, tracks),
         Screen::NowPlaying if m.current().is_none() => Page::hero(

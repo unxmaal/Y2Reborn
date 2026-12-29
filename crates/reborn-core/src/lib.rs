@@ -26,6 +26,7 @@ mod names;
 pub mod output_eq;
 pub use output_eq::{EqOutput, OutputEq, MAX_OUTPUT_EQS};
 pub mod marks;
+pub mod photos;
 pub mod platform;
 pub mod play_stats;
 pub mod playlist;
@@ -998,6 +999,9 @@ pub struct Settings {
     pub wrap_around: WrapAround,
     #[serde(default)]
     pub playing_return: PlayingReturn,
+    /// How long a photo stays in a slideshow, in seconds.
+    #[serde(default = "default_photo_seconds")]
+    pub photo_seconds: u8,
     /// What the wheel and its buttons do while the screen is off (Beta 8.18).
     #[serde(default)]
     pub screen_off_buttons: ScreenOffButtons,
@@ -1369,6 +1373,9 @@ impl WheelClick {
         self == Self::Always || self == Self::On && !playing
     }
 }
+fn default_photo_seconds() -> u8 {
+    10
+}
 fn default_true() -> bool {
     true
 }
@@ -1419,6 +1426,7 @@ impl Default for Settings {
             compilation_artists: true,
             wrap_around: WrapAround::Menus,
             playing_return: PlayingReturn::Minute,
+            photo_seconds: default_photo_seconds(),
             screen_off_buttons: ScreenOffButtons::Buttons,
             buttons: Default::default(),
             haptics: Haptics::Off,
