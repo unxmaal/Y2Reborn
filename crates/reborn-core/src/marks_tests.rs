@@ -313,6 +313,9 @@ fn stars_from_the_tags_stand_until_the_listener_gives_or_takes_some() {
     marks.rate(&other, 3);
     other.tag_rating = Some(20);
     assert_eq!(marks.stars(&other), 3);
+    let third = tagged("/m/d.mp3", Some(100));
+    marks.rate(&third, 0);
+    assert_eq!(marks.stars(&third), 0, "the tag's stars go at once");
     // Without stars anywhere, none again is nothing new.
     let generation = marks.generation();
     marks.rate(&tagged("/m/c.mp3", None), 0);
