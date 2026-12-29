@@ -413,6 +413,9 @@ struct Runtime {
     /// Names the radios that are off for idle: read again when Reborn restarts in the dark.
     idle_note: Option<PathBuf>,
     wifi_idle_failed: bool,
+    /// Wi-Fi, Bluetooth: only the screen's wake brought it back from idle, and nothing used it since.
+    wifi_glance: bool,
+    bt_glance: bool,
     /// How long Wi-Fi has had no network, and that its switch-off is still to be said.
     wifi_alone: runtime::WifiAlone,
     wifi_alone_untold: bool,
