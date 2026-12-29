@@ -1,0 +1,36 @@
+y2reborn-apps/1 apps-2026-a fb1fd36d2240d7026774624028fea51338f4c712a2ab90f3b15e8f85b0fecc1395f9ed4f40345568e87115ece69028c765c6c6f8cac5eaf539ecc10834cea803
+{
+ "schema": 1,
+ "serial": 1798549076,
+ "apps": [
+  {
+   "id": "pinwork",
+   "revision": 1,
+   "added": "2026-12-29",
+   "updated": "2026-12-29",
+   "package": "pinwork/1-app-bf20a145.tar.gz",
+   "sha256": "bf20a145c2be5481483be0e5e269412210721db2e8f9831c2dc534af953e4089",
+   "size": 91405,
+   "unpacked": 352621,
+   "zip": "pinwork/1-app-74ac4268.zip",
+   "pictures": [
+    "pinwork/1-1-bench-27bb2894.webp",
+    "pinwork/1-2-repaired-81b91ce3.webp",
+    "pinwork/1-3-humming-42350ccd.webp",
+    "pinwork/1-4-shelf-6fc81863.webp"
+   ],
+   "name": "Pinwork",
+   "author": "SchulzCode",
+   "description": "Repair music boxes: turn the rings with the wheel until the voices of the tune fit together again.",
+   "version": "1",
+   "license": "MIT",
+   "api": 2,
+   "permissions": [
+    "sound"
+   ],
+   "repository": "https://github.com/SchulzCode/Y2Reborn",
+   "commit": ""
+  }
+ ],
+ "withdrawn": []
+}

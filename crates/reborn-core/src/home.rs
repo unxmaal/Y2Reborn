@@ -16,16 +16,17 @@ pub const HOME_PINNABLE: [(&str, &str); 9] = [
 ];
 /// Home's own places that can be taken off Home, in Home's order: (key,
 /// label). Music stands first, the others after the pinned lists.
-pub const HOME_HIDEABLE: [(&str, &str); 5] = [
+pub const HOME_HIDEABLE: [(&str, &str); 6] = [
     ("music", "Music"),
     ("videos", "Videos"),
     ("playlists", "Playlists"),
     ("radio", "Radio"),
+    ("apps", "Apps"),
     ("search", "Search"),
 ];
 
 /// Every place Home can show between Now Playing and Settings, in the standard order: (key, label).
-pub const HOME_PLACES: [(&str, &str); 15] = [
+pub const HOME_PLACES: [(&str, &str); 16] = [
     ("music", "Music"),
     ("audiobooks", "Audiobooks"),
     ("videos", "Videos"),
@@ -38,6 +39,7 @@ pub const HOME_PLACES: [(&str, &str); 15] = [
     ("folders", "Folders"),
     ("playlists", "Playlists"),
     ("radio", "Radio"),
+    ("apps", "Apps"),
     ("search", "Search"),
     ("stopwatch", "Stopwatch"),
     ("timer", "Timer"),
@@ -67,15 +69,25 @@ pub fn moved<T: Clone>(items: &[T], from: usize, to: usize) -> Vec<T> {
     out
 }
 
-/// What the library holds on the player that has a place of its own on Home: (a book, a film).
-/// Whether Audiobooks stands there also takes its switch (`Settings::home_place_shown`).
-pub fn home_shelves(tracks: &[Track]) -> (bool, bool) {
-    (
-        tracks
+/// What the player holds that has a place of its own on Home.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Shelves {
+    /// A book (whether Audiobooks stands there also takes its switch).
+    pub books: bool,
+    pub videos: bool,
+    /// An app, or a folder in Apps.
+    pub apps: bool,
+}
+
+/// The library's part of [`Shelves`].
+pub fn library_shelves(tracks: &[Track]) -> Shelves {
+    Shelves {
+        books: tracks
             .iter()
             .any(|t| t.book && t.online && !crate::books::is_episode(t)),
-        tracks.iter().any(|t| t.online && t.is_video()),
-    )
+        videos: tracks.iter().any(|t| t.online && t.is_video()),
+        apps: false,
+    }
 }
 
 impl Settings {
@@ -86,14 +98,16 @@ impl Settings {
             .copied()
             .collect()
     }
-    /// Whether a place stands on Home: Audiobooks once the library holds a book (`has_books`),
-    /// Videos once it holds a film (`has_videos`) and unless hidden, a Music list once pinned,
+    /// Whether a place stands on Home: Audiobooks once the library holds a book,
+    /// Videos once it holds a film, Apps once there is one (both unless hidden), a Music list once pinned,
     /// Home's own places unless hidden.
-    pub fn home_place_shown(&self, key: &str, has_books: bool, has_videos: bool) -> bool {
+    pub fn home_place_shown(&self, key: &str, shelves: Shelves) -> bool {
         if key == "audiobooks" {
-            self.audiobooks_on_home && has_books
+            self.audiobooks_on_home && shelves.books
         } else if key == "videos" {
-            has_videos && self.home_shows(key)
+            shelves.videos && self.home_shows(key)
+        } else if key == "apps" {
+            shelves.apps && self.home_shows(key)
         } else if HOME_PINNABLE.iter().any(|(k, _)| *k == key) {
             self.home_pins.iter().any(|p| p == key)
         } else {
@@ -132,6 +146,7 @@ mod tests {
                 "compilations",
                 "folders",
                 "playlists",
+                "apps",
                 "search",
                 "stopwatch",
                 "timer"
@@ -144,20 +159,26 @@ mod tests {
     #[test]
     fn home_shows_its_own_places_unless_hidden_and_music_lists_once_pinned() {
         let mut s = Settings::default();
-        assert!(s.home_place_shown("radio", false, false));
-        assert!(!s.home_place_shown("albums", false, false));
+        assert!(s.home_place_shown("radio", Shelves::default()));
+        assert!(!s.home_place_shown("albums", Shelves::default()));
         assert!(
-            !s.home_place_shown("audiobooks", false, false),
+            !s.home_place_shown("audiobooks", Shelves::default()),
             "no books, no Audiobooks"
         );
         assert!(
-            !s.home_place_shown("videos", false, false),
+            !s.home_place_shown("videos", Shelves::default()),
             "no films, no Videos"
         );
-        assert!(s.home_place_shown("videos", false, true));
+        assert!(s.home_place_shown(
+            "videos",
+            Shelves {
+                videos: true,
+                ..Shelves::default()
+            }
+        ));
         s.pin_home("albums", true);
         s.show_on_home("radio", false);
-        assert!(s.home_place_shown("albums", false, false));
-        assert!(!s.home_place_shown("radio", false, false));
+        assert!(s.home_place_shown("albums", Shelves::default()));
+        assert!(!s.home_place_shown("radio", Shelves::default()));
     }
 }

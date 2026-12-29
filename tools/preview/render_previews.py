@@ -99,6 +99,8 @@ class Rasterizer:
         # A skin's "cover_shape": "square" (Y2Reborn #100): thumbnails and Cover Flow unrounded.
         self.square_covers = False
         self.glyphs: Image.Image | None = None
+        # The film texture, which also holds the skin store's pictures: Neon Night's, as published.
+        self.film = next(iter(sorted((root / "site/skins/store/neon").glob("*now-playing*.webp"))), None)
 
     def load_glyphs(self, preview_dir: Path) -> None:
         """The runtime (CJK) glyph page reborn-preview wrote, if any."""
@@ -201,6 +203,9 @@ class Rasterizer:
             cover = self.cover_for(tex["Thumb"], w, rounded=not self.square_covers)
             layer = cropped(cover, quad).resize((w, h))
             layer.putalpha(ImageChops.multiply(layer.getchannel("A"), Image.new("L", (w, h), tint[3])))
+        elif tex == "Video":
+            picture = Image.open(self.film) if self.film else Image.new("RGB", (4, 3), (60, 60, 60))
+            layer = picture.convert("RGBA").resize((w, h), Image.Resampling.BILINEAR)
         elif tex == "Skin":
             if quad["src"][2] == 0 or quad["src"][3] == 0:
                 return

@@ -9,7 +9,7 @@ document links, rather than relocating or deleting proof. See the
 [shared knowledge rules](https://github.com/SchulzCode/Y2Linux/blob/main/docs/KNOWLEDGE_BASE.md)
 and the other repository's catalog for product-wide context.
 
-Indexed pages: **66**. Explicit historical/contract scope notices:
+Indexed pages: **67**. Explicit historical/contract scope notices:
 **40**.
 
 ## Entry
@@ -34,6 +34,8 @@ Indexed pages: **66**. Explicit historical/contract scope notices:
 | [Reborn FFmpeg 9 audio stack](architecture/reborn-audio-stack-ffmpeg9.md) | Source contract |
 | [Reborn physical input audit](architecture/reborn-input-audit.md) | Historical design / runbook |
 | [Reborn skins](skins.md) | Author guide / source contract |
+| [The skin store](SKIN-STORE.md) | Current guide: submission, checks, signing, publishing |
+| [The app store](APP-STORE.md) | Current guide: submission, review, building, signing, what protects the player |
 | [Contributing](../CONTRIBUTING.md) | Contributor guide: points to Y2Linux's shared rules and feature baseline; the pull request gate (`.github/workflows/pr-gate.yml`) |
 | [Reborn UI reset architecture](architecture/reborn-premium-overhaul.md) | Historical design / runbook |
 

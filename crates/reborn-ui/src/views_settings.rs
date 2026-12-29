@@ -38,7 +38,7 @@ pub fn screen(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interacti
         {
             picker(c, ui, &page, focus, interactive)
         }
-        Screen::Theme => themes(c, ui, m, &page, focus, interactive),
+        Screen::Theme => crate::views_store::screen(c, ui, m, &page, focus, interactive),
         Screen::SettingsDisplay if m.navigation.filter == crate::BATTERY_SAVER => {
             picker(c, ui, &page, focus, interactive)
         }
@@ -386,7 +386,7 @@ fn hint_height(page: &Page) -> f32 {
     })
 }
 
-fn hint(c: &mut Canvas, page: &Page) {
+pub(crate) fn hint(c: &mut Canvas, page: &Page) {
     if let Some(status) = &page.status {
         let lines = wrap_lines(status, 420., Face::R11, 2);
         let mut y = HEIGHT - 12. - 15. * lines.len() as f32;
@@ -428,36 +428,50 @@ pub(crate) fn group_page(
         );
         y += 30.;
     }
-    if !page.rows.is_empty() {
-        // As every list (8.37): the rows keep their place until the focus
-        // reaches an edge, then glide one row (it moved on every step back).
-        // They reach down to the hint under them, or the screen's edge.
-        let bottom = HEIGHT - 6. - hint_height(page);
-        let visible = (((bottom - y) / 50.).floor() as usize).max(1);
-        let start = ui.group_window(m, focus, visible, page.rows.len());
-        let end = (start + visible).min(page.rows.len());
-        let rows_at = c.draw.len();
-        group(c, ui, &page.rows[start..end], start, focus, interactive, y);
-        c.mark_moving(Moving::List {
-            start: rows_at,
-            end: c.draw.len(),
-            top: y,
-            bottom: y + visible as f32 * 50. + 4.,
-            row_h: 50.,
-            first: start,
-        });
-        let count = page.rows.len();
-        components::scroll_rail(
-            c,
-            y + 4.,
-            visible as f32 * 50. - 4.,
-            start,
-            count,
-            visible,
-            ui.accent(),
-        );
-    }
+    group_rows(c, ui, m, page, focus, interactive, y);
     hint(c, page);
+}
+
+/// A page's grouped rows from `y` down to its hint, scrolled when they don't fit.
+pub(crate) fn group_rows(
+    c: &mut Canvas,
+    ui: &Ui,
+    m: &AppModel,
+    page: &Page,
+    focus: usize,
+    interactive: bool,
+    y: f32,
+) {
+    if page.rows.is_empty() {
+        return;
+    }
+    // As every list (8.37): the rows keep their place until the focus
+    // reaches an edge, then glide one row (it moved on every step back).
+    // They reach down to the hint under them, or the screen's edge.
+    let bottom = HEIGHT - 6. - hint_height(page);
+    let visible = (((bottom - y) / 50.).floor() as usize).max(1);
+    let start = ui.group_window(m, focus, visible, page.rows.len());
+    let end = (start + visible).min(page.rows.len());
+    let rows_at = c.draw.len();
+    group(c, ui, &page.rows[start..end], start, focus, interactive, y);
+    c.mark_moving(Moving::List {
+        start: rows_at,
+        end: c.draw.len(),
+        top: y,
+        bottom: y + visible as f32 * 50. + 4.,
+        row_h: 50.,
+        first: start,
+    });
+    let count = page.rows.len();
+    components::scroll_rail(
+        c,
+        y + 4.,
+        visible as f32 * 50. - 4.,
+        start,
+        count,
+        visible,
+        ui.accent(),
+    );
 }
 
 /// The mark of a page's empty or info state: the screen's own icon.
@@ -700,82 +714,6 @@ fn output(c: &mut Canvas, ui: &Ui, page: &Page, focus: usize, interactive: bool)
         if bottom + hint_height(page) <= HEIGHT - 4. {
             hint(c, page);
         }
-    }
-}
-
-const THEME_H: f32 = 50.;
-const THEME_ROWS: usize = 6;
-
-/// The theme picker: each look's colours as a swatch, its name and a check;
-/// how to add skins follows the last one.
-fn themes(c: &mut Canvas, ui: &Ui, m: &AppModel, page: &Page, focus: usize, interactive: bool) {
-    let accent = ui.accent();
-    let first = components::list_window(m, focus, THEME_ROWS);
-    for (slot, row) in page.rows.iter().skip(first).take(THEME_ROWS).enumerate() {
-        let i = first + slot;
-        let y = 40. + slot as f32 * THEME_H;
-        let cy = y + THEME_H / 2.;
-        if interactive && i == focus && row.enabled {
-            components::focus_row(c, 10., y + 1., WIDTH - 24., THEME_H - 2.);
-        }
-        let id = row.key.strip_prefix("theme_set:").unwrap_or("");
-        // Reborn and Reborn Light show their own colours in either look (the light look recolours
-        // the frame: there the dark swatch is drawn in what maps to dark, and the other way round).
-        let (bg, tint) = if id.is_empty() {
-            (
-                if ui.light { color::TEXT } else { color::BG },
-                color::ACCENT,
-            )
-        } else if id == crate::theme::REBORN_LIGHT {
-            if ui.light {
-                (color::BG, color::ACCENT)
-            } else {
-                (crate::light::BG, crate::light::ACCENT)
-            }
-        } else {
-            ui.themes
-                .iter()
-                .find(|s| s.id == id)
-                .and_then(|s| s.swatch)
-                .unwrap_or((color::GLASS_STRONG, color::MUTED))
-        };
-        // The look's background with its accent: a small picture of it.
-        c.rrect(22., cy - 15., 30., 30., 8., bg);
-        c.rrect_outline(22., cy - 15., 30., 30., 8., 1., color::GLASS);
-        c.rrect(28., cy + 3., 18., 5., 2.5, tint);
-        let face = if interactive && i == focus {
-            Face::S15
-        } else {
-            Face::R15
-        };
-        let ink = if row.enabled { color::TEXT } else { color::DIM };
-        if row.secondary.is_empty() {
-            c.text_mid(66., cy, 340., &row.label, face, ink);
-        } else {
-            c.text_mid(66., cy - 8., 340., &row.label, face, ink);
-            c.text_mid(66., cy + 10., 340., &row.secondary, Face::R11, color::MUTED);
-        }
-        if row.kind == RowKind::Check(true) {
-            components::check(c, WIDTH - 40., cy, accent);
-        }
-    }
-    let shown = page.rows.len().saturating_sub(first).min(THEME_ROWS);
-    let below = 40. + shown as f32 * THEME_H;
-    if first + shown == page.rows.len() && below < HEIGHT - 30. {
-        if let Some(status) = &page.status {
-            for (n, line) in wrap_lines(status, 400., Face::R11, 2).iter().enumerate() {
-                c.text_center(
-                    240.,
-                    below + 20. + n as f32 * 15.,
-                    line,
-                    Face::R11,
-                    color::DIM,
-                );
-            }
-        }
-    }
-    if page.rows.len() > THEME_ROWS {
-        components::scroll_rail(c, 44., 286., first, page.rows.len(), THEME_ROWS, accent);
     }
 }
 

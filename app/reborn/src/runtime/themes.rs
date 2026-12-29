@@ -11,7 +11,7 @@ impl Runtime {
         if let Ok(dev) = std::env::var("REBORN_SKINS") {
             roots.push(PathBuf::from(dev));
         }
-        roots.push(PathBuf::from("/usr/share/reborn/skins"));
+        roots.push(PathBuf::from(skins::SHIPPED));
         for dir in self.storage_roots() {
             let Ok(entries) = fs::read_dir(&dir) else {
                 continue;
@@ -34,6 +34,46 @@ impl Runtime {
         // A refused skin may have been repaired since: it can be picked again.
         self.ui.themes = skins::scan(&self.skin_roots());
         self.dirty.mark_render();
+    }
+
+    /// The chosen skin at the start of Reborn, unless it ended the last starts (`skin_guard`).
+    pub(crate) fn start_saved_skin(&mut self) {
+        let id = self.model.settings.theme.clone();
+        if !skin_guard::may_start(&self.root, &id) {
+            self.ui.store.held_back = Some(id.clone());
+            self.log.emit(
+                Level::Warn,
+                "ui",
+                "skin_held_back",
+                "The last starts with this skin did not last",
+                None,
+                json!({"skin":id}),
+            );
+            return self
+                .ui
+                .flash("Your skin kept Reborn from starting. Choose it again to try it.");
+        }
+        self.skin_on_trial = true;
+        self.use_saved_skin(&id);
+    }
+
+    pub(crate) fn skin_lasted(&mut self) {
+        if std::mem::take(&mut self.skin_on_trial) {
+            skin_guard::fine(&self.root);
+        }
+    }
+
+    fn use_saved_skin(&mut self, id: &str) {
+        if let Err(e) = self.apply_theme(id, false) {
+            self.log.emit(
+                Level::Warn,
+                "ui",
+                "skin_unavailable",
+                &e,
+                None,
+                json!({"skin":id}),
+            );
+        }
     }
 
     pub(crate) fn upload_skin(&mut self, skin: &reborn_ui::skin::Skin) -> bool {
@@ -62,7 +102,11 @@ impl Runtime {
     pub(crate) fn retry_saved_skin(&mut self) {
         let id = self.model.settings.theme.clone();
         let showing = self.ui.skin.as_ref().is_some_and(|s| s.id == id);
-        if id.is_empty() || id == reborn_ui::theme::REBORN_LIGHT || showing {
+        if id.is_empty()
+            || id == reborn_ui::theme::REBORN_LIGHT
+            || showing
+            || self.ui.store.held_back.is_some()
+        {
             return;
         }
         self.scan_themes();
@@ -74,16 +118,7 @@ impl Runtime {
         {
             return;
         }
-        if let Err(e) = self.apply_theme(&id, false) {
-            self.log.emit(
-                Level::Warn,
-                "ui",
-                "skin_unavailable",
-                &e,
-                None,
-                json!({"skin":id}),
-            );
-        }
+        self.use_saved_skin(&id);
     }
 
     /// Switch to the skin `id` ("" = Reborn's own look). A skin that does not

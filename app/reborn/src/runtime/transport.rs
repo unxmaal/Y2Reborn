@@ -386,11 +386,17 @@ impl Runtime {
             self.model.position_ms = self.model.position_ms.saturating_sub(back);
             self.listening.paused_at = None;
             self.load()
-        } else if self.resume_in_place() {
-            Ok(())
         } else {
-            self.load()
+            self.resume()
         }
+    }
+    /// Play from where the queue stands: in place, or from the start once it ran out (#319).
+    pub(crate) fn resume(&mut self) -> Result<(), String> {
+        if self.resume_in_place() {
+            return Ok(());
+        }
+        self.model.continue_after_run_out();
+        self.load()
     }
 
     /// The song ended. `paused`: a pause (headphones pulled too) came as it did, so the next
@@ -448,9 +454,9 @@ impl Runtime {
                     self.next_present(false);
                     self.go_on(paused)
                 } else {
-                    // Play starts the last song over.
+                    // Play goes on to a song added since, or starts the queue again.
                     self.release_hold();
-                    self.model.position_ms = 0;
+                    self.model.run_out();
                     self.model.playback = PlaybackState::Stopped;
                     self.checkpoint();
                     Ok(())

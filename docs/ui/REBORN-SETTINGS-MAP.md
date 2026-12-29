@@ -77,6 +77,15 @@ Settings                     (a line under the places says what the one in focus
    (About › Version, tapped seven times: the service menu — Sleep, Storage, Diagnostics, Restart, Power Off)
 ```
 
+**The app drawer** (`crates/reborn-ui/src/app_drawer.rs`, filter "apps:drawer") shows every installed app in two rows
+that scroll sideways: holding Back on Home opens it (elsewhere that goes Home), and so does leaving an app the same way.
+Reborn draws it in every skin's colours; no skin layout replaces it.
+
+**Apps** is not a setting but a place on Home (`crates/reborn-ui/src/apps_page.rs`, `Screen::SettingsSystem` with
+a filter "apps…"): it is there on a platform that has apps, with **Get Apps** (the store, `docs/APP-STORE.md`) first, can be
+hidden and moved in Home Menu like Videos, and opens, installs, updates and removes apps and chooses another home
+(Y2Linux `docs/planning/PROGRAMS-PLAN.md`).
+
 Pages keep their `Screen` and filter from before (Buttons & Wheel is `Screen::Customize` without a filter,
 Buttons its "buttons" filter, Browsing "browsing", Battery Saver `Screen::SettingsDisplay` with
 "battery_saver", Sound Quality `Screen::Bluetooth` with "codecs"), so a session saved on any of them reads in
@@ -139,6 +148,11 @@ be played here (WMA, DSD), so they aren't in your library.", Y2Reborn #104); wit
 `reborn-light` keeps the native drawing and `reborn_ui::light` recolours each finished frame (tokens to light
 counterparts, glass to black, greys turned around, bright colours darkened to 4.5:1; covers untouched). Type on an
 accent fill uses `color::ON_ACCENT`, which stays white there.
+
+Skin's **Get Skins** ([the skin store](../SKIN-STORE.md)) and each skin's own page (hold Select on it in the picker)
+are pages of `Screen::Theme` with the filters `skins:store`, `skins:id:<id>`, `skins:pictures:<id>`,
+`skins:remove:<id>` and `skins:replace:<id>` (`reborn_ui::skin_store`, drawn by `views_store`, in every skin in
+Reborn's own look). It stands in the picker, after Reborn's two looks, because that is where one looks for another skin.
 
 Battery's **Battery Saver** (power plan 2026-11; on Display until Settings v2; a picker: Off, **At 15 %** by default, On) caps the screen at
 30 % brightness and 15 s without a button press and stops Reborn's animation (`Ui::ui_motion`); the music and the

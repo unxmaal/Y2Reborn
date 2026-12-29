@@ -1,5 +1,6 @@
 //! The UI's own state: notices, animation and motion, covers and thumbnails, the volume line and the power hold.
 use crate::*;
+use reborn_core::home::Shelves;
 
 impl Ui {
     /// Borrow the authoritative library for one synchronous semantic action.
@@ -719,19 +720,20 @@ impl Ui {
         counts
     }
 
-    /// Whether the library holds a book and a film on the player, looked for again only when
+    /// Whether the player holds a book, a film and an app; the library is looked at again only when
     /// the library changes: a new library has a new stamp, and the app calls
     /// `invalidate_catalog` when it publishes one or a card comes or goes.
-    pub(crate) fn home_shelves(&self, tracks: &[Track]) -> (bool, bool) {
+    pub(crate) fn home_shelves(&self, m: &AppModel, tracks: &[Track]) -> Shelves {
+        let apps = m.platform.snapshot.apps.is_some();
         let stamp = crate::library_stamp(tracks);
         if let Some((seen, shelves)) = self.shelves.get() {
             if seen == stamp {
-                return shelves;
+                return Shelves { apps, ..shelves };
             }
         }
-        let shelves = reborn_core::home::home_shelves(tracks);
+        let shelves = reborn_core::home::library_shelves(tracks);
         self.shelves.set(Some((stamp, shelves)));
-        shelves
+        Shelves { apps, ..shelves }
     }
 
     /// The first covers of the Recently Added list, looked for once per library as `home_shelves`.
@@ -800,6 +802,11 @@ impl Ui {
     /// Replace the set of thumbnails the renderer holds.
     pub fn set_resident_thumbs(&mut self, keys: impl IntoIterator<Item = u64>) {
         self.resident = keys.into_iter().collect();
+    }
+
+    /// The cable's state from before: Reborn is back from an app, nothing was plugged in.
+    pub fn know_usb(&mut self, usb: UsbTransfer) {
+        self.usb_state = Some(usb);
     }
 
     pub(crate) fn thumb_resident(&self, key: u64) -> bool {

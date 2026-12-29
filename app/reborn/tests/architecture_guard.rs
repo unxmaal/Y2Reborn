@@ -151,7 +151,9 @@ fn y2_specific_access_stays_behind_the_platform_client() {
                 && !name.starts_with("crates/reborn-library")
                 && !name.starts_with("crates/reborn-graphics")
                 && !name.starts_with("crates/reborn-observability")
-                && !name.starts_with("crates/reborn-control");
+                && !name.starts_with("crates/reborn-control")
+                // The skin store's one download path: plain HTTPS through curl, nothing of the Y2.
+                && name != "crates/reborn-store/src/fetch.rs";
             if ui_or_app && code.contains("Command::new") {
                 violations.push(format!(
                     "{name}:{}: subprocess outside platform: {}",
@@ -269,24 +271,17 @@ const HARDWARE_NAMES: [&str; 15] = [
 /// The one Rust file that may name the hardware freely.
 const DEVICE: &str = "crates/reborn-platform/src/device.rs";
 /// Names still outside `DEVICE`: (file, name, how often). Only ever lower or remove a line.
-const HARDWARE_LEFT: [(&str, &str, usize); 15] = [
+const HARDWARE_LEFT: [(&str, &str, usize); 12] = [
     ("crates/reborn-audio/native/audio.c", "hp output level", 3),
     ("crates/reborn-audio/native/audio.c", "pcm nonoversample", 1),
     ("crates/reborn-audio/native/audio.c", "y2audio", 7),
     ("crates/reborn-graphics/native/graphics.c", "mediatek", 1),
     ("crates/reborn-platform/src/client.rs", "11230000", 1),
     ("crates/reborn-platform/src/client.rs", "11240000", 1),
-    (
-        "crates/reborn-platform/src/haptics.rs",
-        "regulator-haptic",
-        1,
-    ),
     ("crates/reborn-platform/src/input.rs", "apt32", 1),
     ("crates/reborn-platform/src/input.rs", "mt6", 1),
     ("crates/reborn-platform/src/input.rs", "mtk", 1),
     ("crates/reborn-platform/src/input.rs", "y2 navigation", 1),
-    ("crates/reborn-platform/src/power.rs", "-0030", 1),
-    ("crates/reborn-platform/src/power.rs", "y2_hp", 1),
     ("crates/reborn-platform/src/storage.rs", "11240000", 2),
     ("crates/reborn-platform/src/workload.rs", "y2-workload", 1),
 ];

@@ -144,7 +144,11 @@ impl Ui {
         else {
             return;
         };
-        let shelves = reborn_core::home::home_shelves(tracks);
+        let shelves = {
+            let mut shelves = reborn_core::home::library_shelves(tracks);
+            shelves.apps = m.platform.snapshot.apps.is_some();
+            shelves
+        };
         let before = pages::home_rows(&m.settings, shelves);
         let after = pages::home_rows(&after, shelves);
         let frame = &mut m.navigation.history[at];

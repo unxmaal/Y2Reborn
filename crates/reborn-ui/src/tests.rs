@@ -375,7 +375,7 @@ fn home_menu_switches_pin_and_unpin_from_library() {
     ui.action(&mut m, &tracks, Action::Select);
     assert_eq!(m.screen, Screen::HomeMenu);
     // Every place Home can show, in Home's order (#52, #55): Music,
-    // Audiobooks (Beta 8.19), Videos, the Music lists, Playlists, Radio, Search.
+    // Audiobooks (Beta 8.19), Videos, the Music lists, Playlists, Radio, Apps, Search.
     let rows = ui.rows(&m, &tracks);
     let keys: Vec<_> = rows.iter().map(|r| r.key.as_str()).collect();
     assert_eq!(
@@ -9345,7 +9345,10 @@ fn podcasts_are_named_as_such_in_search_and_storage_and_are_no_audiobooks_on_hom
     let mut m = app(Screen::Search);
     with_podcasts(&mut m);
     let tracks = m.library.tracks.clone();
-    assert!(!reborn_core::home::home_shelves(&tracks).0, "no book yet");
+    assert!(
+        !reborn_core::home::library_shelves(&tracks).books,
+        "no book yet"
+    );
     m.navigation.filter = "tech".into();
     let rows = ui.rows(&m, &tracks);
     let at = rows.iter().position(|r| r.label == "Podcasts").unwrap();
@@ -10645,7 +10648,7 @@ fn home_menu_moves_a_place_and_home_follows_its_order() {
         m.navigation.modal.is_none(),
         "no menu: the place is carried"
     );
-    let last = reborn_core::home::HOME_PLACES.len() - 1;
+    let last = ui.home_menu_places(&m).len() - 1;
     for _ in 0..last {
         ui.model_action(&mut m, Action::WheelClockwise(1));
     }
@@ -10660,7 +10663,7 @@ fn home_menu_moves_a_place_and_home_follows_its_order() {
     };
     assert_eq!(order.last().map(String::as_str), Some("music"));
     m.settings.home_order = order;
-    let home: Vec<_> = crate::pages::home_rows(&m.settings, (false, false))
+    let home: Vec<_> = crate::pages::home_rows(&m.settings, Default::default())
         .into_iter()
         .map(|r| r.key)
         .collect();

@@ -12,6 +12,10 @@ const LETTER_PACE: std::time::Duration = std::time::Duration::from_millis(150);
 
 impl Ui {
     pub fn action(&mut self, m: &mut AppModel, tracks: &[Track], action: Action) -> Effect {
+        // An app is opening: what is shown belongs to it already.
+        if self.launch.is_some() {
+            return Effect::None;
+        }
         if let Some(effect) = self.scrub_action(m, action) {
             return effect;
         }
@@ -202,6 +206,8 @@ impl Ui {
             Action::Home => {
                 if m.navigation.modal.is_some() {
                     Self::back(m);
+                } else if m.screen == Screen::Home && m.platform.snapshot.apps.is_some() {
+                    self.open_drawer(m, None);
                 } else {
                     Self::home(m);
                 }
@@ -294,7 +300,13 @@ impl Ui {
         else {
             return;
         };
+        if self.drawer_context(m, &row.key) {
+            return;
+        }
         if self.open_install_id(m, &row.key, &row.secondary) {
+            return;
+        }
+        if m.screen == Screen::Theme && Self::open_skin(m, &row.key) {
             return;
         }
         // Settings v2: holding Select on a setting explains it.
@@ -688,6 +700,9 @@ impl Ui {
                 m.navigation.modal_focus = focus;
             }
             return Effect::None;
+        }
+        if let Some(effect) = self.select_app(m, key).or_else(|| self.select_skin(m, key)) {
+            return effect;
         }
         if let Some(name) = key.strip_prefix("confirm:") {
             if let Some(action) = confirm_action(name) {
