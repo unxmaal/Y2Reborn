@@ -180,3 +180,23 @@ fn a_song_that_cannot_be_loaded_is_told_at_once() {
     let told = d.told();
     assert_eq!(told, ["track song 2", "Stopped (song 2)"]);
 }
+
+#[test]
+fn a_stream_the_car_does_not_take_back_is_a_pause_at_the_same_place() {
+    let mut d = Drive::new("stream-gone", &[20, 20], RepeatMode::Off, true);
+    let at = d.p.rt.model.position_ms;
+    d.p.rt
+        .listening
+        .playback
+        .stop_output(d.p.rt.model.generation);
+    d.run(400);
+    let model = &d.p.rt.model;
+    assert_eq!((model.playback, d.p.playing()), (PlaybackState::Paused, 1));
+    assert!((at..at + 500).contains(&model.position_ms));
+    assert_eq!(model.last_error, None);
+    assert!(d.p.rt.ui.notice.contains("Press Play"));
+    assert_eq!(d.told(), ["Paused (song 1)"]);
+    // Play from the car starts it again (the test has no output to open).
+    let play = avrcp::RemoteAction::Play.semantic(&d.p.rt.model);
+    assert_eq!(play, Some(Action::PlayPause));
+}

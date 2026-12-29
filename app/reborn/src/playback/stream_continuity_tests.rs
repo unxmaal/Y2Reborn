@@ -2,6 +2,7 @@
 //! song and a pause leave the sink open and fed, on a sink that plays at real time as BlueALSA's
 //! does and counts every underrun (the stop and restart inside BlueALSA after which AirPods stay
 //! silent).
+use super::output::{REOPEN_AGAIN, WRITE_STUCK};
 use super::*;
 use reborn_audio::Parameters;
 use reborn_core::{AudioOutput, PcmFormat};
@@ -23,6 +24,12 @@ struct Clock {
     open_now: u64,
     discards: u64,
     device_pauses: u64,
+    /// The far side stopped the stream: the open sink takes nothing more, without an error.
+    suspended: bool,
+    /// What the radio daemon says about it.
+    known: Option<bool>,
+    /// The far side takes no new stream either.
+    refuses: bool,
 }
 impl Clock {
     /// Play what the time since the last look took out of the ring.
@@ -59,7 +66,11 @@ impl AudioSink for RealTimeSink {
     fn write(&mut self, pcm: &[u8]) -> Result<usize, String> {
         let mut clock = self.0.lock().unwrap();
         clock.advance();
-        let room = RING.saturating_sub(clock.queued as u64);
+        let room = if clock.suspended {
+            0
+        } else {
+            RING.saturating_sub(clock.queued as u64)
+        };
         let n = (pcm.len() / FRAME).min(room as usize);
         if n == 0 {
             drop(clock);
@@ -94,6 +105,9 @@ impl AudioSink for RealTimeSink {
         let mut clock = self.0.lock().unwrap();
         clock.advance();
         Some(clock.queued as u64)
+    }
+    fn stopped(&self) -> Option<bool> {
+        self.0.lock().unwrap().known
     }
 }
 impl Drop for RealTimeSink {
@@ -145,16 +159,41 @@ fn playback(clock: &Arc<Mutex<Clock>>) -> Playback {
         Box::new(move |_, _, _| {
             let mut c = clock.lock().unwrap();
             c.opens += 1;
+            if c.refuses {
+                return Err("ALSA -5: Input/output error".into());
+            }
+            assert_eq!(c.open_now, 0, "BlueALSA lets one client in");
             c.open_now += 1;
+            (c.suspended, c.queued, c.running) = (false, 0.0, false);
             Ok(Box::new(RealTimeSink(clock.clone())) as Box<dyn AudioSink>)
         }),
     )
     .unwrap()
 }
-/// A start as the runtime makes it: the playing stream switched out, the next one opened.
-fn start(p: &mut Playback, generation: u64, track: Track, position: u64) {
-    p.switch_and_wait(generation).unwrap();
-    p.start_with_gapless(LoadRequest {
+/// A minute of a song.
+fn long_song() -> Track {
+    let path = std::env::temp_dir().join(format!("reborn-long-song-{}.wav", std::process::id()));
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let data = 60 * 16_000_u32;
+        let mut wav = b"RIFF".to_vec();
+        wav.extend((36 + data).to_le_bytes());
+        wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+        wav.extend(8_000_u32.to_le_bytes());
+        wav.extend(16_000_u32.to_le_bytes());
+        wav.extend(b"\x02\0\x10\0data");
+        wav.extend(data.to_le_bytes());
+        wav.extend((0..data / 2).flat_map(|i| ((i % 199) as i16).to_le_bytes()));
+        std::fs::write(&path, wav).unwrap();
+    });
+    Track {
+        source_id: "internal".into(),
+        path,
+        ..Default::default()
+    }
+}
+fn load(generation: u64, track: Track, position: u64) -> LoadRequest {
+    LoadRequest {
         music_root: track.path.parent().unwrap().into(),
         track,
         entry_id: QueueEntryId(generation),
@@ -167,8 +206,13 @@ fn start(p: &mut Playback, generation: u64, track: Track, position: u64) {
         gapless_enabled: true,
         id: generation,
         fade_in: false,
-    })
-    .unwrap();
+    }
+}
+/// A start as the runtime makes it: the playing stream switched out, the next one opened.
+fn start(p: &mut Playback, generation: u64, track: Track, position: u64) {
+    p.switch_and_wait(generation).unwrap();
+    p.start_with_gapless(load(generation, track, position))
+        .unwrap();
     wait_for(p, generation, |e| matches!(e, Event::TrackStarted { .. }));
 }
 fn wait_for(p: &Playback, generation: u64, wanted: impl Fn(&Event) -> bool) {
@@ -270,6 +314,133 @@ fn a_pause_keeps_the_stream_started_with_silence_and_play_continues_in_it() {
     thread::sleep(Duration::from_millis(500));
     assert!(clock.lock().unwrap().played > played, "the stream went on");
     checked(&clock, "pause");
+}
+
+/// A car stops the stream: BlueALSA ends its encoder and leaves the client's pipe full and open.
+struct Car {
+    clock: Arc<Mutex<Clock>>,
+    p: Playback,
+}
+impl Car {
+    fn new(known: Option<bool>) -> Self {
+        let clock = Arc::new(Mutex::new(Clock {
+            known,
+            ..Default::default()
+        }));
+        let mut p = playback(&clock);
+        start(&mut p, 1, long_song(), 0);
+        thread::sleep(Duration::from_millis(300));
+        Self { clock, p }
+    }
+    fn stops_the_stream(&self) {
+        let mut c = self.clock.lock().unwrap();
+        c.advance();
+        (c.suspended, c.running) = (true, false);
+    }
+    fn opens(&self) -> u64 {
+        self.clock.lock().unwrap().opens
+    }
+    /// How long until sound went out again; None: not within `limit`.
+    fn sound_after(&self, limit: Duration) -> Option<Duration> {
+        let (from, since) = (self.clock.lock().unwrap().played, Instant::now());
+        while since.elapsed() < limit {
+            let mut c = self.clock.lock().unwrap();
+            c.advance();
+            if c.played > from + 4800.0 {
+                return Some(since.elapsed());
+            }
+            drop(c);
+            thread::sleep(Duration::from_millis(10));
+        }
+        None
+    }
+    fn position(&self) -> u64 {
+        self.p.position.lock().unwrap().unwrap().1
+    }
+    fn errors(&self) -> Vec<String> {
+        let error = |e| match e {
+            PlaybackEvent::Core(Event::PlaybackError { message, .. }) => Some(message),
+            _ => None,
+        };
+        self.p.events.try_iter().filter_map(error).collect()
+    }
+}
+
+#[test]
+fn a_stream_the_car_stopped_goes_on_within_a_second() {
+    let mut car = Car::new(Some(true));
+    let before = car.position();
+    car.stops_the_stream();
+    let gap = car.sound_after(Duration::from_secs(3)).expect("no sound");
+    assert!(gap < Duration::from_millis(1100), "{gap:?}");
+    let after = car.position();
+    assert!((before..before + 1500).contains(&after), "{before} {after}");
+    // Right after a skip too, in the output kept from the last song.
+    thread::sleep(REOPEN_AGAIN + Duration::from_millis(500));
+    car.p.switch_and_wait(2).unwrap();
+    car.stops_the_stream();
+    let ring = car.clock.lock().unwrap().queued;
+    car.clock.lock().unwrap().queued = 0.0;
+    assert!(ring > 0.0);
+    car.p.start_with_gapless(load(2, long_song(), 0)).unwrap();
+    assert!(car.sound_after(Duration::from_secs(3)).is_some());
+    assert_eq!((car.opens(), car.errors().len()), (3, 0));
+}
+
+#[test]
+fn a_stall_nobody_explains_is_tried_once_after_three_seconds() {
+    for known in [None, Some(false)] {
+        let car = Car::new(known);
+        car.stops_the_stream();
+        let gap = car.sound_after(Duration::from_secs(5)).expect("no sound");
+        assert!(gap > WRITE_STUCK, "{gap:?}");
+        assert_eq!((car.opens(), car.errors().len()), (2, 0));
+    }
+}
+
+#[test]
+fn a_short_stall_of_the_radio_link_opens_nothing() {
+    let car = Car::new(Some(false));
+    for _ in 0..3 {
+        car.stops_the_stream();
+        thread::sleep(Duration::from_millis(700));
+        car.clock.lock().unwrap().suspended = false;
+        assert!(car.sound_after(Duration::from_secs(1)).is_some());
+    }
+    assert_eq!((car.opens(), car.errors().len()), (1, 0));
+}
+
+#[test]
+fn a_car_that_takes_no_new_stream_is_asked_once() {
+    let car = Car::new(Some(true));
+    assert!(!car.p.output_stopped(0) && !car.p.output_stopped(1));
+    car.clock.lock().unwrap().refuses = true;
+    car.stops_the_stream();
+    assert_eq!(car.sound_after(Duration::from_secs(4)), None);
+    assert_eq!((car.opens(), car.errors().len()), (2, 1));
+    assert!(car.p.output_stopped(1));
+}
+
+#[test]
+fn a_car_that_stops_each_stream_again_is_not_fought() {
+    let car = Car::new(Some(true));
+    car.stops_the_stream();
+    assert!(car.sound_after(Duration::from_secs(2)).is_some());
+    car.stops_the_stream();
+    assert_eq!(car.sound_after(Duration::from_secs(2)), None);
+    assert_eq!((car.opens(), car.errors().len()), (2, 1));
+}
+
+#[test]
+fn a_pause_during_the_stall_waits_for_play() {
+    let car = Car::new(Some(true));
+    car.stops_the_stream();
+    car.p.hold(true);
+    thread::sleep(Duration::from_millis(1500));
+    assert_eq!(car.opens(), 1);
+    car.p.hold(false);
+    assert!(car.sound_after(Duration::from_secs(2)).is_some());
+    assert_eq!((car.opens(), car.errors().len()), (2, 0));
 }
 
 /// Every song's cover reaches Now Playing early in the song, whatever its codec's block size
