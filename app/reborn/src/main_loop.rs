@@ -3661,13 +3661,14 @@ pub(crate) mod tests {
             p.rt.ui.notice.clear();
             p.rt.dirty.render = false;
             assert!(p.rt.locked_out(input), "{input:?}");
-            assert!(p.rt.ui.notice.is_empty() && !p.rt.dirty.render);
+            assert!(p.rt.ui.notice.is_empty() && p.rt.last_activity == before);
         }
         p.rt.model.screen_off = true;
-        p.rt.ui.notice.clear();
+        p.rt.ui.lock_page = None;
         p.rt.dirty.render = false;
         assert!(p.rt.locked_out(N::Press(C::Next)) && p.rt.ui.notice.is_empty());
         assert!(!p.rt.dirty.render && p.rt.last_activity == before);
+        assert!(p.rt.ui.lock_page.is_none());
         assert!(!p.rt.locked_out(N::LongPress(C::Power)), "never locked");
     }
 

@@ -113,7 +113,7 @@ fn every_button_in_every_state() {
                     assert_eq!(lit, off || locked, "{what}");
                     assert_eq!(page, locked, "{what}");
                 } else if locked {
-                    assert!(actions.is_empty() && lit != off && !page, "{what}");
+                    assert!(actions.is_empty() && lit != off && page == lit, "{what}");
                 } else if off {
                     let mut expected = vec![Action::ScreenWake];
                     expected.extend(act(key));
@@ -270,6 +270,61 @@ fn a_locked_player_woken_from_sleep_shows_the_lock_and_goes_dark_again() {
     p.rt.restore_sleep(false).unwrap();
     assert!(!p.rt.model.screen_off && p.rt.ui.lock_page_shows());
     p.rt.ui.lock_page = p.rt.ui.lock_page.map(|at| at - Duration::from_secs(5));
+    p.rt.power_tick();
+    assert!(p.rt.model.screen_off);
+}
+
+#[test]
+fn a_refused_press_on_a_lit_screen_shows_the_lock_once() {
+    let mut p = stopped("lock-says");
+    p.rt.ui.locked = true;
+    let before = p.rt.last_activity;
+    for input in KEYS
+        .map(N::Press)
+        .into_iter()
+        .chain([N::WheelClockwise(1), N::WheelCounterClockwise(1)])
+    {
+        p.rt.ui.lock_page = None;
+        p.rt.dirty.render = false;
+        assert!(p.rt.locked_out(input), "{input:?}");
+        assert!(p.rt.dirty.render && p.rt.ui.lock_page_shows(), "{input:?}");
+        // More of them neither draw again nor make it stay longer.
+        let until = p.rt.ui.lock_page;
+        p.rt.dirty.render = false;
+        assert!(p.rt.locked_out(input) && p.rt.locked_out(N::WheelClockwise(1)));
+        assert!(
+            !p.rt.dirty.render && p.rt.ui.lock_page == until,
+            "{input:?}"
+        );
+    }
+    assert_eq!(p.rt.last_activity, before, "the screen's time runs on");
+    // The rest of a press says nothing.
+    p.rt.ui.lock_page = None;
+    for input in [
+        N::LongPress(C::Next),
+        N::Repeat(C::Next),
+        N::Release(C::Next),
+    ] {
+        assert!(p.rt.locked_out(input), "{input:?}");
+    }
+    assert!(p.rt.ui.lock_page.is_none());
+    // The timer's alert takes the press alone.
+    p.rt.ui.show_timer_over("5 minutes".into());
+    assert!(p.rt.locked_out(N::Press(C::Select)));
+    assert!(p.rt.ui.lock_page.is_none());
+    // Unlocked, a press is not refused.
+    p.rt.ui.locked = false;
+    assert!(!p.rt.locked_out(N::Press(C::Back)) && p.rt.ui.lock_page.is_none());
+}
+
+#[test]
+fn a_refused_press_does_not_lengthen_a_look_from_the_dark() {
+    let mut p = stopped("lock-says-glance");
+    dark(&mut p, true);
+    p.rt.ui.locked = true;
+    Keys::new().tap(&mut p, 0, C::Power);
+    p.rt.ui.lock_page = p.rt.ui.lock_page.map(|at| at - Duration::from_secs(5));
+    assert!(p.rt.locked_out(N::WheelClockwise(1)));
     p.rt.power_tick();
     assert!(p.rt.model.screen_off);
 }

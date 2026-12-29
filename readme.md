@@ -182,7 +182,8 @@ is nearly empty. A restart ends the timer.
 
 Press Power three times quickly, within about a second. The buttons and the wheel then do nothing, a small lock stands
 in the status bar, and the screen stays as it was: on until its usual time is over, or off. A single press of Power
-shows the lock screen for four seconds. Three presses unlock again. Hold Power and choose Lock does the same. The music
+shows the lock screen for four seconds, on a lit screen any other button and the wheel too, also over an app. Three
+presses unlock again. Hold Power and choose Lock does the same. The music
 and the buttons of headphones or a car are not affected. Holding Power on turns the player off as before, and starting
 it unlocks it.
 
