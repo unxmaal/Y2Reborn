@@ -139,8 +139,8 @@ impl Ui {
             self.playlists.carried = None;
             return None;
         }
-        // New Playlist stands first, above the playlists.
-        const LEAD: usize = 1;
+        // New Playlist and Smart Playlists stand first, above the playlists.
+        const LEAD: usize = 2;
         let count = self.playlists.lists.len();
         Some(match carry_input(carry, action, count) {
             CarryInput::Moved(c) => {
