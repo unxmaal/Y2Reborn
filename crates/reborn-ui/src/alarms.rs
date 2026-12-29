@@ -177,7 +177,7 @@ pub fn next_label(ui: &Ui, m: &AppModel) -> Option<String> {
 /// The row on Date & Time.
 pub(crate) fn entry(ui: &Ui, m: &AppModel) -> Item {
     let next = m.alarms.next(&time_zone::rule(m), time_zone::now(ui));
-    let next = next.filter(|_| m.smart.clock_set());
+    let next = next.filter(|_| m.alarms.clock_set);
     let next = next.map(|(_, at)| moment_label(m, at));
     Item::new("Alarms", LIST)
         .with_secondary(next.unwrap_or_default())
@@ -203,7 +203,7 @@ pub(crate) fn page(ui: &Ui, m: &AppModel, filter: &str) -> Page {
     };
     let next = next_label(ui, m).map(|next| format!("Next: {next}."));
     page.status = Some(match next {
-        _ if !m.smart.clock_set() => NO_CLOCK.into(),
+        _ if !m.alarms.clock_set => NO_CLOCK.into(),
         Some(next) if ui.clocks.unsure => format!("{next} {UNSURE}"),
         Some(next) if ui.clocks.plugged => format!("{next} {PLUGGED}"),
         Some(next) => format!("{next} {NOT_OFF}"),

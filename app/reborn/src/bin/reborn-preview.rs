@@ -766,7 +766,7 @@ fn alarms(ui: &mut Ui, m: &mut AppModel) {
     let now = 1_798_598_850;
     ui.clock_fixed = Some(now);
     m.settings.time_zone = "America/New_York".into();
-    m.smart.clock_is_set(true);
+    m.alarms.clock_set = true;
     let (path, name) = ("Morning.m3u8".to_owned(), "Morning".to_owned());
     let work = Alarm {
         days: WEEKDAYS,

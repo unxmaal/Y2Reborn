@@ -54,8 +54,7 @@ fn evening_of(mut p: Player) -> Set {
 
 impl Set {
     fn at(&mut self, now: i64) {
-        self.p.rt.clock_trusted = Some((Instant::now(), true));
-        self.p.rt.model.smart.clock_is_set(true);
+        self.p.rt.model.alarms.clock_set = true;
         self.p.rt.ui.clock_fixed = Some(now);
         self.p.rt.alarms_tick();
         self.settle();
@@ -522,7 +521,7 @@ fn nothing_rings_while_the_clock_is_not_set_or_a_sleep_is_prepared() {
     s.at(SEVEN + 2);
     assert!(s.rings());
     let mut s = evening("alarm-no-clock");
-    s.p.rt.model.smart.clock_is_set(false);
+    s.p.rt.model.alarms.clock_set = false;
     s.p.rt.ui.clock_fixed = Some(SEVEN);
     s.p.rt.alarms_tick();
     assert!(!s.rings());

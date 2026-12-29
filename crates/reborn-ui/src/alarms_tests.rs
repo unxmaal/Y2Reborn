@@ -9,7 +9,7 @@ fn at(filter: &str) -> (Ui, AppModel) {
     let (mut ui, mut m) = (radios(), app(Screen::DateTime));
     ui.clock_fixed = Some(EVENING);
     m.settings.time_zone = "America/New_York".into();
-    m.smart.clock_is_set(true);
+    m.alarms.clock_set = true;
     m.navigation.filter = filter.into();
     (ui, m)
 }
@@ -81,7 +81,7 @@ fn the_page_says_when_none_can_ring() {
     assert!(status(&ui, &m).ends_with(PLUGGED));
     ui.clocks.unsure = true;
     assert!(status(&ui, &m).ends_with(UNSURE));
-    m.smart.clock_is_set(false);
+    m.alarms.clock_set = false;
     assert_eq!(status(&ui, &m), NO_CLOCK);
     assert_eq!(entry(&ui, &m).secondary, "");
 }

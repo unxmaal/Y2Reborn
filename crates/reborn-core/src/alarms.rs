@@ -77,6 +77,9 @@ pub struct Alarms {
     missed: Option<i64>,
     #[serde(default)]
     pub without_motor: bool,
+    /// The player knows the time, by network, by its own chip or by hand.
+    #[serde(skip)]
+    pub clock_set: bool,
     #[serde(skip)]
     unsaved: bool,
     /// The clock and the time since the start at the last look.

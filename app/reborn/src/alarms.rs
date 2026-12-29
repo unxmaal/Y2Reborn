@@ -8,9 +8,14 @@ use reborn_core::alarms::{Alarms, Found};
 use reborn_core::platform::{ChargingState, LowBattery};
 use reborn_core::{AudioOutput, Effect, NormalizedInput, PlaybackState, ShuffleMode};
 use reborn_observability::Level;
-use reborn_platform::{party::Need, power::AwakeReason, scrobble::boottime_ms};
+use reborn_platform::{
+    party::Need,
+    power::AwakeReason,
+    scrobble::{boottime_ms, clock_sane, TIME_STATUS},
+};
 use reborn_ui::{alarms::Answer, time_zone, Alert};
 use serde_json::json;
+use std::path::Path;
 use std::sync::{
     atomic::AtomicU8,
     mpsc::{self, Receiver, TryRecvError},
@@ -33,6 +38,7 @@ const SOON_S: i64 = 120;
 const AWAKE_FOR_S: i64 = 8 * 3600;
 /// By then the platform has written a new time into the chip's own clock, by which it counts.
 const CHIP_FOLLOWS: Duration = Duration::from_secs(10);
+const CLOCK_ASKED: Duration = Duration::from_secs(30);
 const TRY_AGAIN: Duration = Duration::from_secs(60);
 const RINGS: Duration = Duration::from_secs(600);
 /// Unanswered on Bluetooth: then the speaker.
@@ -90,6 +96,7 @@ pub(crate) struct Keeper {
     clock: Option<i64>,
     /// When the chip is set a second time after the clock changed.
     pub(crate) again: Option<Instant>,
+    asked_clock: Option<Instant>,
     zone: String,
     pub(crate) rings: Option<Ringing>,
     /// The volume of the song an alarm plays, in place of the owner's.
@@ -107,6 +114,7 @@ impl Default for Keeper {
             failed: None,
             clock: None,
             again: None,
+            asked_clock: None,
             zone: String::new(),
             rings: None,
             level: None,
@@ -148,7 +156,7 @@ impl Keeper {
 
 impl Runtime {
     fn alarm_now(&self) -> Option<i64> {
-        let set = self.model.smart.clock_set();
+        let set = self.model.alarms.clock_set;
         set.then(|| time_zone::now(&self.ui))
     }
     /// The next alarm's moment; none while the clock is not set.
@@ -160,6 +168,14 @@ impl Runtime {
 
     /// Every pass of the main loop.
     pub(crate) fn alarms_tick(&mut self) {
+        let asked = self.listening.alarm.asked_clock;
+        if asked.is_none_or(|at| at.elapsed() >= CLOCK_ASKED) {
+            self.listening.alarm.asked_clock = Some(Instant::now());
+            // Without an answer it stays as it was: a cleared chip would lose the alarm.
+            if let Some(set) = clock_sane(Path::new(TIME_STATUS)) {
+                self.model.alarms.clock_set = set;
+            }
+        }
         let fixed = self.ui.clock_fixed;
         let running = fixed.unwrap_or_else(|| (boottime_ms() / 1000) as i64);
         if let Some(now) = self.alarm_now() {
@@ -612,6 +628,6 @@ fn ask(set: SetChip, seconds: i64) -> Receiver<Result<(), String>> {
     answers
 }
 
-pub(crate) fn load(root: &std::path::Path) -> Alarms {
+pub(crate) fn load(root: &Path) -> Alarms {
     Alarms::load(&root.join(FILE)).unwrap_or_default()
 }
