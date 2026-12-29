@@ -709,6 +709,19 @@ pub enum NormalizedInput {
     WheelClockwise(u8),
     WheelCounterClockwise(u8),
 }
+impl NormalizedInput {
+    /// Any step of a press of Power, the one button that is never locked.
+    pub fn is_power(self) -> bool {
+        matches!(
+            self,
+            Self::Press(PhysicalControl::Power)
+                | Self::Release(PhysicalControl::Power)
+                | Self::Cancel(PhysicalControl::Power)
+                | Self::LongPress(PhysicalControl::Power)
+                | Self::Repeat(PhysicalControl::Power)
+        )
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct NavigationState {

@@ -165,11 +165,11 @@ Settings, and nothing else:
 ┌ Quick Menu ─────────────────────────── Battery 72 % ┐   a centred panel; it grows in over the
 │ [ Wi-Fi        network ] [ Bluetooth     device ] │   dimmed screen, the tiles one after another
 │ [ ☀ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━○──────  60 % ] │
-│ [ ☾ Sleep Timer ]  [ ↻ Restart ]  [ ⏻ Power Off ] │
+│ [ ☾ Sleep Timer ] [ ▣ Lock ] [ ↻ Restart ] [ ⏻ Power Off ] │
 └────────────────────────────────────────────────────┘
 ```
 
-The wheel goes Wi-Fi → Bluetooth → Brightness → Sleep Timer → Restart → Power Off; the menu opens on
+The wheel goes Wi-Fi → Bluetooth → Brightness → Sleep Timer → Lock → Restart → Power Off; the menu opens on
 Brightness. Wi-Fi and Bluetooth: Select switches them, the icon fills with the accent while on (the tile stays plain, Y2Reborn #218). Brightness:
 Select, turn the wheel, Select (the Display card's adjustment). Holding Select on Wi-Fi, Bluetooth or
 Brightness opens Settings' Wi-Fi, Bluetooth or Display & Skin page instead, to choose a network or a device
@@ -180,5 +180,12 @@ open: after 3 s a ring fills around the Power Off tile ("Hold to Turn Off") and 
 later, as a hold always did; the hardware resets the player after 10 s. Over the keyboard, a pairing
 question or a message the full-screen ring starts at once. Skins get the same panel in their palette. Each
 control is also where it always was in Settings; anything added here must be a quick control that already
-has its place in the tree (six tiles fill the panel).
+has its place in the tree (seven tiles fill the panel, eight with Buttons).
+
+**Lock** is the Hold switch the Y2 does not have: every button and the wheel do nothing, with the screen on
+or off, until Power is held. A press on a lit screen says how to unlock. Power stays free: short for the
+screen, held to unlock, held on to turn the player off, and the hardware's reset. A locked press is no
+activity, so it keeps neither the screen nor the player awake. The lock is not saved: a start unlocks.
+Buttons on headphones and Bluetooth remotes keep working. It is the one row without a place in Settings.
+The Pocket layout is the lighter form: it lasts, only for the dark, and leaves Play/Pause and the volume.
 Code: `crates/reborn-ui/src/quick_menu.rs` (rows, actions), `views_quick.rs` (the panel).

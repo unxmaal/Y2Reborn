@@ -1534,6 +1534,7 @@ fn the_quick_menu_switches_radios_sets_brightness_and_turns_off() {
             "quick:bluetooth",
             "quick:brightness",
             "quick:sleep",
+            "quick:lock",
             "quick:restart",
             "quick:power_off"
         ]
@@ -1579,8 +1580,58 @@ fn the_quick_menu_switches_radios_sets_brightness_and_turns_off() {
         .filter(|r| r.key.starts_with("quick:p") || r.key == "quick:restart")
         .all(|r| !r.enabled));
     m.platform.busy = None;
-    assert_eq!(select(&mut ui, &mut m, 5), Effect::PowerOff);
+    assert_eq!(select(&mut ui, &mut m, 6), Effect::PowerOff);
     assert_eq!(m.navigation.modal, None);
+}
+
+#[test]
+fn locked_buttons_are_unlocked_by_holding_power_which_still_turns_off() {
+    let mut ui = radios();
+    let mut m = app(Screen::Albums);
+    ui.model_action(&mut m, Action::PowerHold);
+    let rows = ui.modal_rows(&m, &[]);
+    m.navigation.modal_focus = rows.iter().position(|r| r.key == "quick:lock").unwrap();
+    ui.model_action(&mut m, Action::PowerHoldCancel);
+    assert_eq!(ui.model_action(&mut m, Action::Select), Effect::None);
+    assert!(ui.locked && m.navigation.modal.is_none());
+    assert!(ui.notice.contains("Hold Power"), "{}", ui.notice);
+    // A short press turns the screen off as ever, and leaves the lock.
+    ui.model_action(&mut m, Action::PowerShort);
+    assert!(ui.locked);
+    ui.model_action(&mut m, Action::PowerHold);
+    assert!(
+        !ui.locked && m.navigation.modal.is_none(),
+        "unlocked, no menu over it"
+    );
+    assert_eq!(ui.power_hold_complete(), None);
+    let long = crate::quick_menu::QUICK_MENU_HOLD + POWER_HOLD;
+    ui.power_hold = ui.power_hold.map(|ring| ring - long);
+    assert_eq!(ui.power_hold_complete(), Some(Effect::PowerOff), "held on");
+    ui.model_action(&mut m, Action::PowerHold);
+    assert_eq!(
+        m.navigation.modal,
+        Some(Modal::QuickMenu),
+        "the next hold opens it"
+    );
+}
+
+#[test]
+fn the_quick_menus_bottom_tiles_stay_apart_and_inside_the_panel() {
+    let mut m = app(Screen::Albums);
+    m.platform.brightness_available = true;
+    for layout in [reborn_core::buttons::REBORN_DEFAULT, "pocket"] {
+        m.settings.buttons.active = layout.into();
+        let tiles = views_quick::bottom_tiles(&radios().quick_menu_rows(&m));
+        assert_eq!(tiles.len(), if layout == "pocket" { 5 } else { 4 });
+        assert!(
+            tiles.windows(2).all(|t| t[0].0 + t[0].2 + 7. < t[1].0),
+            "{tiles:?}"
+        );
+        assert!(
+            tiles.iter().all(|t| t.0 >= 44. && t.0 + t.2 <= 436.5),
+            "{tiles:?}"
+        );
+    }
 }
 
 #[test]
