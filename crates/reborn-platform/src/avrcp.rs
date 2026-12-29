@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 //! BlueZ's registered MPRIS player projects the existing model; it owns no playback state.
 use dbus::{
-    arg::{PropMap, Variant},
+    arg::{Dict, PropMap, RefArg, Variant},
     blocking::{stdintf::org_freedesktop_dbus::ObjectManager, Connection},
     channel::{BusType, Channel, MatchingReceiver, Sender},
     message::MatchRule,
@@ -11,6 +11,7 @@ use reborn_core::{Action, AppModel, PlaybackState};
 use reborn_observability::{HealthState, Observer};
 use std::{
     collections::HashMap,
+    hash::{Hash, Hasher},
     io::{Read, Write},
     os::{fd::AsRawFd, unix::net::UnixStream},
     sync::{
@@ -55,7 +56,7 @@ impl RemoteAction {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct View {
     status: String,
-    track: Option<i64>,
+    track: String,
     title: String,
     artist: String,
     album: String,
@@ -73,8 +74,7 @@ impl Default for View {
 impl View {
     pub fn model(model: &AppModel) -> Self {
         let track = model.current();
-        let bounded = |s: &str| s.chars().take(256).collect::<String>();
-        let mut view = Self::track(model, track, bounded);
+        let mut view = Self::track(model, track);
         // An audiobook: the chapter is the title, the book the album, its
         // author the artist; length and position are the chapter's.
         if let Some((book, part)) = model.book_part() {
@@ -94,24 +94,44 @@ impl View {
                         .min(i64::MAX as u64) as i64;
                 }
                 // A new chapter is a new item for the remote.
-                view.track = track.map(|t| t.id.saturating_mul(4096) + at as i64);
+                if let Some(t) = track {
+                    view.track = song_id(t.id.saturating_mul(4096) + at as i64);
+                }
             }
         }
         view
     }
-    fn track(
-        model: &AppModel,
-        track: Option<&reborn_core::Track>,
-        bounded: impl Fn(&str) -> String,
-    ) -> Self {
+    /// Something else than a song: its title, and whether it plays.
+    pub fn other(title: &str, playing: bool) -> Self {
+        let title = bounded(title);
+        let mut id = std::hash::DefaultHasher::new();
+        title.hash(&mut id);
         Self {
+            status: if playing { "Playing" } else { "Paused" }.into(),
+            track: format!("/org/reborn/track/o{:x}", id.finish()),
+            title,
+            artist: String::new(),
+            album: String::new(),
+            length_us: 0,
+            position_us: 0,
+            can_play: true,
+            can_next: true,
+            can_previous: true,
+        }
+    }
+    fn track(model: &AppModel, track: Option<&reborn_core::Track>) -> Self {
+        Self {
+            // A song that loads is meant to play: a car takes "Paused" at a skip for the end.
             status: match model.playback {
-                PlaybackState::Playing => "Playing",
-                PlaybackState::Paused | PlaybackState::Buffering => "Paused",
-                _ => "Stopped",
+                PlaybackState::Playing | PlaybackState::Buffering => "Playing",
+                PlaybackState::Paused => "Paused",
+                PlaybackState::Stopped | PlaybackState::Error => "Stopped",
             }
             .into(),
-            track: track.map(|t| t.id),
+            track: track.map_or_else(
+                || "/org/mpris/MediaPlayer2/TrackList/NoTrack".into(),
+                |t| song_id(t.id),
+            ),
             title: track.map(|t| bounded(&t.title)).unwrap_or_default(),
             artist: track.map(|t| bounded(&t.artist)).unwrap_or_default(),
             album: track.map(|t| bounded(&t.album)).unwrap_or_default(),
@@ -124,13 +144,14 @@ impl View {
             can_previous: !model.queue.is_empty(),
         }
     }
-    fn properties(&self) -> PropMap {
+    /// In BlueZ's order of need: it takes them one by one, the metadata sets the position to 0,
+    /// and a new status must not go out with the old title.
+    fn properties(&self) -> Properties {
         let mut metadata = PropMap::new();
-        let id = self
-            .track
-            .map(|id| format!("/org/reborn/track/t{}", id.unsigned_abs()))
-            .unwrap_or_else(|| "/org/mpris/MediaPlayer2/TrackList/NoTrack".into());
-        metadata.insert("mpris:trackid".into(), Variant(Box::new(Path::from(id))));
+        metadata.insert(
+            "mpris:trackid".into(),
+            Variant(Box::new(Path::from(self.track.clone()))),
+        );
         metadata.insert("mpris:length".into(), Variant(Box::new(self.length_us)));
         metadata.insert("xesam:title".into(), Variant(Box::new(self.title.clone())));
         metadata.insert(
@@ -138,13 +159,11 @@ impl View {
             Variant(Box::new(vec![self.artist.clone()])),
         );
         metadata.insert("xesam:album".into(), Variant(Box::new(self.album.clone())));
-        let mut p = PropMap::new();
-        p.insert("Metadata".into(), Variant(Box::new(metadata)));
-        p.insert(
-            "PlaybackStatus".into(),
-            Variant(Box::new(self.status.clone())),
-        );
-        p.insert("Position".into(), Variant(Box::new(self.position_us)));
+        let mut p: Properties = vec![
+            ("Metadata", Variant(Box::new(metadata))),
+            ("Position", Variant(Box::new(self.position_us))),
+            ("PlaybackStatus", Variant(Box::new(self.status.clone()))),
+        ];
         for (name, value) in [
             ("CanControl", true),
             ("CanPlay", self.can_play),
@@ -153,15 +172,63 @@ impl View {
             ("CanGoPrevious", self.can_previous),
             ("CanSeek", false),
         ] {
-            p.insert(name.into(), Variant(Box::new(value)));
+            p.push((name, Variant(Box::new(value))));
         }
         p
     }
-    fn notification(&self) -> Self {
-        let mut v = self.clone();
-        v.position_us = 0;
-        v
+    /// What BlueZ must hear after `last`. Metadata is a track change to it, whatever is in it, and
+    /// a position other than 0 goes to the car as "seeking".
+    fn changes(&self, last: &Self) -> Properties {
+        let song = |v: &Self| {
+            let words = [&v.track, &v.title, &v.artist, &v.album].map(String::clone);
+            (words, v.length_us)
+        };
+        let new_song = song(self) != song(last);
+        let again = !new_song
+            && self.position_us < SECOND_US
+            && last.position_us - self.position_us > SECOND_US;
+        let mut p = self.properties();
+        p.retain(|(name, _)| match *name {
+            "Metadata" => new_song,
+            "Position" => again,
+            "PlaybackStatus" => self.status != last.status,
+            "CanPlay" | "CanPause" => self.can_play != last.can_play,
+            "CanGoNext" => self.can_next != last.can_next,
+            "CanGoPrevious" => self.can_previous != last.can_previous,
+            _ => false,
+        });
+        if again {
+            for (name, value) in &mut p {
+                if *name == "Position" {
+                    *value = Variant(Box::new(0_i64));
+                }
+            }
+        }
+        p
     }
+}
+
+type Properties = Vec<(&'static str, Variant<Box<dyn RefArg>>)>;
+const SECOND_US: i64 = 1_000_000;
+
+fn dict(
+    p: &Properties,
+) -> Dict<
+    '_,
+    &'static str,
+    &Variant<Box<dyn RefArg>>,
+    impl Iterator<Item = (&'static str, &Variant<Box<dyn RefArg>>)> + Clone,
+> {
+    Dict::new(p.iter().map(|(name, value)| (*name, value)))
+}
+
+fn song_id(id: i64) -> String {
+    format!("/org/reborn/track/t{}", id.unsigned_abs())
+}
+
+/// A text as it goes out to a car.
+fn bounded(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control()).take(256).collect()
 }
 
 /// Whether to ask the bus again on time: BlueZ has not taken the player yet, or the question itself
@@ -192,6 +259,15 @@ impl Player {
             || Channel::get_private(BusType::System),
             Arc::new(notify),
         )
+    }
+    /// On the bus at `address`: the tests' own.
+    #[doc(hidden)]
+    pub fn spawn_at(log: Observer, address: String) -> std::io::Result<Self> {
+        Self::spawn_with(log, move || {
+            let mut channel = Channel::open_private(&address)?;
+            channel.register()?;
+            Ok(channel)
+        })
     }
     fn spawn_with(
         log: Observer,
@@ -270,11 +346,17 @@ impl Player {
                                 if member == "GetAll"
                                     && msg.read1::<String>().is_ok_and(|v| v == IFACE)
                                 {
-                                    response = Some(msg.method_return().append1(view.properties()));
+                                    response =
+                                        Some(msg.method_return().append1(dict(&view.properties())));
                                 } else if member == "Get" {
                                     if let Ok((interface, name)) = msg.read2::<String, String>() {
                                         if interface == IFACE {
-                                            if let Some(value) = view.properties().remove(&name) {
+                                            if let Some(value) = view
+                                                .properties()
+                                                .into_iter()
+                                                .find(|(n, _)| **n == *name)
+                                                .map(|(_, value)| value)
+                                            {
                                                 response = Some(msg.method_return().append1(value));
                                             }
                                         }
@@ -331,8 +413,7 @@ impl Player {
                                     .iter()
                                     .find(|(_, i)| i.contains_key("org.bluez.Media1"))
                                 {
-                                    let props =
-                                        shared.lock().map(|v| v.properties()).unwrap_or_default();
+                                    let told = shared.lock().map(|v| v.clone()).unwrap_or_default();
                                     let result: Result<(), _> = c
                                         .with_proxy(
                                             owner.as_str(),
@@ -342,10 +423,11 @@ impl Player {
                                         .method_call(
                                             "org.bluez.Media1",
                                             "RegisterPlayer",
-                                            (Path::from(PLAYER), props),
+                                            (Path::from(PLAYER), dict(&told.properties())),
                                         );
                                     if result.is_ok() {
                                         registered = owner.clone();
+                                        last = told;
                                     }
                                 }
                             }
@@ -416,18 +498,18 @@ impl Player {
                         break;
                     }
                     let value = shared.lock().map(|v| v.clone()).unwrap_or_default();
-                    if !registered.is_empty() && value.notification() != last.notification() {
-                        let mut props = value.properties();
-                        props.remove("Position");
+                    let changes = value.changes(&last);
+                    if !registered.is_empty() && !changes.is_empty() {
                         if let Ok(signal) = Message::new_signal(
                             PLAYER,
                             "org.freedesktop.DBus.Properties",
                             "PropertiesChanged",
                         ) {
-                            let _ = c.send(signal.append3(IFACE, props, Vec::<String>::new()));
+                            let _ =
+                                c.send(signal.append3(IFACE, dict(&changes), Vec::<String>::new()));
                         }
-                        last = value;
                     }
+                    last = value;
                     log.heartbeat("avrcp", 10);
                 }
                 // Closing the connection unregisters exactly this player.
@@ -441,8 +523,10 @@ impl Player {
         })
     }
     pub fn publish(&self, model: &AppModel) {
+        self.publish_view(View::model(model));
+    }
+    pub fn publish_view(&self, value: View) {
         if let Ok(mut view) = self.view.lock() {
-            let value = View::model(model);
             if *view != value {
                 *view = value;
                 let _ = (&self.wake).write(&[1]);
@@ -466,6 +550,10 @@ fn answer(c: &dbus::blocking::Connection, msg: &Message, reply: Message) {
 }
 
 #[cfg(test)]
+#[path = "../tests/support/bluez.rs"]
+mod bluez;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]
@@ -482,14 +570,14 @@ mod tests {
         assert_eq!(View::model(&model).status, "Playing");
         let v = View::model(&model);
         model.position_ms = 500;
-        assert_eq!(v.notification(), View::model(&model).notification());
+        assert!(View::model(&model).changes(&v).is_empty());
         model.playback = PlaybackState::Paused;
         assert_eq!(RemoteAction::Pause.semantic(&model), None);
         assert_eq!(View::model(&model).status, "Paused");
     }
 
-    #[test]
-    fn an_audiobook_shows_its_chapter_book_and_author() {
+    /// Momo, at the start of its two chapters.
+    fn book() -> AppModel {
         use reborn_core::{books, Track};
         let part = Track {
             id: 7,
@@ -527,6 +615,12 @@ mod tests {
             ]],
         );
         model.book = Some(listening);
+        model
+    }
+
+    #[test]
+    fn an_audiobook_shows_its_chapter_book_and_author() {
+        let mut model = book();
         model.position_ms = 60_000;
         let v = View::model(&model);
         assert_eq!(
@@ -558,6 +652,82 @@ mod tests {
         }
         assert!(ask_again(&Ok(":1.5".into()), ""));
         assert!(!ask_again(&Ok(":1.5".into()), ":1.5"));
+    }
+
+    fn names(p: &Properties) -> Vec<&str> {
+        p.iter().map(|(name, _)| *name).collect()
+    }
+
+    #[test]
+    fn only_what_changed_goes_out_and_the_song_before_its_status() {
+        let mut model = AppModel::default();
+        let song = |id: i64| reborn_core::Track {
+            id,
+            title: format!("song {id}"),
+            online: true,
+            ..Default::default()
+        };
+        model.replace_queue(vec![song(1), song(2)], 0).unwrap();
+        model.playback = PlaybackState::Paused;
+        let paused = View::model(&model);
+        model.playback = PlaybackState::Buffering;
+        let loads = View::model(&model);
+        assert_eq!(names(&loads.changes(&paused)), ["PlaybackStatus"]);
+        model.playback = PlaybackState::Playing;
+        assert!(View::model(&model).changes(&loads).is_empty());
+        model.step(1);
+        let next = View::model(&model).changes(&paused);
+        assert_eq!(names(&next), ["Metadata", "PlaybackStatus"]);
+        // On the way in all of it goes out, the position after what resets it.
+        let all = View::model(&model).properties();
+        assert_eq!(names(&all)[..3], ["Metadata", "Position", "PlaybackStatus"]);
+    }
+
+    #[test]
+    fn something_else_than_a_song_has_its_title_and_an_id_of_its_own() {
+        let view = View::other("News\n\u{0}at 7", true);
+        assert_eq!((&*view.title, &*view.status), ("Newsat 7", "Playing"));
+        assert_eq!((view.artist.len(), view.album.len()), (0, 0));
+        assert_eq!((view.length_us, view.position_us), (0, 0));
+        assert!(view.can_play && view.can_next && view.can_previous);
+        assert_eq!(View::other("News", false).status, "Paused");
+        assert_eq!(View::other(&"x".repeat(999), true).title.len(), 256);
+        let id = |title| View::other(title, true).track;
+        assert_eq!(id("a"), id("a"));
+        assert_ne!(id("a"), id("b"));
+        assert!(!id("a").starts_with(&song_id(1)[..song_id(1).len() - 1]));
+        assert!(Path::new(id("a")).is_ok());
+    }
+
+    #[test]
+    fn a_chapter_and_an_app_reach_the_car_as_one_track_change() {
+        let since = Instant::now();
+        let bluez = bluez::Bluez::start();
+        let root = std::env::temp_dir().join(format!("reborn-avrcp-car-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let log = Observer::new(&root).unwrap();
+        let player = Player::spawn_at(log, bluez.address.clone()).unwrap();
+        bluez.wait_registered();
+        let told = |case: &str| {
+            thread::sleep(Duration::from_millis(100));
+            bluez.told(case, since)
+        };
+        let mut model = book();
+        model.playback = PlaybackState::Playing;
+        player.publish(&model);
+        assert_eq!(told("book"), ["track Die Stadt", "Playing (Die Stadt)"]);
+        // The next chapter: a seek in the file, which loads.
+        model.position_ms = 60_000;
+        model.playback = PlaybackState::Buffering;
+        player.publish(&model);
+        thread::sleep(Duration::from_millis(50));
+        model.playback = PlaybackState::Playing;
+        player.publish(&model);
+        assert_eq!(told("chapter").len(), 1);
+        player.publish_view(View::other("News", true));
+        assert_eq!(told("app"), ["track News"]);
+        player.publish_view(View::other("News", false));
+        assert_eq!(told("app-pause"), ["Paused (News)"]);
     }
 
     #[test]

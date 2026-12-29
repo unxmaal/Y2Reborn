@@ -17,6 +17,9 @@ reborn-graphics = { path = "../../crates/reborn-graphics" }
 reborn-ui = { path = "../../crates/reborn-ui" }
 reborn-control = { path = "../../crates/reborn-control" }
 
+[dev-dependencies]
+dbus.workspace = true
+
 [[bin]]
 name = "reborn"
 path = "src/main.rs"

@@ -242,6 +242,8 @@ gone: `reborn-platform/src/bluetooth.rs` is a client of Y2Linux's `y2-radiod` (`
 a saved device: Connect Automatically (#78). #92: a rolled-back output change keeps the whole library
 (`runtime::audio::keep_live_parts`); a status without the adapter is no lost peer. Wi-Fi's switch asks the daemon.
 AVRCP answers only calls that want an answer.
+#145: a loading song is "Playing"; `View::changes` sends only what changed, metadata first (BlueZ takes any metadata as
+a track change at 0 and any position but 0 as seeking); `View::other` + `Player::publish_view` for something else than a song.
 
 ## 1.0.0-beta.9.2.16 — Y2Linux 1.0 Beta 9.2.16 (Baseline 207), 2026-11-02: steadier Bluetooth codecs
 

@@ -236,6 +236,7 @@ dependencies = [
 name = "reborn"
 version = "1.0.0-beta.9.3.73"
 dependencies = [
+ "dbus",
  "reborn-audio",
  "reborn-control",
  "reborn-core",
