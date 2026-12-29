@@ -144,9 +144,9 @@ impl Ui {
         else {
             return;
         };
-        let shelves = reborn_core::home::home_shelves(tracks);
-        let before = pages::home_rows(&m.settings, shelves, self.photos.any);
-        let after = pages::home_rows(&after, shelves, self.photos.any);
+        let shelves = self.home_shelves(m, tracks);
+        let before = pages::home_rows(&m.settings, shelves);
+        let after = pages::home_rows(&after, shelves);
         let frame = &mut m.navigation.history[at];
         let key = before.get(frame.focus).map(|r| r.key.as_str());
         frame.focus = key

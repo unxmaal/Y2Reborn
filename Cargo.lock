@@ -72,6 +72,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "ed25519-compact"
+version = "2.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "635a2c55660028df17abb43c09bcf7b7e04cad40f7cd4c6faf2f5edc8b0b7843"
+
+[[package]]
 name = "errno"
 version = "0.3.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -142,6 +148,12 @@ checksum = "7382cf6263419f2d8df38c55d7da83da5c18aef87fc7a7fc1fb1e344edfe14c1"
 dependencies = [
  "hashbrown",
 ]
+
+[[package]]
+name = "hmac-sha256"
+version = "1.1.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "85cee263a262c89b17538eb1e14bda909041bd04697952806b2e5511afa42fc6"
 
 [[package]]
 name = "itoa"
@@ -234,7 +246,7 @@ dependencies = [
 
 [[package]]
 name = "reborn"
-version = "1.0.0-beta.9.3.73"
+version = "1.0.0-beta.9.3.81"
 dependencies = [
  "dbus",
  "reborn-audio",
@@ -245,6 +257,7 @@ dependencies = [
  "reborn-media",
  "reborn-observability",
  "reborn-platform",
+ "reborn-store",
  "reborn-ui",
  "serde",
  "serde_json",
@@ -252,7 +265,7 @@ dependencies = [
 
 [[package]]
 name = "reborn-audio"
-version = "1.0.0-beta.9.3.73"
+version = "1.0.0-beta.9.3.81"
 dependencies = [
  "cc",
  "libc",
@@ -266,7 +279,7 @@ dependencies = [
 
 [[package]]
 name = "reborn-control"
-version = "1.0.0-beta.9.3.73"
+version = "1.0.0-beta.9.3.81"
 dependencies = [
  "reborn-core",
  "reborn-observability",
@@ -276,7 +289,7 @@ dependencies = [
 
 [[package]]
 name = "reborn-core"
-version = "1.0.0-beta.9.3.73"
+version = "1.0.0-beta.9.3.81"
 dependencies = [
  "serde",
  "serde_json",
@@ -284,7 +297,7 @@ dependencies = [
 
 [[package]]
 name = "reborn-graphics"
-version = "1.0.0-beta.9.3.73"
+version = "1.0.0-beta.9.3.81"
 dependencies = [
  "cc",
  "libc",
@@ -297,7 +310,7 @@ dependencies = [
 
 [[package]]
 name = "reborn-library"
-version = "1.0.0-beta.9.3.73"
+version = "1.0.0-beta.9.3.81"
 dependencies = [
  "reborn-core",
  "reborn-media",
@@ -311,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "reborn-media"
-version = "1.0.0-beta.9.3.73"
+version = "1.0.0-beta.9.3.81"
 dependencies = [
  "cc",
  "libc",
@@ -324,7 +337,7 @@ dependencies = [
 
 [[package]]
 name = "reborn-observability"
-version = "1.0.0-beta.9.3.73"
+version = "1.0.0-beta.9.3.81"
 dependencies = [
  "flate2",
  "serde",
@@ -334,7 +347,7 @@ dependencies = [
 
 [[package]]
 name = "reborn-platform"
-version = "1.0.0-beta.9.3.73"
+version = "1.0.0-beta.9.3.81"
 dependencies = [
  "dbus",
  "libc",
@@ -347,8 +360,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "reborn-store"
+version = "1.0.0-beta.9.3.81"
+dependencies = [
+ "ed25519-compact",
+ "flate2",
+ "hmac-sha256",
+ "serde",
+ "serde_json",
+ "tar",
+]
+
+[[package]]
 name = "reborn-ui"
-version = "1.0.0-beta.9.3.73"
+version = "1.0.0-beta.9.3.81"
 dependencies = [
  "ab_glyph_rasterizer",
  "reborn-core",

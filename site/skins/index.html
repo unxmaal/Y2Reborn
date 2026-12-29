@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Skins · Reborn</title>
+<meta name="description" content="Every skin for Reborn on the Innioasis Y2, with pictures of its screens.">
+<meta name="theme-color" content="#06070a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2306070a'/%3E%3Cpath d='M5 17c3-5 5 5 8 0s5 5 8 0 4 3 6 0' fill='none' stroke='%236ea0ff' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="skins.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="../" aria-label="Reborn's website">
+    <svg viewBox="0 0 44 16" aria-hidden="true"><path d="M2 8c4-7 7 7 11 0s7 7 11 0 7 7 11 0 5 3 7 0"/></svg>
+    <span>Reborn</span>
+  </a>
+  <nav aria-label="Skins">
+    <a class="keep" href="./">Skins</a>
+    <a href="https://github.com/SchulzCode/Y2Reborn/blob/main/docs/skins.md">Skin guide</a>
+  </nav>
+  <a class="button small" href="submit.html">Submit a skin</a>
+</header>
+<main class="page">
+  <p class="eyebrow">Skin store</p>
+  <h1>Make it look like yours.</h1>
+  <p class="lead">On the player, open <strong>Settings → Display &amp; Skin → Skin → Get Skins</strong>. Without Wi&#8209;Fi, download a skin here and copy its folder into <code>Skins</code> on the player.</p>
+  <div class="tools">
+    <input id="search" type="search" placeholder="Search skins or authors" aria-label="Search skins or authors">
+    <select id="order" aria-label="Order"><option value="name">By name</option><option value="new">Newest first</option></select>
+  </div>
+  <div class="tools" id="filters" role="group" aria-label="Show only"></div>
+  <p class="count" id="count" aria-live="polite">Loading the skins…</p>
+  <noscript><p>This page needs JavaScript. The skins are also <a href="https://github.com/SchulzCode/Y2Reborn/tree/main/skins">on GitHub</a>.</p></noscript>
+  <ul class="gallery" id="gallery"></ul>
+  <dialog class="detail" id="detail" aria-labelledby="detail-name"></dialog>
+</main>
+<script type="module" src="gallery.js"></script>
+</body>
+</html>

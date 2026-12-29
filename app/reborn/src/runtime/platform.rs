@@ -156,7 +156,10 @@ impl Runtime {
                 let health_section = p.snapshot.section("health").cloned();
                 let firmware_before = p.snapshot.radio_firmware;
                 let sd_before = p.snapshot.storage.sd;
+                // One answer that did not come does not take the apps away.
+                let apps = p.snapshot.apps.take();
                 p.snapshot = *snapshot;
+                p.snapshot.apps = p.snapshot.apps.take().or(apps);
                 // Y2Linux 8.27: a card with errors plays read-only; say so once
                 // when it arrives (Settings > Storage offers the repair).
                 if matches!(

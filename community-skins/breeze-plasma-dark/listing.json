@@ -1,0 +1,11 @@
+{
+ "license": "CC0-1.0, icons LGPL-3.0-or-later, fonts OFL-1.1",
+ "needs": "",
+ "submitter": "remlap",
+ "issue": 331,
+ "credits": "Icons from KDE Breeze (https://invent.kde.org/frameworks/breeze-icons), recoloured; fonts Noto Sans; AI generated, says its maker",
+ "tags": [
+  "dark"
+ ],
+ "revision": 1
+}

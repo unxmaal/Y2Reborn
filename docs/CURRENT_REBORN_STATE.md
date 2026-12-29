@@ -11,6 +11,20 @@
 - `REBORN_PHOTO_ROUNDS=60000` runs `spoiled_photos_give_a_picture_or_an_error` long; done once with FFmpeg 9.0.2 and
   `photo.c` under AddressSanitizer: nothing found but short arrays for `sws_scale` (`dest[4]`), also in `media.c`.
 
+## Apps: drawer, store, opening and coming back (Beta 9.3.80)
+
+- **Drawer** (`crates/reborn-ui/src/app_drawer.rs`): filter "apps:drawer" on `Screen::SettingsSystem`, two rows gliding
+  sideways: Reborn, the installed apps, Get Apps, All Apps. Holding Back on Home opens it; Back or holding Back leaves;
+  holding Select shows an app's page. Icons are thumbnails (`Art::Logo { icon: true }`, `art::round_icon`); without one, a
+  colour and the first letter. All colours come from the skin.
+- **Opening** (`Ui::start_launch`): the tile grows into the app's page for 420 ms, then `launched()` stops drawing and the
+  session's `y2-curtain` keeps the last picture until the app has drawn.
+- **Coming back** (`runtime/apps.rs`, `main_loop.rs`): `Y2_SESSION_APPS` opens the drawer on the app that was left; no
+  fade from a boot screen; for 10 s a cable that shows up is not news (`cable_known_until`).
+- **Store** (`crates/reborn-store/src/apps.rs`, [APP-STORE.md](APP-STORE.md)): signed list, permissions before Install,
+  apps taken back are not opened. Opened empty; the example apps are in Y2Linux's `sdk/`.
+- Tried on the developer's player in Reborn's own look; the skins as previews only (`46g-drawer` … `46j-drawer-new`).
+
 ## Settings v2: eight places that say what they hold, every setting explained
 
 - **Tree** ([map](ui/REBORN-SETTINGS-MAP.md), [plan](ui/REBORN-SETTINGS-V2-PLAN.md)): Bluetooth (› Sound Quality =

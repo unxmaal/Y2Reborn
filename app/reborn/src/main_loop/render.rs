@@ -7,6 +7,8 @@ impl MainLoop {
     pub(super) fn render(&mut self, rt: &mut Runtime) {
         if rt.dirty.render
             && !rt.model.screen_off
+            // The platform takes the display for the app that opens.
+            && !rt.ui.launched()
             && self.render_time.elapsed() >= frame_gap(rt.ui.gliding())
         {
             self.render_time = Instant::now();
