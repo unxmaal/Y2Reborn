@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- Podcasts can be subscribed to on the player: type a feed's address under Music > Podcasts, or put a list of feeds (OPML or text) into a folder named Podcasts. A show lists its episodes and each is downloaded by choosing it. Opening Podcasts looks for new episodes when Wi-Fi is connected and an hour has passed; nothing switches Wi-Fi on or downloads by itself. Heard downloads are deleted after a day, which can be switched off, and 500 MB always stay free. (#NNN)
 - Bluetooth remote: a car or headphones no longer hear "paused" while the next song loads, after a skip or at the end of a song, and a pause and the play after it no longer look like a new song at 0:00. A pause, a stop or a song that cannot be played is told at once, not up to a quarter of a second later (#145).
 - With a skin, the page of an audiobook or a podcast episode names its title, its author or show, and how long it is or what is left of it; before, most skins showed only its buttons. In Cover Flow a long title no longer cuts off which album you are at: the name is shortened instead (#144)
 - A skin whose title, picture strip or drifting cover never stops moving comes to rest one minute after a pause or the last button press, so that the screen is no longer redrawn; it goes on with play, a button or when the screen is lit. While music plays nothing changes. (#143)

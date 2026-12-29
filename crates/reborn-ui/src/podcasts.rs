@@ -35,7 +35,7 @@ pub struct Episode {
 }
 
 /// A question of these pages: `ASK`, what, ":" and about what. Like the lists a filter of
-/// Audiobooks, so an older Reborn can read a session saved on it.
+/// Audiobooks and no screen of its own.
 const ASK: &str = "podcasts:ask:";
 const REMOVE: &str = "remove";
 const DELETE: &str = "delete";
