@@ -1,4 +1,5 @@
 //! The stars the listener gave songs (y2r-qnwh.10): kept by the player, never in a song's file.
+//! A song without any shows the rating its tags have (y2r-qnwh.19), which is not kept here.
 //!
 //! A mark is found by its song's path. One without a song there is set aside, never thrown away,
 //! and comes back with its song: at the same path (a card that was out), under the same name and
@@ -80,6 +81,14 @@ pub fn stars_text(stars: u8) -> String {
     "★".repeat(filled) + &"☆".repeat(usize::from(MOST_STARS) - filled)
 }
 
+/// The rating in the file's tags in whole stars, a half one counts as whole; at least one if there
+/// is a rating at all.
+fn tag_stars(track: &Track) -> u8 {
+    match track.tag_rating {
+        None | Some(0) => 0,
+        Some(rating) => (rating.saturating_add(10) / 20).clamp(1, MOST_STARS),
+    }
+}
 fn key(track: &Track) -> Cow<'_, str> {
     track.path.to_string_lossy()
 }
@@ -203,19 +212,18 @@ impl Marks {
         self.generation = self.generation.wrapping_add(1);
         self.unsaved = true;
     }
+    /// The listener's own stars, also none; without a word of theirs those in the file's tags.
     pub fn stars(&self, track: &Track) -> u8 {
-        if self.songs.is_empty() {
-            return 0;
-        }
-        let mark = self.songs.get(&*key(track));
-        mark.map_or(0, |m| m.stars)
+        self.own(track).unwrap_or_else(|| tag_stars(track))
     }
-    /// Give `track` its stars; 0 takes them away.
+    fn own(&self, track: &Track) -> Option<u8> {
+        if self.songs.is_empty() {
+            return None;
+        }
+        self.songs.get(&*key(track)).map(|m| m.stars)
+    }
     /// The songs in `tracks` (indices) with four or five stars, the best first.
     pub fn top_rated(&self, tracks: &[Track]) -> Vec<usize> {
-        if self.songs.is_empty() {
-            return vec![];
-        }
         let stars = tracks.iter().map(|t| self.stars(t)).enumerate();
         let mut found: Vec<_> = stars
             .filter(|&(i, stars)| stars >= TOP_STARS && tracks[i].is_music())
@@ -223,9 +231,11 @@ impl Marks {
         found.sort_by_key(|&(_, stars)| std::cmp::Reverse(stars));
         found.into_iter().map(|(i, _)| i).collect()
     }
+    /// Give `track` its stars; 0 takes them away, also those of its tags.
     pub fn rate(&mut self, track: &Track, stars: u8) {
         let stars = stars.min(MOST_STARS);
-        if self.stars(track) == stars {
+        // Stars as the tags have them become the listener's own: later tags do not change them.
+        if self.own(track).unwrap_or(0) == stars && (stars > 0 || self.stars(track) == 0) {
             return;
         }
         self.seq += 1;

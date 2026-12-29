@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- A song that was never rated on the player shows the stars its file has from a computer, in lists, skins, My Top Rated and smart playlists; half stars count as whole. A rating given or taken away on the player always goes first, and the files are never changed. (#136)
 - A saved session with a value this version does not know, as after going back to an older system, costs only that value. Before, the queue, the place in the song and the audiobook were lost as well.
 - A card taken out while its songs are being read is read in full when it comes back. Before, the songs that failed in that moment stayed missing until a restart or Scan for Music.
 - Smart Playlists can be made on the player: choose what songs must have (stars, genre, artist, year, how often or when last played, and more), how many of them and in which order, all with the wheel. The list fills itself and follows every play and rating. Hold Select on it to change its rules, rename or delete it. Without a set clock, lists that ask for days say so. Stars given while the sound is just starting are no longer refused. (#132)
