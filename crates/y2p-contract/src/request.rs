@@ -229,6 +229,10 @@ pub enum Request {
     TimeSet {
         epoch: i64,
     },
+    /// The clock chip wakes the player after so many seconds; 0 clears it.
+    RtcAlarm {
+        seconds: i64,
+    },
     #[serde(deserialize_with = "no_fields")]
     TailnetStatus,
     /// Until it is switched off, or for so many minutes.
@@ -372,6 +376,10 @@ impl Request {
                 number = epoch.to_string();
                 &["time-set", &number]
             }
+            Request::RtcAlarm { seconds } => {
+                number = seconds.to_string();
+                &["rtc-alarm", &number]
+            }
             Request::TailnetStatus => &["tailnet", "status"],
             Request::TailnetOn { minutes: None } => &["tailnet", "on"],
             Request::TailnetOn { minutes: Some(n) } => {
@@ -398,7 +406,8 @@ impl Request {
             | Request::UpdateSource { .. }
             | Request::UpdateDaily { .. }
             | Request::TailnetStatus
-            | Request::TimeSet { .. } => 10,
+            | Request::TimeSet { .. }
+            | Request::RtcAlarm { .. } => 10,
             Request::MediaWrite { .. } => 15,
             // On: 5 s to start and 5 s to look. Off: 10 s for the programs to end, and a look.
             Request::TailnetOn { .. } | Request::TailnetOff => 20,
