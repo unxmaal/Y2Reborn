@@ -6,6 +6,7 @@ impl Ui {
     /// Restore it before the caller executes effects; never clone every Track
     /// merely to satisfy disjoint borrowing of navigation and the library.
     pub fn model_action(&mut self, model: &mut AppModel, action: Action) -> Effect {
+        self.skin_wakes();
         let tracks = std::mem::take(&mut model.library.tracks);
         let effect = self.action(model, &tracks, action);
         model.library.tracks = tracks;
@@ -452,6 +453,7 @@ impl Ui {
             crate::titles::forget();
             self.title_slides.set(false);
         }
+        self.skin_rests_unless_playing(m);
         let before = (
             self.usb_state,
             self.alert.clone(),
@@ -774,6 +776,7 @@ impl Ui {
     /// Show the volume line for about a second.
     pub fn show_volume(&mut self) {
         self.volume_until = Some(Instant::now() + VOLUME_LINE);
+        self.skin_wakes();
     }
 
     /// Whether the volume line is visible now, and how opaque (0..=1).

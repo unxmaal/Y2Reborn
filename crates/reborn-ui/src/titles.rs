@@ -28,6 +28,11 @@ enum Shift {
     Slide(f32),
 }
 
+/// A text that slides for as long as it shows; `until` when, if there is an end.
+pub(crate) struct Endless {
+    pub until: Option<Instant>,
+}
+
 /// The cut titles of the last frame. They move together, from the newest one's start, and a
 /// shorter one waits for the longest.
 #[derive(Default)]
@@ -45,8 +50,9 @@ impl Titles {
         self.frame += 1;
     }
 
-    /// `endless`: it slides for as long as it shows.
-    fn shift(&mut self, key: u64, travel: f32, endless: bool, now: f64) -> Shift {
+    /// `endless`: it slides for as long as it shows, or finishes the round that begins before
+    /// this time.
+    fn shift(&mut self, key: u64, travel: f32, endless: Option<f64>, now: f64) -> Shift {
         let title = self.shown.entry(key).or_insert((now, 0, travel));
         title.1 = self.frame;
         title.2 = travel;
@@ -59,7 +65,8 @@ impl Titles {
         let round = f64::from(REST + longest / SPEED);
         let gone = (now - start).max(0.);
         let done = (gone / round) as u32;
-        if done >= ROUNDS && !endless {
+        let rounds = endless.map_or(ROUNDS, |end| ((end - start).max(0.) / round).ceil() as u32);
+        if done >= rounds {
             return Shift::Rest(None);
         }
         let phase = gone - f64::from(done) * round;
@@ -71,7 +78,7 @@ impl Titles {
         if slid < travel {
             Shift::Slide(slid)
         } else {
-            let again = endless || done + 1 < ROUNDS;
+            let again = done + 1 < rounds;
             Shift::Rest(again.then_some(round - phase + rest))
         }
     }
@@ -109,14 +116,21 @@ impl Canvas {
     /// How far a cut text `width` wide has slid, its start coming round `GAP` after its end; `None`
     /// while it rests, cut. Nothing moves where titles do not (`titles_move`: Smooth Scrolling off,
     /// Battery Saver).
-    pub(crate) fn slides(&mut self, key: impl Hash, width: f32, endless: bool) -> Option<f32> {
+    pub(crate) fn slides(
+        &mut self,
+        key: impl Hash,
+        width: f32,
+        endless: Option<Endless>,
+    ) -> Option<f32> {
         if !self.titles_move {
             return None;
         }
         let mut h = std::collections::hash_map::DefaultHasher::new();
         key.hash(&mut h);
         let now = now();
-        let seconds = START.with(|s| now.duration_since(*s).as_secs_f64());
+        let since = |at: Instant| START.with(|s| at.duration_since(*s).as_secs_f64());
+        let seconds = since(now);
+        let endless = endless.map(|e| e.until.map_or(f64::INFINITY, since));
         let shift = TITLES.with(|t| {
             let mut titles = t.borrow_mut();
             titles.shift(h.finish(), width + GAP, endless, seconds)
@@ -150,7 +164,7 @@ impl Canvas {
         let width = text::width(face, value);
         if width > max_width && max_width > 0. {
             let key = (value, x.to_bits(), baseline.to_bits());
-            if let Some(by) = self.slides(key, width, false) {
+            if let Some(by) = self.slides(key, width, None) {
                 let start = self.draw.len();
                 for left in [x - by, x - by + width + GAP] {
                     if left < x + max_width {
@@ -172,11 +186,22 @@ mod tests {
         tests::{app, radios},
         AppModel, Screen, Ui,
     };
+    use reborn_core::{Levels, PlaybackState};
 
     const LONG: &str = concat!(
         "Symphony No. 9 in D Minor, Op. 125 \"Choral\": IV. Finale. ",
         "Presto, Allegro assai, Andante maestoso"
     );
+
+    #[test]
+    fn an_endless_title_finishes_the_round_it_is_in_when_its_end_comes() {
+        let mut t = Titles::default();
+        // A round takes 12 seconds; the end comes in the second one.
+        assert_eq!(t.shift(1, 600., Some(15.), 0.), Shift::Rest(Some(2.)));
+        assert_eq!(t.shift(1, 600., Some(15.), 23.), Shift::Slide(540.));
+        assert_eq!(t.shift(1, 600., Some(15.), 24.5), Shift::Rest(None));
+        assert_eq!(t.shift(1, 600., Some(30.), 26.5), Shift::Slide(30.));
+    }
 
     /// Draws as the main loop does, at most 29 frames a second for `seconds`; how many frames.
     fn frames(ui: &mut Ui, m: &AppModel, seconds: u32) -> u32 {
@@ -186,12 +211,12 @@ mod tests {
         if m.screen_off {
             return 0;
         }
-        crate::screens::draw(ui, m, &m.library.tracks, false);
+        crate::screens::draw(ui, m, &m.library.tracks, true);
         for _ in 0..seconds * 29 {
             AHEAD.set(AHEAD.get() + Duration::from_secs_f64(1. / 29.));
             if ui.animating() {
                 drawn += 1;
-                crate::screens::draw(ui, m, &m.library.tracks, false);
+                crate::screens::draw(ui, m, &m.library.tracks, true);
             }
         }
         drawn
@@ -220,38 +245,38 @@ mod tests {
     fn a_title_rests_slides_twice_and_stays() {
         let mut t = Titles::default();
         t.frame();
-        assert_eq!(t.shift(1, 600., false, 10.), Shift::Rest(Some(2.)));
+        assert_eq!(t.shift(1, 600., None, 10.), Shift::Rest(Some(2.)));
         // Not drawn while it rests, then drawn for another reason: it does not begin again.
         t.frame();
-        assert_eq!(t.shift(1, 600., false, 11.5), Shift::Rest(Some(0.5)));
+        assert_eq!(t.shift(1, 600., None, 11.5), Shift::Rest(Some(0.5)));
         t.frame();
-        assert_eq!(t.shift(1, 600., false, 13.), Shift::Slide(60.));
+        assert_eq!(t.shift(1, 600., None, 13.), Shift::Slide(60.));
         t.frame();
-        assert_eq!(t.shift(1, 600., false, 22.5), Shift::Rest(Some(1.5)));
+        assert_eq!(t.shift(1, 600., None, 22.5), Shift::Rest(Some(1.5)));
         t.frame();
-        assert_eq!(t.shift(1, 600., false, 25.), Shift::Slide(60.));
+        assert_eq!(t.shift(1, 600., None, 25.), Shift::Slide(60.));
         for now in [34.5, 300.] {
             t.frame();
-            assert_eq!(t.shift(1, 600., false, now), Shift::Rest(None));
+            assert_eq!(t.shift(1, 600., None, now), Shift::Rest(None));
         }
         // Gone for a frame: it begins again.
         t.frame();
         t.frame();
-        assert_eq!(t.shift(1, 600., false, 301.), Shift::Rest(Some(2.)));
+        assert_eq!(t.shift(1, 600., None, 301.), Shift::Rest(Some(2.)));
     }
 
     #[test]
     fn titles_move_together_and_the_shorter_waits() {
         let mut t = Titles::default();
         t.frame();
-        t.shift(1, 600., false, 0.);
-        t.shift(2, 300., false, 0.);
+        t.shift(1, 600., None, 0.);
+        t.shift(2, 300., None, 0.);
         t.frame();
-        assert_eq!(t.shift(1, 600., false, 4.), Shift::Slide(120.));
-        assert_eq!(t.shift(2, 300., false, 4.), Shift::Slide(120.));
+        assert_eq!(t.shift(1, 600., None, 4.), Shift::Slide(120.));
+        assert_eq!(t.shift(2, 300., None, 4.), Shift::Slide(120.));
         t.frame();
-        assert_eq!(t.shift(1, 600., false, 8.), Shift::Slide(360.));
-        assert_eq!(t.shift(2, 300., false, 8.), Shift::Rest(Some(6.)));
+        assert_eq!(t.shift(1, 600., None, 8.), Shift::Slide(360.));
+        assert_eq!(t.shift(2, 300., None, 8.), Shift::Rest(Some(6.)));
     }
 
     #[test]
@@ -388,7 +413,8 @@ mod tests {
 
     #[test]
     fn a_skins_text_is_endless_only_by_name_and_never_without_motion() {
-        let (mut ui, m) = in_a_skin(r#""scroll": "always""#);
+        let (mut ui, mut m) = in_a_skin(r#""scroll": "always""#);
+        m.playback = PlaybackState::Playing;
         frames(&mut ui, &m, 120);
         assert!(frames(&mut ui, &m, 60) > 1_000, "it goes on");
         ui.ui_motion = false;
@@ -396,6 +422,141 @@ mod tests {
         assert_eq!(frames(&mut ui, &m, 60), 0, "Battery Saver");
         let (mut ui, m) = in_a_skin(r#""scroll": false"#);
         assert_eq!(frames(&mut ui, &m, 60), 0);
+    }
+
+    /// Plays with a loud spectrum, then pauses: frames in the first five seconds after the pause
+    /// and in ten more once every title had its time.
+    fn frames_paused(ui: &mut Ui, m: &mut AppModel) -> (u32, u32) {
+        ui.ui_motion = true;
+        AHEAD.set(AHEAD.get() + Duration::from_secs(120));
+        forget();
+        m.playback = PlaybackState::Playing;
+        let mut loud = reborn_core::Spectrum::default();
+        loud.bands.fill(0.9);
+        ui.set_heard(Some(Levels::default()));
+        ui.set_spectrum(Some(loud));
+        frames(ui, m, 1);
+        m.playback = PlaybackState::Paused;
+        ui.set_heard(None);
+        ui.set_spectrum(None);
+        let first = frames(ui, m, 5);
+        AHEAD.set(AHEAD.get() + Duration::from_secs(300));
+        frames(ui, m, 1);
+        (first, frames(ui, m, 10))
+    }
+
+    /// y2r-ro3o: every skin in the repository, a new one too, and Reborn's own look.
+    #[test]
+    fn paused_and_at_rest_no_skin_asks_for_a_frame() {
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let folders = ["skins", "docs/skin-example"].map(|f| std::fs::read_dir(base.join(f)));
+        let mut looks: Vec<_> = folders
+            .into_iter()
+            .flat_map(|f| f.unwrap().map(|e| e.unwrap().path()))
+            .filter(|dir| dir.join("skin.json").is_file())
+            .map(Some)
+            .collect();
+        assert!(looks.len() >= 26);
+        looks.push(None);
+        for look in looks {
+            let mut m = app(Screen::NowPlaying);
+            for t in &mut m.queue {
+                (t.title, t.artist, t.album) = (LONG.into(), LONG.into(), LONG.into());
+            }
+            let mut ui = look.as_deref().map_or_else(radios, |dir| {
+                crate::skin::tests::skinned(crate::skin::tests::folder(dir))
+            });
+            let (_, rest) = frames_paused(&mut ui, &mut m);
+            assert_eq!(rest, 0, "{look:?} draws while paused and at rest");
+        }
+    }
+
+    /// The same for what a skin of somebody else may put on Now Playing without a condition.
+    #[test]
+    fn paused_and_at_rest_no_element_asks_for_a_frame() {
+        let text = r#""type": "text", "x": 100, "y": 50, "w": 120, "h": 24, "text": "{title}""#;
+        let art = r#""type": "art", "x": 10, "y": 90, "size": 100"#;
+        let visual = r#""type": "visual", "x": 0, "y": 0, "w": 200, "h": 40, "color": "text""#;
+        for element in [
+            format!(r#"{text}, "scroll": "always""#),
+            format!(r#"{art}, "pan": true"#),
+            format!(r#"{art}, "spin": 33"#),
+            visual.into(),
+            format!(r#"{visual}, "style": "scope""#),
+            r#""type": "bar", "x": 0, "y": 0, "w": 90, "h": 8, "value": "level", "fill": "bg""#
+                .into(),
+            r#""type": "image", "x": 0, "y": 0, "w": 8, "h": 8, "image": "bar", "frames": 2"#
+                .into(),
+        ] {
+            let screens = format!(r#"{{"now_playing": [{{{element}}}]}}"#);
+            let skin = crate::skin::tests::compile_test(&screens).unwrap();
+            let mut ui = crate::skin::tests::skinned(skin);
+            let mut m = app(Screen::NowPlaying);
+            for t in &mut m.queue {
+                t.title = LONG.into();
+            }
+            let (_, rest) = frames_paused(&mut ui, &mut m);
+            assert_eq!(rest, 0, "{element}");
+            m.playback = PlaybackState::Playing;
+            ui.set_heard(Some(Levels::default()));
+            assert!(frames(&mut ui, &m, 10) > 0, "playing, it moves: {element}");
+            let (long, short) = (frames(&mut ui, &m, 200), frames(&mut ui, &m, 50));
+            assert!(long > 3 * short, "and does not stop: {element}");
+        }
+    }
+
+    #[test]
+    fn a_skins_motion_rests_a_minute_after_the_pause_and_a_key_wakes_it() {
+        let art = r#""type": "art", "x": 10, "y": 90, "size": 100, "pan": true"#;
+        let strip = r#""type": "image", "x": 0, "y": 0, "w": 8, "h": 8, "image": "bar""#;
+        let screens = format!(
+            r#"{{"now_playing": [{{{art}}}, {{{strip}, "frames": 2}},
+                {{"type": "text", "x": 100, "y": 50, "w": 120, "h": 24, "text": "{{title}}",
+                  "scroll": "always"}}]}}"#
+        );
+        let mut ui =
+            crate::skin::tests::skinned(crate::skin::tests::compile_test(&screens).unwrap());
+        let mut m = app(Screen::NowPlaying);
+        for t in &mut m.queue {
+            t.title = LONG.into();
+        }
+        assert!(
+            frames_paused(&mut ui, &mut m).0 > 20,
+            "just paused, it still moves"
+        );
+        let picture = |ui: &Ui, m: &AppModel| format!("{:?}", ui.draw(m, &m.library.tracks, true));
+        let stands = picture(&ui, &m);
+        AHEAD.set(AHEAD.get() + Duration::from_secs(33));
+        assert_eq!(
+            picture(&ui, &m),
+            stands,
+            "drawn again it is the same picture"
+        );
+        ui.model_action(&mut m, crate::Action::WheelClockwise(1));
+        let panned = |ui: &Ui, m: &AppModel| {
+            let quads = ui.draw(m, &m.library.tracks, true);
+            quads
+                .iter()
+                .find(|q| q.tex == reborn_graphics::Tex::Art)
+                .unwrap()
+                .src
+        };
+        let woken = panned(&ui, &m);
+        assert!(
+            stands.contains(&format!("{woken:?}")),
+            "the cover goes on where it stood"
+        );
+        assert!(frames(&mut ui, &m, 50) > 1_000, "a key wakes it");
+        AHEAD.set(AHEAD.get() + Duration::from_secs(60));
+        frames(&mut ui, &m, 1);
+        assert_eq!(frames(&mut ui, &m, 10), 0, "for a minute");
+        m.screen_off = true;
+        frames(&mut ui, &m, 1);
+        m.screen_off = false;
+        assert!(
+            frames(&mut ui, &m, 10) > 100,
+            "and so does lighting the screen"
+        );
     }
 
     #[test]

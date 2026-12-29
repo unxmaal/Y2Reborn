@@ -120,6 +120,24 @@ fn files() -> Mem {
     Mem::default().with("images/bar.png", b"8x30")
 }
 
+/// The skin in `dir`, its pictures by their size only.
+pub(crate) fn folder(dir: &std::path::Path) -> Skin {
+    fn read(dir: &std::path::Path, under: &str, mem: &mut Mem) {
+        for entry in std::fs::read_dir(dir).unwrap().map(Result::unwrap) {
+            let name = format!("{under}{}", entry.file_name().to_str().unwrap());
+            if entry.path().is_dir() {
+                read(&entry.path(), &format!("{name}/"), mem);
+            } else {
+                mem.0.insert(name, std::fs::read(entry.path()).unwrap());
+            }
+        }
+    }
+    let mut mem = Mem::default();
+    read(dir, "", &mut mem);
+    let text = String::from_utf8(mem.0["skin.json"].clone()).unwrap();
+    compile("test", &text, &mem).unwrap_or_else(|e| panic!("{dir:?}: {e}"))
+}
+
 pub(crate) fn compile_test(screens: &str) -> Result<Skin, String> {
     compile("test", &manifest(screens), &files())
 }
