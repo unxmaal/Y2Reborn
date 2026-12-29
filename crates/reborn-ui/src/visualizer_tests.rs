@@ -117,7 +117,7 @@ fn it_moves_with_the_music_and_rests_without() {
         assert!(ui.shows_spectrum() && !ui.animating(), "{filter}: at rest");
         assert_eq!(ui.draw(&m, &[], false), still, "{filter}: a still picture");
         loud(&mut ui);
-        std::thread::sleep(std::time::Duration::from_millis(60));
+        crate::titles::later(std::time::Duration::from_millis(60));
         assert_ne!(ui.draw(&m, &[], false), still, "{filter}");
         assert!(ui.animating());
     }

@@ -102,12 +102,18 @@ pub(crate) fn frame() {
 #[cfg(test)]
 thread_local! {
     static AHEAD: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::ZERO) };
+    static STANDS: Instant = Instant::now();
 }
 
-/// Now; a test moves it on.
+#[cfg(test)]
+pub(crate) fn later(by: Duration) {
+    AHEAD.set(AHEAD.get() + by);
+}
+
+/// Now; in a test it stands until the test moves it on.
 pub(crate) fn now() -> Instant {
     #[cfg(test)]
-    return Instant::now() + AHEAD.get();
+    return STANDS.with(|at| *at) + AHEAD.get();
     #[cfg(not(test))]
     Instant::now()
 }
@@ -541,6 +547,8 @@ mod tests {
                 .unwrap()
                 .src
         };
+        // A busy computer draws late: the test's clock stands.
+        std::thread::sleep(Duration::from_millis(20));
         let woken = panned(&ui, &m);
         assert!(
             stands.contains(&format!("{woken:?}")),
