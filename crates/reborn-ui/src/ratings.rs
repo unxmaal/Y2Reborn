@@ -90,7 +90,7 @@ impl Ui {
         let (Some(song), Some(stars)) = (self.rating.take(), stars) else {
             return Effect::None;
         };
-        m.marks.rate(&song, stars);
+        m.marks.rate_at(&song, stars, m.smart.now());
         Effect::SaveSoon
     }
     pub(crate) fn rating_title(&self) -> (String, String) {
