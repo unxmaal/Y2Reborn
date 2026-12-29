@@ -127,6 +127,24 @@ fn a_card_that_is_out_or_lent_is_named() {
 }
 
 #[test]
+fn the_chosen_photo_and_its_frame_stay_inside_the_grid() {
+    let (mut ui, mut m) = opened();
+    press(&mut ui, &mut m, Action::Select);
+    let end = LEFT + COLUMNS as f32 * (CELL + GAP) - GAP;
+    for at in [0, 2, 4, 7, 14] {
+        m.navigation.focus = at;
+        let quads = ui.draw(&m, &[], false);
+        let frame: Vec<_> = quads
+            .iter()
+            .filter(|q| q.color == ui.accent() && q.w == q.h && q.w > CELL)
+            .collect();
+        assert_eq!(frame.len(), 1, "one closed square at {at}");
+        let f = frame[0];
+        assert!(f.x >= LEFT && f.x + f.w <= end && f.y >= TOP, "{at}");
+    }
+}
+
+#[test]
 fn home_has_photos_once_there_are_some_and_not_when_taken_off() {
     let mut m = app(Screen::Home);
     let mut ui = Ui::default();

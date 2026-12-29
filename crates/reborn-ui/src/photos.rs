@@ -32,8 +32,8 @@ const LINES: usize = 3;
 const PAGE: usize = COLUMNS * LINES;
 const CELL: f32 = 86.;
 const GAP: f32 = 5.;
-/// The chosen one's frame stays on the screen, and off the rail.
-const LEFT: f32 = 7.;
+const LEFT: f32 = 8.;
+const FRAME: f32 = 3.;
 const TOP: f32 = 50.;
 const BLACK: u32 = 0x0000_00FF;
 
@@ -120,6 +120,10 @@ pub(crate) fn here(m: &AppModel) -> bool {
 }
 pub(crate) fn grid_here(m: &AppModel) -> bool {
     matches!(page(m), Some(Page::Grid(_)))
+}
+/// Reborn draws it, whatever the skin; an album that is gone is a skin's empty page.
+pub(crate) fn own_page(ui: &Ui, m: &AppModel) -> bool {
+    (grid_here(m) || one_here(m)) && ui.photos.count(m) > 0
 }
 /// One photo on black, the same in every look.
 pub(crate) fn one_here(m: &AppModel) -> bool {
@@ -528,18 +532,34 @@ pub(crate) fn grid(c: &mut Canvas, ui: &Ui, m: &AppModel, interactive: bool) {
     // Over its neighbours.
     if let Some(photo) = album.photos.get(focus) {
         let (x, y) = place(focus);
-        let (x, y, size) = (x - 4., y - 4., CELL + 8.);
+        // Larger, its frame included, and never over the grid's own edges.
+        let size = CELL + 8.;
+        let inside = |at: f32, from: f32, cells: usize| {
+            let end = from + cells as f32 * (CELL + GAP) - GAP;
+            (at - 4.).clamp(from + FRAME, end - size - FRAME)
+        };
+        let (x, y) = (inside(x, left, COLUMNS), inside(y, TOP, LINES));
         let at = c.draw.len();
+        if interactive {
+            let whole = size + 2. * FRAME;
+            c.rect(x - FRAME, y - FRAME, whole, whole, ui.accent());
+        }
+        c.rect(x, y, size, size, color::BG);
         thumb(c, ui, photo, x, y, size);
         if interactive {
-            c.rrect_outline(x - 3., y - 3., size + 6., size + 6., 3., 3., ui.accent());
             c.mark_focus(at);
         }
         let y = TOP + LINES as f32 * (CELL + GAP) + 13.;
         let count = format!("{} of {count}", focus + 1);
-        let room = WIDTH - 4. * left - text::width(Face::R13, &count) - 16.;
-        c.text_mid(left, y, room, &photo.name, Face::R13, color::TEXT);
-        c.text_mid_right(WIDTH - 23., y, &count, Face::R13, color::MUTED);
+        let end = left + COLUMNS as f32 * (CELL + GAP) - GAP;
+        let (name, count) = ((photo.name.as_str(), color::TEXT), (count.as_str(), color::MUTED));
+        if let Some(skin) = &ui.skin {
+            crate::skin::two_words(c, skin, (left, end, y), name, count);
+        } else {
+            let room = end - left - text::width(Face::R13, count.0) - 12.;
+            c.text_mid(left, y, room, name.0, Face::R13, name.1);
+            c.text_mid_right(end, y, count.0, Face::R13, count.1);
+        }
     }
     let height = LINES as f32 * (CELL + GAP) - GAP;
     let (lines, at) = (count.div_ceil(COLUMNS), first / COLUMNS);

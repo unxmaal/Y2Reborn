@@ -281,8 +281,7 @@ pub(crate) fn skin_layout<'s>(
     if (m.screen == Screen::SettingsLibrary && !ui.share.address.is_empty())
         || crate::buttons_page::face(m).is_some()
         || film_playing(m)
-        || crate::photos::grid_here(m)
-        || crate::photos::one_here(m)
+        || crate::photos::own_page(ui, m)
     {
         return None;
     }

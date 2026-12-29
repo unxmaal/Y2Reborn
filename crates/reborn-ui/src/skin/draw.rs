@@ -780,6 +780,34 @@ impl Writer<'_> {
     }
 }
 
+/// The font of what stands beside a list's names, for lines that Reborn draws itself.
+fn detail_font(nodes: &[Node]) -> Option<FontRef> {
+    nodes.iter().find_map(|node| match &node.el {
+        El::Text { text, font, .. } if text.contains(&Seg::Var(Var::Detail)) => Some(*font),
+        El::List { row, .. } => detail_font(row),
+        El::Group { children, .. } => detail_font(children),
+        _ => None,
+    })
+}
+/// `left` and, never cut, `right` between two edges, in the skin's own letters.
+pub(crate) fn two_words(
+    c: &mut Canvas,
+    skin: &Skin,
+    (from, to, mid): (f32, f32, f32),
+    (left, left_color): (&str, u32),
+    (right, right_color): (&str, u32),
+) {
+    let font = skin.layout("list").and_then(detail_font);
+    let w = Writer {
+        font: font.unwrap_or(FontRef::Builtin(Face::R13)),
+        fonts: &skin.fonts,
+        tracking: 0.,
+    };
+    let (base, x) = (mid + w.mid(), to - w.width(right));
+    w.draw(c, x, base, right, right_color);
+    w.draw(c, from, base, &w.fit(left, x - 12. - from), left_color);
+}
+
 // ------------------------------------------------------------------ drawing
 
 /// A picture region stretched into `b`, optionally nine-sliced.
