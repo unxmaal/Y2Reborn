@@ -286,10 +286,13 @@ pub fn wait_any<'a>(
     }
 }
 
+/// A device, its open file, the bytes of a record not whole yet, and whether its clock is monotonic.
+type InputFile = (Device, File, Vec<u8>, bool);
+
 /// The only layer that knows Linux event types, key codes, and device names.
 /// It converts those events into stable physical events and owns all timing.
 pub struct InputManager {
-    files: Vec<(Device, File, Vec<u8>, bool)>,
+    files: Vec<InputFile>,
     next_rescan: Instant,
     capture: Option<InputCapture>,
     pressed: HashMap<(String, PhysicalControl), Pressed>,
@@ -308,18 +311,10 @@ impl InputManager {
     /// Returns what was still queued: for the count of Power's presses, not to act on.
     pub fn resumed(&mut self) -> Vec<InputEvent> {
         // The new files are open before the old ones close: in between a press would reach neither.
-        let mut other = std::mem::take(&mut self.files);
+        let old = std::mem::take(&mut self.files);
         self.rescan(devices());
-        self.next_rescan = Instant::now() + RESCAN_RATE;
-        std::mem::swap(&mut self.files, &mut other);
-        let queued = self.poll();
-        // Closing evdev drops all old edges, even beyond the bounded read budget.
-        self.files = other;
-        // What both have seen.
-        self.poll();
-        self.pressed.clear();
-        self.wheel.clear();
-        self.dropping.clear();
+        let new = std::mem::replace(&mut self.files, old);
+        let queued = self.change_over(new);
         // Rediscover current identities and retry if resume hides one.
         self.next_rescan = Instant::now();
         // F57: Power held through the wake sends no press after the reopen,
@@ -335,6 +330,22 @@ impl InputManager {
             .map(|(device, _, _, _)| device.identity.to_string_lossy().into_owned())
             .collect();
         self.held_through_resume(held, Instant::now());
+        queued
+    }
+
+    /// Go on with the files `new`; returns what the old ones held and what came since.
+    fn change_over(&mut self, new: Vec<InputFile>) -> Vec<InputEvent> {
+        self.next_rescan = Instant::now() + RESCAN_RATE;
+        let mut queued = self.poll();
+        // Closing evdev drops all old edges, even beyond the bounded read budget.
+        self.files = new;
+        // The new ones repeat what both have seen; a release may be in them alone.
+        let seen = queued.iter().filter_map(|event| event.kernel_mono_us).max();
+        let later = |event: &InputEvent| event.kernel_mono_us > seen;
+        queued.extend(self.poll().into_iter().filter(later));
+        self.pressed.clear();
+        self.wheel.clear();
+        self.dropping.clear();
         queued
     }
 
@@ -2310,6 +2321,38 @@ mod tests {
             true,
         ));
         (input, writer)
+    }
+
+    #[test]
+    fn a_press_across_the_change_of_files_is_seen_once() {
+        use std::io::Write;
+        let from = monotonic_us().unwrap() - 300_000;
+        let key = |value, ms: u64| record_bytes(EV_KEY, KEY_POWER, value, from + ms * 1000);
+        for split in 0..=4 {
+            let (mut input, mut old) = queued_input(PMIC_KEYS);
+            let (mut fresh, mut new) = queued_input(PMIC_KEYS);
+            let events = [key(1, 0), key(0, 60), key(1, 200), key(0, 260)];
+            // The old file is read up to `split`; the new one is open from the second on.
+            for (n, event) in events.iter().enumerate() {
+                if n < split {
+                    old.write_all(event).unwrap();
+                }
+                if n >= 1.min(split) {
+                    new.write_all(event).unwrap();
+                }
+            }
+            let queued = input.change_over(std::mem::take(&mut fresh.files));
+            let seen: Vec<_> = queued.iter().map(|e| (e.input, e.kernel_mono_us)).collect();
+            let power = PhysicalControl::Power;
+            let all = [
+                (NormalizedInput::Press(power), Some(from)),
+                (NormalizedInput::Release(power), Some(from + 60_000)),
+                (NormalizedInput::Press(power), Some(from + 200_000)),
+                (NormalizedInput::Release(power), Some(from + 260_000)),
+            ];
+            assert_eq!(seen, all, "{split}");
+            assert!(!input.held() && input.poll().is_empty());
+        }
     }
 
     #[test]

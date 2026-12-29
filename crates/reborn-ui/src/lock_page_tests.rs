@@ -4,8 +4,10 @@ use crate::skin::{tests::shipped as skins, Skin};
 const PAST: Duration = Duration::from_secs(5);
 
 fn player(dark: bool) -> (Ui, AppModel) {
-    let mut m = AppModel::default();
-    m.screen_off = dark;
+    let m = AppModel {
+        screen_off: dark,
+        ..Default::default()
+    };
     (Ui::default(), m)
 }
 
