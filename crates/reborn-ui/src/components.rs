@@ -503,7 +503,7 @@ pub fn placeholder(c: &mut Canvas, x: f32, y: f32, size: f32, radius: f32, key: 
     placeholder_of(c, x, y, size, radius, key, None);
 }
 
-/// The placeholder for `track`'s cover: a book for an audiobook, a note for everything else.
+/// The placeholder for `track`'s cover: the podcasts sign, a book, or a note.
 pub fn placeholder_of(
     c: &mut Canvas,
     x: f32,
@@ -516,10 +516,10 @@ pub fn placeholder_of(
     c.rrect(x, y, size, size, radius, placeholder_color(key));
     if size >= 40. {
         c.icon(
-            if track.is_some_and(|t| t.book) {
-                Icon::Book
-            } else {
-                Icon::Note
+            match track {
+                Some(t) if t.book && reborn_core::books::is_episode(t) => Icon::Broadcast,
+                Some(t) if t.book => Icon::Book,
+                _ => Icon::Note,
             },
             x + size / 2.,
             y + size / 2.,

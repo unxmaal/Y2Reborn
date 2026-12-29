@@ -71,7 +71,9 @@ pub fn moved<T: Clone>(items: &[T], from: usize, to: usize) -> Vec<T> {
 /// Whether Audiobooks stands there also takes its switch (`Settings::home_place_shown`).
 pub fn home_shelves(tracks: &[Track]) -> (bool, bool) {
     (
-        tracks.iter().any(|t| t.book && t.online),
+        tracks
+            .iter()
+            .any(|t| t.book && t.online && !crate::books::is_episode(t)),
         tracks.iter().any(|t| t.online && t.is_video()),
     )
 }

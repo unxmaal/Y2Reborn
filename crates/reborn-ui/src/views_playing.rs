@@ -78,6 +78,7 @@ pub fn now_playing(
     // A book: the chapter as the title, then the book and its author.
     let book = crate::views_books::now(m);
     let (title, second, third) = match &book {
+        Some(b) if b.book.is_empty() => (b.chapter.clone(), b.author.clone(), String::new()),
         Some(b) => (b.chapter.clone(), b.book.clone(), b.author.clone()),
         None => lines(ui, t),
     };

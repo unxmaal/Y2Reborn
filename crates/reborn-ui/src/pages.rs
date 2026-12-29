@@ -115,6 +115,7 @@ fn home_menu(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
 /// Music: the library's lists, each with how much it holds.
 fn music(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Vec<Item> {
     let [artists, albums, songs, genres, composers, compilations] = ui.library_counts(m, tracks);
+    let episodes = ui.episode_count(tracks);
     let counted = |n: usize, one: &str, many: &str| {
         if n == 0 {
             String::new()
@@ -139,6 +140,10 @@ fn music(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Vec<Item> {
         row("Compilations", crate::COMPILATIONS, count)
     }))
     .chain([row("Folders", "folders", "")])
+    .chain((episodes > 0).then(|| {
+        let counted = counted(episodes, "episode", "episodes");
+        row("Podcasts", crate::views_books::PODCASTS, counted)
+    }))
     // Recently Added, Recently Played, Most Played (Y2Reborn #109, #158).
     .chain(
         crate::play_options::LISTS
