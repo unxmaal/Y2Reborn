@@ -138,12 +138,8 @@ impl PlayStats {
     }
     /// The songs that can count and never did, the latest added first.
     pub fn never_played(&self, tracks: &[Track]) -> Vec<usize> {
-        let played = |t: &Track| {
-            self.plays(t) > 0
-                || !self.faded.is_empty() && self.faded.contains(&short(&t.path.to_string_lossy()))
-        };
         let mut found: Vec<usize> = (0..tracks.len())
-            .filter(|&i| counts(&tracks[i]) && !played(&tracks[i]))
+            .filter(|&i| counts(&tracks[i]) && self.plays_known(&tracks[i]) == 0)
             .collect();
         found.sort_unstable_by_key(|&i| Reverse((tracks[i].added, tracks[i].mtime, i)));
         found
@@ -207,6 +203,42 @@ impl PlayStats {
             }
         }
         changed
+    }
+    /// The plays; at least one for a song whose record made room for others.
+    pub fn plays_known(&self, track: &Track) -> u32 {
+        match self.stat(track) {
+            Some(stat) if stat.plays > 0 => stat.plays,
+            _ => self.has_faded(track).into(),
+        }
+    }
+    fn has_faded(&self, track: &Track) -> bool {
+        !self.faded.is_empty() && self.faded.contains(&short(&track.path.to_string_lossy()))
+    }
+    pub fn skips(&self, track: &Track) -> u64 {
+        self.stat(track).map_or(0, |s| s.skips.max(0) as u64)
+    }
+    /// The place of a song's last play among all; 0 when unknown or never.
+    pub fn last_seq(&self, track: &Track) -> u64 {
+        self.stat(track).map_or(0, |s| s.last)
+    }
+    /// When a song was last played and last skipped, in Unix seconds, where the clock was set.
+    pub fn played_at(&self, track: &Track) -> Option<i64> {
+        self.stat(track).map(|s| s.at).filter(|&at| at > 0)
+    }
+    pub fn skipped_at(&self, track: &Track) -> Option<i64> {
+        self.stat(track).map(|s| s.skipped_at).filter(|&at| at > 0)
+    }
+    /// (outside, inside): plays before `outside` were before the time `from`, plays after
+    /// `inside` were since then. Known times up to `latest` count.
+    pub(crate) fn bounds(&self, from: i64, latest: i64) -> (u64, u64) {
+        let known = self.songs.values().filter(|s| s.at > 0 && s.at <= latest);
+        known.fold((0, u64::MAX), |(outside, inside), s| {
+            if s.at < from {
+                (outside.max(s.last), inside)
+            } else {
+                (outside, inside.min(s.last))
+            }
+        })
     }
     /// How often `track` was played.
     pub fn plays(&self, track: &Track) -> u32 {

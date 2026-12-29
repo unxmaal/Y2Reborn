@@ -873,9 +873,10 @@ pub(crate) fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
             None => "Albums".into(),
         },
         Screen::Genres => "Genres".into(),
-        Screen::Tracks => crate::play_options::list_title(filter)
-            .unwrap_or("Songs")
-            .into(),
+        Screen::Tracks => crate::smart_ui::title(m, filter).unwrap_or_else(|| {
+            let list = crate::play_options::list_title(filter);
+            list.unwrap_or("Songs").into()
+        }),
         // One section alone (See All): its name.
         Screen::Search => crate::catalog::search_parts(filter)
             .1
@@ -906,7 +907,7 @@ pub(crate) fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
         Screen::RadioCategories => "Radio".into(),
         Screen::RadioInfo => "Station Info".into(),
         Screen::Playlists if filter == crate::playlists_ui::SMART => "Smart Playlists".into(),
-        Screen::Playlists => "Playlists".into(),
+        Screen::Playlists => crate::smart_ui::title(m, filter).unwrap_or("Playlists".into()),
         Screen::Playlist => std::path::Path::new(filter)
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())

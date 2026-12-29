@@ -117,6 +117,13 @@ the times of the last play and skip. `app/reborn/src/heard.rs` gives those only 
 is set later in the same start; else they stay unknown (0). Songs that made room in the 5 000 records are remembered as
 played.
 
+Own lists: `reborn-core::smart` has the rules (ponticello's names, so its lists can be read; one this player cannot judge
+is kept as it was and says why) and finds the songs; `state/smart-lists.json` is written with the ratings
+(`app/reborn/src/marks.rs`). `reborn-ui::smart_ui` has their rows and the editor: pages of the Playlists screen whose
+filter (`smart:PAGE:RULE:FIELD:OP:ID`) says what is chosen so far. Songs opens one with the filter `own:ID`. Rules on
+days count only with a trusted clock (`SmartLists::clock_is_set`); songs played at an unknown time are left out and
+counted. "At least three stars" is saved as more than two.
+
 ## Emoji and symbols in titles and names (#213, unreleased)
 
 Text lookup is exact face → fallback page → the runtime fallback fonts → U+FFFD. The fonts

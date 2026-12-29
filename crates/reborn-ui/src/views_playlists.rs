@@ -86,6 +86,8 @@ fn home(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactive: bo
     let first = components::list_window(m, focus, ROWS);
     let (from, shown) = components::scroll_rows(ui, first, ROWS, count);
     let rows_start = c.draw.len();
+    let choice = crate::smart_ui::is_choice(&m.navigation.filter);
+    let chosen = crate::smart_ui::chosen(m, &m.navigation.filter);
     for (n, row) in ui.visible_rows(m, tracks, from, shown).iter().enumerate() {
         let i = from + n;
         let y = 38. + (i as f32 - first as f32) * ROW_H;
@@ -100,6 +102,11 @@ fn home(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactive: bo
             .and_then(|i| i.parse::<usize>().ok())
             .and_then(|i| ui.playlists.lists.get(i));
         match playlist {
+            None if choice => {
+                if chosen.as_ref() == Some(&row.key) {
+                    c.icon(Icon::Check, tx + tile / 2., ty + tile / 2., 20., accent);
+                }
+            }
             None => {
                 let (tint, icon) = match row.key.as_str() {
                     "pl_smart" => (0xFFC14DFF, Icon::StarOn),
@@ -117,7 +124,8 @@ fn home(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactive: bo
             }
         }
         let face = if selected { Face::S15 } else { Face::R15 };
-        c.text_mid(72., y + 18., 300., &row.label, face, color::TEXT);
+        let middle = if row.secondary.is_empty() { 27. } else { 18. };
+        c.text_mid(72., y + middle, 330., &row.label, face, color::TEXT);
         let mut detail = row.secondary.clone();
         if let Some(p) = playlist {
             if storage_of(m, &p.path) == "SD Card" {
@@ -128,7 +136,9 @@ fn home(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactive: bo
             }
         }
         c.text_mid(72., y + 36., 330., &detail, Face::R11, color::MUTED);
-        c.icon(Icon::Chevron, WIDTH - 36., y + ROW_H / 2., 16., color::DIM);
+        if crate::smart_ui::leads_on(&row.key) {
+            c.icon(Icon::Chevron, WIDTH - 36., y + ROW_H / 2., 16., color::DIM);
+        }
     }
     c.mark_moving(Moving::List {
         start: rows_start,
@@ -141,7 +151,7 @@ fn home(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactive: bo
     if count > ROWS {
         components::scroll_rail(c, 44., 286., first, count, ROWS, accent);
     }
-    let hint = if m.navigation.filter == crate::playlists_ui::SMART {
+    let hint = if m.navigation.filter.starts_with(crate::playlists_ui::SMART) {
         None
     } else if ui.playlists.loading && ui.playlists.lists.is_empty() {
         Some("Looking for playlists…")

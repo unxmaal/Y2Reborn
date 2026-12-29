@@ -48,6 +48,7 @@ mod selects;
 mod settings_help;
 pub mod skin;
 mod sleep_page;
+mod smart_ui;
 pub use sleep_page::SLEEP;
 mod storage_use;
 mod text;
@@ -594,6 +595,8 @@ pub struct Ui {
     pub(crate) speed_draft: Option<u16>,
     /// The song `Modal::Rating` is about.
     pub(crate) rating: Option<Track>,
+    /// The own smart playlist whose name is typed.
+    pub(crate) smart_named: Option<String>,
     /// A Home place carried in Customize > Home Menu (Y2Reborn #53).
     pub(crate) home_moving: Option<reorder::Carry>,
     /// The full-screen keyboard, while it is open.
@@ -1297,7 +1300,7 @@ pub(crate) fn source_label(m: &AppModel) -> String {
         Screen::Tracks => match filter.strip_prefix("genre:") {
             Some("") => "No Genre".into(),
             Some(genre) => genre.to_owned(),
-            None => "Songs".into(),
+            None => smart_ui::title(m, filter).unwrap_or_else(|| "Songs".into()),
         },
         _ => screens::screen_title(m),
     }
