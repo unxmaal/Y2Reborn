@@ -163,6 +163,8 @@ impl AppModel {
         if order.iter().enumerate().all(|(at, i)| at == *i) {
             return;
         }
+        #[cfg(test)]
+        crate::entries_passed::pass(order.len());
         let current = self.current_entry_id();
         let mut tracks: Vec<Option<Track>> = std::mem::take(&mut self.queue)
             .into_iter()
@@ -1127,15 +1129,6 @@ mod tests {
         );
     }
 
-    /// The shortest of five runs of `work` on what `make` prepares.
-    fn best<T>(make: impl Fn() -> T, work: impl Fn(&mut T)) -> f64 {
-        (0..5)
-            .map(|_| {
-                let mut made = make();
-                crate::cpu_time::cpu_time(|| work(&mut made)).1
-            })
-            .fold(f64::MAX, f64::min)
-    }
     fn queued_to(n: i64) -> AppModel {
         let mut m = album(n);
         m.queue_last((10_001..=10_000 + n).map(song).collect())
@@ -1144,7 +1137,7 @@ mod tests {
     }
 
     #[test]
-    fn queueing_and_clearing_many_songs_takes_time_like_their_number() {
+    fn queueing_and_clearing_many_songs_passes_over_entries_like_their_number() {
         type Work = fn(&mut AppModel, i64);
         let steps: [(&str, Work); 5] = [
             ("Add to Queue", |m, n| {
@@ -1163,12 +1156,16 @@ mod tests {
             ("Repeat All", |m, _| assert!(m.wrap())),
         ];
         for (name, work) in steps {
-            let time = |n: i64| best(|| queued_to(n), |m| work(m, n));
-            let (small, large) = (time(400), time(1_600));
+            let entries = |n: i64| {
+                let mut m = queued_to(n);
+                crate::entries_passed::passed(|| work(&mut m, n))
+            };
+            let (few, many) = (entries(400), entries(1_600));
+            assert!(few >= 400, "{name}: only {few} entries counted");
+            // 4 times, and a little for the searches in the ordered set; each with each gives 16.
             assert!(
-                large < small * 11.,
-                "{name}: 4 times the songs took {:.0} times as long",
-                large / small
+                many < few * 6,
+                "{name}: {few} entries passed over for 400 songs, {many} for 1600"
             );
         }
     }
