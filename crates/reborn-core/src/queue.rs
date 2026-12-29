@@ -579,9 +579,29 @@ impl AppModel {
     pub fn current_is_stub(&self) -> bool {
         self.current().is_some_and(is_stub)
     }
+    /// A scan may have read other ratings in the tags than the queue's songs came with.
+    fn queue_tag_ratings(&mut self) {
+        let mut places: HashMap<i64, Vec<usize>> = HashMap::new();
+        for (at, track) in self.queue.iter().enumerate() {
+            if !is_stub(track) && !track.is_radio() {
+                places.entry(track.id).or_default().push(at);
+            }
+        }
+        if places.is_empty() {
+            return;
+        }
+        for track in &self.library.tracks {
+            for &at in places.get(&track.id).into_iter().flatten() {
+                if self.queue[at].path == track.path {
+                    self.queue[at].tag_rating = track.tag_rating;
+                }
+            }
+        }
+    }
     /// A restored queue names its library songs only (`stored`): take
     /// their details from the library once it is known.
     pub fn rehydrate_queue(&mut self) {
+        self.queue_tag_ratings();
         if !self.queue.iter().any(is_stub) || self.library.tracks.is_empty() {
             return;
         }

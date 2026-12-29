@@ -284,3 +284,81 @@ fn stars_given_while_the_file_cannot_be_read_count_once_it_can() {
     let back = Marks::load(&path);
     assert_eq!((back.stars(&a), back.stars(&b)), (5, 2));
 }
+
+fn tagged(path: &str, rating: Option<u8>) -> Track {
+    Track {
+        tag_rating: rating,
+        ..song("sd", path, 200)
+    }
+}
+
+/// The stars in a file's tags count until the listener has said something.
+#[test]
+fn stars_from_the_tags_stand_until_the_listener_gives_or_takes_some() {
+    let mut song = tagged("/m/a.mp3", Some(80));
+    let mut marks = Marks::default();
+    assert_eq!(marks.stars(&song), 4, "also when nothing was ever rated");
+    assert!(!marks.unsaved(), "nothing of it is kept");
+    marks.rate(&song, 2);
+    assert_eq!(marks.stars(&song), 2);
+    song.tag_rating = Some(100);
+    assert_eq!(marks.stars(&song), 2, "new tags change nothing");
+    marks.rate(&song, 0);
+    assert_eq!(marks.stars(&song), 0, "taken away stays away");
+    song.tag_rating = Some(60);
+    assert_eq!(marks.stars(&song), 0);
+
+    // The same number as the tag's is the listener's own all the same.
+    let mut other = tagged("/m/b.mp3", Some(60));
+    marks.rate(&other, 3);
+    other.tag_rating = Some(20);
+    assert_eq!(marks.stars(&other), 3);
+    let third = tagged("/m/d.mp3", Some(100));
+    marks.rate(&third, 0);
+    assert_eq!(marks.stars(&third), 0, "the tag's stars go at once");
+    // Without stars anywhere, none again is nothing new.
+    let generation = marks.generation();
+    marks.rate(&tagged("/m/c.mp3", None), 0);
+    assert_eq!(marks.generation(), generation);
+}
+
+#[test]
+fn tag_ratings_are_rounded_to_whole_stars_and_never_to_none() {
+    let marks = Marks::default();
+    let stars = |rating| marks.stars(&tagged("/m/a.mp3", rating));
+    let all = [1, 10, 20, 29, 30, 50, 69, 70, 89, 90, 100, 255].map(|r| stars(Some(r)));
+    assert_eq!(all, [1, 1, 1, 1, 2, 3, 3, 4, 4, 5, 5, 5]);
+    assert_eq!((stars(None), stars(Some(0))), (0, 0));
+}
+
+#[test]
+fn my_top_rated_has_songs_rated_in_their_tags() {
+    let tracks: Vec<Track> = [Some(80), None, Some(100), Some(60), Some(100)]
+        .into_iter()
+        .enumerate()
+        .map(|(n, rating)| Track {
+            online: true,
+            ..tagged(&format!("/m/{n}.mp3"), rating)
+        })
+        .collect();
+    let mut marks = Marks::default();
+    assert_eq!(marks.top_rated(&tracks), [2, 4, 0]);
+    marks.rate(&tracks[4], 1);
+    marks.rate(&tracks[1], 5);
+    assert_eq!(marks.top_rated(&tracks), [1, 2, 0]);
+}
+
+/// A scan read the tags anew: a song in the queue shows the stars its row in the library does.
+#[test]
+fn a_song_in_the_queue_follows_the_library_s_tags() {
+    let mut m = crate::AppModel::default();
+    let song = |id, rating| Track {
+        id,
+        ..tagged(&format!("/m/{id}.mp3"), rating)
+    };
+    m.queue = vec![song(1, None), song(2, Some(40)), song(3, Some(80))];
+    m.library.tracks = vec![song(3, None), song(2, Some(40)), song(1, Some(100))];
+    m.rehydrate_queue();
+    let ratings: Vec<_> = m.queue.iter().map(|t| t.tag_rating).collect();
+    assert_eq!(ratings, [Some(100), Some(40), None]);
+}
