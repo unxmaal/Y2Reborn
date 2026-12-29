@@ -255,6 +255,7 @@ fn sync_cases(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel, 
                 deferred: 1,
                 stale: false,
                 scanning: true,
+                stars_failed: false,
             });
         }),
         case("69j-sync-no-space", page(), |ui, _| {
