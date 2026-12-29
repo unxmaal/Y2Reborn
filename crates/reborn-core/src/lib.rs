@@ -958,6 +958,10 @@ pub struct Settings {
     /// How Albums and Audiobooks present their covers.
     #[serde(default)]
     pub album_view: AlbumView,
+    /// Select in Cover Flow turns the cover over; off, it opens the album's page. Its own field,
+    /// not a third view: an older Reborn refuses a session with a view it does not know.
+    #[serde(default = "default_true")]
+    pub covers_turn: bool,
     /// How Albums orders them (#56).
     #[serde(default)]
     pub album_order: AlbumOrder,
@@ -1100,7 +1104,7 @@ pub struct Settings {
     pub output_eqs: Vec<OutputEq>,
 }
 
-/// How Albums and Audiobooks show their covers: Customize > Cover Flow.
+/// How Albums and Audiobooks show their covers: Browsing > Cover Flow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum AlbumView {
@@ -1109,20 +1113,6 @@ pub enum AlbumView {
     CoverFlow,
     /// Cover Flow Off: the plain lists (saved as "grid").
     Grid,
-}
-impl AlbumView {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::CoverFlow => "On",
-            Self::Grid => "Off",
-        }
-    }
-    pub fn next(self) -> Self {
-        match self {
-            Self::CoverFlow => Self::Grid,
-            Self::Grid => Self::CoverFlow,
-        }
-    }
 }
 /// How Albums (and Cover Flow) order the albums: Customize > Album Order (#56).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -1402,6 +1392,7 @@ impl Default for Settings {
             repeat: RepeatMode::Off,
             brightness: default_brightness(),
             album_view: AlbumView::CoverFlow,
+            covers_turn: true,
             album_order: AlbumOrder::Title,
             artist_albums: ArtistAlbums::OldestFirst,
             now_playing_wheel: NowPlayingWheel::Volume,
@@ -1821,7 +1812,8 @@ pub enum Effect {
     SetCrossfade(u32),
     SetBalance(i8),
     SetGapless(bool),
-    SetAlbumView(AlbumView),
+    /// The view, and whether Cover Flow turns its covers over.
+    SetAlbumView(AlbumView, bool),
     SetAlbumOrder(AlbumOrder),
     SetArtistAlbums(ArtistAlbums),
     SetButtons(Box<buttons::ButtonSettings>),

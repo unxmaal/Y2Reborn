@@ -323,12 +323,37 @@ impl Ui {
 
     /// Cover Flow's fractional centre for this frame, advanced in time.
     pub(crate) fn flow_position(&self, m: &AppModel, focus: usize) -> f32 {
-        self.flow.borrow_mut().advance(
-            (m.screen, m.navigation.filter.clone()),
-            focus,
-            self.motion_fixed,
-            Instant::now(),
-        )
+        self.flow_place((m.screen, m.navigation.filter.clone()), focus)
+    }
+    pub(crate) fn flow_place(&self, list: (Screen, String), focus: usize) -> f32 {
+        (self.flow.borrow_mut()).advance(list, focus, self.motion_fixed, Instant::now())
+    }
+
+    /// Lists the covers around a turned one, unless Cover Flow has just drawn them: after a
+    /// restart, or a library read anew.
+    pub(crate) fn keep_around(&self, m: &AppModel, tracks: &[Track], place: &NavigationFrame) {
+        let key = (library_stamp(tracks), place.filter.clone(), place.focus);
+        if self.around.borrow().key.as_ref() == Some(&key) {
+            return;
+        }
+        let mut view = AppModel {
+            screen: Screen::Albums,
+            settings: m.settings.clone(),
+            sources: m.sources.clone(),
+            ..Default::default()
+        };
+        (view.navigation.filter, view.navigation.focus) = (place.filter.clone(), place.focus);
+        let count = self.row_count(&view, tracks);
+        let focus = place.focus.min(count.saturating_sub(1));
+        let first = focus.saturating_sub(views_coverflow::SIDE);
+        let shown = (count - first).min(focus - first + views_coverflow::SIDE + 1);
+        let rows = self.visible_rows(&view, tracks, first, shown);
+        *self.around.borrow_mut() = cover_turn::Around {
+            key: Some(key),
+            count,
+            first,
+            rows,
+        };
     }
 
     /// The running cover flight and its eased 0..1 progress.

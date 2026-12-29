@@ -9,6 +9,7 @@ mod catalog;
 pub mod charge;
 mod clusters;
 mod components;
+mod cover_turn;
 mod customize;
 mod date_time;
 pub mod diagnostics;
@@ -775,6 +776,9 @@ pub struct Ui {
     /// Cover Flow's scroll position and the cover's flight to the album page.
     flow: RefCell<flow::Flow>,
     transition: std::cell::Cell<Option<flow::Transition>>,
+    /// The covers around the one last shown in the middle, and the turned one's songs as drawn.
+    around: RefCell<cover_turn::Around>,
+    turned_card: RefCell<Vec<Quad>>,
     /// Freeze Cover Flow motion at its target (previews and tests).
     pub motion_fixed: bool,
     /// The cover now in the collection-art texture (full resolution).

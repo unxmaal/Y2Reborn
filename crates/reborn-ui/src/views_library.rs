@@ -257,6 +257,9 @@ pub fn browse(
             crate::views_coverflow::albums(c, ui, m, tracks, interactive)
         }
         Screen::Albums => albums_grid(c, ui, m, tracks, interactive),
+        Screen::Album if crate::cover_turn::turned(m).is_some() => {
+            crate::views_coverflow::turned(c, ui, m, tracks, interactive)
+        }
         Screen::Album => album_page(c, ui, m, tracks, has_art, interactive),
         Screen::Artist => artist_page(c, ui, m, tracks, interactive),
         Screen::Folders if m.navigation.filter.is_empty() => {

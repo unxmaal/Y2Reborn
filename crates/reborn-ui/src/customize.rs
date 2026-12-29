@@ -34,9 +34,8 @@ pub(crate) fn page(ui: &Ui, m: &AppModel) -> Page {
     }
     let rows = match filter {
         BROWSING => vec![
-            row("Cover Flow", "album_view", "").with_kind(RowKind::Toggle(
-                m.settings.album_view == AlbumView::CoverFlow,
-            )),
+            row("Cover Flow", "choose:album_view", current(m, "album_view"))
+                .with_kind(RowKind::Chevron),
             row(
                 "Sort Albums",
                 "album_order",
@@ -204,6 +203,31 @@ fn choices(m: &AppModel, setting: &str) -> Option<(&'static str, Vec<Choice>)> {
             .map(|(v, name, meaning)| {
                 let chosen = s.playing_return == v;
                 choice(name, meaning, chosen, Effect::SetPlayingReturn(v))
+            })
+            .into(),
+        ),
+        "album_view" => (
+            "Cover Flow",
+            [
+                (
+                    (AlbumView::CoverFlow, true),
+                    "Cover Turns Over",
+                    "Select turns the cover over to its songs, Back turns it again.",
+                ),
+                (
+                    (AlbumView::CoverFlow, false),
+                    "Album Page Opens",
+                    "Select opens the album's page.",
+                ),
+                (
+                    (AlbumView::Grid, s.covers_turn),
+                    "Off",
+                    "Albums and audiobooks are lists with small covers.",
+                ),
+            ]
+            .map(|((view, turn), name, meaning)| {
+                let chosen = (s.album_view, s.covers_turn) == (view, turn);
+                choice(name, meaning, chosen, Effect::SetAlbumView(view, turn))
             })
             .into(),
         ),

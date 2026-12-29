@@ -41,7 +41,8 @@ impl Ui {
             );
         }
         // Cover Flow and the album page hand the centre cover to each other.
-        if m.settings.album_view == reborn_core::AlbumView::CoverFlow && !self.motion_fixed {
+        let moves = !cover_turn::turns(m) || (self.ui_motion && m.settings.smooth_scrolling);
+        if cover_flow(m) && moves && !self.motion_fixed {
             let kind = match (before.0, m.screen) {
                 (Screen::Albums, Screen::Album) => Some(flow::TransitionKind::Open),
                 (Screen::Album, Screen::Albums) => Some(flow::TransitionKind::Close),
