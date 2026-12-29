@@ -120,7 +120,7 @@ fn files() -> Mem {
     Mem::default().with("images/bar.png", b"8x30")
 }
 
-fn compile_test(screens: &str) -> Result<Skin, String> {
+pub(crate) fn compile_test(screens: &str) -> Result<Skin, String> {
     compile("test", &manifest(screens), &files())
 }
 
@@ -172,7 +172,7 @@ fn library(n: usize) -> Vec<Track> {
         .collect()
 }
 
-fn skinned(skin: Skin) -> Ui {
+pub(crate) fn skinned(skin: Skin) -> Ui {
     Ui {
         skin: Some(std::rc::Rc::new(skin)),
         ..Default::default()
@@ -2167,47 +2167,6 @@ fn names_from_a_newer_reborn_are_left_out_with_a_warning() {
     );
 }
 
-/// #165, #125: a `scroll` line too long for its box rests at its start, then moves; never
-/// outside its box. A line that fits stays still.
-#[test]
-fn a_long_scrolling_line_moves_inside_its_box_and_a_short_one_rests() {
-    let skin = |text: &str| {
-        skinned(
-            compile_test(&format!(
-                r##"{{"now_playing": [{{"type": "text", "x": 100, "y": 50, "w": 120, "h": 24,
-                    "text": "{text}", "color": "#FF0000", "scroll": true}}]}}"##
-            ))
-            .unwrap(),
-        )
-    };
-    let tracks = library(1);
-    let m = playing_at_30_s(&tracks);
-    let red = |ui: &Ui| -> Vec<reborn_graphics::Quad> {
-        ui.draw(&m, &tracks, false)
-            .into_iter()
-            .filter(|q| q.color == 0xFF00_00FF)
-            .collect()
-    };
-    let long = skin("A title far too long to fit in a hundred and twenty pixels");
-    let glyphs = red(&long);
-    assert!(!glyphs.is_empty());
-    assert!(
-        glyphs.iter().all(|q| q.x >= 100. && q.x + q.w <= 220.5),
-        "clipped to the box"
-    );
-    assert!(long.animating(), "it keeps moving");
-    let short = skin("Short");
-    assert!(!red(&short).is_empty());
-    assert!(!short.animating(), "a line that fits rests");
-    // Only one line scrolls; wrapped text is not moved.
-    let wrapped = compile_test(
-        r##"{"now_playing": [{"type": "text", "w": 50, "h": 40, "text": "{title}", "lines": 2,
-            "scroll": true}]}"##,
-    )
-    .unwrap();
-    assert!(!skinned(wrapped).draw(&m, &tracks, false).is_empty());
-}
-
 /// `pan`: the cover shows four fifths of itself, drifting; `source: "focused"` is the
 /// highlighted row's cover, Now Playing's when the row has none.
 #[test]
@@ -2265,38 +2224,6 @@ fn a_panning_cover_shows_part_of_itself_and_focused_follows_the_highlight() {
     assert!(keys
         .iter()
         .all(|k| tracks.iter().any(|t| crate::components::art_key(t) == *k)));
-}
-
-#[test]
-fn moving_texts_set_off_together_and_wait_for_the_longest() {
-    // Y2Reborn #291: lines of different lengths drifted apart, each on its own round.
-    let mut m = super::draw::Marquees::default();
-    let (short, long) = (130., 400.);
-    // Drawn together each frame (a tenth of a second here), as one screen draws its lines.
-    let mut now = 0f64;
-    let mut frame = |until: f64| {
-        let mut shown = (0., 0.);
-        while now <= until + 1e-3 {
-            shown = (m.shift(1, short, now), m.shift(2, long, now));
-            now += 0.1;
-        }
-        shown
-    };
-    assert_eq!(frame(0.), (0., 0.));
-    assert_eq!(frame(1.9), (0., 0.), "both rest at their starts");
-    assert_eq!(frame(3.), (30., 30.), "and set off together");
-    // The short one has come round (2 s rest + 130 px at 30 px/s) and waits at its start.
-    let (a, b) = frame(8.);
-    assert_eq!(
-        a, short,
-        "the short line waits, one round on: its start again"
-    );
-    assert!(b > a && b < long);
-    // The next round starts both together, once the longest has come round.
-    let round = 2. + f64::from(long) / 30.;
-    assert_eq!(frame(round + 0.5), (0., 0.));
-    let (a, b) = frame(round + 3.);
-    assert!((a - 30.).abs() <= 3. && a == b, "together again: {a} {b}");
 }
 
 /// Y2Reborn #289 and #290: the skin's pictures for a missing cover and for Shuffle All stand in
@@ -2486,25 +2413,4 @@ fn see_through_text_counts_as_the_colour_it_shows() {
         .warnings
         .iter()
         .all(|w| !w.contains("text on bg")));
-}
-
-#[test]
-fn moving_texts_glide_as_evenly_after_two_weeks_as_after_a_minute() {
-    for days in [0., 14.] {
-        let mut m = super::draw::Marquees::default();
-        let start: f64 = days * 86_400.;
-        m.shift(1, 400., start);
-        let mut last = 0f32;
-        // Fifteen pictures a second, two pixels each once the rest is over.
-        for frame in 1..=75 {
-            let now = start + f64::from(frame) / 15.;
-            let shift = m.shift(1, 400., now);
-            assert!(
-                (0. ..=3.).contains(&(shift - last)),
-                "day {days}, picture {frame}: from {last} to {shift}"
-            );
-            last = shift;
-        }
-        assert!((88. ..=92.).contains(&last), "day {days}: {last}");
-    }
 }

@@ -1,5 +1,5 @@
 //! The sink thread ("audio"): opens, keeps and switches the sink and writes the PCM it is sent, with volume, balance, hold and the level meter.
-use super::click::{Click, CLICK_KEEP, LINGER};
+use super::click::{Click, CLICK_KEEP, LINGER, NEAR};
 use super::*;
 use std::ops::ControlFlow;
 
@@ -21,6 +21,8 @@ pub(super) struct SinkWorker {
     pub(super) sink_hold: Arc<AtomicBool>,
     /// A wheel click was asked for (#67), and the wired sink it may open (#77).
     pub(super) sink_click: Arc<AtomicBool>,
+    /// A wheel click over the music was asked for.
+    pub(super) sink_click_over: Arc<AtomicBool>,
     pub(super) sink_click_spec: Arc<Mutex<Option<SinkSpec>>>,
     pub(super) audio_state: Arc<Mutex<serde_json::Value>>,
     pub(super) meter: crate::meter::Meter,
@@ -114,6 +116,7 @@ impl SinkWorker {
                     st.held = false;
                     st.forget_clicks();
                     self.sink_click.store(false, Ordering::Relaxed);
+                    self.sink_click_over.store(false, Ordering::Relaxed);
                     st.generation = g;
                     st.correlation = id;
                     // An unfinished fade carries over (Next, a seek or another
@@ -312,6 +315,8 @@ impl SinkWorker {
                     );
                 }
             }
+            // One asked for over the music is not heard after its pause.
+            self.sink_click_over.store(false, Ordering::Relaxed);
             st.held = want_hold;
             st.last_progress = Instant::now();
             st.drain_start = Instant::now();
@@ -434,8 +439,36 @@ impl SinkWorker {
         ControlFlow::Continue(())
     }
 
+    /// A wheel click over the music: it starts with the next block. While the wheel turns the queue
+    /// is let down to `NEAR` first; true while there is more than that in it.
+    fn click_over_music(&mut self, st: &mut Playing) -> bool {
+        if self.sink_click_over.swap(false, Ordering::AcqRel) && st.wired() && st.sink.is_some() {
+            st.click.start(st.rate);
+            st.clicked_over = Some(Instant::now());
+        }
+        let Some(since) = st.clicked_over else {
+            return false;
+        };
+        if since.elapsed() >= CLICK_KEEP {
+            st.clicked_over = None;
+            return false;
+        }
+        let near = NEAR.as_millis() as u64 * u64::from(st.rate) / 1000;
+        let ahead = st.sink.as_ref().map_or(0, |s| s.delay());
+        // A device that plays nothing is left to the write, which finds out.
+        if ahead <= near || st.last_progress.elapsed() > NEAR * 10 {
+            return false;
+        }
+        let over = Duration::from_micros((ahead - near) * 1_000_000 / u64::from(st.rate.max(1)));
+        thread::sleep(over.min(Duration::from_millis(10)));
+        true
+    }
+
     /// Write what is pending to the sink, with volume, balance and the level meter.
     fn write(&mut self, st: &mut Playing) {
+        if st.pending.is_some() && self.click_over_music(st) {
+            return;
+        }
         if let (Some(s), Some((block, offset))) = (&mut st.sink, &mut st.pending) {
             let frame_bytes = block.format.bytes_per_frame();
             // Bound gain work and control latency even for a large
@@ -447,10 +480,13 @@ impl SinkWorker {
             st.gain.hardware_volume(s.applies_volume(), volume);
             st.gain.target(volume);
             st.gain.balance(self.sink_balance.load(Ordering::Relaxed));
-            let scaled = st.gain.render(&block.data[*offset..end], block.format);
+            let mut scaled = st.gain.render(&block.data[*offset..end], block.format);
+            let level = click_level(&**s, volume);
+            st.click.mix(&mut scaled, block.format, level);
             match s.write(&scaled) {
                 Ok(n) => {
                     st.gain.advance(n);
+                    st.click.advance(n);
                     if n > 0 {
                         let written = *offset + n * frame_bytes;
                         self.meter.measure(
@@ -674,11 +710,7 @@ impl SinkWorker {
     /// A click's volume: the live one (the sink's ramp is not kept up while no music plays); unity
     /// where the DAC applies the volume.
     fn click_gain(&self, sink: &dyn AudioSink) -> f64 {
-        if sink.applies_volume() {
-            1.0
-        } else {
-            reborn_core::volume_gain(self.sink_volume.load(Ordering::Relaxed))
-        }
+        click_level(sink, self.sink_volume.load(Ordering::Relaxed))
     }
 
     fn click_result(&self, st: &mut Playing, result: Result<(), String>) {
@@ -797,6 +829,15 @@ pub(super) fn heard_ms(block_ms: u64, written: u64, delay: u64, tempo: u64, rate
     (block_ms + written * tempo / rate).saturating_sub(delay * tempo / rate)
 }
 
+/// The click's gain: it follows the volume, which a sink may apply itself.
+fn click_level(sink: &dyn AudioSink, volume: u8) -> f64 {
+    if sink.applies_volume() {
+        1.0
+    } else {
+        reborn_core::volume_gain(volume)
+    }
+}
+
 fn click_over_silence(
     sink: &mut dyn AudioSink,
     click: &mut Click,
@@ -828,6 +869,8 @@ pub(super) struct Playing {
     click: Click,
     /// Paused in place, the stream plays for clicks: since the last one.
     clicking: Option<Instant>,
+    /// The last click over music: the queue stays short for a while after it.
+    clicked_over: Option<Instant>,
     kept: Option<KeptSink>,
     /// The stop (sink generation) whose clicks were forgotten.
     stop_seen: Option<u64>,
@@ -857,6 +900,7 @@ impl Playing {
         Self {
             click: Click::default(),
             clicking: None,
+            clicked_over: None,
             sink: None,
             generation: 0,
             correlation: 0,
@@ -923,6 +967,7 @@ impl Playing {
     fn forget_clicks(&mut self) {
         self.click.stop();
         self.clicking = None;
+        self.clicked_over = None;
     }
 }
 

@@ -621,7 +621,7 @@ impl Runtime {
             self.listening.lost_peer = None;
         }
     }
-    /// A wheel click while no music plays (#67, #77): in the paused stream when it is on the
+    /// A wheel click (#67, #77): over the music that plays, in the paused stream when it is on the
     /// output the jack calls for, else in a headphone or speaker sink the sink thread keeps (or
     /// opens) for clicks. Bluetooth never clicks; neither does an empty jack with the speaker off.
     pub(crate) fn wheel_click(&mut self) {
@@ -641,6 +641,8 @@ impl Runtime {
         self.listening.playback.set_volume(self.sink_volume());
         if self.listening.playback.is_held() {
             self.listening.playback.click(None);
+        } else if self.model.playback == PlaybackState::Playing {
+            self.listening.playback.click_over_music();
         } else if let Some(spec) = self.listening.click_spec(&self.log, speaker) {
             self.listening.playback.click(Some(spec));
         }

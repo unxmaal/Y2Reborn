@@ -1660,6 +1660,7 @@
     "w": 244,
     "h": 22,
     "text": "{queue_index}. {artist} - {title}",
+    "scroll": true,
     "font": "detail",
     "color": "lcd",
     "if": "!live"
@@ -1671,6 +1672,7 @@
     "w": 244,
     "h": 22,
     "text": "{artist} - {title}",
+    "scroll": true,
     "font": "detail",
     "color": "lcd",
     "if": "live"

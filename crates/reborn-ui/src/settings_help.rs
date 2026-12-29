@@ -194,6 +194,13 @@ const HELP: &[Help] = &[
          short time saves battery. Never keeps the screen on and drains the battery faster.",
     ),
     help(
+        "choose:playing_return",
+        "When a list gives way to Now Playing while music plays.",
+        "With no button pressed for this long while music plays, the player goes back to Now \
+         Playing, also while the screen is off. Back returns to the list, at the same row. It \
+         never leaves a question, the keyboard or a list you are changing.",
+    ),
+    help(
         "theme",
         "How Reborn looks: its own dark or light look, or an installed skin.",
         "Reborn and Reborn Light are the player's own looks. Skins change everything you see, \
@@ -288,10 +295,11 @@ const HELP: &[Help] = &[
         "",
     ),
     help(
-        "wheel_click",
-        "A soft tick on each wheel step while no music plays.",
-        "Wheel Click plays a quiet tick for each step of the wheel, as on a classic iPod. It \
-         stays silent while music plays, so it never sounds over your songs.",
+        "choose:wheel_click",
+        "A soft tick on each step of the wheel.",
+        "Wheel Click plays a quiet tick for each step of the wheel, as on a classic iPod: only \
+         while no music plays, or always. Over music it ticks in lists, not while the wheel \
+         turns the volume. Bluetooth headphones never tick, they would do it too late.",
     ),
     help(
         "choose:haptics",
@@ -544,14 +552,15 @@ fn default_label(key: &str) -> Option<String> {
         "letters_stay" => d.fast_scroll.stay_label(),
         "letters_album_views" => on_off(d.fast_scroll.album_views),
         "battery_saver" => d.battery_saver.label().to_owned(),
-        "wheel_click" => on_off(d.wheel_click == reborn_core::WheelClick::On),
         "album_view" => on_off(d.album_view == reborn_core::AlbumView::CoverFlow),
         "audiobook_series" => on_off(d.audiobook_series),
         "fm_radio" => on_off(d.fm_radio),
         "album_order"
         | "artists_list"
         | "choose:haptics"
+        | "choose:wheel_click"
         | "choose:wrap_around"
+        | "choose:playing_return"
         | "choose:artist_albums" => crate::customize::default_name(key)?.to_owned(),
         _ => return None,
     })
@@ -624,7 +633,7 @@ pub(crate) fn restore(m: &AppModel, key: &str) -> Option<Effect> {
                 ..s.fast_scroll
             })
         }
-        "wheel_click" => {
+        "choose:wheel_click" => {
             differs(s.wheel_click == d.wheel_click)?;
             Effect::SetWheelClick(d.wheel_click)
         }
@@ -635,6 +644,10 @@ pub(crate) fn restore(m: &AppModel, key: &str) -> Option<Effect> {
         "choose:wrap_around" => {
             differs(s.wrap_around == d.wrap_around)?;
             Effect::SetWrapAround(d.wrap_around)
+        }
+        "choose:playing_return" => {
+            differs(s.playing_return == d.playing_return)?;
+            Effect::SetPlayingReturn(d.playing_return)
         }
         "choose:artist_albums" => {
             differs(s.artist_albums == d.artist_albums)?;

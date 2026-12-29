@@ -8,8 +8,8 @@ use crate::buttons_page::parse;
 use crate::pages::{row, Page};
 use crate::{RowKind, Ui};
 use reborn_core::{
-    AlbumOrder, AlbumView, AppModel, ArtistAlbums, ArtistsList, Effect, Haptics, WheelClick,
-    WrapAround,
+    AlbumOrder, AlbumView, AppModel, ArtistAlbums, ArtistsList, Effect, Haptics, PlayingReturn,
+    WheelClick, WrapAround,
 };
 
 /// The navigation filters of Customize's pages.
@@ -77,8 +77,12 @@ pub(crate) fn page(ui: &Ui, m: &AppModel) -> Page {
                 crate::fast_scrolling::summary(m.settings.fast_scroll),
             )
             .with_kind(RowKind::Chevron),
-            row("Wheel Click", "wheel_click", "")
-                .with_kind(RowKind::Toggle(m.settings.wheel_click == WheelClick::On)),
+            row(
+                "Wheel Click",
+                "choose:wheel_click",
+                current(m, "wheel_click"),
+            )
+            .with_kind(RowKind::Chevron),
             row("Haptics", "choose:haptics", current(m, "haptics")).with_kind(RowKind::Chevron),
             row(
                 "Lists Wrap Around",
@@ -173,6 +177,36 @@ fn choices(m: &AppModel, setting: &str) -> Option<(&'static str, Vec<Choice>)> {
             })
             .into(),
         ),
+        "playing_return" => (
+            "Back to Now Playing",
+            [
+                (
+                    PlayingReturn::Off,
+                    "Off",
+                    "A list stays until you leave it.",
+                ),
+                (
+                    PlayingReturn::HalfMinute,
+                    "After 30 Seconds",
+                    "Without a button press, while music plays. Back returns to the list.",
+                ),
+                (
+                    PlayingReturn::Minute,
+                    "After 1 Minute",
+                    "Without a button press, while music plays. Back returns to the list.",
+                ),
+                (
+                    PlayingReturn::FiveMinutes,
+                    "After 5 Minutes",
+                    "Without a button press, while music plays. Back returns to the list.",
+                ),
+            ]
+            .map(|(v, name, meaning)| {
+                let chosen = s.playing_return == v;
+                choice(name, meaning, chosen, Effect::SetPlayingReturn(v))
+            })
+            .into(),
+        ),
         "artist_albums" => (
             "Artist's Albums",
             [
@@ -195,6 +229,26 @@ fn choices(m: &AppModel, setting: &str) -> Option<(&'static str, Vec<Choice>)> {
                     s.artist_albums == v,
                     Effect::SetArtistAlbums(v),
                 )
+            })
+            .into(),
+        ),
+        "wheel_click" => (
+            "Wheel Click",
+            [
+                (WheelClick::Off, "Off", "The wheel makes no sound."),
+                (
+                    WheelClick::On,
+                    "When Paused",
+                    "A soft tick on each step while no music plays.",
+                ),
+                (
+                    WheelClick::Always,
+                    "Always",
+                    "Also over the music in lists, but not over Bluetooth.",
+                ),
+            ]
+            .map(|(v, name, meaning)| {
+                choice(name, meaning, s.wheel_click == v, Effect::SetWheelClick(v))
             })
             .into(),
         ),
@@ -221,7 +275,7 @@ fn choices(m: &AppModel, setting: &str) -> Option<(&'static str, Vec<Choice>)> {
 }
 
 /// The name of a picker setting's current choice, for its row.
-fn current(m: &AppModel, setting: &str) -> &'static str {
+pub(crate) fn current(m: &AppModel, setting: &str) -> &'static str {
     choices(m, setting)
         .and_then(|(_, all)| all.into_iter().find(|c| c.chosen))
         .map_or("", |c| c.name)

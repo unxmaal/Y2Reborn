@@ -18,6 +18,7 @@ pub fn cases(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel, S
         // A session saved on the older Wheel & Buttons page, and its Haptics picker.
         ("51g-customize-wheel", at("wheel"), focus(0, "")),
         ("51h-customize-picker", at("choose:haptics"), focus(1, "")),
+        ("51i-wheel-click", at("choose:wheel_click"), focus(2, "")),
         ("51k-buttons", at("buttons"), focus(3, "one_hand")),
         ("51l-buttons-menus", at("buttons:menus"), focus(1, "")),
         (

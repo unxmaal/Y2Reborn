@@ -389,8 +389,16 @@ impl Runtime {
                     self.request_chapters(&book);
                 }
             }
+            Effect::SetPlayingReturn(after) => {
+                self.model.settings.playing_return = after;
+                self.checkpoint();
+            }
             Effect::SetHaptics(strength) => {
                 self.model.settings.haptics = strength;
+                self.checkpoint();
+            }
+            Effect::AnswerFeel(on) => {
+                self.model.settings.answer_feel(on);
                 self.checkpoint();
             }
             Effect::SetWheelClick(when) => {

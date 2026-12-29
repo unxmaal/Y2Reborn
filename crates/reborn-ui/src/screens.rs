@@ -460,6 +460,14 @@ fn skinned_overlays(
                 false,
                 true,
             ),
+            Alert::Feel => (
+                crate::FEEL_TITLE.into(),
+                crate::FEEL_BODY.into(),
+                vec![Item::new("Not Now", ""), Item::new("Turn On", "")],
+                ui.alert_focus(),
+                false,
+                true,
+            ),
             Alert::BatteryLow => (
                 "Battery Low".into(),
                 m.platform
@@ -639,6 +647,14 @@ fn overlays(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track]) {
                 "Couldn't Connect",
                 &format!("{name} did not answer. Check that it is on and in range."),
                 &[ok("Cancel"), ok("Try Again")],
+                ui.alert_focus(),
+                false,
+            ),
+            Alert::Feel => components::dialog(
+                c,
+                crate::FEEL_TITLE,
+                crate::FEEL_BODY,
+                &[ok("Not Now"), ok("Turn On")],
                 ui.alert_focus(),
                 false,
             ),

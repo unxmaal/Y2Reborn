@@ -1812,6 +1812,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             operation: "pair".into(),
         });
     });
+    case!("22b-feel-offered", at(Screen::Home, ""), |ui, m| {
+        ui.offer_feel(m);
+    });
     case!("34-update-downloading", at(Screen::Update, ""), |_, m| {
         m.platform.snapshot.update.phase = reborn_core::platform::UpdatePhase::Downloading;
         m.platform.busy = Some(reborn_core::PlatformTask::UpdateStage(None));
