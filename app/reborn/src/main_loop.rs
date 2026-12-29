@@ -250,6 +250,7 @@ pub(crate) fn run() -> Result<(), String> {
     }
     model.play_stats = reborn_core::play_stats::PlayStats::load(&root.join(scrobbling::PLAY_STATS));
     model.marks = reborn_core::marks::Marks::load(&root.join(marks::FILE));
+    model.smart = reborn_core::smart::SmartLists::load(&root.join(marks::SMART_FILE));
     model.sources = if headless {
         vec![Source {
             id: "internal".into(),

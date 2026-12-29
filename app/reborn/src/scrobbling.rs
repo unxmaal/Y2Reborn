@@ -200,6 +200,7 @@ impl Runtime {
         let now_ms = disk::boottime_ms();
         let unix = self.trusted_unix();
         self.stamp_heard(now_ms, unix);
+        self.model.smart.clock_is_set(unix.is_some());
         let playing = self.model.playback == PlaybackState::Playing;
         // Borrow the queue entry in place: this runs every frame.
         let position = self.model.queue_position;

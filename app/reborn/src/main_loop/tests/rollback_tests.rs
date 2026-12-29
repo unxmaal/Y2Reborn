@@ -168,6 +168,7 @@ fn go_on(p: &mut Player) {
     m.library.tracks[0].duration_ms = 200_000;
     m.play_stats.record(&m.library.tracks[0]);
     m.marks.rate(&m.library.tracks[0], 4);
+    m.smart.put(marks_tests::unplayed());
     m.sleep_timer = Some(reborn_core::SleepTimer {
         choice: reborn_core::SleepChoice::EndOfItem,
         until: None,
@@ -186,6 +187,7 @@ fn assert_kept(p: &Player, volume: u8) {
     assert_eq!(m.sources.len(), 1);
     assert_eq!(m.play_stats.plays(&m.library.tracks[0]), 1);
     assert_eq!(m.marks.stars(&m.library.tracks[0]), 4);
+    assert_eq!(m.smart.entries().len(), 1);
     assert!(m.sleep_timer.is_some());
     assert_eq!(m.settings.screen_timeout_seconds, 17);
     assert_eq!(m.output, AudioOutput::Bluetooth(PEER.into()));
@@ -315,4 +317,16 @@ fn a_pause_while_a_song_starts_keeps_the_chosen_song() {
         assert_eq!(p.rt.model.queue_position, song, "{name}");
         assert!(p.rt.listening.pending_reconfiguration.is_none(), "{name}");
     }
+}
+
+/// Stars and lists changed while the output opened are still to be saved after it failed.
+#[test]
+fn stars_given_while_a_start_is_lost_are_still_saved() {
+    let mut p = waiting("rollback-stars");
+    let song = p.rt.model.library.tracks[0].clone();
+    p.rt.model.marks.rate(&song, 4);
+    p.rt.effect(Effect::SaveSoon).unwrap();
+    lose_the_transport(&mut p);
+    assert!(p.rt.listening.pending_reconfiguration.is_none());
+    assert!(p.rt.dirty.persistence);
 }
