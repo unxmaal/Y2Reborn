@@ -293,6 +293,31 @@ fn a_card_that_goes_keeps_nothing_half() {
     assert_eq!((on_card(), files(&p).len()), (3, 0));
 }
 
+/// The power went between the file and the note of it, or the owner copied it.
+#[test]
+fn an_episode_whose_file_is_there_is_not_fetched_again_and_again() {
+    let (mut p, served) = automatic("auto-there");
+    let name = PODCASTS.with_borrow(|s| {
+        let feed = &s.subs.as_ref().unwrap().feeds[0];
+        reborn_core::subscriptions::episode_file(&feed.episodes[0])
+    });
+    let folder = p.root.join("music/Podcasts/five");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join(format!("{name}.mp3")), "ID3 mine").unwrap();
+    look(&mut p);
+    settle(&mut p);
+    assert_eq!(served.count("five5.mp3"), 1);
+    assert!(
+        rests() < Duration::from_secs(60),
+        "the others need not wait"
+    );
+    a_while(&mut p);
+    assert_eq!(served.count("five5.mp3"), 1);
+    assert_eq!((files(&p).len(), served.count(".mp3")), (3, 3));
+    let kept = fs::read_to_string(folder.join(format!("{name}.mp3"))).unwrap();
+    assert_eq!(kept, "ID3 mine");
+}
+
 fn slow(host: &str, port: u16) -> Result<Vec<IpAddr>, Failure> {
     std::thread::sleep(Duration::from_millis(150));
     names(host, port)

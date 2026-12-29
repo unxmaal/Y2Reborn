@@ -173,6 +173,11 @@ impl Runtime {
             Ok(file) => file,
             Err(failure) => {
                 self.podcast_failed("episode_not_saved", show, failure);
+                if failure == Failure::Exists {
+                    // Fetched again it would end the same way.
+                    self.subs(|s| s.get_mut(show).into_iter().for_each(|f| f.decline(number)));
+                    return self.write_podcasts();
+                }
                 self.podcasts_auto_pause();
                 if !matches!(failure, Failure::Cancelled | Failure::Full) {
                     self.subs(|s| {
