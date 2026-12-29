@@ -129,10 +129,10 @@
    },
    {
     "type": "indicators",
-    "x": 406,
-    "y": 11,
-    "size": 16,
-    "gap": 4,
+    "x": 408,
+    "y": 12,
+    "size": 14,
+    "gap": 2,
     "color": "text",
     "dim": "muted",
     "charge": "success"

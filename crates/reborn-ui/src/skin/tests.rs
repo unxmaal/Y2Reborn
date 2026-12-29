@@ -190,7 +190,7 @@ fn model(screen: Screen) -> AppModel {
     m
 }
 
-fn library(n: usize) -> Vec<Track> {
+pub(crate) fn library(n: usize) -> Vec<Track> {
     (0..n)
         .map(|i| Track {
             id: i as i64,
