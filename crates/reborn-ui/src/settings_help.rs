@@ -428,6 +428,21 @@ const HELP: &[Help] = &[
     ),
     help("time_zone", "Where you are, for the clock.", ""),
     help(
+        "clock_by_hand",
+        "The date and the time, for a player without Wi-Fi.",
+        "",
+    ),
+    help(
+        "stopwatch",
+        "Counts up, with laps. It goes on while the player sleeps.",
+        "",
+    ),
+    help(
+        "timer",
+        "Rings after 1 minute to 24 hours. The player stays awake until then; a restart ends it.",
+        "",
+    ),
+    help(
         "error_reports",
         "Send the player's logs to the developer when something goes wrong.",
         "",
@@ -749,6 +764,7 @@ mod tests {
             (Screen::Customize, crate::buttons_page::BUTTONS),
             (Screen::SettingsLibrary, ""),
             (Screen::Update, ""),
+            (Screen::DateTime, ""),
             (Screen::Maintenance, ""),
             (Screen::About, ""),
             (Screen::Bluetooth, crate::pages::BT_CODECS),

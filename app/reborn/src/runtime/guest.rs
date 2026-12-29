@@ -21,13 +21,14 @@ impl Runtime {
     /// sleep is prepared.
     pub(crate) fn sound_due(&self) -> bool {
         match self.listening.sound.next() {
-            Some(Step::Admit) => !self.sleep_prepared,
+            Some(Step::Admit) => !self.sleep_prepared && self.listening.ring.is_none(),
             Some(Step::End) => true,
             None => false,
         }
     }
     /// `left`: music that the guest just gone had interrupted.
-    fn admit_guest(&mut self, left: Option<Interrupted>) {
+    /// The player's own output closed for a while; how to go on with the music that played.
+    pub(crate) fn interrupt_music(&mut self) -> (Result<(), String>, Option<Interrupted>) {
         let playing = self.music_active();
         if playing {
             // As the listener's own Pause: a song that still starts stays the chosen one.
@@ -42,6 +43,10 @@ impl Runtime {
             paused_at: self.listening.paused_at,
             speaker: self.speaker_route(),
         });
+        (closed, music)
+    }
+    fn admit_guest(&mut self, left: Option<Interrupted>) {
+        let (closed, music) = self.interrupt_music();
         self.listening.sound.admit(closed, music.or(left));
     }
     fn end_guest(&mut self) -> Option<Interrupted> {

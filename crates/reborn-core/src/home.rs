@@ -3,7 +3,7 @@
 use crate::{Settings, Track};
 
 /// The Music lists that can be pinned to Home, in Home's order: (key, label).
-pub const HOME_PINNABLE: [(&str, &str); 7] = [
+pub const HOME_PINNABLE: [(&str, &str); 9] = [
     ("artists", "Artists"),
     ("albums", "Albums"),
     ("tracks", "Songs"),
@@ -11,6 +11,8 @@ pub const HOME_PINNABLE: [(&str, &str); 7] = [
     ("composers", "Composers"),
     ("compilations", "Compilations"),
     ("folders", "Folders"),
+    ("stopwatch", "Stopwatch"),
+    ("timer", "Timer"),
 ];
 /// Home's own places that can be taken off Home, in Home's order: (key,
 /// label). Music stands first, the others after the pinned lists.
@@ -23,7 +25,7 @@ pub const HOME_HIDEABLE: [(&str, &str); 5] = [
 ];
 
 /// Every place Home can show between Now Playing and Settings, in the standard order: (key, label).
-pub const HOME_PLACES: [(&str, &str); 13] = [
+pub const HOME_PLACES: [(&str, &str); 15] = [
     ("music", "Music"),
     ("audiobooks", "Audiobooks"),
     ("videos", "Videos"),
@@ -37,6 +39,8 @@ pub const HOME_PLACES: [(&str, &str); 13] = [
     ("playlists", "Playlists"),
     ("radio", "Radio"),
     ("search", "Search"),
+    ("stopwatch", "Stopwatch"),
+    ("timer", "Timer"),
 ];
 
 /// `known` in `order`'s order first (unknown and repeated names skipped), the rest as they come.
@@ -128,7 +132,9 @@ mod tests {
                 "compilations",
                 "folders",
                 "playlists",
-                "search"
+                "search",
+                "stopwatch",
+                "timer"
             ]
         );
         assert_eq!(moved(&[1, 2, 3, 4], 0, 2), [2, 3, 1, 4]);

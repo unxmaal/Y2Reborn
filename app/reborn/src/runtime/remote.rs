@@ -5,6 +5,9 @@ use reborn_core::PlatformTask;
 impl Runtime {
     /// A button of a car or headphones, over Bluetooth.
     pub(crate) fn remote_button(&mut self, button: avrcp::RemoteAction) -> Result<(), String> {
+        if self.silence_timer() {
+            return Ok(());
+        }
         let action = button.semantic(&self.model);
         let songs = self.model.queue.len();
         self.log.emit(

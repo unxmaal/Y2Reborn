@@ -505,12 +505,14 @@ impl Ui {
                 && since.elapsed() > Duration::from_millis(800)
             {
                 self.bt_busy = None;
-                self.alert = Some(Alert::BluetoothFailed {
-                    path,
-                    name,
-                    operation,
-                });
-                self.alert_focus = 1;
+                if !self.timer_rings() {
+                    self.alert = Some(Alert::BluetoothFailed {
+                        path,
+                        name,
+                        operation,
+                    });
+                    self.alert_focus = 1;
+                }
             }
         }
         let downloading = m.platform.snapshot.update.phase
@@ -577,10 +579,14 @@ impl Ui {
 
     /// Input for the overlays above every screen. `Some` means consumed.
     pub(crate) fn overlay_action(&mut self, m: &AppModel, action: Action) -> Option<Effect> {
+        if self.timer_rings() {
+            // `timer_takes` closes it: this comes from a press before it.
+            return Some(Effect::None);
+        }
         if let Some(alert) = self.alert.clone() {
             let buttons = match alert {
                 Alert::BluetoothFailed { .. } | Alert::Feel => 2,
-                Alert::BatteryLow => 1,
+                Alert::BatteryLow | Alert::TimerOver { .. } => 1,
             };
             return Some(match action {
                 Action::WheelClockwise(_) | Action::NavigateDown => {

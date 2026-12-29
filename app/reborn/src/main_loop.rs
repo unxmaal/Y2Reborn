@@ -1017,6 +1017,9 @@ impl MainLoop {
             self.observation_pending = None;
         }
         rt.background_ticks();
+        if rt.timer_felt(Instant::now()) {
+            haptic_tick(&mut self.motor, rt.model.settings.haptics, &self.log);
+        }
         // A station's logo (no owner) or the restored song's cover (with its song), shown below.
         let mut logo = None;
         if let Some(worker) = &mut rt.thumbs {
@@ -2584,6 +2587,7 @@ impl MainLoop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod clocks_tests;
     mod cover_tests;
     mod fm_search_tests;
     mod guest_tests;

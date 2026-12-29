@@ -39,6 +39,7 @@ pub mod scrobble;
 mod sleep;
 pub mod smart;
 pub mod sort;
+pub mod stopwatch;
 pub mod whats_new;
 mod zones;
 pub use names::{joined_names, split_artists, split_composers, split_genres};

@@ -26,6 +26,7 @@ mod output;
 mod sink;
 /// Fade-in of the first stream after the headphone level went up.
 mod stream;
+pub(crate) mod tone;
 use decode::DecodeWorker;
 use media_state::*;
 use output::SinkWorker;
@@ -290,40 +291,42 @@ pub struct Playback {
  * This matters for the configured 5/10/15 second crossfade windows, which
  * are intentionally produced by FFmpeg as one transition result. */
 
+pub(crate) fn open_alsa(
+    spec: &SinkSpec,
+    log: Observer,
+    id: u64,
+) -> Result<Box<dyn AudioSink>, String> {
+    let started = Instant::now();
+    let sink = open_with_retries(
+        || AlsaSink::open_spec(spec, log.clone(), id),
+        |error, attempt, delay| {
+            let mut fields = json!({
+                "error":error,
+                "output":format!("{:?}", spec.output),
+                "attempt":attempt,
+                "retry_ms":delay.as_millis() as u64
+            });
+            if open_busy(error) {
+                fields["holders"] = reborn_platform::power::output_busy_holders();
+            }
+            log.emit(
+                Level::Warn,
+                "audio",
+                "sink_open_retry",
+                "audio output refused to open; trying again",
+                None,
+                fields,
+            );
+        },
+        thread::sleep,
+        || started.elapsed(),
+    )?;
+    Ok(Box::new(sink) as Box<dyn AudioSink>)
+}
+
 impl Playback {
     pub fn spawn(log: Observer, cache: PathBuf) -> Result<Self, String> {
-        Self::with_sink(
-            log,
-            cache,
-            Box::new(|spec, log, id| {
-                let started = Instant::now();
-                let sink = open_with_retries(
-                    || AlsaSink::open_spec(spec, log.clone(), id),
-                    |error, attempt, delay| {
-                        let mut fields = json!({
-                            "error":error,
-                            "output":format!("{:?}", spec.output),
-                            "attempt":attempt,
-                            "retry_ms":delay.as_millis() as u64
-                        });
-                        if open_busy(error) {
-                            fields["holders"] = reborn_platform::power::output_busy_holders();
-                        }
-                        log.emit(
-                            Level::Warn,
-                            "audio",
-                            "sink_open_retry",
-                            "audio output refused to open; trying again",
-                            None,
-                            fields,
-                        );
-                    },
-                    thread::sleep,
-                    || started.elapsed(),
-                )?;
-                Ok(Box::new(sink) as Box<dyn AudioSink>)
-            }),
-        )
+        Self::with_sink(log, cache, Box::new(open_alsa))
     }
     pub(crate) fn with_sink(
         log: Observer,
@@ -642,6 +645,11 @@ impl Playback {
     /// One wheel click over the music that plays, in the next block written.
     pub(crate) fn click_over_music(&self) {
         self.click_over.store(true, Ordering::Release);
+    }
+    /// The timer's tone, at the volume and balance of the music.
+    pub(crate) fn tone(&self, open: tone::Open, way: tone::Way) -> tone::Tone {
+        let (volume, balance) = (self.volume.clone(), self.balance.clone());
+        tone::Tone::start(open, way, volume, balance, self.observer.clone())
     }
     /// Left/right balance in dB (negative: the left is louder), live like
     /// the volume.
