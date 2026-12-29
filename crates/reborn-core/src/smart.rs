@@ -21,7 +21,8 @@ names!(DateField, "camelCase": LastPlayed LastSkipped Added);
 names!(Unit, "lowercase": Days Weeks Months);
 names!(FlagField, "camelCase": Favorite Checked);
 names!(LimitUnit, "lowercase": Songs Minutes Megabytes);
-names!(Pick, "camelCase": HighestRating LowestRating MostPlayed LeastPlayed LastPlayedNewest LastPlayedOldest AddedNewest AddedOldest);
+names!(Pick, "camelCase": HighestRating LowestRating MostPlayed LeastPlayed LastPlayedNewest
+    LastPlayedOldest AddedNewest AddedOldest);
 
 /// `Rating` runs from 0 to 100, 20 a star.
 pub const STAR: u64 = 20;
