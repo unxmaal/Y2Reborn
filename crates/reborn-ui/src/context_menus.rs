@@ -537,6 +537,14 @@ impl Ui {
                         self.keyboard = None;
                         self.playlist_named(tracks, &purpose, text)
                     }
+                    purpose @ (Purpose::SmartValue | Purpose::SmartName) => {
+                        if text.is_empty() {
+                            self.flash("Type something first");
+                            return Effect::None;
+                        }
+                        self.keyboard = None;
+                        self.smart_typed(m, tracks, &purpose, text)
+                    }
                     Purpose::DeviceName => {
                         // Empty puts back the standard name; the keyboard keeps to the limit.
                         if text.len() > keyboard::DEVICE_NAME_MAX_BYTES {
