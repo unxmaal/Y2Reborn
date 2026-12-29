@@ -797,6 +797,23 @@ fn a_books_page_shows_where_the_listener_is() {
     shows(&m, &["Play", "Start Over", "Finished"], "Continue");
 }
 
+/// y2r-fqht: Cover Flow of a composer with a long name still says which album this is.
+#[test]
+fn cover_flows_count_stays_whole_beside_a_long_name() {
+    let ui = radios();
+    let mut m = app(Screen::Albums);
+    let name = "Wolfgang Amadeus Mozart, Lorenzo Da Ponte and Antonio Salieri";
+    for t in &mut m.library.tracks {
+        t.genre = name.into();
+    }
+    m.navigation.filter = format!("genre:{name}");
+    let tracks = m.library.tracks.clone();
+    let text = drawn_text(&ui.draw(&m, &tracks, false));
+    let count = ui.row_count(&m, &tracks);
+    assert!(text.contains("Wolfgang"), "{text}");
+    assert!(text.contains(&format!("… · 1 of {count}")), "{text}");
+}
+
 /// y2r-vs1f: what a skin's `page` layout has to write above a book's or an episode's rows.
 #[test]
 fn a_book_and_an_episode_tell_a_skin_their_title_author_and_length() {

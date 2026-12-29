@@ -14,6 +14,11 @@ use reborn_core::{
 /// The top strip (Beta 7.5): optional back arrow, the screen's name beside
 /// it and the status cluster (clock, radios, charging, battery) on the right.
 pub fn status_bar(c: &mut Canvas, ui: &Ui, m: &AppModel, title: &str, back: bool) {
+    counted_bar(c, ui, m, title, "", back);
+}
+
+/// `status_bar` with where you are after the title, " · 4 of 17": a long title is cut, this never.
+pub fn counted_bar(c: &mut Canvas, ui: &Ui, m: &AppModel, title: &str, count: &str, back: bool) {
     if back {
         c.icon(Icon::Back, 22., 18., 22., color::TEXT);
     }
@@ -28,7 +33,8 @@ pub fn status_bar(c: &mut Canvas, ui: &Ui, m: &AppModel, title: &str, back: bool
             Some((_, own)) if text::width(Face::S15, title) > room => own,
             _ => title,
         };
-        c.text_mid(x, 18., room, title, Face::S15, color::TEXT);
+        let title = text::fit(Face::S15, title, room - text::width(Face::S15, count));
+        c.text_mid(x, 18., room, &(title + count), Face::S15, color::TEXT);
     }
     let end = c.draw.len();
     c.mark_moving(Moving::StatusBar { start, end });
