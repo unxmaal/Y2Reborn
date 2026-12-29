@@ -22,6 +22,8 @@ const MB: u64 = 1_000_000;
 /// The largest episode, what always stays free, and all downloads together.
 const MAX_EPISODE: u64 = 1000 * MB;
 const KEEP_FREE: u64 = 500 * MB;
+/// How often a download looks whether that is still so.
+const ROOM_EVERY: u64 = 4 * MB;
 const MAX_DOWNLOADS: u64 = 4000 * MB;
 const MAX_WAITING: usize = 50;
 
@@ -183,7 +185,8 @@ impl Runtime {
     pub(crate) fn podcast_request(&mut self, request: PodcastRequest) {
         match request {
             PodcastRequest::Update => {
-                PODCASTS.with_borrow_mut(|p| p.asked_by_owner = true);
+                let online = self.wifi_connected();
+                PODCASTS.with_borrow_mut(|p| p.asked_by_owner = online);
                 self.ask_feeds();
             }
             PodcastRequest::Add(url) => self.podcast_want(Want::Add(String::new(), url.0)),
@@ -333,11 +336,15 @@ impl Runtime {
         let lists = self.podcast_lists();
         PODCASTS.with_borrow_mut(|p| p.lists = lists);
         self.forget_missing_podcasts();
-        let old = self.played_podcasts();
-        if !old.is_empty() {
+        // The card's in a job of their own: it alone waits for a write window.
+        let old = self.played_podcasts().into_iter();
+        let (card, inside): (Vec<_>, Vec<_>) = old.partition(|d| self.on_card(&d.path));
+        for old in [inside, card].into_iter().filter(|old| !old.is_empty()) {
             self.podcast_want(Want::Delete(old));
         }
         if self.wifi_connected() && self.subs(|s| s.due(now())) {
+            // Also when none answers: not again at each opening.
+            self.subs(|s| s.asked = now());
             self.ask_feeds();
         }
         self.show_podcasts();
@@ -706,11 +713,11 @@ impl Runtime {
                 })?;
                 let root = self.podcast_root().ok()?;
                 let Some(most) = self.podcast_room(&root, e.bytes.unwrap_or(0)) else {
-                    self.ui
-                        .flash("Not enough space. Delete some episodes first.");
+                    self.ui.flash(Failure::Full.text(true));
                     PODCASTS.with_borrow_mut(|p| p.waiting.clear());
                     return None;
                 };
+                let free = PODCASTS.with_borrow(|p| p.places.free);
                 let (folder, name) = (
                     root.join("Podcasts").join(folder),
                     reborn_core::subscriptions::episode_file(&e),
@@ -723,15 +730,29 @@ impl Runtime {
                         most,
                         episode: true,
                     };
-                    let mut progress = |n| bytes.store(n, Relaxed);
-                    Told::Saved(podcasts::save(
-                        net,
-                        &wanted,
-                        &folder,
-                        &name,
-                        &cancel,
-                        &mut progress,
-                    ))
+                    // Others write to the same storage meanwhile.
+                    let (mut checked, mut full) = (None, false);
+                    let mut progress = |n: u64| {
+                        bytes.store(n, Relaxed);
+                        if checked.is_none_or(|at| n >= at + ROOM_EVERY) {
+                            checked = Some(n);
+                            if free(&root).is_ok_and(|free| free < KEEP_FREE) {
+                                full = true;
+                                cancel.cancel();
+                            }
+                        }
+                    };
+                    let saved =
+                        podcasts::save(net, &wanted, &folder, &name, &cancel, &mut progress);
+                    Told::Saved(match saved {
+                        Err(_) if full => Err(Failure::Full),
+                        // It was whole before the stop was seen.
+                        Ok(file) if full => {
+                            podcasts::delete(&[file]);
+                            Err(Failure::Full)
+                        }
+                        saved => saved,
+                    })
                 }))
             }
         }

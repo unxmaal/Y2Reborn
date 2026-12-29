@@ -30,6 +30,8 @@ pub enum Failure {
     /// It could not be written.
     Storage,
     /// Neither a feed, nor a sound file.
+    /// The storage came down to what always stays free.
+    Full,
     NoFeed,
     NoSound,
     /// A file of this name is there already, and the player did not write it.
@@ -59,6 +61,7 @@ impl Failure {
             Self::CutOff => "The connection was lost.",
             Self::Cancelled => "Cancelled.",
             Self::Storage => "It couldn't be saved.",
+            Self::Full => "Not enough space. Delete some episodes first.",
             Self::NoFeed => "There is no podcast at this address.",
             Self::NoSound => "The server sent something that isn't a sound file.",
             Self::Exists => "A file with this name is there already.",

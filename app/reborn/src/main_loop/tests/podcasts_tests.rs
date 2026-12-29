@@ -3,7 +3,7 @@ use super::*;
 use crate::podcasts::{Places, Podcasts, PODCASTS};
 use reborn_core::books::Progress;
 use reborn_core::platform::SdCard;
-use reborn_core::subscriptions::Subscriptions;
+use reborn_core::subscriptions::{Download, Subscriptions};
 use reborn_core::{MediaSource, PodcastRequest, Source, TypedAddress};
 use reborn_platform::podcasts::{Failure, Net};
 use std::io::{BufRead, BufReader};
@@ -311,9 +311,37 @@ fn a_download_ends_with_the_owner_the_sleep_and_the_podcast() {
     assert_eq!(copies.filter(|n| n.contains("podcasts")).count(), 0);
 }
 
+#[test]
+fn feeds_that_do_not_answer_are_not_asked_at_each_opening() {
+    let (mut p, served) = player("pod-silent");
+    add(&mut p, &served, "tea");
+    PODCASTS.with_borrow_mut(|s| s.places.net.look_up = |_, _| Err(Failure::NotFound));
+    let busy = |p: &mut Player| {
+        open(p);
+        let busy = p.rt.ui.podcasts.busy.is_some();
+        settle(p);
+        busy
+    };
+    assert!(busy(&mut p));
+    assert!(!busy(&mut p), "within the hour");
+    p.rt.wifi_state = wifi::Status::default();
+    ask(&mut p, PodcastRequest::Update);
+    assert_eq!(p.rt.ui.notice, "Connect to Wi-Fi first.");
+    p.rt.wifi_state = online();
+    p.rt.ui.notice.clear();
+    add(&mut p, &served, "gone");
+    assert_ne!(
+        p.rt.ui.notice, "No new episodes",
+        "that was asked without Wi-Fi"
+    );
+}
+
 /// An episode in the library with the place it was left at.
 fn heard(p: &mut Player, finished: bool, days: i64) {
     let file = saved(p).downloads().last().unwrap().clone();
+    heard_file(p, file, finished, days);
+}
+fn heard_file(p: &mut Player, file: Download, finished: bool, days: i64) {
     let mut track = p.rt.model.library.tracks[0].clone();
     track.id = 100 + p.rt.model.library.tracks.len() as i64;
     track.filename = file.path.file_name().unwrap().to_string_lossy().into();
@@ -385,6 +413,126 @@ fn without_room_heard_downloads_go_first_and_then_nothing_is_fetched() {
 }
 
 #[test]
+fn a_download_stops_when_something_else_fills_the_storage() {
+    static ASKED: AtomicUsize = AtomicUsize::new(0);
+    let (mut p, served) = player("pod-filling");
+    add(&mut p, &served, "tea");
+    // Enough at the start, a byte too little when the first piece is written.
+    PODCASTS.with_borrow_mut(|s| {
+        s.places.free = |_| Ok([600_000_000, 499_999_999][ASKED.fetch_add(1, SeqCst).min(1)])
+    });
+    p.rt.model.settings.podcasts_delete_played = false;
+    ASKED.store(0, SeqCst);
+    get(&mut p, "tea", "tea 1");
+    let end = Instant::now() + Duration::from_secs(20);
+    while served.count("tea1.mp3") == 0 {
+        assert!(Instant::now() < end);
+        p.rt.podcasts_tick();
+    }
+    settle(&mut p);
+    assert!(
+        p.rt.ui.notice.contains("Not enough space"),
+        "{}",
+        p.rt.ui.notice
+    );
+    assert!(files(&p).is_empty(), "{:?}", files(&p));
+    assert_eq!(saved(&p).downloads().count(), 0);
+}
+
+#[test]
+fn the_end_of_a_download_changes_no_page() {
+    let (mut p, served) = player("pod-elsewhere");
+    add(&mut p, &served, "tea");
+    for (episode, look_up) in [
+        (
+            "tea 1",
+            names as fn(&str, u16) -> Result<Vec<IpAddr>, Failure>,
+        ),
+        ("tea 2", |_, _| Err(Failure::NotFound)),
+    ] {
+        PODCASTS.with_borrow_mut(|s| s.places.net.look_up = look_up);
+        for screen in [Screen::NowPlaying, Screen::Settings, Screen::Book] {
+            get(&mut p, "tea", episode);
+            p.rt.model.screen = screen;
+            p.rt.model.navigation.filter = "elsewhere".into();
+            p.rt.model.navigation.focus = 3;
+            let before = format!("{:?}", p.rt.model.navigation);
+            settle(&mut p);
+            p.rt.podcasts_tick();
+            assert_eq!(p.rt.model.screen, screen, "{episode}");
+            assert_eq!(format!("{:?}", p.rt.model.navigation), before, "{episode}");
+            assert!(p.rt.ui.keyboard.is_none());
+        }
+        assert!(!p.rt.ui.notice.is_empty(), "{episode} is told");
+    }
+}
+
+/// Something else that needs Wi-Fi, as an app does.
+struct App(Arc<AtomicBool>);
+impl reborn_platform::party::Party for App {
+    fn name(&self) -> &'static str {
+        "app"
+    }
+    fn need(&self, _: Instant) -> Option<reborn_platform::party::Need> {
+        self.0.load(SeqCst).then(|| reborn_platform::party::Need {
+            keep_wifi: true,
+            ..reborn_platform::party::Need::open(AwakeReason::Busy)
+        })
+    }
+    fn audible(&self, _: Instant) -> bool {
+        false
+    }
+    fn begin(&mut self, _: reborn_platform::party::For, _: Instant) {}
+    fn poll(&mut self) -> reborn_platform::party::Answer {
+        reborn_platform::party::Answer::Ready
+    }
+    fn resume(&mut self) {}
+}
+
+#[test]
+fn a_download_and_an_app_hold_wifi_each_for_itself() {
+    let (mut p, served) = player("pod-wifi");
+    add(&mut p, &served, "tea");
+    let app = Arc::new(AtomicBool::new(false));
+    p.rt.parties.add(Box::new(App(app.clone())));
+    p.rt.play_control(PlaybackAction::Stop).unwrap();
+    p.rt.model.screen_off = true;
+    p.rt.wifi_state.enabled = true;
+    p.rt.model.platform.battery.charging = reborn_core::platform::ChargingState::OnBattery;
+    // What the idle switch says long after dark: nothing, or off.
+    let switch = |p: &mut Player| {
+        let now = Instant::now();
+        let long = Duration::from_secs(reborn_core::platform::WIFI_IDLE_OFF_SECS + 1);
+        p.rt.headless = false;
+        p.rt.dark_since = now.checked_sub(long);
+        p.rt.wifi_idle_off = false;
+        let said = p.rt.wifi_idle_switch(now);
+        p.rt.headless = true;
+        said
+    };
+    assert_eq!(switch(&mut p), Some(false), "nobody needs it");
+    for app_ends_first in [true, false] {
+        app.store(true, SeqCst);
+        get(
+            &mut p,
+            "tea",
+            if app_ends_first { "tea 1" } else { "tea 2" },
+        );
+        assert_eq!(switch(&mut p), None);
+        if app_ends_first {
+            app.store(false, SeqCst);
+        } else {
+            settle(&mut p);
+        }
+        assert_eq!(switch(&mut p), None, "the other one still needs it");
+        settle(&mut p);
+        app.store(false, SeqCst);
+        assert_eq!(switch(&mut p), Some(false), "idle as before");
+    }
+    assert_eq!(files(&p).len(), 2);
+}
+
+#[test]
 fn a_card_is_written_in_its_window_and_left_when_it_goes() {
     static OPEN: AtomicUsize = AtomicUsize::new(0);
     static REFUSED: AtomicBool = AtomicBool::new(false);
@@ -440,6 +588,22 @@ fn a_card_is_written_in_its_window_and_left_when_it_goes() {
     get(&mut p, "tea", "tea 1");
     settle(&mut p);
     assert_eq!((on_card(), OPEN.load(SeqCst), files(&p).len()), (1, 2, 0));
+    // Old ones inside and on the card: the card's go in its window.
+    let source = p.rt.model.sources.pop().unwrap();
+    p.rt.model.platform.snapshot.storage.sd = SdCard::Absent;
+    get(&mut p, "tea", "tea 2");
+    settle(&mut p);
+    p.rt.model.sources.push(source);
+    p.rt.model.platform.snapshot.storage.sd = SdCard::Ready(Default::default());
+    for file in saved(&p).downloads().cloned().collect::<Vec<_>>() {
+        heard_file(&mut p, file, true, 2);
+    }
+    REFUSED.store(true, SeqCst);
+    open(&mut p);
+    settle(&mut p);
+    assert_eq!((on_card(), files(&p).len()), (1, 0), "no window, no change");
+    REFUSED.store(false, SeqCst);
+    p.rt.model.library.shelf.books.clear();
     // A card that is out says nothing about its files; one deleted by hand can be fetched again.
     fs::rename(&card, p.root.join("away")).unwrap();
     open(&mut p);
