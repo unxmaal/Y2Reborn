@@ -268,7 +268,7 @@ pub fn fetch(
         settings(&mut command, wanted);
         let answer = ask(
             command,
-            &config(&url, to, wanted.etag),
+            &config(&url, to, wanted.etag)?,
             wanted,
             &mut body,
             cancel,
@@ -306,22 +306,26 @@ struct Answer {
     bytes: u64,
 }
 
-/// A line of curl's own configuration.
-fn setting(out: &mut String, name: &str, value: &str) {
+/// A line of curl's own configuration. A value with a control character could become a second line.
+fn setting(out: &mut String, name: &str, value: &str) -> Result<(), Failure> {
+    if value.contains(char::is_control) {
+        return Err(Failure::BadAddress);
+    }
     let value = value.replace('\\', "\\\\").replace('"', "\\\"");
     out.push_str(&format!("{name} = \"{value}\"\n"));
+    Ok(())
 }
 
 /// What must not stand in the list of processes.
-fn config(url: &str, to: SocketAddr, etag: &str) -> String {
+fn config(url: &str, to: SocketAddr, etag: &str) -> Result<String, Failure> {
     let mut config = String::new();
-    setting(&mut config, "url", url);
+    setting(&mut config, "url", url)?;
     // Whatever the name says now: the address that was checked.
-    setting(&mut config, "connect-to", &format!("::{to}"));
+    setting(&mut config, "connect-to", &format!("::{to}"))?;
     if !etag.is_empty() {
-        setting(&mut config, "header", &format!("If-None-Match: {etag}"));
+        setting(&mut config, "header", &format!("If-None-Match: {etag}"))?;
     }
-    config
+    Ok(config)
 }
 
 fn settings(command: &mut Command, wanted: &Wanted) {

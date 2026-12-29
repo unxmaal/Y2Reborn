@@ -298,6 +298,20 @@ fn fake(name: &str, told: &str, status: u8) -> (Net, PathBuf) {
 }
 
 #[test]
+fn no_value_adds_a_line_to_curls_settings() {
+    let (port, asked) = server(vec![("/f", "200 OK".into(), vec![])]);
+    let url = format!("http://out.test:{port}/f");
+    for etag in ["x\"\noutput = \"/tmp/x", "x\rurl = y", "\0", "\u{85}"] {
+        let wanted = Wanted {
+            etag,
+            ..wanted(&url)
+        };
+        assert_eq!(get(NET, &wanted).0, Err(Failure::BadAddress), "{etag:?}");
+    }
+    assert_eq!(asked.lock().unwrap().len(), 0);
+}
+
+#[test]
 fn https_never_becomes_http() {
     let (net, _) = fake("down", "302\\n\\nhttp://out.test/x\\n", 0);
     let got = get(net, &wanted("https://out.test/")).0;
