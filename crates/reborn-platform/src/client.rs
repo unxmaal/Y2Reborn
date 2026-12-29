@@ -541,7 +541,7 @@ fn execute(platform: &Platform, task: PlatformTask) -> Reply {
     )
 }
 
-/// Only a player that is root may start the program for them; the service takes no request for apps.
+/// Only a player that is root may start the program for them; the service takes no such request.
 fn app_call(args: &[&str], seconds: u64) -> Result<Value, String> {
     if OldWays::settled() == OldWays::Closed {
         return Err("not_offered".into());
@@ -549,7 +549,7 @@ fn app_call(args: &[&str], seconds: u64) -> Result<Value, String> {
     run(PROGRAM, args, Duration::from_secs(seconds), false)
 }
 
-/// Whether the platform's own apps are offered. Off: ours run beside the music, theirs in its place.
+/// Whether the platform's own apps are offered. Off: ours run beside the music, theirs instead.
 const APPS_OFFERED: bool = false;
 
 /// The other programs of the player; `None`: not offered, or an older platform.
@@ -2059,7 +2059,8 @@ mod tests {
     #[test]
     fn without_the_platforms_apps_nothing_is_asked_and_none_are_named() {
         let answer = json!({"home": "reborn", "default_home": "reborn", "programs": [
-            {"id": "clock", "name": "Clock", "version": "1", "role": "app", "place": "installed"}]});
+            {"id": "clock", "name": "Clock", "version": "1",
+             "role": "app", "place": "installed"}]});
         let mut asked = false;
         let named = apps_by(|| {
             asked = true;
