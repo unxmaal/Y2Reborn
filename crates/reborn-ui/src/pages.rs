@@ -39,7 +39,7 @@ impl Page {
             ..Default::default()
         }
     }
-    fn hero(title: impl Into<String>, body: impl Into<String>) -> Self {
+    pub(crate) fn hero(title: impl Into<String>, body: impl Into<String>) -> Self {
         Self {
             hero: Some(Hero {
                 title: title.into(),
@@ -229,6 +229,7 @@ fn page_of(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
         )
         .with_rows(vec![Item::new("Browse Music", "home")]),
         Screen::NowPlaying => Page::default(),
+        Screen::Book => crate::views_books::skin_page(ui, m, tracks),
         Screen::TrackInfo => track_info(m, tracks),
         Screen::Settings => settings(ui, m, tracks),
         Screen::Wifi if m.navigation.filter == crate::TAILNET => tailnet::page(ui),

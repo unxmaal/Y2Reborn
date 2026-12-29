@@ -246,6 +246,49 @@ fn place_line(book: &Book, l: &Listening, at: Option<(usize, u64)>) -> String {
     }
 }
 
+/// The line under the author on the book's own page: where the listener is and what is left, or
+/// the length and the chapters of a new one.
+fn page_line(book: &Book, l: &Listening, at: Option<(usize, u64)>, is_finished: bool) -> String {
+    let mut line = match at {
+        _ if is_finished => FINISHED.into(),
+        None => {
+            let parts = match listed(l) {
+                0 => String::new(),
+                count => components::count(count, "chapter", "chapters"),
+            };
+            let time = (book.duration_ms > 0).then(|| length(book.duration_ms));
+            let said = time.into_iter().chain(Some(parts));
+            said.filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ")
+        }
+        _ => place_line(book, l, at),
+    };
+    if let Some((done, total)) = at
+        .and_then(|(part, pos)| l.progress(part, pos))
+        .filter(|(d, t)| *t > *d && book.show.is_none())
+    {
+        line += &format!(" · {} left", length(total - done));
+    }
+    line
+}
+
+/// The book's page for a skin's `page` layout: its title, and the author and that line. The rows
+/// come from `page_window`.
+pub(crate) fn skin_page(ui: &Ui, m: &AppModel, tracks: &[Track]) -> crate::pages::Page {
+    let Some(book) = ui.book(tracks, &m.navigation.filter) else {
+        return crate::pages::Page::hero("This book is not available", "");
+    };
+    let l = ui.page_chapters(m, tracks, &book);
+    let at = place(m, tracks, &book);
+    let line = page_line(&book, &l, at, finished(m, tracks, &book));
+    let body: Vec<_> = [book.author.clone(), line]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect();
+    crate::pages::Page::hero(book.title.clone(), body.join("\n"))
+}
+
 /// What a finished book's line says.
 const FINISHED: &str = "Finished";
 
@@ -539,28 +582,7 @@ pub(crate) fn book_page(
         }
         c.text_mid(144., 72., 316., &book.title, Face::S25, color::TEXT);
         c.text_mid(144., 98., 310., &book.author, Face::R15, color::TEXT);
-        // The author stands above: a new book's line is its length alone.
-        let mut line = match at {
-            None if !is_finished => {
-                let parts = match listed(&l) {
-                    0 => String::new(),
-                    count => components::count(count, "chapter", "chapters"),
-                };
-                let time = (book.duration_ms > 0).then(|| length(book.duration_ms));
-                let said = time.into_iter().chain(Some(parts));
-                said.filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" · ")
-            }
-            _ if is_finished => FINISHED.into(),
-            _ => place_line(&book, &l, at),
-        };
-        if let Some((done, total)) = at
-            .and_then(|(part, pos)| l.progress(part, pos))
-            .filter(|(d, t)| *t > *d && book.show.is_none())
-        {
-            line += &format!(" · {} left", length(total - done));
-        }
+        let line = page_line(&book, &l, at, is_finished);
         c.text_mid(144., 119., 310., &line, Face::R11, color::MUTED);
         let labels: Vec<(&str, bool)> = buttons
             .iter()

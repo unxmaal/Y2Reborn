@@ -724,6 +724,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ui.accent = orange;
         }
     );
+    case!("b7-episode", books_at(Screen::Book, ""), |ui, m| {
+        let mut t = m.library.tracks[0].clone();
+        t.path = "/data/music/Podcasts/The Long Walk/12 Over the Pass.mp3".into();
+        t.filename = "12 Over the Pass.mp3".into();
+        (t.title, t.duration_ms) = ("Over the Pass".into(), 2_520_000);
+        t.book = reborn_core::books::is_book(&t);
+        m.library.tracks.push(t);
+        m.navigation.filter = ui_book_key(ui, &m.library.tracks, "Over the Pass");
+    });
     case!("b6-book-hold", books_at(Screen::Audiobooks, ""), |ui, m| {
         ui.model_action(m, Action::ContextMenu);
     });
@@ -825,6 +834,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         move |_, m| {
             credited(m);
             m.settings.album_view = reborn_core::AlbumView::Grid;
+        }
+    );
+    case!(
+        "08l-compilations-flow",
+        at(Screen::Albums, "compilations"),
+        move |_, m| {
+            credited(m);
+            m.navigation.focus = 1;
         }
     );
     // y2r-qnwh.6: a cover turned over to its songs.

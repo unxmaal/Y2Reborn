@@ -197,6 +197,43 @@ pub(crate) fn skinned(skin: Skin) -> Ui {
     }
 }
 
+/// y2r-fqht: too long for its box, the name before a place in a list is cut, not the place.
+#[test]
+fn a_place_in_the_list_stays_whole_beside_a_long_name() {
+    let text = |w: u32, more: &str| {
+        format!(
+            r##"{{"list": [{{"type": "text", "x": 0, "y": 0, "w": {w}, "h": 30, "font": "R15",
+                "color": "text", "text": "{{screen}} · {{position}}"{more}}}]}}"##
+        )
+    };
+    let drawn = |w: u32, more: &str| {
+        let ui = skinned(compile_test(&text(w, more)).unwrap());
+        let m = model(Screen::Tracks);
+        crate::tests::drawn_text(&ui.draw(&m, &library(40), false))
+    };
+    let whole = drawn(400, "");
+    let place = whole
+        .strip_prefix("Songs")
+        .expect("a name first")
+        .to_owned();
+    assert!(place.len() > 4, "{whole}");
+    let cut = drawn(90, "");
+    assert!(cut.starts_with("S") && cut.ends_with(&place), "{cut}");
+    assert!(
+        cut.contains('…') && cut.chars().count() < whole.chars().count(),
+        "{cut}"
+    );
+    let upper = drawn(100, r#", "case": "upper", "align": "right""#);
+    assert!(upper.ends_with(&place.to_uppercase()), "{upper}");
+    // Words of the skin's own before the name go with it.
+    let own = text(110, "").replace("{screen}", "My {screen}");
+    let ui = skinned(compile_test(&own).unwrap());
+    let own = crate::tests::drawn_text(&ui.draw(&model(Screen::Tracks), &library(40), false));
+    assert!(own.starts_with("My") && own.ends_with(&place), "{own}");
+    // No room for the place itself: cut at its end, as before.
+    assert!(drawn(30, "").ends_with('…'));
+}
+
 /// Now Playing with the first of `tracks` playing at 30 s.
 fn playing_at_30_s(tracks: &[Track]) -> AppModel {
     let mut m = model(Screen::NowPlaying);

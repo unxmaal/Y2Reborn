@@ -37,6 +37,11 @@
   each `AdjustVolume`).
 - **Icons** (#164): manifest `icons` (icon name → picture) used by `icon` and `indicators`, tinted like the icon;
   picture `no_cover` for `art` `current` without a cover. Cover Flow's tiles and Reborn's own drawing keep theirs.
+- **A book's page** (PR 144): `views_books::skin_page` gives `Screen::Book` a heading (title; author or show, and
+  `page_line`, which Reborn's own page shows too), so a skin without `book` uses its `page` layout and not `list`;
+  rows still come from `page_window`. A body's own line breaks are kept (`Writer::wrap`).
+- **Counts in titles** (PR 144): `draw::before_place` splits a text at `{position}`; too long, only what stands before
+  it is cut. Reborn's own Cover Flow does the same with `components::counted_bar`.
 - **Gliding lists** (#114): a skin list draws one row more on each side and marks `Moving::Rows` (strict clipping
   while moving) and the whole focused row as `Moving::Focus` layer 2 (3 in sheets), which `motion::apply` never eases:
   it lands at once and only keeps still while the rows scroll (9.3.45: in 9.3.44 the highlight alone glided ≈125 ms,

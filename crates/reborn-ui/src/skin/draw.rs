@@ -705,7 +705,19 @@ impl Writer<'_> {
         }
     }
     /// Up to `lines` lines; the last one holds the whole rest, however long.
+    /// `s` over at most `lines` lines, each of its own lines on a new one.
     fn wrap(&self, s: &str, max: f32, lines: usize) -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        for own in s.lines() {
+            let left = lines - out.len();
+            if left == 0 {
+                break;
+            }
+            out.extend(self.wrap_line(own, max, left));
+        }
+        out
+    }
+    fn wrap_line(&self, s: &str, max: f32, lines: usize) -> Vec<String> {
         let mut out = vec![];
         let mut rest = s.trim();
         while !rest.is_empty() && out.len() < lines {
@@ -1220,18 +1232,21 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
             case,
             scroll,
         } => {
-            let mut value = String::new();
-            for seg in text {
-                match seg {
-                    Seg::Lit(l) => value.push_str(l),
-                    Seg::Var(v) => value.push_str(&s.text(*v, row)),
+            let say = |text: &[Seg]| {
+                let mut value = String::new();
+                for seg in text {
+                    match seg {
+                        Seg::Lit(l) => value.push_str(l),
+                        Seg::Var(v) => value.push_str(&s.text(*v, row)),
+                    }
                 }
-            }
-            match case {
-                Case::Normal => {}
-                Case::Upper => value = value.to_uppercase(),
-                Case::Lower => value = value.to_lowercase(),
-            }
+                match case {
+                    Case::Normal => value,
+                    Case::Upper => value.to_uppercase(),
+                    Case::Lower => value.to_lowercase(),
+                }
+            };
+            let mut value = say(text);
             if value.trim().is_empty() {
                 return;
             }
@@ -1246,6 +1261,16 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
                 if let Some(end) = s.label_end.get().filter(|end| *end + 12. < b.x) {
                     b.w += b.x - (end + 12.);
                     b.x = end + 12.;
+                }
+            }
+            // "Compilations · 4 of 17" too long: the name is cut, its place in the list stays.
+            if *lines <= 1 && *scroll == Moves::No && w.width(&value) > b.w {
+                if let Some((name, place)) = before_place(text) {
+                    let place = say(place);
+                    let room = b.w - w.width(&place) - w.tracking;
+                    if room > w.advance("…") {
+                        value = w.fit(&say(name), room) + &place;
+                    }
                 }
             }
             let color = flow_glide(c, text, &mut b, s.paint(*paint));
@@ -1720,6 +1745,17 @@ pub(crate) fn remap(c: &mut Canvas, start: usize, p: &Palette, accent: u32) {
             w.colors = w.colors.map(map);
         }
     }
+}
+
+/// A text split before its `{position}` and the skin's own words in front of that, if a value
+/// comes before them.
+fn before_place(text: &[Seg]) -> Option<(&[Seg], &[Seg])> {
+    let place = text.iter().position(|s| *s == Seg::Var(Var::Position))?;
+    let words = matches!(text[..place].last(), Some(Seg::Lit(_)));
+    let (name, place) = text.split_at(place - usize::from(words));
+    name.iter()
+        .any(|s| matches!(s, Seg::Var(_)))
+        .then_some((name, place))
 }
 
 /// Cover Flow's captions in a skin glide and fade with the row like Reborn's own (Y2Reborn
