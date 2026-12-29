@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::{fs, io::Write};
 
 pub const MOST_STARS: u8 = 5;
+pub const TOP_STARS: u8 = 4;
 /// The same sound under other tags: its length is worked out anew, not always to the millisecond.
 const SAME_LENGTH_MS: u64 = 100;
 /// Set aside at most, of those whose song has its stars at a new place.
@@ -83,7 +84,7 @@ fn key(track: &Track) -> Cow<'_, str> {
     track.path.to_string_lossy()
 }
 /// A text only compared, kept as its FNV-1a hash: these files are read whole and have a limit.
-fn short(text: &str) -> u32 {
+pub(crate) fn short(text: &str) -> u32 {
     let step = |hash: u32, byte: u8| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193);
     text.bytes().fold(0x811c_9dc5, step)
 }
@@ -210,6 +211,18 @@ impl Marks {
         mark.map_or(0, |m| m.stars)
     }
     /// Give `track` its stars; 0 takes them away.
+    /// The songs in `tracks` (indices) with four or five stars, the best first.
+    pub fn top_rated(&self, tracks: &[Track]) -> Vec<usize> {
+        if self.songs.is_empty() {
+            return vec![];
+        }
+        let stars = tracks.iter().map(|t| self.stars(t)).enumerate();
+        let mut found: Vec<_> = stars
+            .filter(|&(i, stars)| stars >= TOP_STARS && tracks[i].is_music())
+            .collect();
+        found.sort_by_key(|&(_, stars)| std::cmp::Reverse(stars));
+        found.into_iter().map(|(i, _)| i).collect()
+    }
     pub fn rate(&mut self, track: &Track, stars: u8) {
         let stars = stars.min(MOST_STARS);
         if self.stars(track) == stars {
