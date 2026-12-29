@@ -304,7 +304,14 @@ impl Runtime {
             return;
         }
         self.ui.power_history.get_or_insert_with(read);
-        self.ui.kept_awake_by = self.need_in_the_dark(Instant::now()).map(|w| w.as_str());
+        let why = self.need_in_the_dark(Instant::now());
+        // The system's record knows no timer: there it is a task.
+        let timer = why == Some(AwakeReason::Busy) && self.timer_need().is_some();
+        self.ui.kept_awake_by = if timer {
+            Some("timer")
+        } else {
+            why.map(|why| why.as_str())
+        };
     }
 
     pub(crate) fn wifi_wanted(&self, now: Instant) -> bool {

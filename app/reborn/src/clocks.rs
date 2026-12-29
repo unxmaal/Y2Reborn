@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 
 /// How long the alert may wait for its frame before the sound is freed anyway.
 const SHOWN: Duration = Duration::from_secs(1);
+/// How long the music waits for the tone's output: a slow Bluetooth answer takes eight seconds.
+const CLOSING: Duration = Duration::from_secs(10);
 
 /// The end of a timer: its alert first, then the output closed, then the tone.
 pub(crate) struct Ring {
@@ -25,6 +27,8 @@ pub(crate) struct Ring {
     tone: Option<(Tone, Way)>,
     /// How often it was felt, once a second.
     felt: u64,
+    /// The alert was closed; the tone's output may still be open.
+    pub(crate) closed: Option<Instant>,
 }
 
 impl Runtime {
@@ -65,6 +69,7 @@ impl Runtime {
             music: None,
             tone: None,
             felt: 0,
+            closed: None,
         });
         self.dirty.mark_render();
     }
@@ -84,7 +89,8 @@ impl Runtime {
         };
         let over = ring.tone.as_ref().is_none_or(|(tone, _)| tone.ended());
         if !self.ui.timer_rings() {
-            if !over {
+            let closed = ring.closed.get_or_insert_with(Instant::now);
+            if !over && closed.elapsed() < CLOSING {
                 // Its output is closed before the music opens it.
                 ring.tone.iter().for_each(|(tone, _)| tone.stop());
                 return;
@@ -211,7 +217,7 @@ impl Runtime {
         let low = !matches!(battery.level, LowBattery::Normal | LowBattery::Low);
         let empty = low && battery.charging == ChargingState::OnBattery;
         let runs = self.ui.clocks.timer.is_some() && !empty;
-        runs.then(|| Need::open(AwakeReason::Timer))
+        runs.then(|| Need::open(AwakeReason::Busy))
     }
 
     /// When a dark, quiet loop has to look at the timer again.

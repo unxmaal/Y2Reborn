@@ -1500,18 +1500,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .unwrap_or(0);
         }
     );
-    case!("30d-date-time", at(Screen::DateTime, ""), |_, m| {
+    case!("30d-date-time", at(Screen::DateTime, "by_hand"), |_, m| {
         m.settings.time_zone = "Europe/Berlin".into();
         m.settings.time_zone_auto = Some(false);
         m.navigation.focus = 3;
     });
-    case!("30e-date-time-hour", at(Screen::DateTime, ""), |_, m| {
-        m.settings.time_zone = "America/Chicago".into();
-        m.settings.time_zone_auto = Some(false);
-        m.navigation.focus = 3;
-        m.navigation.modal = Some(reborn_core::Modal::DateField(reborn_core::DateField::Hour));
-        m.navigation.modal_focus = 4;
-    });
+    case!(
+        "30e-date-time-hour",
+        at(Screen::DateTime, "by_hand"),
+        |_, m| {
+            m.settings.time_zone = "America/Chicago".into();
+            m.settings.time_zone_auto = Some(false);
+            m.navigation.focus = 3;
+            m.navigation.modal = Some(reborn_core::Modal::DateField(reborn_core::DateField::Hour));
+            m.navigation.modal_focus = 4;
+        }
+    );
     case!("31-screen-off", at(Screen::ScreenTimeout, ""), |_, m| {
         m.navigation.focus = 1;
         m.settings.screen_timeout_seconds = 30;
@@ -1870,6 +1874,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             operation: "pair".into(),
         });
     });
+    case!("22c-timer-over", at(Screen::NowPlaying, ""), |ui, _| {
+        ui.show_timer_over("5 min".into());
+    });
+    case!(
+        "30f-stopwatch",
+        at(Screen::DateTime, "stopwatch"),
+        |ui, _| {
+            ui.clocks.stopwatch.toggle(0);
+            ui.clocks.stopwatch.lap(63_000);
+            ui.clocks.now = 754_000;
+        }
+    );
+    case!("30g-timer", at(Screen::DateTime, "timer"));
     case!("22b-feel-offered", at(Screen::Home, ""), |ui, m| {
         ui.offer_feel(m);
     });

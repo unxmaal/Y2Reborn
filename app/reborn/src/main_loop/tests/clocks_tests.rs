@@ -42,7 +42,7 @@ fn a_timer_keeps_the_player_awake_only_while_it_runs_and_leaves_wifi_alone() {
     p.rt.wifi_state.enabled = true;
     assert_eq!((why(&p), p.rt.dark_timers().count()), (None, 2));
     p.rt.ui.clocks.timer = Some(Timer::new(5, boottime_ms()));
-    assert_eq!(why(&p), Some(AwakeReason::Timer));
+    assert_eq!(why(&p), Some(AwakeReason::Busy));
     assert!(!p.rt.wifi_wanted(Instant::now()));
     assert!(p.rt.dark_and_quiet(), "the loop rests");
     // Wi-Fi's idle end and the timer's; the sleep waits.
@@ -65,12 +65,12 @@ fn a_nearly_empty_battery_goes_before_the_timer() {
     let mut p = dark("clocks-battery");
     p.rt.ui.clocks.timer = Some(Timer::new(5, boottime_ms()));
     p.rt.model.platform.battery.level = LowBattery::Low;
-    assert_eq!(why(&p), Some(AwakeReason::Timer));
+    assert_eq!(why(&p), Some(AwakeReason::Busy));
     p.rt.model.platform.battery.level = LowBattery::Critical;
     assert_eq!(why(&p), None);
     assert!(p.rt.ui.clocks.timer.is_some(), "it still ends when awake");
     p.rt.model.platform.battery.charging = ChargingState::Charging;
-    assert_eq!(why(&p), Some(AwakeReason::Timer));
+    assert_eq!(why(&p), Some(AwakeReason::Busy));
     p.rt.headless = true;
 }
 
@@ -224,6 +224,29 @@ fn music_pauses_after_the_alert_is_drawn_and_goes_on_when_it_is_closed() {
 }
 
 #[test]
+fn an_output_that_never_answers_does_not_hold_the_player_awake_for_good() {
+    let mut p = dark("clocks-stuck");
+    p.rt.headless = true;
+    listen(&mut p);
+    let (_hold, held) = std::sync::mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    p.rt.listening.tone_open = Arc::new(move |_, _| {
+        let _ = held.lock().unwrap().recv();
+        Err("late".into())
+    });
+    end_timer(&mut p);
+    p.rt.dirty.render = false;
+    p.pass();
+    press(&mut p, C::Back);
+    p.run(Duration::from_millis(60));
+    assert!(p.rt.ringing(), "its output may still be open");
+    let ring = p.rt.listening.ring.as_mut().unwrap();
+    ring.closed = Instant::now().checked_sub(Duration::from_secs(11));
+    p.pass();
+    assert!(!p.rt.ringing() && p.rt.listening.ring.is_none());
+}
+
+#[test]
 fn paused_music_stays_paused_after_the_timer() {
     let mut p = Player::new("clocks-paused", &[20], 0, RepeatMode::Off, false);
     let heard = listen(&mut p);
@@ -262,6 +285,22 @@ fn an_app_is_released_before_the_tone_and_stays_quiet() {
         assert!(!went_on(&p));
         assert!(guest.see().quiet.is_empty() && guest.see().admitted.len() == 1);
     }
+}
+
+#[test]
+fn an_app_that_opens_while_it_rings_waits_for_the_output() {
+    let mut p = Player::new("clocks-late-app", &[20], 0, RepeatMode::Off, false);
+    let heard = listen(&mut p);
+    end_timer(&mut p);
+    passes(&mut p, "tone", sounds(&heard));
+    let guest = super::guest_tests::Stand::default();
+    p.rt.listening.sound.enter(Box::new(guest.clone())).unwrap();
+    p.run(Duration::from_millis(60));
+    assert!(guest.see().admitted.is_empty(), "the tone has it");
+    press(&mut p, C::Back);
+    let seen = guest.clone();
+    passes(&mut p, "let in", move |_| seen.see().admitted == [Ok(())]);
+    assert_eq!(heard.lock().unwrap().closed, 1);
 }
 
 #[test]

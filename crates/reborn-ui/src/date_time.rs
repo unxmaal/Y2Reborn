@@ -76,6 +76,9 @@ fn text(t: &Local, twelve: bool) -> String {
 }
 
 /// The Display row's value: the clock as it reads now.
+/// The filter of `Screen::DateTime` with the fields to set.
+pub(crate) const BY_HAND: &str = "by_hand";
+
 pub(crate) fn summary(ui: &Ui, m: &AppModel) -> String {
     text(&current(ui, m), twelve_hour(m))
 }

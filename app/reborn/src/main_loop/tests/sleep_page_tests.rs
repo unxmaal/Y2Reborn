@@ -54,6 +54,10 @@ fn it_names_what_would_hold_the_player_with_the_screen_off() {
     p.rt.model.platform.battery.cable = false;
     p.rt.model.playback = PlaybackState::Stopped;
     assert_eq!(told(&mut p), None, "the lit screen is no answer");
+    let timer = reborn_core::stopwatch::Timer::new(5, reborn_platform::scrobble::boottime_ms());
+    p.rt.ui.clocks.timer = Some(timer);
+    assert_eq!(told(&mut p), Some("timer"));
+    p.rt.ui.clocks.timer = None;
     p.rt.model.playback = PlaybackState::Playing;
     assert_eq!(told(&mut p), Some("playing"));
     p.rt.model.platform.battery.cable = true;

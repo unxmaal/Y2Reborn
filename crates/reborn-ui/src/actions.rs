@@ -84,6 +84,12 @@ impl Ui {
         if !m.screen_off {
             self.normalize(m, tracks);
         }
+        // A press from before the timer's end: no music into its tone.
+        let transport = [Action::PlayPause, Action::NextTrack, Action::PreviousTrack];
+        if self.timer_rings() && transport.contains(&action) {
+            self.close_timer_alert(m);
+            return Effect::None;
+        }
         // The one-step update owns the screen until it restarts the player
         // or ends; Select is its Cancel while the download runs.
         if self.update_run {
@@ -720,6 +726,11 @@ impl Ui {
             // From the clock as it reads now.
             date_time::begin(self, m);
             Self::go(m, Screen::DateTime, "");
+            return Effect::None;
+        }
+        if key == "clock_by_hand" {
+            date_time::begin(self, m);
+            Self::go(m, Screen::DateTime, date_time::BY_HAND);
             return Effect::None;
         }
         if key.starts_with("date_") && date_time::network_time(m) {

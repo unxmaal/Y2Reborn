@@ -103,6 +103,7 @@ pub(crate) fn title(filter: &str) -> &'static str {
     match filter {
         STOPWATCH => "Stopwatch",
         TIMER => "Timer",
+        crate::date_time::BY_HAND => "Set by Hand",
         _ => "Date & Time",
     }
 }
