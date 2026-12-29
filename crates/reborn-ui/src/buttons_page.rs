@@ -401,8 +401,17 @@ impl Ui {
             && m.navigation.modal.is_none()
             && m.current().is_some()
             && self.keyboard.is_none();
+        let mut layout = m.settings.buttons.layout();
+        // A video's Select stays with its options; an own layout says it itself.
+        let select = (Layer::NowPlaying, Control::Select, Gesture::Press);
+        if m.current().is_some_and(Track::is_video)
+            && !m.settings.buttons.is_own()
+            && layout.get(select.0, select.1, select.2) == Some(Command::Scrub)
+        {
+            layout.set(select.0, select.1, select.2, None);
+        }
         ButtonContext {
-            layout: m.settings.buttons.layout(),
+            layout,
             layer: if now_playing {
                 Layer::NowPlaying
             } else {

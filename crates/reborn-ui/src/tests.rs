@@ -2465,6 +2465,26 @@ fn layout_commands_act_and_the_now_playing_wheel_follows_the_layout() {
 }
 
 #[test]
+fn select_on_now_playing_scrubs_a_song_and_keeps_its_way_for_a_video() {
+    use reborn_core::buttons::{Command, Control, Gesture, Layer};
+    let ui = radios();
+    let mut m = app(Screen::NowPlaying);
+    let press = |m: &AppModel| {
+        ui.button_context(m)
+            .layout
+            .resolve(Layer::NowPlaying, Control::Select, Gesture::Press)
+    };
+    assert_eq!(press(&m), Command::Scrub);
+    let own = m.settings.buttons.layout();
+    m.queue[0].codec = "h264/aac".into();
+    assert!(m.current().is_some_and(Track::is_video));
+    assert_eq!(press(&m), Command::Select);
+    // An own layout says it itself.
+    m.settings.buttons.save(own);
+    assert_eq!(press(&m), Command::Scrub);
+}
+
+#[test]
 fn wrap_around_continues_menus_at_the_other_end() {
     let mut ui = radios();
     let mut m = app(Screen::Settings);
