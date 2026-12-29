@@ -1,0 +1,76 @@
+use super::*;
+use crate::tests::{app, radios};
+
+fn choose(ui: &mut Ui, m: &mut AppModel, key: &str) -> Vec<String> {
+    let tracks = m.library.tracks.clone();
+    assert!(ui.focus_menu_row(m, &tracks, key), "no {key}");
+    assert_eq!(ui.model_action(m, Action::Select), Effect::None);
+    let rows = ui.modal_rows_public(m, &tracks);
+    rows.into_iter().map(|r| r.label).collect()
+}
+
+#[test]
+fn a_song_is_rated_with_the_wheel_from_now_playing() {
+    let (mut ui, mut m) = (radios(), app(Screen::NowPlaying));
+    let song = m.current().unwrap().clone();
+    ui.model_action(&mut m, Action::ContextMenu);
+    let picker = choose(&mut ui, &mut m, ROW);
+    assert_eq!(picker, ["No Rating", "★", "★★", "★★★", "★★★★", "★★★★★"]);
+    // A turn more than there are stars stays at five.
+    for _ in 0..7 {
+        ui.model_action(&mut m, Action::WheelClockwise(1));
+    }
+    assert_eq!(m.marks.stars(&song), 0, "not before Select");
+    assert_eq!(ui.model_action(&mut m, Action::Select), Effect::SaveSoon);
+    assert_eq!(m.marks.stars(&song), 5);
+    assert_eq!(
+        (m.screen, m.navigation.modal.clone()),
+        (Screen::NowPlaying, None)
+    );
+
+    // It opens on the stars given: Back and a quick Select change nothing.
+    for leave in [Action::Back, Action::Select] {
+        ui.model_action(&mut m, Action::ContextMenu);
+        let row = ui
+            .modal_rows_public(&m, &[])
+            .into_iter()
+            .find(|r| r.key == ROW);
+        assert_eq!(row.unwrap().secondary, "★★★★★");
+        choose(&mut ui, &mut m, ROW);
+        assert_eq!(m.navigation.modal_focus, 5);
+        ui.model_action(&mut m, leave);
+        assert_eq!(m.marks.stars(&song), 5);
+    }
+}
+
+#[test]
+fn a_song_is_rated_from_its_list_and_the_list_shows_it() {
+    let (mut ui, mut m) = (radios(), app(Screen::Tracks));
+    m.navigation.focus = 3;
+    ui.model_action(&mut m, Action::ContextMenu);
+    let key = m.navigation.context_key.clone().unwrap();
+    let index: usize = key.strip_prefix("track:").unwrap().parse().unwrap();
+    choose(&mut ui, &mut m, ROW);
+    for _ in 0..3 {
+        ui.model_action(&mut m, Action::WheelClockwise(1));
+    }
+    ui.model_action(&mut m, Action::Select);
+    let rated = m.library.tracks[index].clone();
+    let all: Vec<u8> = m.library.tracks.iter().map(|t| m.marks.stars(t)).collect();
+    assert_eq!(all.iter().filter(|n| **n > 0).count(), 1, "only that song");
+    assert_eq!(
+        (label(&m, &rated), m.screen),
+        ("★★★☆☆".into(), Screen::Tracks)
+    );
+    m.marks.rate(&rated, 0);
+    assert_eq!(label(&m, &rated), "", "no stars, no room taken");
+}
+
+#[test]
+fn a_station_has_no_rating() {
+    let (mut ui, mut m) = (radios(), app(Screen::NowPlaying));
+    m.queue[m.queue_position].source_id = reborn_core::RADIO_SOURCE.into();
+    ui.model_action(&mut m, Action::ContextMenu);
+    let rows = ui.modal_rows_public(&m, &[]);
+    assert!(!rows.is_empty() && rows.iter().all(|r| r.key != ROW));
+}

@@ -7,6 +7,7 @@ impl Runtime {
         // Where the playing audiobook is, with every session checkpoint.
         self.save_book();
         self.write_shelf();
+        self.write_marks();
         self.dirty.mark_persistence();
         if self.listening.playback.has_pending_start()
             || self.listening.pending_reconfiguration.is_some()
@@ -25,6 +26,9 @@ impl Runtime {
             );
         } else {
             self.dirty.checkpoint_succeeded();
+            if self.model.marks.unsaved() {
+                self.dirty.checkpoint_failed();
+            }
         }
     }
     /// The listener cleared something that `file` holds: its copies must not bring it back.

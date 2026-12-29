@@ -12,6 +12,7 @@ mod listens;
 mod live;
 mod lyrics;
 mod main_loop;
+mod marks;
 mod meter;
 mod outputs;
 mod performance;

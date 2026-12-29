@@ -243,6 +243,11 @@ impl Runtime {
         if self.model.play_stats.follow(tracks, was) {
             self.save_play_stats();
         }
+        let was = &self.model.library.tracks;
+        self.model.marks.follow(tracks, was);
+        if self.model.marks.unsaved() {
+            self.dirty.mark_persistence();
+        }
     }
     fn save_play_stats(&mut self) {
         if let Err(e) = self.model.play_stats.save(&self.root.join(PLAY_STATS)) {

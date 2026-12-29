@@ -565,6 +565,7 @@ Write these in curly braces inside `text`, for example `"{artist} · {album}"`.
 | --- | --- |
 | `title` `artist` `album` `album_artist` `genre` `track_number` | the song playing; for a radio station, the song it announces |
 | `year` | the song's release year (`2018`); in a list row its song's, elsewhere the playing song's; empty without one |
+| `stars` | the song's rating (`★★★★☆`); in a list row its song's, elsewhere the playing song's; empty without one |
 | `station` | the radio station playing (empty for a song) |
 | `elapsed` `remaining` `duration` | `1:23`, `-2:05`, `3:28` |
 | `queue_index` `queue_length` | for "3 of 12" |
@@ -593,7 +594,7 @@ Write these in curly braces inside `text`, for example `"{artist} · {album}"`.
 
 | Where | Names |
 | --- | --- |
-| Playback | `playing` `paused` `has_track` `has_art` `live` (a radio station plays) `favorite` (the song is in Favorites) `shuffle` `shuffle_albums` `repeat` `repeat_one` `eq` `gapless` `crossfade` `normalise` `sleep` |
+| Playback | `playing` `paused` `has_track` `has_art` `live` (a radio station plays) `favorite` (the song is in Favorites) `rated` (the song has stars) `shuffle` `shuffle_albums` `repeat` `repeat_one` `eq` `gapless` `crossfade` `normalise` `sleep` |
 | Player | `charging` `battery_low` `bluetooth` `bluetooth_connected` `wifi` `wifi_connected` `has_clock` `usb` (a computer is attached and sees the files) `usb_copying` (it is copying) |
 | Output | `output_headphones` `output_speaker` `output_bluetooth`: where the sound goes, as `{output}` names it |
 | Screen | `back` (not Home) `empty` (an empty list) `has_status` `has_title` `has_body` `has_action` `has_facts` `interactive` `error` (an error toast) `danger` (a question that deletes or resets) |

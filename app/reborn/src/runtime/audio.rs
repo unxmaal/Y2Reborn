@@ -423,6 +423,7 @@ fn keep_since_open(live: &mut AppModel, previous: &mut AppModel) -> bool {
     previous.screen_off = live.screen_off;
     previous.sources = std::mem::take(&mut live.sources);
     previous.play_stats = std::mem::take(&mut live.play_stats);
+    previous.marks = std::mem::take(&mut live.marks);
     previous.sleep_timer = live.sleep_timer;
     previous.settings.screen_timeout_seconds = timeout;
     changed

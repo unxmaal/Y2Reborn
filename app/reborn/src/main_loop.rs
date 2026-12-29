@@ -243,6 +243,7 @@ pub(crate) fn run() -> Result<(), String> {
         let _ = storage::mount_sd();
     }
     model.play_stats = reborn_core::play_stats::PlayStats::load(&root.join(scrobbling::PLAY_STATS));
+    model.marks = reborn_core::marks::Marks::load(&root.join(marks::FILE));
     model.sources = if headless {
         vec![Source {
             id: "internal".into(),
@@ -2560,6 +2561,7 @@ mod tests {
     mod guest_tests;
     mod live_late_tests;
     mod live_tests;
+    mod marks_tests;
     mod music_owner_tests;
     mod notices_tests;
     mod party_tests;

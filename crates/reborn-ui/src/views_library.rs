@@ -325,9 +325,7 @@ fn song_list(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactiv
         let tail_w = if mark.is_some() {
             34.
         } else {
-            song.map_or(0., |t| {
-                text::width(Face::R11, &components::time(t.duration_ms)) + 16.
-            })
+            song.map_or(0., |t| crate::ratings::row_end_width(m, t) + 16.)
         };
         c.text_mid(
             70.,
@@ -347,13 +345,8 @@ fn song_list(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactiv
         if let Some(on) = mark {
             components::select_mark(c, WIDTH - 50., y + 26., on, accent);
         } else if let Some(t) = song {
-            c.text_mid_right(
-                WIDTH - 40.,
-                y + 26.,
-                &components::time(t.duration_ms),
-                Face::R11,
-                if selected { color::TEXT } else { color::DIM },
-            );
+            let tint = if selected { color::TEXT } else { color::DIM };
+            crate::ratings::row_end(c, m, t, WIDTH - 40., y + 26., tint);
         }
     }
     c.mark_moving(Moving::List {
@@ -565,20 +558,13 @@ fn album_page(
         let playing = song.is_some_and(|t| is_current(m, t));
         let face = if selected { Face::S15 } else { Face::R15 };
         let tint = if playing { accent } else { color::TEXT };
-        let tail = song.map_or(0., |t| {
-            text::width(Face::R11, &components::time(t.duration_ms)) + 20.
-        });
+        let tail = song.map_or(0., |t| crate::ratings::row_end_width(m, t) + 20.);
         c.text_mid(58., y + 26., 360. - tail, &row.label, face, tint);
         if let Some(on) = ui.selection_mark(m, &row.key) {
             components::select_mark(c, WIDTH - 40., y + 26., on, accent);
         } else if let Some(t) = song {
-            c.text_mid_right(
-                WIDTH - 28.,
-                y + 26.,
-                &components::time(t.duration_ms),
-                Face::R11,
-                if selected { color::TEXT } else { color::DIM },
-            );
+            let tint = if selected { color::TEXT } else { color::DIM };
+            crate::ratings::row_end(c, m, t, WIDTH - 28., y + 26., tint);
         }
     }
     components::header_list_motion(c, rows_at, first, count.saturating_sub(lead), accent);

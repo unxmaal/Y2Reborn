@@ -1708,6 +1708,18 @@
     "y": 50,
     "size": 16,
     "color": "text"
+   },
+   {
+    "type": "text",
+    "if": "rated",
+    "x": 190,
+    "y": 48,
+    "w": 100,
+    "h": 20,
+    "text": "{stars}",
+    "font": "R13",
+    "color": "text",
+    "align": "center"
    }
   ],
   "home": [

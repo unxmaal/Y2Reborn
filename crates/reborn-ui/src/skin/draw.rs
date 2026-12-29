@@ -158,6 +158,7 @@ impl Scene<'_> {
                 .filter(|t| !t.is_radio())
                 .and_then(|_| self.ui.current_index(m, self.tracks))
                 .is_some_and(|i| self.ui.is_favorite_track(m, self.tracks, i)),
+            Flag::Rated => !self.text(Var::Stars, row).is_empty(),
             Flag::HasBody => !self.text(Var::PageBody, None).is_empty(),
             Flag::HasTitle => !screen_title(m).is_empty(),
             Flag::HasAction => self.empty_copy().2.is_some(),
@@ -322,6 +323,12 @@ impl Scene<'_> {
                 .or(t)
                 .filter(|t| t.year > 0)
                 .map(|t| t.year.to_string())
+                .unwrap_or_default(),
+            // As the year: a row's song, elsewhere the one playing.
+            Var::Stars => self
+                .row_song(row)
+                .or(t)
+                .map(|t| crate::ratings::label(m, t))
                 .unwrap_or_default(),
             Var::QueueIndex => t
                 .map(|_| (m.queue_position + 1).to_string())
