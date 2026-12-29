@@ -106,6 +106,11 @@ impl Ui {
             || glyph_cache::pending()
     }
 
+    /// A title slides: the next frame is wanted at the calm rate, not at the loop's next look.
+    pub fn titles_sliding(&self) -> bool {
+        self.title_slides.get()
+    }
+
     /// Motion that wants the panel's full frame rate: Cover Flow's glide and
     /// the cover's flight, and (Beta 7.2) every eased value on its way and a
     /// screen sliding in. Spinners and the playing wave stay at the calm rate
@@ -418,6 +423,10 @@ impl Ui {
     /// turning over. Returns whether the screen needs redrawing; a spinner
     /// on screen keeps turning through `animating`.
     pub fn observe(&mut self, m: &AppModel) -> bool {
+        if m.screen_off {
+            crate::titles::forget();
+            self.title_slides.set(false);
+        }
         let before = (
             self.usb_state,
             self.alert.clone(),

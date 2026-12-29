@@ -80,6 +80,11 @@ thread_local! {
     static START: Instant = Instant::now();
 }
 
+/// The screen is dark: every title begins again when it is lit.
+pub(crate) fn forget() {
+    TITLES.with(|t| t.borrow_mut().shown.clear());
+}
+
 /// A frame begins.
 pub(crate) fn frame() {
     TITLES.with(|t| t.borrow_mut().frame());
@@ -125,6 +130,7 @@ impl Canvas {
                     }
                     self.clip_x(start, x, x + max_width);
                     self.animated = true;
+                    self.title_slides = true;
                     return;
                 }
                 Shift::Rest(Some(wait)) => {
@@ -153,8 +159,13 @@ mod tests {
     );
 
     /// Draws as the main loop does, at most 29 frames a second for `seconds`; how many frames.
-    fn frames(ui: &Ui, m: &AppModel, seconds: u32) -> u32 {
+    fn frames(ui: &mut Ui, m: &AppModel, seconds: u32) -> u32 {
         let mut drawn = 0;
+        ui.observe(m);
+        // Nothing is drawn in the dark.
+        if m.screen_off {
+            return 0;
+        }
         crate::screens::draw(ui, m, &m.library.tracks, false);
         for _ in 0..seconds * 29 {
             AHEAD.set(AHEAD.get() + Duration::from_secs_f64(1. / 29.));
@@ -176,11 +187,11 @@ mod tests {
         m.queue = m.library.tracks.clone();
         // Past Shuffle All and the like: a song.
         m.navigation.focus = 3;
-        frames(&ui, &m, 2);
+        frames(&mut ui, &m, 2);
         AHEAD.set(AHEAD.get() + Duration::from_secs(120));
         // Another screen between, so that the titles begin again.
         let at = std::mem::replace(&mut m.screen, Screen::Home);
-        frames(&ui, &m, 3);
+        frames(&mut ui, &m, 3);
         m.screen = at;
         (ui, m)
     }
@@ -225,29 +236,29 @@ mod tests {
 
     #[test]
     fn a_row_draws_frames_only_while_its_title_slides() {
-        let (ui, m) = songs("Short");
-        assert_eq!(frames(&ui, &m, 60), 0, "nothing to show, nothing drawn");
-        let (ui, mut m) = songs(LONG);
-        let first = frames(&ui, &m, 60);
+        let (mut ui, m) = songs("Short");
+        assert_eq!(frames(&mut ui, &m, 60), 0, "nothing to show, nothing drawn");
+        let (mut ui, mut m) = songs(LONG);
+        let first = frames(&mut ui, &m, 60);
         // Two rounds of a title at most 1,000 pixels wide.
         assert!((200..1_200).contains(&first), "{first} frames");
-        assert_eq!(frames(&ui, &m, 60), 0, "it stays after two rounds");
+        assert_eq!(frames(&mut ui, &m, 60), 0, "it stays after two rounds");
         m.screen_off = true;
-        assert_eq!(frames(&ui, &m, 60), 0, "the screen is dark");
+        frames(&mut ui, &m, 1);
         m.screen_off = false;
-        assert!(frames(&ui, &m, 60) > 200, "woken, it begins again");
+        assert!(frames(&mut ui, &m, 60) > 200, "woken, it begins again");
     }
 
     #[test]
     fn the_battery_saver_keeps_titles_still() {
         let (mut ui, m) = songs(LONG);
         ui.ui_motion = false;
-        assert_eq!(frames(&ui, &m, 60), 0);
+        assert_eq!(frames(&mut ui, &m, 60), 0);
     }
 
     #[test]
     fn now_playing_shows_the_whole_title_and_keeps_its_place() {
-        let (ui, mut m) = songs(LONG);
+        let (mut ui, mut m) = songs(LONG);
         m.screen = Screen::NowPlaying;
         let widest = |quads: &[reborn_graphics::Quad]| {
             quads
@@ -262,11 +273,13 @@ mod tests {
         };
         let still = crate::screens::draw(&ui, &m, &m.library.tracks, true);
         AHEAD.set(AHEAD.get() + Duration::from_secs(4));
-        assert!(ui.animating());
+        assert!(ui.animating() && !ui.titles_sliding());
         let moved = crate::screens::draw(&ui, &m, &m.library.tracks, true);
         assert_ne!(still, moved);
+        assert!(ui.titles_sliding(), "the loop draws the next frame soon");
         assert!(widest(&moved) <= 459., "it leaves its column");
-        assert!(frames(&ui, &m, 90) > 100);
-        assert_eq!(frames(&ui, &m, 60), 0);
+        assert!(frames(&mut ui, &m, 90) > 100);
+        assert_eq!(frames(&mut ui, &m, 60), 0);
+        assert!(!ui.titles_sliding());
     }
 }

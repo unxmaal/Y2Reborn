@@ -1,4 +1,4 @@
-use super::main_loop_interval;
+use super::{main_loop_interval, title_interval};
 use std::time::Duration;
 
 #[test]
@@ -67,4 +67,15 @@ fn dark_playback_wakes_twice_a_second_and_lit_playback_stays_quick() {
         main_loop_interval(false, false, false, true, Duration::ZERO),
         Duration::from_millis(50)
     );
+}
+
+#[test]
+fn a_sliding_title_is_drawn_at_the_calm_rate_paused_or_playing() {
+    let ms = Duration::from_millis;
+    for resting in [ms(250), ms(50)] {
+        assert_eq!(title_interval(resting, true, ms(4)), ms(30));
+        assert_eq!(title_interval(resting, true, ms(90)), ms(0));
+        assert_eq!(title_interval(resting, false, ms(4)), resting);
+    }
+    assert_eq!(title_interval(ms(8), true, ms(4)), ms(8));
 }

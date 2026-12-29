@@ -33,6 +33,7 @@ pub fn draw(ui: &Ui, m: &AppModel, tracks: &[Track], has_art: bool) -> Vec<Quad>
     }
     ui.skin_animated.set(false);
     ui.skin_visual.set(false);
+    ui.title_slides.set(false);
     ui.skin_next_picture.set(None);
     let mut c = Canvas::new();
     c.titles_move = ui.ui_motion;
@@ -65,6 +66,7 @@ pub fn draw(ui: &Ui, m: &AppModel, tracks: &[Track], has_art: bool) -> Vec<Quad>
     crate::motion::apply(ui, m, &mut c);
     ui.skin_animated.set(c.animated);
     ui.skin_visual.set(c.visual);
+    ui.title_slides.set(c.title_slides);
     ui.skin_next_picture.set(c.next_picture);
     c.finish()
 }
@@ -353,6 +355,7 @@ pub(crate) fn own_colours(m: &AppModel) -> bool {
 fn skinned(ui: &Ui, skin: &Skin, m: &AppModel, tracks: &[Track], has_art: bool) -> Vec<Quad> {
     ui.skin_animated.set(false);
     ui.skin_visual.set(false);
+    ui.title_slides.set(false);
     ui.skin_next_picture.set(None);
     let mut c = Canvas::new();
     c.titles_move = ui.ui_motion;
@@ -421,6 +424,7 @@ fn skinned(ui: &Ui, skin: &Skin, m: &AppModel, tracks: &[Track], has_art: bool) 
     crate::motion::apply(ui, m, &mut c);
     ui.skin_animated.set(c.animated);
     ui.skin_visual.set(c.visual);
+    ui.title_slides.set(c.title_slides);
     ui.skin_next_picture.set(c.next_picture);
     c.finish()
 }

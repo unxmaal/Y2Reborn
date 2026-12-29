@@ -658,6 +658,15 @@ fn frame_gap(gliding: bool) -> Duration {
     }
 }
 
+/// The loop's wait while a title slides: at most until its next frame at the calm rate.
+fn title_interval(interval: Duration, slides: bool, since_frame: Duration) -> Duration {
+    if slides {
+        interval.min(frame_gap(false).saturating_sub(since_frame))
+    } else {
+        interval
+    }
+}
+
 /// Input readiness wakes immediately; the bounded timeout services asynchronous
 /// workers. Dirty frames use a start-to-start budget rather than adding the
 /// entire GPU/presentation cost to a fresh delay.

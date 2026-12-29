@@ -234,6 +234,8 @@ pub struct Canvas {
     pub(crate) next_picture: Option<std::time::Instant>,
     /// Cut titles slide (`titles`): off in Battery Saver.
     pub(crate) titles_move: bool,
+    /// One of them slides in this frame.
+    pub(crate) title_slides: bool,
     /// The focused row's top and bottom: a cut line in it is a title.
     pub(crate) focused: Option<(f32, f32)>,
     /// Where Cover Flow's captions ride while the row glides, for a skin's
@@ -351,6 +353,7 @@ impl Canvas {
             visual: false,
             next_picture: None,
             titles_move: false,
+            title_slides: false,
             focused: None,
             flow_caption: None,
             rows: Vec::new(),
@@ -366,6 +369,7 @@ impl Canvas {
             visual: false,
             next_picture: None,
             titles_move: false,
+            title_slides: false,
             focused: None,
             flow_caption: None,
             rows: Vec::new(),
