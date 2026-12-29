@@ -29,9 +29,27 @@ pub(crate) const LISTS: [(&str, &str); 3] = [
     (MOST_PLAYED, "Most Played"),
 ];
 
+/// The ready lists in Playlists > Smart Playlists, as the iPod had them.
+pub(crate) const TOP_RATED: &str = "top:rated";
+pub(crate) const TOP_25: &str = "top:played";
+pub(crate) const NEVER_PLAYED: &str = "never:played";
+pub(crate) const SMART: [(&str, &str, &str); 5] = [
+    (TOP_RATED, "My Top Rated", "Songs with four and five stars"),
+    (RECENTLY_ADDED, "Recently Added", "The last 100 songs added"),
+    (
+        RECENTLY_PLAYED,
+        "Recently Played",
+        "The last 100 songs played",
+    ),
+    (TOP_25, "Top 25 Most Played", "By how often they played"),
+    (NEVER_PLAYED, "Never Played", "The latest added first"),
+];
+
 /// The title of one of Music's lists, by its filter.
 pub(crate) fn list_title(filter: &str) -> Option<&'static str> {
-    LISTS.iter().find(|(f, _)| *f == filter).map(|(_, t)| *t)
+    let smart = SMART.iter().map(|(f, title, _)| (f, title));
+    let mut lists = LISTS.iter().map(|(f, title)| (f, title)).chain(smart);
+    lists.find(|(f, _)| **f == filter).map(|(_, title)| *title)
 }
 
 /// The songs of one of Music's lists, in its order (`None`: not such a list).
@@ -40,14 +58,25 @@ pub(crate) fn list_songs(m: &AppModel, tracks: &[Track], filter: &str) -> Option
         RECENTLY_ADDED => reborn_core::play_stats::recently_added(tracks),
         RECENTLY_PLAYED => m.play_stats.recently_played(tracks),
         MOST_PLAYED => m.play_stats.most_played(tracks),
+        TOP_RATED => m.marks.top_rated(tracks),
+        TOP_25 => {
+            let mut most = m.play_stats.most_played(tracks);
+            most.truncate(25);
+            most
+        }
+        NEVER_PLAYED => m.play_stats.never_played(tracks),
         _ => return None,
     })
 }
 
-/// Whether the list `filter` names is made from the play history (`list_songs`): only those
-/// change when a song is counted.
-pub(crate) fn follows_plays(filter: &str) -> bool {
-    matches!(filter, RECENTLY_PLAYED | MOST_PLAYED)
+/// What the list `filter` names is made from beside the library (`list_songs`): it is built
+/// again when this changes.
+pub(crate) fn follows(m: &AppModel, filter: &str) -> Option<u64> {
+    match filter {
+        RECENTLY_PLAYED | MOST_PLAYED | TOP_25 | NEVER_PLAYED => Some(m.play_stats.generation()),
+        TOP_RATED => Some(m.marks.generation()),
+        _ => None,
+    }
 }
 
 /// What a group of songs can be played as.

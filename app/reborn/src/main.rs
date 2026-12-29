@@ -8,6 +8,7 @@ mod diagnostics;
 mod eq_files;
 mod fm;
 mod graphics_recovery;
+mod heard;
 mod listens;
 mod live;
 mod lyrics;

@@ -8,6 +8,7 @@ impl Runtime {
         self.save_book();
         self.write_shelf();
         self.write_marks();
+        self.write_heard();
         self.dirty.mark_persistence();
         if self.listening.playback.has_pending_start()
             || self.listening.pending_reconfiguration.is_some()

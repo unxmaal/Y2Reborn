@@ -217,3 +217,50 @@ fn a_play_record_saved_before_loads_and_learns_where_its_songs_are() {
     assert!(stats.follow(std::slice::from_ref(&new), std::slice::from_ref(&old)));
     assert_eq!(stats.plays(&new), 4);
 }
+
+#[test]
+fn a_skipped_song_is_not_a_played_one() {
+    let tracks = vec![song("a", 1), song("b", 2)];
+    let mut stats = PlayStats::default();
+    stats.skip(&tracks[0]);
+    assert!(stats.most_played(&tracks).is_empty() && stats.recently_played(&tracks).is_empty());
+    assert_eq!(stats.never_played(&tracks), [1, 0]);
+    stats.record(&tracks[0]);
+    assert_eq!(stats.never_played(&tracks), [1]);
+    assert_eq!(stats.recently_played(&tracks), [0]);
+}
+
+#[test]
+fn the_time_of_a_play_is_unknown_until_it_is_told() {
+    let a = song("a", 1);
+    let mut stats = PlayStats::default();
+    stats.record(&a);
+    assert_eq!(stats.stat(&a).unwrap().at, 0);
+    stats.stamp(&a.path, false, 1_800_000_000);
+    stats.skip(&a);
+    stats.stamp(&a.path, true, 1_800_000_100);
+    let bytes = serde_json::to_vec(&stats).unwrap();
+    let back = PlayStats::read(&bytes).unwrap().stat(&a).unwrap();
+    assert_eq!((back.at, back.skipped_at), (1_800_000_000, 1_800_000_100));
+    // The next play's time is not the last one's.
+    stats.record(&a);
+    assert_eq!(stats.stat(&a).unwrap().at, 0);
+}
+
+#[test]
+fn a_record_from_before_the_skips_is_read() {
+    let old = br#"{"seq":2,"songs":{"/music/a.flac":{"plays":2,"last":2}}}"#;
+    assert_eq!(PlayStats::read(old).unwrap().plays(&song("a", 1)), 2);
+}
+
+#[test]
+fn a_song_whose_record_made_room_is_still_a_played_one() {
+    let tracks: Vec<Track> = (0..KEEP + 3).map(|n| song(&n.to_string(), 1)).collect();
+    let mut stats = PlayStats::default();
+    for track in &tracks {
+        stats.record(track);
+    }
+    assert_eq!(stats.songs.len(), KEEP);
+    let stats = PlayStats::read(&serde_json::to_vec(&stats).unwrap()).unwrap();
+    assert!(stats.never_played(&tracks).is_empty());
+}

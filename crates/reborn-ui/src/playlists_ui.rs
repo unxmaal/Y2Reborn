@@ -15,6 +15,8 @@ use std::path::{Path, PathBuf};
 /// The Playlists folder on Internal Storage and the Favorites file in it.
 pub const FOLDER: &str = "Playlists";
 pub const FAVORITES: &str = "Favorites";
+/// The filter of the Playlists screen that shows the smart ones.
+pub(crate) const SMART: &str = "smart";
 
 #[derive(Default)]
 pub struct PlaylistsView {
@@ -400,9 +402,19 @@ impl Ui {
 
     fn build_playlist_rows(&self, m: &AppModel, tracks: &[Track]) -> Vec<Item> {
         match m.screen {
+            Screen::Playlists if m.navigation.filter == SMART => play_options::SMART
+                .iter()
+                .map(|(list, title, what)| {
+                    Item::new(*title, format!("list:{list}")).with_secondary(*what)
+                })
+                .collect(),
             Screen::Playlists => {
-                let mut rows = vec![Item::new("New Playlist", "pl_new")
-                    .with_secondary("Name it, then add songs from anywhere")];
+                let mut rows = vec![
+                    Item::new("New Playlist", "pl_new")
+                        .with_secondary("Name it, then add songs from anywhere"),
+                    Item::new("Smart Playlists", "pl_smart")
+                        .with_secondary("Lists that fill themselves"),
+                ];
                 let carried = self.playlists.carried.map(|c| c.to);
                 for (place, i) in self.playlist_order(m).into_iter().enumerate() {
                     let p = &self.playlists.lists[i];
@@ -472,6 +484,10 @@ impl Ui {
         tracks: &[Track],
         key: &str,
     ) -> Effect {
+        if key == "pl_smart" {
+            Self::go(m, Screen::Playlists, SMART);
+            return Effect::None;
+        }
         if key == "pl_new" {
             self.playlists.pending.clear();
             self.name_new_playlist(tracks);

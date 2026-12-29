@@ -2155,6 +2155,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             m.navigation.focus = 2;
         }
     );
+    case!(
+        "80a-smart-playlists",
+        at(Screen::Playlists, "smart"),
+        |_, m| {
+            m.navigation.focus = 0;
+        }
+    );
+    case!("80b-top-rated", at(Screen::Tracks, "top:rated"), |_, m| {
+        for (n, stars) in [(0, 5), (2, 4), (3, 2), (4, 5)] {
+            let song = m.library.tracks[n].clone();
+            m.marks.rate(&song, stars);
+        }
+        m.navigation.focus = 2;
+    });
+    case!(
+        "80c-nothing-rated",
+        at(Screen::Tracks, "top:rated"),
+        |_, _| {}
+    );
     case!("80-playlists", at(Screen::Playlists, ""), move |ui, m| {
         playlists_setup(ui, m);
         m.navigation.focus = 2;

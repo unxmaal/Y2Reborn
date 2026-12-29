@@ -2562,6 +2562,7 @@ mod tests {
     mod cover_tests;
     mod fm_search_tests;
     mod guest_tests;
+    mod heard_tests;
     mod live_late_tests;
     mod live_tests;
     mod marks_tests;
