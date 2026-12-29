@@ -255,6 +255,8 @@ a saved device: Connect Automatically (#78). #92: a rolled-back output change ke
 AVRCP answers only calls that want an answer.
 #145: a loading song is "Playing"; `View::changes` sends only what changed, metadata first (BlueZ takes any metadata as
 a track change at 0 and any position but 0 as seeking); `View::other` + `Player::publish_view` for something else than a song.
+#148: a remote AVDTP Suspend ends BlueALSA's encoder but leaves the client's pipe open and full, so no error comes: the sink
+thread (`SinkWorker::stalled`) asks the daemon for `running` and opens the stream again once per `REOPEN_AGAIN` of sound.
 
 ## 1.0.0-beta.9.2.16 — Y2Linux 1.0 Beta 9.2.16 (Baseline 207), 2026-11-02: steadier Bluetooth codecs
 

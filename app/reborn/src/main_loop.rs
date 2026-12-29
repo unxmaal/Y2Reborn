@@ -1608,6 +1608,15 @@ impl MainLoop {
                             | Event::BluetoothDisconnected(_)
                     );
                     let error = matches!(&event,Event::PlaybackError{generation,..}if *generation==rt.model.generation);
+                    if let Event::PlaybackError { message, .. } = &event {
+                        if error && rt.listening.playback.output_stopped(rt.model.generation) {
+                            // No fault of the song: it waits for Play where it is.
+                            let _ = rt.go_on(true);
+                            rt.ui.flash(message.clone());
+                            rt.dirty.mark_render();
+                            continue;
+                        }
+                    }
                     let ended = matches!(
                         &event,
                         Event::TrackEnded { generation } if *generation == rt.model.generation
@@ -1866,6 +1875,28 @@ impl MainLoop {
         rt.lastfm_tick();
     }
 
+    /// Who started and stopped the stream is seen from its state next to ours.
+    fn log_stream(&self, rt: &Runtime, now: &reborn_platform::bluetooth::Status) {
+        let AudioOutput::Bluetooth(address) = &rt.model.output else {
+            return;
+        };
+        let (was, now) = (
+            rt.bt_state.stream_stopped(address),
+            now.stream_stopped(address),
+        );
+        if was != now {
+            self.log.emit(
+                Level::Info,
+                "bluetooth",
+                "stream_state",
+                "The Bluetooth stream started or stopped",
+                None,
+                json!({"running":now.map(|stopped| !stopped),"playback":rt.model.playback,
+                    "held":rt.listening.playback.is_held()}),
+            );
+        }
+    }
+
     /// Bluetooth events, a lost peer, the Bluetooth volume and the automatic output.
     fn bluetooth(&mut self, rt: &mut Runtime) {
         let mut bt_lost: Option<String> = None;
@@ -1924,6 +1955,7 @@ impl MainLoop {
                     rt.dirty.mark_render();
                 }
                 rt.ui.pairing = pairing;
+                self.log_stream(rt, &s);
                 rt.bt_state = s;
             }
         }
