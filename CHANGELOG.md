@@ -21,6 +21,8 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 - A drawing that leaves early, as an app's does, no longer keeps what moved on the screen before it: with a skin whose title or picture moves, the player went on drawing for as long as the app was open. (#121)
 - A skin's moving title rests as Reborn's own does: it slides through twice and is then cut, and begins again with another song or a lit screen. Before, it moved for as long as the screen was on. Long titles now also move on Now Playing in Winamp, Classic, Colour, Mono and Video. A skin that wants one without end asks for it by name (`"scroll": "always"`). (#PRNUM)
 - The wheel's click and the light buzz of the buttons are offered once on Home: at the first start, and once after this update to a player that has neither. Wheel Click has a third choice, Always: it also ticks over the music, in lists and not while the wheel turns the volume. Bluetooth headphones never tick. (#PRNUM)
+- A list left alone while music plays gives way to Now Playing after one minute without a button, also while the screen is off, so it wakes there. Back returns to the list at the same row. Settings > Display & Skin > Back to Now Playing has 30 seconds, 1 minute, 5 minutes and Off. A question, the keyboard, a list being changed and any page that is read or set stay. (#PRNUM)
+- Home's title is only Reborn. The version is in System > About, as before, and in every error report. (#123)
 
 ## Image T, 28 December 2026
 
