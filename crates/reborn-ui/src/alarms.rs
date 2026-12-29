@@ -21,8 +21,11 @@ const WEEK: [(u8, &str); 7] = [
 ];
 pub const PLUGGED: &str = "Headphones are plugged in: the alarm rings there.";
 const NOT_OFF: &str = "It rings while the player is on or asleep, not when it is powered off.";
+/// On the question before the player is switched off.
+pub(crate) const LOST: &str =
+    "An alarm is set. It does not ring when the player is off. Your queue and position are saved.";
 const NO_CLOCK: &str = "The clock is not set, so no alarm rings. Set it by hand or with Wi-Fi.";
-const UNSURE: &str = "The player could not set its wake-up. Asleep, it may not ring.";
+pub const UNSURE: &str = "The player could not set its wake-up. Asleep, it may not ring.";
 
 pub(crate) fn page_of(filter: &str) -> Option<usize> {
     filter.strip_prefix("alarm:")?.parse().ok()
@@ -201,8 +204,8 @@ pub(crate) fn page(ui: &Ui, m: &AppModel, filter: &str) -> Page {
     let next = next_label(ui, m).map(|next| format!("Next: {next}."));
     page.status = Some(match next {
         _ if !m.smart.clock_set() => NO_CLOCK.into(),
-        Some(next) if ui.clocks.plugged => format!("{next} {PLUGGED}"),
         Some(next) if ui.clocks.unsure => format!("{next} {UNSURE}"),
+        Some(next) if ui.clocks.plugged => format!("{next} {PLUGGED}"),
         Some(next) => format!("{next} {NOT_OFF}"),
         None => NOT_OFF.into(),
     });

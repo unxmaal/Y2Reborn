@@ -224,6 +224,7 @@ fn without_the_chip_it_stays_awake_only_for_a_near_one_and_says_so() {
     s.p.rt.listening.alarm.woke();
     s.at(EVENING + 1);
     assert!(s.p.rt.ui.clocks.unsure);
+    assert_eq!(s.p.rt.ui.notice, reborn_ui::alarms::UNSURE);
     assert_eq!(why(&s.p), None, "eleven hours: asleep");
     s.at(SEVEN - 8 * 3600);
     assert_eq!(why(&s.p), Some(AwakeReason::Busy));
@@ -271,6 +272,44 @@ fn it_lights_the_screen_rings_and_any_button_snoozes_it_locked_or_not() {
         s.at(SEVEN + SNOOZE_S);
         assert!(s.rings());
     }
+}
+
+/// The press that answers it is the alarm's; the lock wants three more.
+#[test]
+fn power_three_times_snoozes_and_the_lock_stays_as_it_was() {
+    for locked in [false, true] {
+        let mut s = evening(&format!("alarm-triple-{locked}"));
+        s.p.rt.ui.locked = locked;
+        s.at(SEVEN);
+        assert!(!s.p.rt.ui.lock_page_shows());
+        let mut keys = super::lock_tests::Keys::new();
+        for _ in 0..3 {
+            keys.tap(&mut s.p, 200, C::Power);
+        }
+        assert_eq!(s.p.rt.ui.locked, locked);
+        assert_eq!(s.p.rt.model.alarms.snoozed_until(), Some(SEVEN + SNOOZE_S));
+    }
+    let mut s = evening("alarm-then-lock");
+    s.at(SEVEN);
+    let mut keys = super::lock_tests::Keys::new();
+    keys.tap(&mut s.p, 0, C::Power);
+    for _ in 0..3 {
+        keys.tap(&mut s.p, 200, C::Power);
+    }
+    assert!(s.p.rt.ui.locked, "three more lock it");
+}
+
+#[test]
+fn a_player_that_cannot_sleep_stays_on_for_an_alarm_within_a_day() {
+    let mut s = evening("alarm-sleepless");
+    assert!(s.p.rt.alarm_keeps_on());
+    s.p.rt.model.platform.battery.level = LowBattery::Low;
+    assert!(!s.p.rt.alarm_keeps_on());
+    s.p.rt.model.platform.battery.level = LowBattery::Normal;
+    s.change(0, |a| (a.hour, a.days) = (21, 1 << 3));
+    assert!(!s.p.rt.alarm_keeps_on(), "tomorrow at nine in the evening");
+    s.p.rt.model.alarms.remove(0, EVENING);
+    assert!(!s.p.rt.alarm_keeps_on());
 }
 
 #[test]

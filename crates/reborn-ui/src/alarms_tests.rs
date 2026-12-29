@@ -77,11 +77,27 @@ fn the_page_says_when_none_can_ring() {
     let (mut ui, mut m) = with(&[Alarm::new(7, 0)]);
     let status = |ui: &Ui, m: &AppModel| page(ui, m, LIST).status.unwrap();
     assert!(status(&ui, &m).ends_with(NOT_OFF));
+    ui.clocks.plugged = true;
+    assert!(status(&ui, &m).ends_with(PLUGGED));
     ui.clocks.unsure = true;
     assert!(status(&ui, &m).ends_with(UNSURE));
     m.smart.clock_is_set(false);
     assert_eq!(status(&ui, &m), NO_CLOCK);
     assert_eq!(entry(&ui, &m).secondary, "");
+}
+
+#[test]
+fn power_off_says_that_an_alarm_would_be_lost() {
+    let ask = Some(Modal::Confirm(reborn_core::ConfirmAction::PowerOff));
+    let (ui, mut m) = with(&[Alarm::new(7, 0)]);
+    m.navigation.modal = ask.clone();
+    assert_eq!(ui.modal_copy(&m).1, LOST);
+    let (ui, mut m) = with(&[Alarm {
+        on: false,
+        ..Alarm::new(7, 0)
+    }]);
+    m.navigation.modal = ask;
+    assert_eq!(ui.modal_copy(&m).1, "Your queue and position are saved.");
 }
 
 #[test]

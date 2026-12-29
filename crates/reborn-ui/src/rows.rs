@@ -643,6 +643,11 @@ impl Ui {
                 "Playback Speed",
                 "Turn the wheel, then Select · Back cancels.",
             ),
+            Some(Modal::Confirm(ConfirmAction::PowerOff))
+                if crate::alarms::next_label(self, m).is_some() =>
+            {
+                ("Power Off?", crate::alarms::LOST)
+            }
             Some(Modal::Confirm(action)) => confirm_copy(action),
             Some(Modal::PlaylistPicker) => ("Add to Playlist", "Songs are added at the end."),
             Some(Modal::ContextMenu) => {

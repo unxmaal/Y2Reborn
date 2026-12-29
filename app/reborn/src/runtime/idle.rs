@@ -369,6 +369,7 @@ impl Runtime {
     fn power_off_without_sleep(&mut self, unused_seconds: u64) {
         let platform = &self.model.platform;
         if self.sleepless_off_asked
+            || self.alarm_keeps_on()
             || !reborn_core::platform::no_sleep_power_off_due(
                 &platform.snapshot.sleep,
                 unused_seconds,

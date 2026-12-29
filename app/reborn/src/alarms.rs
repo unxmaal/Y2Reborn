@@ -240,7 +240,11 @@ impl Runtime {
             keeper.failed = result.as_ref().err().map(|_| Instant::now());
             let set = chip.target.is_some();
             keeper.asking = None;
-            self.ui.clocks.unsure = set && result.is_err();
+            let unsure = set && result.is_err();
+            if unsure && !self.ui.clocks.unsure {
+                self.tell(reborn_ui::alarms::UNSURE);
+            }
+            self.ui.clocks.unsure = unsure;
             self.dirty.mark_render();
             let (level, error) = match result {
                 Ok(()) => (Level::Info, None),
@@ -287,6 +291,13 @@ impl Runtime {
         let unset = !self.listening.alarm.set_for(at) && left <= AWAKE_FOR_S;
         let wanted = (left <= SOON_S || unset) && !self.too_low_to_ring();
         wanted.then(|| Need::open(AwakeReason::Busy))
+    }
+
+    /// A player that cannot sleep is switched off after hours without use: not before an alarm.
+    pub(crate) fn alarm_keeps_on(&self) -> bool {
+        let next = self.next_alarm();
+        let low = self.model.platform.battery.level != LowBattery::Normal;
+        !low && next.is_some_and(|(at, now)| at - now <= DAY_S)
     }
 
     /// When a dark, quiet loop has to look at the alarms again.
