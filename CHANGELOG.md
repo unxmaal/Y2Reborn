@@ -8,7 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
-- With the screen off, a playing song no longer keeps the two-second checks going: battery and card are looked at every 10 seconds and the diagnosis is written every 30, as they already were with nothing playing. A card pulled during a song is still noticed at once. (#163)
+- With the screen off, a playing song no longer keeps the two-second checks going: battery and card are looked at every 10 seconds and the diagnosis is written every 30, as they already were with nothing playing. A card pulled during a song is still noticed at once. (#164)
 - Restarting and switching off: when the power service is busy for a moment just as everything is saved, the player waits for it instead of ending at once. Before, that answer could be lost, and the dark screen stayed up to ten seconds longer. (#161)
 - The contribution page is this fork's own: any pull request is welcome, without an issue, approval or size limit first. Issues are open, and their forms point to this fork. (#162)
 - Upstream's 1.0.0-beta.9.3.74 to 9.3.81 are in: Get Skins with its skins, smooth edges in Cover Flow, a slider's step that no longer waits, Play after the queue ran out, a song's own cover before its folder's. Upstream's app drawer and app store are in the code and switched off: this fork starts its apps beside the player, which goes on running. (#158)
