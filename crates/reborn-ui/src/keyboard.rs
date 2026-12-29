@@ -39,6 +39,9 @@ pub enum Purpose {
     /// A new playlist's name, or a playlist's new name.
     PlaylistNew,
     PlaylistRename,
+    /// What a rule of an own smart playlist looks for, and that list's name.
+    SmartValue,
+    SmartName,
     /// Last.fm fallback sign-in: the username, then the password.
     LastFmUser,
     LastFmPassword {
@@ -56,7 +59,7 @@ impl Purpose {
             // An SSID: up to 32 bytes.
             Self::WifiName => 32,
             Self::RadioSearch | Self::LibrarySearch => 40,
-            Self::PlaylistNew | Self::PlaylistRename => 60,
+            Self::PlaylistNew | Self::PlaylistRename | Self::SmartValue | Self::SmartName => 60,
             Self::LastFmUser => 32,
             Self::LastFmPassword { .. } => 64,
             Self::DeviceName => DEVICE_NAME_MAX_BYTES,
@@ -82,7 +85,8 @@ impl Purpose {
             Self::WifiName => "Next",
             Self::RadioSearch | Self::LibrarySearch => "Search",
             Self::PlaylistNew => "Create",
-            Self::PlaylistRename => "Rename",
+            Self::PlaylistRename | Self::SmartName => "Rename",
+            Self::SmartValue => "Done",
             Self::LastFmUser => "Next",
             Self::LastFmPassword { .. } => "Sign In",
             Self::DeviceName => "Save",
@@ -96,7 +100,8 @@ impl Purpose {
             Self::RadioSearch => "Radio Search".into(),
             Self::LibrarySearch => "Search".into(),
             Self::PlaylistNew => "New Playlist".into(),
-            Self::PlaylistRename => "Rename Playlist".into(),
+            Self::PlaylistRename | Self::SmartName => "Rename Playlist".into(),
+            Self::SmartValue => "Look For".into(),
             Self::LastFmUser => "Last.fm Username".into(),
             Self::LastFmPassword { .. } => "Last.fm Password".into(),
             Self::DeviceName => "Name".into(),
@@ -114,7 +119,8 @@ impl Purpose {
             Self::WifiName => "Network name".into(),
             Self::RadioSearch => "Station name".into(),
             Self::LibrarySearch => "Artist, album or song".into(),
-            Self::PlaylistNew | Self::PlaylistRename => "Playlist name".into(),
+            Self::PlaylistNew | Self::PlaylistRename | Self::SmartName => "Playlist name".into(),
+            Self::SmartValue => "Capital letters make no difference".into(),
             Self::LastFmUser => "Username".into(),
             Self::LastFmPassword { username } => format!("Password for “{username}”"),
             Self::DeviceName => "What cars and headphones show (empty: Y2Linux)".into(),

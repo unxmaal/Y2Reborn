@@ -2177,6 +2177,76 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         at(Screen::Tracks, "top:rated"),
         |_, _| {}
     );
+    // Own smart playlists: their list, the page that changes one, and each choice.
+    let own_lists = |m: &mut AppModel| {
+        use reborn_core::smart::*;
+        for (n, stars) in [(0, 5), (2, 4), (3, 2), (4, 5)] {
+            let song = m.library.tracks[n].clone();
+            m.marks.rate(&song, stars);
+        }
+        m.smart.clock_is_set(true);
+        let stars = Rule::Number {
+            field: NumberField::Rating,
+            op: NumberOp::Greater,
+            value: 3 * STAR,
+        };
+        let rested = Rule::InTheLast {
+            field: DateField::LastPlayed,
+            count: 30,
+            unit: Unit::Days,
+            not: true,
+        };
+        let genre = Rule::Text {
+            field: TextField::Genre,
+            op: TextOp::Is,
+            value: "Jazz".into(),
+        };
+        for (id, name, rule) in [
+            ("y2-1", "Old Favourites", Rule::All(vec![stars, rested])),
+            ("y2-2", "Genre is Jazz", Rule::All(vec![genre])),
+        ] {
+            m.smart.put(SmartList {
+                id: id.into(),
+                name: name.into(),
+                rule,
+                only_checked: false,
+                limit: (id == "y2-1").then_some(Limit {
+                    amount: 50,
+                    unit: LimitUnit::Songs,
+                    pick: Pick::HighestRating,
+                }),
+                order: None,
+            });
+        }
+    };
+    for (name, filter, focus) in [
+        ("80d-own-smart-playlists", "smart", 5),
+        ("80e-smart-rules", "smart:rules:0:0:0:y2-1", 1),
+        ("80f-smart-field", "smart:field:0:0:0:y2-1", 0),
+        ("80g-smart-comparison", "smart:op:0:0:0:y2-1", 2),
+        ("80h-smart-stars", "smart:value:0:0:2:y2-1", 3),
+        ("80i-smart-genre", "smart:value:0:1:0:y2-2", 1),
+        ("80j-smart-days", "smart:value:1:9:1:y2-1", 5),
+        ("80k-smart-limit", "smart:limit:0:0:0:y2-1", 3),
+        ("80l-smart-order", "smart:order:0:0:0:y2-1", 0),
+        ("80m-smart-delete", "smart:delete:0:0:0:y2-1", 0),
+    ] {
+        case!(name, at(Screen::Playlists, filter), move |_, m| {
+            own_lists(m);
+            m.navigation.focus = focus;
+            m.navigation.scroll = focus.saturating_sub(5);
+        });
+    }
+    case!(
+        "80n-smart-menu",
+        at(Screen::Playlists, "smart"),
+        move |ui, m| {
+            own_lists(m);
+            m.navigation.focus = 5;
+            m.navigation.scroll = 1;
+            ui.model_action(m, Action::ContextMenu);
+        }
+    );
     case!("80-playlists", at(Screen::Playlists, ""), move |ui, m| {
         playlists_setup(ui, m);
         m.navigation.focus = 2;
