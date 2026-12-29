@@ -91,7 +91,7 @@ pub(crate) struct Keeper {
     pub(crate) set_chip: SetChip,
     chip: Option<Chip>,
     asking: Option<(Receiver<Result<(), String>>, Chip)>,
-    failed: Option<Instant>,
+    pub(crate) failed: Option<Instant>,
     /// The clock as last seen, less the time since the start.
     clock: Option<i64>,
     /// When the chip is set a second time after the clock changed.

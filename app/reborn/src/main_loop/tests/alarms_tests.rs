@@ -429,6 +429,8 @@ fn an_empty_battery_goes_first_and_the_next_start_tells_it() {
     s.p.rt.model.platform.battery.level = LowBattery::Critical;
     s.at(SEVEN);
     assert!(!s.rings() && s.p.rt.model.screen_off);
+    let events = s.p.rt.log.events(500, None, None, None);
+    assert!(events.iter().all(|e| e.event != "alarm_rings"));
     s.p.rt.write_marks();
     let again = crate::alarms::load(&s.p.root);
     assert_eq!(again.missed(), Some(SEVEN));
@@ -711,6 +713,82 @@ fn an_app_that_opens_while_it_rings_gets_the_output_after_it() {
     s.input(N::Press(C::Back));
     let seen = guest.clone();
     passes(&mut s.p, "let in", move |_| seen.see().admitted == [Ok(())]);
+}
+
+/// A zone further east: seven o'clock is over there, and was never due here.
+#[test]
+fn a_new_zone_rings_nothing_that_lies_between() {
+    let mut s = evening("alarm-zone");
+    s.at(SEVEN - 600);
+    s.p.rt.model.settings.time_zone = "Europe/Paris".into();
+    s.at(SEVEN - 599);
+    assert!(!s.rings() && s.p.rt.model.alarms.missed().is_none());
+    assert!(s.p.rt.model.alarms.list()[0].on, "it waits for tomorrow");
+}
+
+#[test]
+fn a_chip_that_cannot_be_cleared_is_no_reason_to_stay_awake_or_try_again() {
+    let mut s = evening("alarm-no-clear");
+    s.refused.store(true, Ordering::SeqCst);
+    s.p.rt.model.alarms.remove(0, EVENING);
+    s.at(EVENING + 1);
+    assert_eq!(s.p.rt.listening.alarm.failed, None);
+    assert!(!s.p.rt.ui.clocks.unsure);
+    assert_eq!(why(&s.p), None);
+}
+
+#[test]
+fn a_battery_that_empties_while_it_rings_ends_it() {
+    let mut s = evening("alarm-empties");
+    s.p.rt.headless = true;
+    s.at(SEVEN);
+    s.until_it_sounds();
+    s.p.rt.model.platform.battery.level = LowBattery::Critical;
+    s.at(SEVEN + 5);
+    assert!(!s.rings());
+    assert_eq!(s.p.rt.model.alarms.missed(), Some(SEVEN));
+}
+
+#[test]
+fn the_screen_stays_lit_while_it_rings() {
+    let mut s = evening("alarm-lit");
+    s.at(SEVEN);
+    s.until_it_sounds();
+    let long_ago = Instant::now().checked_sub(Duration::from_secs(120));
+    s.p.rt.last_activity = long_ago.unwrap();
+    s.at(SEVEN + 30);
+    assert!(s.p.rt.last_activity.elapsed() < Duration::from_secs(5));
+}
+
+/// Half a minute on the headphones, then where somebody may hear it.
+#[test]
+fn bluetooth_has_thirty_seconds() {
+    let mut s = evening("alarm-bluetooth");
+    let (address, path) = ("AA:BB:CC:DD:EE:FF", "/org/bluez/hci0/dev_AA");
+    let status = &mut s.p.rt.bt_state;
+    (status.powered, status.bluealsa) = (true, true);
+    status.devices.push(bluetooth::Device {
+        address: address.into(),
+        path: path.into(),
+        connected: true,
+        audio: true,
+        ..Default::default()
+    });
+    status.pcms.push(reborn_core::BluetoothPcm {
+        device: path.into(),
+        transport: "A2DP-source".into(),
+        mode: "sink".into(),
+        ..Default::default()
+    });
+    s.p.rt.model.output = AudioOutput::Bluetooth(address.into());
+    s.p.rt.listening.headphones = Some(false);
+    let half = Instant::now().checked_sub(Duration::from_secs(30)).unwrap();
+    let first = s.p.rt.alarm_way(Instant::now());
+    assert!(first.pcm.is_some() && !first.speaker);
+    let then = s.p.rt.alarm_way(half);
+    assert!(then.pcm.is_none() && then.speaker && then.output == AudioOutput::Wired);
+    s.p.rt.listening.headphones = Some(true);
+    assert!(!s.p.rt.alarm_way(half).speaker, "a plug: never the speaker");
 }
 
 #[test]
