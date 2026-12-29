@@ -662,6 +662,12 @@ fn sd_repair_error(error: &str) -> String {
     .into()
 }
 
+/// The clock chip wakes the player after so many seconds; 0 clears it. A platform that does not
+/// know the request refuses it.
+pub fn set_wake_alarm(seconds: i64) -> Result<(), String> {
+    platform().call(&Request::RtcAlarm { seconds }).map(|_| ())
+}
+
 /// The SD card is read-only between writes (Y2Linux 8.27): open (or end)
 /// Reborn's write window around a change to a file on it. Off the platform,
 /// and on a damaged card (refused), the write is simply tried.

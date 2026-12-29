@@ -59,7 +59,7 @@ pub mod photos;
 mod storage_use;
 mod text;
 pub mod theme;
-mod time_zone;
+pub mod time_zone;
 mod titles;
 mod ui_state;
 mod up_next;

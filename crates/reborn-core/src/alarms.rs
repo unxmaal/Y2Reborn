@@ -244,6 +244,9 @@ impl Alarms {
         self.unsaved = true;
         true
     }
+    pub fn no_more_snoozing(&self) -> bool {
+        self.snooze.is_some_and(|s| s.count >= MOST_SNOOZES)
+    }
     pub fn snoozed_until(&self) -> Option<i64> {
         self.waiting().map(|s| s.until)
     }

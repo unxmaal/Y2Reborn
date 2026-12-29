@@ -25,6 +25,32 @@ const BEEPS: [(f64, f64); 2] = [(0.0, 880.0), (0.2, 1174.7)];
 const BEEP_S: f64 = 0.15;
 const EDGE_S: f64 = 0.005;
 
+/// How long and how loud, from softly to its level.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Shape {
+    pub(crate) length: Duration,
+    /// The peak at full volume, as a share of full scale.
+    pub(crate) level: f64,
+    pub(crate) rise: Duration,
+}
+
+impl Shape {
+    pub(crate) const TIMER: Shape = Shape {
+        length: LENGTH,
+        level: LEVEL,
+        rise: Duration::ZERO,
+    };
+    fn level_at(&self, seconds: f64) -> f64 {
+        let rise = self.rise.as_secs_f64();
+        let share = if rise > 0.0 {
+            (seconds / rise).min(1.0)
+        } else {
+            1.0
+        };
+        self.level * (0.05 + 0.95 * share * share)
+    }
+}
+
 /// Where the tone goes.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Way {
@@ -56,6 +82,7 @@ impl Tone {
     pub(super) fn start(
         open: Open,
         way: Way,
+        shape: Shape,
         volume: Arc<AtomicU8>,
         balance: Arc<AtomicI8>,
         log: Observer,
@@ -68,7 +95,7 @@ impl Tone {
             let played = open(&way, &log).and_then(|sink| {
                 let id = log.correlation();
                 let mut sink = dac_volume::engage(sink, &volume, &balance, &log, id);
-                play(&mut *sink, &volume, &stopped)
+                play(&mut *sink, shape, &volume, &stopped)
             });
             if let Err(error) = played {
                 failed(&log, &error);
@@ -98,11 +125,16 @@ fn failed(log: &Observer, error: &str) {
     log.emit(Level::Warn, "audio", "tone_failed", error, None, json!({}));
 }
 
-fn play(sink: &mut dyn AudioSink, volume: &AtomicU8, stop: &AtomicBool) -> Result<(), String> {
+fn play(
+    sink: &mut dyn AudioSink,
+    shape: Shape,
+    volume: &AtomicU8,
+    stop: &AtomicBool,
+) -> Result<(), String> {
     let (rate, format) = (sink.parameters().rate, sink.parameters().format);
-    let total = LENGTH.as_secs() * u64::from(rate);
+    let total = shape.length.as_secs() * u64::from(rate);
     // A device that takes nothing must not hold the output for good.
-    let deadline = Instant::now() + LENGTH + Duration::from_secs(5);
+    let deadline = Instant::now() + shape.length + Duration::from_secs(5);
     let mut at = 0;
     while at < total && Instant::now() < deadline {
         if stop.load(Ordering::Acquire) {
@@ -113,7 +145,8 @@ fn play(sink: &mut dyn AudioSink, volume: &AtomicU8, stop: &AtomicBool) -> Resul
         } else {
             volume_gain(volume.load(Ordering::Relaxed))
         };
-        let taken = sink.write(&chunk(at, rate, format, gain))?;
+        let level = shape.level_at(at as f64 / f64::from(rate.max(1)));
+        let taken = sink.write(&chunk(at, rate, format, gain * level))?;
         at += taken as u64;
         if taken < CHUNK {
             thread::sleep(Duration::from_millis(10));
@@ -125,7 +158,7 @@ fn play(sink: &mut dyn AudioSink, volume: &AtomicU8, stop: &AtomicBool) -> Resul
 }
 
 fn chunk(at: u64, rate: u32, format: PcmFormat, gain: f64) -> Vec<u8> {
-    let peak = LEVEL * gain * super::click::full_scale(format);
+    let peak = gain * super::click::full_scale(format);
     let mut pcm = Vec::with_capacity(CHUNK * format.bytes_per_frame());
     for frame in at..at + CHUNK as u64 {
         let value = wave(frame, rate) * peak;
@@ -158,7 +191,7 @@ mod tests {
         let peak = |gain: f64| {
             (0..44_100u64)
                 .step_by(CHUNK)
-                .flat_map(|at| chunk(at, 44_100, PcmFormat::S16LE, gain))
+                .flat_map(|at| chunk(at, 44_100, PcmFormat::S16LE, gain * LEVEL))
                 .collect::<Vec<_>>()
                 .as_chunks::<2>()
                 .0
@@ -170,6 +203,14 @@ mod tests {
         assert!((9_000..=9_831).contains(&full), "{full}");
         assert!(peak(0.25).unwrap() <= full / 4 + 1);
         assert_eq!(peak(0.0), Some(0), "volume 0 is silent");
+        let rises = Shape {
+            rise: Duration::from_secs(20),
+            ..Shape::TIMER
+        };
+        let levels: Vec<_> = (0..=20).map(|s| rises.level_at(f64::from(s))).collect();
+        assert!(levels.is_sorted() && levels[0] > 0.0 && levels[0] < LEVEL / 10.0);
+        assert!((levels[20] - LEVEL).abs() < 1e-9 && (rises.level_at(99.0) - LEVEL).abs() < 1e-9);
+        assert!((Shape::TIMER.level_at(0.0) - LEVEL).abs() < 1e-9);
         let silent = (0.4 * 44_100.0) as u64;
         assert!((silent..44_100).all(|f| wave(f, 44_100) == 0.0));
     }

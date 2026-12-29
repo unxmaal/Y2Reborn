@@ -250,6 +250,7 @@ pub(crate) fn run() -> Result<(), String> {
     }
     model.play_stats = reborn_core::play_stats::PlayStats::load(&root.join(scrobbling::PLAY_STATS));
     model.marks = reborn_core::marks::Marks::load(&root.join(marks::FILE));
+    model.alarms = alarms::load(&root);
     model.smart = reborn_core::smart::SmartLists::load(&root.join(marks::SMART_FILE));
     model.sources = if headless {
         vec![Source {
@@ -1023,6 +1024,9 @@ impl MainLoop {
         rt.background_ticks();
         if rt.timer_felt(Instant::now()) {
             haptic_tick(&mut self.motor, rt.model.settings.haptics, &self.log);
+        }
+        if rt.alarm_felt(Instant::now()) {
+            haptic_tick(&mut self.motor, reborn_core::Haptics::Strong, &self.log);
         }
         // A station's logo (no owner) or the restored song's cover (with its song), shown below.
         let mut logo = None;
@@ -2644,6 +2648,7 @@ impl MainLoop {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    mod alarms_tests;
     mod book_places_tests;
     mod car_tests;
     mod clocks_tests;

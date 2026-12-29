@@ -517,6 +517,9 @@ impl Runtime {
     }
     /// Only asks: the player ends once the platform says that it turns off.
     fn turn_off(&mut self, restart: bool) -> Result<(), String> {
+        if !restart {
+            self.clear_wake_alarm();
+        }
         let Err(error) = (self.request_shutdown)(restart) else {
             return Ok(());
         };

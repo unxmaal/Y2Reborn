@@ -21,7 +21,11 @@ impl Runtime {
     /// sleep is prepared.
     pub(crate) fn sound_due(&self) -> bool {
         match self.listening.sound.next() {
-            Some(Step::Admit) => !self.sleep_prepared && self.listening.ring.is_none(),
+            Some(Step::Admit) => {
+                !self.sleep_prepared
+                    && self.listening.ring.is_none()
+                    && self.listening.alarm.rings.is_none()
+            }
             Some(Step::End) => true,
             None => false,
         }

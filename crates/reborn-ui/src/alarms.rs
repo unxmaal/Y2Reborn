@@ -3,7 +3,7 @@ use crate::{date_time, pages::Page, time_zone, Alert, Item, RowKind, Ui};
 use reborn_core::{
     alarms::{Alarm, Sound, MOST, WEEKDAYS, WEEKEND},
     clock::{self, Local},
-    AlarmField, AppModel, Effect, Modal, Screen,
+    AlarmField, AppModel, Effect, Modal, NormalizedInput, PhysicalControl, Screen,
 };
 
 pub const LIST: &str = "alarms";
@@ -70,7 +70,46 @@ pub(crate) fn alert_copy(alert: &Alert) -> Option<(&str, &'static str, &'static 
     }
 }
 
+/// What an input means while an alarm rings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answer {
+    Nothing,
+    Snooze,
+    Stop,
+}
+
 impl Ui {
+    /// Any button snoozes; Select does when it is let go, and stops the alarm once it is held.
+    /// None: the input is not the alarm's.
+    pub fn alarm_takes(&mut self, input: NormalizedInput) -> Option<Answer> {
+        use NormalizedInput::*;
+        const SELECT: PhysicalControl = PhysicalControl::Select;
+        if !self.alarm_rings() {
+            return None;
+        }
+        let taken = &mut self.clocks.swallowed;
+        match input {
+            Press(button) => {
+                taken.retain(|b| *b != button);
+                taken.push(button);
+                let tap = button == SELECT;
+                Some(if tap { Answer::Nothing } else { Answer::Snooze })
+            }
+            // Its release is swallowed after the alert is closed.
+            LongPress(SELECT) if taken.contains(&SELECT) => Some(Answer::Stop),
+            Release(SELECT) if taken.contains(&SELECT) => {
+                taken.retain(|b| *b != SELECT);
+                Some(Answer::Snooze)
+            }
+            LongPress(b) | Repeat(b) => taken.contains(&b).then_some(Answer::Nothing),
+            Release(b) | Cancel(b) => {
+                let ours = taken.contains(&b);
+                taken.retain(|other| *other != b);
+                ours.then_some(Answer::Nothing)
+            }
+            WheelClockwise(_) | WheelCounterClockwise(_) => Some(Answer::Nothing),
+        }
+    }
     pub fn alarm_rings(&self) -> bool {
         matches!(self.alert, Some(Alert::AlarmRings { .. }))
     }
@@ -143,6 +182,7 @@ pub(crate) fn page(ui: &Ui, m: &AppModel, filter: &str) -> Page {
     let next = next_label(ui, m).map(|next| format!("Next: {next}."));
     page.status = Some(match next {
         _ if !m.smart.clock_set() => NO_CLOCK.into(),
+        Some(next) if ui.clocks.plugged => format!("{next} {PLUGGED}"),
         Some(next) if ui.clocks.unsure => format!("{next} {UNSURE}"),
         Some(next) => format!("{next} {NOT_OFF}"),
         None => NOT_OFF.into(),

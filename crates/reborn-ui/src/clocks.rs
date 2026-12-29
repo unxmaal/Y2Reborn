@@ -20,8 +20,9 @@ pub struct Clocks {
     pub now: u64,
     /// The clock chip could not be set for the next alarm.
     pub unsure: bool,
+    pub plugged: bool,
     /// Pressed to close the alert: the rest of that press does nothing.
-    swallowed: Vec<PhysicalControl>,
+    pub(crate) swallowed: Vec<PhysicalControl>,
     /// The last step of the turn that closed it.
     turned: Option<Instant>,
 }

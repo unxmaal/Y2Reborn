@@ -1,0 +1,491 @@
+//! The alarm clock in the whole player: the chip, the ringing, its outputs and its answers.
+use super::clocks_tests::{dark, listen, passes, sounds, why, Heard};
+use super::*;
+use reborn_core::alarms::{Alarm, SNOOZE_S, WEEKDAYS};
+use reborn_core::platform::{ChargingState, LowBattery};
+use reborn_core::{NormalizedInput as N, PhysicalControl as C};
+use reborn_platform::power::AwakeReason;
+use reborn_ui::Alert;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// 29 December 2026, 20:00 UTC.
+const EVENING: i64 = 1_798_574_400;
+const SEVEN: i64 = EVENING + 11 * 3600;
+
+struct Set {
+    p: Player,
+    heard: Arc<Mutex<Heard>>,
+    /// What the clock chip was asked for.
+    chip: Arc<Mutex<Vec<i64>>>,
+    refused: Arc<AtomicBool>,
+}
+
+/// Dark and idle in the evening, with an alarm at 7:00.
+fn evening(name: &str) -> Set {
+    let mut p = dark(name);
+    let heard = listen(&mut p);
+    let (chip, refused) = (
+        Arc::new(Mutex::new(vec![])),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (asked, no) = (chip.clone(), refused.clone());
+    p.rt.listening.alarm.set_chip = Arc::new(move |seconds| {
+        asked.lock().unwrap().push(seconds);
+        match no.load(Ordering::SeqCst) {
+            true => Err("invalid_request".into()),
+            false => Ok(()),
+        }
+    });
+    p.rt.model.settings.time_zone = "UTC".into();
+    p.rt.model.alarms.put(None, Alarm::new(7, 0), EVENING);
+    let mut set = Set {
+        p,
+        heard,
+        chip,
+        refused,
+    };
+    set.at(EVENING);
+    set
+}
+
+impl Set {
+    fn at(&mut self, now: i64) {
+        self.p.rt.clock_trusted = Some((Instant::now(), true));
+        self.p.rt.model.smart.clock_is_set(true);
+        self.p.rt.ui.clock_fixed = Some(now);
+        self.p.rt.alarms_tick();
+        self.settle();
+    }
+    /// Until the chip has answered.
+    fn settle(&mut self) {
+        let limit = Instant::now() + Duration::from_secs(5);
+        while self.p.rt.listening.alarm.asking() {
+            assert!(Instant::now() < limit, "no answer");
+            thread::sleep(Duration::from_millis(2));
+            self.p.rt.alarms_tick();
+        }
+    }
+    fn asked(&self) -> Vec<i64> {
+        std::mem::take(&mut *self.chip.lock().unwrap())
+    }
+    fn rings(&self) -> bool {
+        self.p.rt.ui.alarm_rings()
+    }
+    fn input(&mut self, input: N) -> bool {
+        self.p.rt.locked_out(input)
+    }
+    fn until_it_sounds(&mut self) {
+        self.p.rt.headless = true;
+        passes(&mut self.p, "tone", sounds(&self.heard));
+    }
+}
+impl Drop for Set {
+    fn drop(&mut self) {
+        self.p.rt.headless = true;
+    }
+}
+
+#[test]
+fn the_chip_is_set_once_and_the_player_may_sleep() {
+    let mut s = evening("alarm-chip");
+    assert_eq!(s.asked(), [11 * 3600 - 3]);
+    for later in 1..20 {
+        s.at(EVENING + later);
+    }
+    assert_eq!(s.asked(), [0; 0], "not again and again");
+    assert_eq!(why(&s.p), None);
+    assert_eq!(s.p.rt.sleep_objection(), None);
+    assert!(s.p.rt.dark_and_quiet());
+    s.at(SEVEN - 121);
+    assert_eq!(why(&s.p), None);
+    s.at(SEVEN - 120);
+    assert_eq!(
+        why(&s.p),
+        Some(AwakeReason::Busy),
+        "too late to fall asleep"
+    );
+    assert!(!s.p.rt.wifi_wanted(Instant::now()));
+}
+
+#[test]
+fn the_chip_is_set_again_after_everything_that_moves_the_alarm() {
+    type Act = fn(&mut Set);
+    let cases: [(&str, Act, i64); 7] = [
+        (
+            "network time",
+            |s| s.p.rt.ui.clock_fixed = Some(EVENING + 40),
+            0,
+        ),
+        (
+            "by hand",
+            |s| s.p.rt.ui.clock_fixed = Some(EVENING + 7200),
+            0,
+        ),
+        (
+            "zone",
+            |s| s.p.rt.model.settings.time_zone = "Europe/Paris".into(),
+            10 * 3600 - 3,
+        ),
+        (
+            "woken by a key",
+            |s| drop(s.p.rt.restore_sleep(true)),
+            11 * 3600 - 3,
+        ),
+        ("off", |s| s.change(0, |a| a.on = false), 0),
+        ("deleted", |s| s.p.rt.model.alarms.remove(0, EVENING), 0),
+        ("later", |s| s.change(0, |a| a.hour = 8), 12 * 3600 - 3),
+    ];
+    for (what, act, wanted) in cases {
+        let mut s = evening(&format!("alarm-again-{}", what.replace(' ', "-")));
+        s.asked();
+        act(&mut s);
+        // The time since the start goes on as before.
+        let now = s.p.rt.ui.clock_fixed.unwrap();
+        s.p.rt.alarms_at(now, EVENING);
+        s.settle_at(now);
+        let wanted = match what {
+            "network time" | "by hand" => SEVEN - now - 3,
+            _ => wanted,
+        };
+        assert_eq!(s.asked(), [wanted], "{what}");
+    }
+}
+impl Set {
+    fn change(&mut self, at: usize, change: fn(&mut Alarm)) {
+        let mut alarm = self.p.rt.model.alarms.list()[at].clone();
+        change(&mut alarm);
+        self.p.rt.model.alarms.put(Some(at), alarm, EVENING);
+    }
+    fn settle_at(&mut self, now: i64) {
+        let limit = Instant::now() + Duration::from_secs(5);
+        while self.p.rt.listening.alarm.asking() {
+            assert!(Instant::now() < limit, "no answer");
+            thread::sleep(Duration::from_millis(2));
+            self.p.rt.alarms_at(now, EVENING);
+        }
+    }
+}
+
+#[test]
+fn a_restarted_player_reads_its_alarms_and_sets_the_chip() {
+    let mut s = evening("alarm-restart");
+    s.p.rt.save_marks_soon();
+    s.p.rt.write_marks();
+    s.asked();
+    s.p.rt.model.alarms = crate::alarms::load(&s.p.root);
+    let set_chip = s.p.rt.listening.alarm.set_chip.clone();
+    s.p.rt.listening.alarm = Default::default();
+    s.p.rt.listening.alarm.set_chip = set_chip;
+    s.at(EVENING + 60);
+    assert_eq!(s.asked(), [11 * 3600 - 63]);
+}
+
+#[test]
+fn a_snooze_sets_the_chip_too() {
+    let mut s = evening("alarm-snooze-chip");
+    s.at(SEVEN);
+    assert!(s.rings());
+    s.asked();
+    s.input(N::Press(C::Back));
+    s.at(SEVEN + 1);
+    assert_eq!(s.asked(), [SNOOZE_S - 1 - 3]);
+}
+
+#[test]
+fn farther_than_the_chip_goes_it_is_set_anew_a_day_before_it_ends() {
+    let mut s = evening("alarm-far");
+    // Tuesday evening; the next one rings on Tuesday in a week.
+    s.change(0, |a| (a.hour, a.days) = (21, 1 << 2));
+    s.at(SEVEN - 9 * 3600);
+    let next = EVENING + 3600 + 7 * 86_400;
+    let now = SEVEN - 9 * 3600;
+    assert!(next - now > 6 * 86_400);
+    s.asked();
+    s.change(0, |a| (a.hour, a.days) = (19, 1 << 2));
+    s.at(EVENING + 1);
+    let asked = s.asked();
+    assert_eq!(asked, [7 * 86_400 - 3600 - 1 - 3]);
+    // The range of the platform is never left.
+    s.change(0, |a| (a.hour, a.minute, a.days) = (20, 0, 1 << 2));
+    s.at(EVENING + 2);
+    assert_eq!(s.asked(), [7 * 86_400 - 60 - 3]);
+    s.at(EVENING + 5 * 86_400);
+    assert_eq!(s.asked(), [0; 0]);
+    s.at(EVENING + 6 * 86_400);
+    assert_eq!(s.asked(), [86_400 - 3]);
+}
+
+#[test]
+fn without_the_chip_it_stays_awake_only_for_a_near_one_and_says_so() {
+    let mut s = evening("alarm-unset");
+    s.refused.store(true, Ordering::SeqCst);
+    s.p.rt.listening.alarm.woke();
+    s.at(EVENING + 1);
+    assert!(s.p.rt.ui.clocks.unsure);
+    assert_eq!(why(&s.p), None, "eleven hours: asleep");
+    s.at(SEVEN - 8 * 3600);
+    assert_eq!(why(&s.p), Some(AwakeReason::Busy));
+    assert!(s.p.rt.sleep_objection().is_some(), "not on Power either");
+    s.p.rt.model.platform.battery.level = LowBattery::Critical;
+    assert_eq!(why(&s.p), None, "not on an empty battery");
+    s.p.rt.model.platform.battery.level = LowBattery::Normal;
+    s.refused.store(false, Ordering::SeqCst);
+    s.p.rt.listening.alarm.woke();
+    s.at(SEVEN - 7 * 3600);
+    assert!(!s.p.rt.ui.clocks.unsure);
+    assert_eq!(why(&s.p), None);
+}
+
+#[test]
+fn switched_off_the_chip_is_cleared() {
+    let mut s = evening("alarm-power-off");
+    s.asked();
+    s.p.rt.clear_wake_alarm();
+    assert_eq!(s.asked(), [0]);
+    s.p.rt.clear_wake_alarm();
+    assert_eq!(s.asked(), [0; 0]);
+}
+
+#[test]
+fn it_lights_the_screen_rings_and_any_button_snoozes_it_locked_or_not() {
+    for (i, key) in [C::Back, C::Power, C::PlayPause, C::VolumeUp]
+        .into_iter()
+        .enumerate()
+    {
+        let mut s = evening(&format!("alarm-snooze-{i}"));
+        s.p.rt.ui.locked = i % 2 == 0;
+        s.p.rt.headless = true;
+        s.at(SEVEN);
+        assert!(s.rings() && !s.p.rt.model.screen_off);
+        s.until_it_sounds();
+        assert!(s.input(N::Press(key)));
+        assert!(!s.rings());
+        assert!(s.input(N::LongPress(key)) && s.input(N::Release(key)));
+        assert_eq!(s.p.rt.ui.locked, i % 2 == 0, "the lock stays");
+        assert_eq!(s.p.rt.ui.notice, "Snoozed until 07:09");
+        passes(&mut s.p, "closed", |p| p.rt.listening.alarm.rings.is_none());
+        s.at(SEVEN + SNOOZE_S - 1);
+        assert!(!s.rings());
+        s.at(SEVEN + SNOOZE_S);
+        assert!(s.rings());
+    }
+}
+
+#[test]
+fn select_snoozes_when_let_go_and_stops_when_held_never_both() {
+    let mut s = evening("alarm-select");
+    s.at(SEVEN);
+    assert!(s.input(N::Press(C::Select)));
+    assert!(s.rings(), "not yet known which");
+    assert!(s.input(N::Release(C::Select)));
+    assert_eq!(s.p.rt.model.alarms.snoozed_until(), Some(SEVEN + SNOOZE_S));
+    s.at(SEVEN + SNOOZE_S);
+    assert!(s.rings());
+    s.input(N::Press(C::Select));
+    assert!(s.input(N::LongPress(C::Select)) && !s.rings());
+    assert!(s.input(N::Repeat(C::Select)) && s.input(N::Release(C::Select)));
+    assert_eq!(
+        s.p.rt.model.alarms.snoozed_until(),
+        None,
+        "the hold is no tap"
+    );
+    s.at(SEVEN + 2 * SNOOZE_S);
+    assert!(!s.rings());
+}
+
+#[test]
+fn a_press_from_before_the_alarm_and_the_wheel_answer_nothing() {
+    let mut s = evening("alarm-before");
+    s.p.rt.model.screen_off = false;
+    s.input(N::Press(C::Select));
+    s.at(SEVEN);
+    assert!(!s.input(N::Release(C::Select)), "its own press takes it");
+    assert!(s.input(N::WheelClockwise(3)));
+    assert!(s.rings() && s.p.rt.model.alarms.snoozed_until().is_none());
+}
+
+#[test]
+fn after_three_snoozes_only_stop_ends_it() {
+    let mut s = evening("alarm-last");
+    for n in 0..3 {
+        s.at(SEVEN + n * SNOOZE_S);
+        assert!(matches!(
+            s.p.rt.ui.alert,
+            Some(Alert::AlarmRings { last: false, .. })
+        ));
+        s.input(N::Press(C::Back));
+    }
+    s.at(SEVEN + 3 * SNOOZE_S);
+    assert!(matches!(
+        s.p.rt.ui.alert,
+        Some(Alert::AlarmRings { last: true, .. })
+    ));
+    assert!(s.input(N::Press(C::Back)) && s.rings());
+    s.input(N::Press(C::Select));
+    s.input(N::LongPress(C::Select));
+    assert!(!s.rings());
+}
+
+#[test]
+fn unanswered_for_ten_minutes_it_is_missed_and_told_once() {
+    let mut s = evening("alarm-unanswered");
+    s.p.rt.headless = true;
+    s.at(SEVEN);
+    let ago = Instant::now()
+        .checked_sub(Duration::from_secs(600))
+        .unwrap();
+    s.p.rt.listening.alarm.rings.as_mut().unwrap().began = ago;
+    s.at(SEVEN + 600);
+    assert!(!s.rings());
+    assert_eq!(s.p.rt.model.alarms.missed(), Some(SEVEN));
+    s.at(SEVEN + 601);
+    let told = |s: &Set| matches!(s.p.rt.ui.alert, Some(Alert::AlarmMissed { .. }));
+    assert!(told(&s));
+    s.p.rt.ui.alert = None;
+    s.at(SEVEN + 602);
+    assert_eq!((told(&s), s.p.rt.model.alarms.missed()), (false, None));
+}
+
+#[test]
+fn an_empty_battery_goes_first_and_the_next_start_tells_it() {
+    let mut s = evening("alarm-empty");
+    s.p.rt.model.platform.battery.level = LowBattery::Critical;
+    s.at(SEVEN);
+    assert!(!s.rings() && s.p.rt.model.screen_off);
+    s.p.rt.write_marks();
+    let again = crate::alarms::load(&s.p.root);
+    assert_eq!(again.missed(), Some(SEVEN));
+    let mut s = evening("alarm-charging");
+    s.p.rt.model.platform.battery.level = LowBattery::Critical;
+    s.p.rt.model.platform.battery.charging = ChargingState::Charging;
+    s.at(SEVEN);
+    assert!(s.rings());
+}
+
+#[test]
+fn an_empty_jack_gets_the_speaker_and_a_plug_never_does() {
+    let mut s = evening("alarm-jack");
+    s.p.rt.model.settings.speaker = false;
+    s.p.rt.model.settings.volume = 0;
+    s.p.rt.listening.headphones = Some(false);
+    s.at(SEVEN);
+    s.until_it_sounds();
+    let ways = |s: &Set| -> Vec<bool> {
+        s.heard
+            .lock()
+            .unwrap()
+            .opened
+            .iter()
+            .map(|w| w.speaker)
+            .collect()
+    };
+    assert_eq!(ways(&s), [true]);
+    let (_, loud) = s.p.rt.alarm_shape(&s.p.rt.alarm_way(Instant::now()));
+    assert_eq!(loud, 70);
+    for (plugged, now) in [(true, vec![true, false]), (false, vec![true, false, true])] {
+        s.p.rt.listening.headphones = Some(plugged);
+        s.p.rt.listening.alarm.rings.as_mut().unwrap().opened = None;
+        let (heard, n) = (s.heard.clone(), now.len());
+        passes(&mut s.p, "the other", move |_| {
+            let h = heard.lock().unwrap();
+            h.opened.len() == n && h.closed == n - 1
+        });
+        assert_eq!(ways(&s), now);
+        if plugged {
+            let (shape, soft) = s.p.rt.alarm_shape(&s.p.rt.alarm_way(Instant::now()));
+            assert_eq!((soft, shape.level), (40, 0.3));
+            s.p.rt.model.settings.volume = 100;
+            let limit = s.p.rt.model.settings.wired_volume_limit();
+            let (_, most) = s.p.rt.alarm_shape(&s.p.rt.alarm_way(Instant::now()));
+            assert_eq!(most, limit);
+        }
+    }
+    // Not known yet: no speaker.
+    s.p.rt.listening.headphones = None;
+    assert!(!s.p.rt.alarm_way(Instant::now()).speaker);
+}
+
+#[test]
+fn a_refused_output_is_tried_again() {
+    let mut s = evening("alarm-refused");
+    s.heard.lock().unwrap().refuse = true;
+    s.at(SEVEN);
+    s.p.rt.headless = true;
+    let h = s.heard.clone();
+    passes(&mut s.p, "refused", move |_| {
+        !h.lock().unwrap().opened.is_empty()
+    });
+    s.p.run(Duration::from_millis(300));
+    assert_eq!(s.heard.lock().unwrap().opened.len(), 1, "not in every pass");
+    s.heard.lock().unwrap().refuse = false;
+    s.p.rt.listening.alarm.rings.as_mut().unwrap().opened = None;
+    s.until_it_sounds();
+}
+
+#[test]
+fn the_motor_pulses_unless_it_is_off() {
+    let mut s = evening("alarm-motor");
+    s.at(SEVEN);
+    let began = s.p.rt.listening.alarm.rings.as_ref().unwrap().began;
+    let mut felt = |s: &mut Set| -> Vec<u64> {
+        let times = (0..2000).step_by(20);
+        let felt = times.filter(|ms| s.p.rt.alarm_felt(began + Duration::from_millis(*ms)));
+        felt.collect()
+    };
+    assert_eq!(felt(&mut s), [0, 200, 400, 1000, 1200, 1400]);
+    s.p.rt.listening.alarm.rings.as_mut().unwrap().began = began;
+    s.p.rt.model.alarms.without_motor = true;
+    assert_eq!(felt(&mut s), [0; 0]);
+}
+
+#[test]
+fn the_timer_gives_way_and_a_headphone_button_snoozes() {
+    let mut s = evening("alarm-timer");
+    s.p.rt.ui.show_timer_over("5 min".into());
+    s.at(SEVEN);
+    assert!(s.rings());
+    assert!(s.p.rt.silence_timer());
+    assert!(!s.rings() && s.p.rt.model.alarms.snoozed_until().is_some());
+}
+
+#[test]
+fn nothing_rings_while_the_clock_is_not_set_or_a_sleep_is_prepared() {
+    let mut s = evening("alarm-not-yet");
+    s.p.rt.sleep_prepared = true;
+    s.at(SEVEN);
+    assert!(!s.rings());
+    s.p.rt.sleep_prepared = false;
+    s.at(SEVEN + 2);
+    assert!(s.rings());
+    let mut s = evening("alarm-no-clock");
+    s.p.rt.model.smart.clock_is_set(false);
+    s.p.rt.ui.clock_fixed = Some(SEVEN);
+    s.p.rt.alarms_tick();
+    assert!(!s.rings());
+    assert_eq!(why(&s.p), None);
+}
+
+#[test]
+fn one_that_comes_while_the_last_still_closes_is_not_lost() {
+    let mut s = evening("alarm-next");
+    s.p.rt.headless = true;
+    s.p.rt.model.alarms.put(None, Alarm::new(7, 1), EVENING);
+    s.at(SEVEN);
+    s.until_it_sounds();
+    s.p.rt.stop_alarm();
+    s.p.rt.alarms_at(SEVEN + 60, SEVEN + 60);
+    assert!(!s.rings(), "its output is not closed yet");
+    let closed = |p: &Player| p.rt.listening.alarm.rings.is_none();
+    passes(&mut s.p, "closed", closed);
+    s.at(SEVEN + 61);
+    assert!(s.rings());
+}
+
+#[test]
+fn a_weekday_alarm_stays_on() {
+    let mut s = evening("alarm-weekday");
+    s.change(0, |a| a.days = WEEKDAYS);
+    s.at(EVENING + 1);
+    s.at(SEVEN);
+    assert!(s.rings() && s.p.rt.model.alarms.list()[0].on);
+}
