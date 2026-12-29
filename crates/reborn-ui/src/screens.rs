@@ -55,6 +55,7 @@ pub fn draw(ui: &Ui, m: &AppModel, tracks: &[Track], has_art: bool) -> Vec<Quad>
         return c.finish();
     }
     // The keyboard covers the whole screen: the screen under it is not drawn.
+    ui.photos.draws(m);
     if ui.keyboard.is_none() {
         native_screen(&mut c, ui, m, tracks, has_art, interactive);
     }
@@ -288,6 +289,7 @@ pub(crate) fn skin_layout<'s>(
         // The drawer is a gallery, which no list layout can show.
         || ui.on_drawer(m)
         || film_playing(m)
+        || crate::photos::own_page(ui, m)
     {
         return None;
     }
@@ -341,6 +343,7 @@ fn shows_its_rows(
             label_end: Default::default(),
             rows: Default::default(),
             trial_focus: Some(focus),
+            locked: false,
         };
         skin::draw_layout(c, &scene, layout);
     });
@@ -359,7 +362,7 @@ pub(crate) fn film_playing(m: &AppModel) -> bool {
 
 /// Drawn alike under every skin and in Reborn Light.
 pub(crate) fn own_colours(m: &AppModel) -> bool {
-    film_playing(m) || m.screen == Screen::Visualizer
+    film_playing(m) || m.screen == Screen::Visualizer || crate::photos::one_here(m)
 }
 
 fn skinned(ui: &Ui, skin: &Skin, m: &AppModel, tracks: &[Track], has_art: bool) -> Vec<Quad> {
@@ -389,6 +392,7 @@ fn skinned(ui: &Ui, skin: &Skin, m: &AppModel, tracks: &[Track], has_art: bool) 
     }
     let start = c.draw.len();
     let mut keys: &[&str] = &[];
+    ui.photos.draws(m);
     match skin_layout(skin, ui, m, tracks) {
         Some((_, layout, page)) => {
             let empty = m.screen == Screen::Albums && ui.row_count(m, tracks) == 0;
@@ -410,8 +414,12 @@ fn skinned(ui: &Ui, skin: &Skin, m: &AppModel, tracks: &[Track], has_art: bool) 
                 label_end: Default::default(),
                 rows: Default::default(),
                 trial_focus: None,
+                locked: false,
             };
             skin::draw_layout(&mut c, &scene, layout);
+        }
+        None if crate::photos::grid_here(m) && skin.layout(KEYBOARD).is_some() => {
+            photo_grid(&mut c, ui, skin, m, tracks, interactive);
         }
         None => {
             native_screen(&mut c, ui, m, tracks, has_art, interactive);
@@ -433,6 +441,53 @@ fn skinned(ui: &Ui, skin: &Skin, m: &AppModel, tracks: &[Track], has_art: bool) 
     ui.title_slides.set(c.title_slides);
     ui.skin_next_picture.set(c.next_picture);
     c.finish()
+}
+
+/// Every skin has its title bar over a page of Reborn's for the keyboard.
+const KEYBOARD: &str = "keyboard";
+
+fn photo_grid(
+    c: &mut Canvas,
+    ui: &Ui,
+    skin: &Skin,
+    m: &AppModel,
+    tracks: &[Track],
+    interactive: bool,
+) {
+    let title = crate::photos::title(ui, m);
+    let body = |c: &mut Canvas| {
+        let at = c.draw.len();
+        c.rect(0., 0., WIDTH, HEIGHT, color::BG);
+        crate::photos::grid(c, ui, m, interactive);
+        skin::remap(c, at, &skin.palette, ui.cover_accent());
+    };
+    let scene = Scene {
+        locked: false,
+        ui,
+        m,
+        tracks,
+        skin,
+        has_art: false,
+        interactive,
+        page: None,
+        sheet: Some(Sheet {
+            title: &title,
+            body: "",
+            rows: &[],
+            focus: 0,
+            danger: false,
+        }),
+        message: None,
+        opacity: 1.,
+        native: Some(&body),
+        keys: &[],
+        label_end: Default::default(),
+        rows: Default::default(),
+        trial_focus: None,
+    };
+    if let Some(layout) = skin.layout(KEYBOARD) {
+        skin::draw_layout(c, &scene, layout);
+    }
 }
 
 /// `overlays` for a skin: its sheet, dialog, toast and volume layouts where
@@ -461,6 +516,7 @@ fn skinned_overlays(
         label_end: Default::default(),
         rows: Default::default(),
         trial_focus: None,
+        locked: false,
     };
     // A sheet or dialog: (title, body, rows, focus, danger, is a dialog).
     let mut sheet: Option<(String, String, Vec<Item>, usize, bool, bool)> = None;
@@ -514,7 +570,7 @@ fn skinned_overlays(
         ));
     } else if let Some(k) = &ui.keyboard {
         let at = c.draw.len();
-        match skin.layout("keyboard") {
+        match skin.layout(KEYBOARD) {
             // The skin's title bar over Reborn's keys in the skin's colours.
             Some(layout) => {
                 let title = k.purpose.title();
@@ -611,6 +667,31 @@ fn skinned_overlays(
                 } else {
                     components::action_sheet(c, title, body, &rows, *focus);
                 }
+                skin::remap(c, at, &skin.palette, ui.cover_accent());
+            }
+        }
+    }
+    if ui.lock_page_shows() {
+        let own = crate::lock_page::in_skin(skin);
+        let at = c.draw.len();
+        match own {
+            Some(nodes) => {
+                c.rect(0., 0., WIDTH, HEIGHT, skin.bg());
+                let s = Scene {
+                    locked: true,
+                    ..scene(None, None, 1.)
+                };
+                skin::draw_layout(c, &s, &nodes);
+                let at = c.draw.len();
+                if crate::lock_page::blocks(skin, &nodes) {
+                    crate::lock_page::block_padlock(c);
+                } else {
+                    crate::lock_page::padlock(c, color::ACCENT);
+                }
+                skin::remap(c, at, &skin.palette, ui.cover_accent());
+            }
+            None => {
+                crate::lock_page::draw(c, ui, m);
                 skin::remap(c, at, &skin.palette, ui.cover_accent());
             }
         }
@@ -727,6 +808,9 @@ fn overlays(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track]) {
     } else {
         ui.draw_folding(c);
         ui.draw_scrub(c, m);
+    }
+    if ui.lock_page_shows() {
+        crate::lock_page::draw(c, ui, m);
     }
     if let Some(banner) = ui.battery_banner(m) {
         components::toast(c, &banner, Tone::Error);
@@ -980,10 +1064,11 @@ pub(crate) fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
         Screen::SettingsDisplay if filter == crate::BATTERY_SAVER => "Battery Saver".into(),
         Screen::SettingsDisplay => "Display & Skin".into(),
         Screen::Customize => crate::customize::title(filter),
-        Screen::Audiobooks if filter == crate::views_books::PODCASTS => "Podcasts".into(),
-        Screen::Audiobooks => crate::views_books::parse_series(filter)
-            .map_or("Audiobooks", |(_, name)| name)
+        Screen::Audiobooks => crate::podcasts::title(filter)
+            .or_else(|| crate::views_books::parse_series(filter).map(|(_, name)| name))
+            .unwrap_or("Audiobooks")
             .into(),
+        Screen::Videos if filter.starts_with("photo") => "Photos".into(),
         Screen::Videos => "Videos".into(),
         Screen::Book if filter.starts_with(reborn_core::books::EPISODE) => "Episode".into(),
         Screen::Book => "Audiobook".into(),

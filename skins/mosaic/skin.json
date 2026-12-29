@@ -112,10 +112,10 @@
    },
    {
     "type": "indicators",
-    "x": 394,
+    "x": 421,
     "y": 19,
     "size": 16,
-    "gap": 5,
+    "gap": 3,
     "color": "text",
     "dim": "muted",
     "charge": "accent"

@@ -71,6 +71,11 @@ impl Ui {
             self.notice_until = None;
             changed = true;
         }
+        // A look from the dark ends in the dark (`lock_glance_over`), without the page under it.
+        if !self.lock_glance && self.lock_page.is_some_and(|until| now >= until) {
+            self.lock_page = None;
+            changed = true;
+        }
         if self.volume_until.is_some_and(|until| now >= until) {
             self.volume_until = None;
             changed = true;
@@ -720,20 +725,24 @@ impl Ui {
         counts
     }
 
-    /// Whether the player holds a book, a film and an app; the library is looked at again only when
+    /// Whether the player holds a book, a film, a photo and an app; the library is looked at again only when
     /// the library changes: a new library has a new stamp, and the app calls
     /// `invalidate_catalog` when it publishes one or a card comes or goes.
     pub(crate) fn home_shelves(&self, m: &AppModel, tracks: &[Track]) -> Shelves {
-        let apps = m.platform.snapshot.apps.is_some();
         let stamp = crate::library_stamp(tracks);
-        if let Some((seen, shelves)) = self.shelves.get() {
-            if seen == stamp {
-                return Shelves { apps, ..shelves };
+        let library = match self.shelves.get() {
+            Some((seen, shelves)) if seen == stamp => shelves,
+            _ => {
+                let shelves = reborn_core::home::library_shelves(tracks);
+                self.shelves.set(Some((stamp, shelves)));
+                shelves
             }
+        };
+        Shelves {
+            photos: self.photos.any,
+            apps: m.platform.snapshot.apps.is_some(),
+            ..library
         }
-        let shelves = reborn_core::home::library_shelves(tracks);
-        self.shelves.set(Some((stamp, shelves)));
-        Shelves { apps, ..shelves }
     }
 
     /// The first covers of the Recently Added list, looked for once per library as `home_shelves`.

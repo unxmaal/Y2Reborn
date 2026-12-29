@@ -445,6 +445,7 @@ pub(crate) fn run() -> Result<(), String> {
         unused: Default::default(),
         sleep_refused_for_charger: false,
         sleep_requested_at: None,
+        power_sleep_at: None,
         wifi_idle_off: false,
         idle_note: Some(socket.with_file_name("radios-idle")),
         request_shutdown: power::request_shutdown,
@@ -1440,9 +1441,17 @@ impl MainLoop {
         }
         if std::mem::take(&mut rt.input_resume) {
             if let Some(input) = &mut self.inputs {
-                input.resumed();
+                for event in input.resumed() {
+                    self.action_router.asleep(&event);
+                }
             }
             self.action_router.reset();
+            if let Some(action) = self.action_router.wake_up() {
+                let effect = rt.ui.model_action(&mut rt.model, action);
+                if let Err(error) = rt.effect(effect) {
+                    rt.fail("ui", error);
+                }
+            }
         }
         if let Some(plugged) = self
             .jack
@@ -1475,6 +1484,7 @@ impl MainLoop {
                 // The first frame is revealed under the boot cover; input only
                 // counts once the finished UI is fully visible.
                 if rt.boot_fade > 0 || rt.sleep_prepared {
+                    self.action_router.asleep(&event);
                     continue;
                 }
                 if rt.locked_out(event.input) {
@@ -1499,7 +1509,7 @@ impl MainLoop {
                     rt.model.settings.buttons.hold.millis(),
                 ));
                 input.set_letter_gate(rt.model.settings.fast_scroll.gate());
-                let lit = !rt.model.screen_off;
+                let lit = !rt.model.screen_off && !self.action_router.began_dark(&event);
                 let seek_run = rt.listening.seek_run;
                 let actions = self.action_router.route(&event, !rt.model.screen_off);
                 for &action in &actions {
@@ -2087,7 +2097,13 @@ impl MainLoop {
             }
             let result: Result<Value, String> = match req.command.clone() {
                 Command::Status => Ok(rt.status()),
-                Command::SleepPrepare => rt.prepare_sleep(),
+                Command::SleepPrepare => {
+                    let prepared = rt.prepare_sleep();
+                    if prepared.is_ok() {
+                        self.action_router.fall_asleep();
+                    }
+                    prepared
+                }
                 Command::SleepRestore { dark } => rt.restore_sleep(dark),
                 Command::Audio => Ok(json!({"audio":rt.listening.playback.audio_state(),
                         "ffmpeg":reborn_media::runtime_components_if_loaded()})),
@@ -2554,10 +2570,12 @@ impl MainLoop {
         let interval = title_interval(interval, rt.ui.titles_sliding(), self.render_time.elapsed());
         let interval = if rt.sound_due() {
             Duration::ZERO
+        } else if crate::photos::coming() {
+            interval.min(Duration::from_millis(30))
         } else if rt.sleep_fade_near() {
             interval.min(Duration::from_millis(50))
         } else {
-            interval
+            interval.min(rt.power_sleep_wait())
         };
         let quiet = !prewarming
             && self.monitor.is_none()
@@ -2651,7 +2669,7 @@ impl MainLoop {
 // The guards read this file up to here, so what is only for tests stands below.
 #[allow(clippy::items_after_test_module)]
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     mod book_places_tests;
     mod car_tests;
@@ -2662,11 +2680,13 @@ mod tests {
     mod heard_tests;
     mod live_late_tests;
     mod live_tests;
+    mod lock_tests;
     mod marks_tests;
     mod music_owner_tests;
     mod notices_tests;
     mod party_tests;
     mod playing_return_tests;
+    mod podcasts_tests;
     mod remote_tests;
     mod retry_tests;
     mod rollback_tests;
@@ -2770,13 +2790,13 @@ mod tests {
     }
 
     /// The whole player without a screen, its first song playing.
-    struct Player {
-        rt: Runtime,
+    pub(crate) struct Player {
+        pub(crate) rt: Runtime,
         main: MainLoop,
         heard: Arc<Mutex<Heard>>,
         /// What the watchdog tells the main loop.
         observer: SyncSender<Observation>,
-        root: PathBuf,
+        pub(crate) root: PathBuf,
     }
     impl Drop for Player {
         fn drop(&mut self) {
@@ -2786,7 +2806,7 @@ mod tests {
     }
     impl Player {
         /// Songs named by id from 1, of `seconds` each; `speaker`: the open output is the speaker's.
-        fn new(
+        pub(crate) fn new(
             name: &str,
             seconds: &[u32],
             crossfade_ms: u32,
@@ -3627,7 +3647,7 @@ mod tests {
     }
 
     #[test]
-    fn a_locked_button_shows_the_lock_and_is_no_activity() {
+    fn a_locked_button_does_nothing_and_is_no_activity() {
         use reborn_core::{NormalizedInput as N, PhysicalControl as C};
         let mut p = quiet_player("locked");
         assert!(!p.rt.locked_out(N::Press(C::Select)));
@@ -3641,7 +3661,7 @@ mod tests {
             p.rt.ui.notice.clear();
             p.rt.dirty.render = false;
             assert!(p.rt.locked_out(input), "{input:?}");
-            assert!(p.rt.ui.notice.contains("Hold Power") && p.rt.dirty.render);
+            assert!(p.rt.ui.notice.is_empty() && !p.rt.dirty.render);
         }
         p.rt.model.screen_off = true;
         p.rt.ui.notice.clear();
@@ -3965,6 +3985,7 @@ impl Runtime {
             unused: Default::default(),
             sleep_refused_for_charger: false,
             sleep_requested_at: None,
+            power_sleep_at: None,
             wifi_idle_off: false,
             idle_note: None,
             // No test may turn off the computer it runs on.

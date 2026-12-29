@@ -109,6 +109,8 @@ fn steps(seed: u64, count: usize) -> Vec<Step> {
                 ScreenWake,
                 ScreenSleep,
                 PowerShort,
+                PowerTriple(true),
+                PowerTriple(false),
                 PowerHold,
                 PowerHoldCancel,
             ])),
@@ -449,7 +451,9 @@ fn carry_out(ui: &mut Ui, m: &mut AppModel, effect: Effect) {
         Effect::PlayBook(key, start) => {
             let _: (String, BookStart) = (key, start);
         }
-        Effect::ScreenSleep | Effect::Platform(PlatformTask::SleepRequest) => m.screen_off = true,
+        Effect::ScreenSleep | Effect::PowerSleep | Effect::Platform(PlatformTask::SleepRequest) => {
+            m.screen_off = true
+        }
         Effect::ScreenWake => m.screen_off = false,
         Effect::SetShuffle(mode) => {
             m.settings.set_shuffle_mode(mode);
@@ -473,6 +477,7 @@ fn carry_out(ui: &mut Ui, m: &mut AppModel, effect: Effect) {
         Effect::SetFastScroll(v) => m.settings.fast_scroll = v,
         Effect::SetButtons(v) => m.settings.buttons = *v,
         Effect::SetAudiobooksOnHome(v) => m.settings.audiobooks_on_home = v,
+        Effect::SetPodcastsDeletePlayed(v) => m.settings.podcasts_delete_played = v,
         Effect::SetAudiobookSeries(v) => m.settings.audiobook_series = v,
         Effect::SetTimeZone(v) => m.settings.time_zone = v,
         Effect::SetHomeOrder(v) => m.settings.home_order = v,

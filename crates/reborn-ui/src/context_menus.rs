@@ -131,6 +131,7 @@ impl Ui {
             Some(Modal::ContextMenu) => self
                 .lyrics_menu(m, &key)
                 .or_else(|| self.visualizer_menu(m, &key))
+                .or_else(|| self.photo_menu(m, &key))
                 .unwrap_or_else(|| self.context_action(m, tracks, &key)),
             Some(Modal::PlaylistPicker) => self.picker_action(m, tracks, &key),
             Some(Modal::QuickMenu) => self.quick_menu_action(m, &key),
@@ -606,6 +607,15 @@ impl Ui {
                         let password = std::mem::take(&mut k.text);
                         self.keyboard = None;
                         Effect::LastFm(reborn_core::LastFmRequest::Login { username, password })
+                    }
+                    Purpose::PodcastAddress => {
+                        if !reborn_core::feed::web_address(&text) {
+                            self.flash("Type an address that begins with https:// or http://");
+                            return Effect::None;
+                        }
+                        self.keyboard = None;
+                        let address = reborn_core::TypedAddress(text);
+                        Effect::Podcast(reborn_core::PodcastRequest::Add(address))
                     }
                     Purpose::RadioSearch => {
                         if text.chars().count() < 2 {

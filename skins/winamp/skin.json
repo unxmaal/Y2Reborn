@@ -101,10 +101,10 @@
     "type": "image",
     "x": 352,
     "y": 0,
-    "w": 50,
+    "w": 34,
     "h": 24,
     "image": "stripes",
-    "if": "!charging & !bluetooth & !wifi"
+    "if": "!charging & !bluetooth & !wifi & !usb"
    },
    {
     "type": "text",
@@ -1989,7 +1989,7 @@
    },
    {
     "type": "text",
-    "x": 140,
+    "x": 124,
     "y": 0,
     "w": 200,
     "h": 24,
@@ -1998,7 +1998,7 @@
     "color": "bar_text",
     "align": "center",
     "case": "upper",
-    "tracking": 1
+    "tracking": 0
    },
    {
     "type": "text",

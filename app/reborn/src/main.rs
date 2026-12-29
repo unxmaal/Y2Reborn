@@ -18,8 +18,10 @@ mod marks;
 mod meter;
 mod outputs;
 mod performance;
+mod photos;
 mod playback;
 mod playlists;
+mod podcasts;
 mod retry;
 mod runtime;
 mod salvage;
@@ -416,6 +418,8 @@ struct Runtime {
     /// Power asked to sleep (the screen went dark at once); a wake before the
     /// platform prepares means the person changed their mind (F48).
     sleep_requested_at: Option<Instant>,
+    /// When a sleep asked for by Power is requested, unless the screen is lit again before.
+    power_sleep_at: Option<Instant>,
     /// Wi-Fi was blocked at runtime by that policy and must be restored on wake.
     wifi_idle_off: bool,
     /// Names the radios that are off for idle: read again when Reborn restarts in the dark.
@@ -726,8 +730,10 @@ fn main_loop_interval(
 fn clear_cache(cache: &Path) -> std::io::Result<()> {
     let mut result = Ok(());
     let logos = fs::read_dir(reborn_platform::radio::logo_dir(cache));
+    let photos = fs::read_dir(cache.join(photos::FOLDER));
     for entry in fs::read_dir(cache)?
         .chain(logos.into_iter().flatten())
+        .chain(photos.into_iter().flatten())
         .flatten()
     {
         if entry.file_type().is_ok_and(|t| t.is_file()) {
@@ -980,6 +986,7 @@ fn input_ticks(
                     | Action::PowerHold
                     | Action::PowerHoldCancel
                     | Action::PowerShort
+                    | Action::PowerTriple(_)
             )
         });
     dark_act

@@ -55,6 +55,8 @@ pub(crate) struct Scene<'a> {
     pub rows: std::cell::OnceCell<usize>,
     /// The focused row of a trial drawing (`skin::reachable`) instead of the model's.
     pub trial_focus: Option<usize>,
+    /// The lock screen: the bar names it, and no page is under it.
+    pub locked: bool,
 }
 
 /// A sheet or dialog: its copy, choices and focus.
@@ -116,6 +118,12 @@ impl Scene<'_> {
         );
         let b = m.platform.battery;
         match f {
+            Flag::HasTitle if self.locked => true,
+            Flag::Back | Flag::Empty | Flag::HasStatus | Flag::HasBody | Flag::HasFacts
+                if self.locked =>
+            {
+                false
+            }
             Flag::Playing => playing && m.current().is_some(),
             Flag::Paused => !playing && m.current().is_some(),
             Flag::HasTrack => m.current().is_some(),
@@ -249,7 +257,7 @@ impl Scene<'_> {
     }
 
     fn empty_copy(&self) -> (&'static str, &'static str, Option<&'static str>) {
-        crate::views_library::empty_copy(self.m)
+        crate::views_library::empty_words(self.ui, self.m)
     }
 
     /// A value outside any row, for the skin tests.
@@ -340,6 +348,7 @@ impl Scene<'_> {
                 .and_then(crate::views_playing::quality_label)
                 .unwrap_or_default(),
             Var::Output => pages::output_name(self.ui, m),
+            Var::Screen if self.locked => crate::lock_page::TITLE.into(),
             Var::Screen => screen_title(m),
             Var::Battery => m
                 .platform
@@ -778,6 +787,34 @@ impl Writer<'_> {
             }
         }
     }
+}
+
+/// The font of what stands beside a list's names, for lines that Reborn draws itself.
+fn detail_font(nodes: &[Node]) -> Option<FontRef> {
+    nodes.iter().find_map(|node| match &node.el {
+        El::Text { text, font, .. } if text.contains(&Seg::Var(Var::Detail)) => Some(*font),
+        El::List { row, .. } => detail_font(row),
+        El::Group { children, .. } => detail_font(children),
+        _ => None,
+    })
+}
+/// `left` and, never cut, `right` between two edges, in the skin's own letters.
+pub(crate) fn two_words(
+    c: &mut Canvas,
+    skin: &Skin,
+    (from, to, mid): (f32, f32, f32),
+    (left, left_color): (&str, u32),
+    (right, right_color): (&str, u32),
+) {
+    let font = skin.layout("list").and_then(detail_font);
+    let w = Writer {
+        font: font.unwrap_or(FontRef::Builtin(Face::R13)),
+        fonts: &skin.fonts,
+        tracking: 0.,
+    };
+    let (base, x) = (mid + w.mid(), to - w.width(right));
+    w.draw(c, x, base, right, right_color);
+    w.draw(c, from, base, &w.fit(left, x - 12. - from), left_color);
 }
 
 // ------------------------------------------------------------------ drawing
@@ -1652,6 +1689,7 @@ fn indicators(c: &mut Canvas, s: &Scene, right: f32, top: f32, look: IndicatorLo
             look.on,
         ),
         (s.flag(Flag::WifiConnected, None), Icon::Wifi, look.on),
+        (s.ui.locked, Icon::Lock, look.on),
     ];
     let mut x = right;
     for (_, icon, paint) in shown.into_iter().filter(|(on, _, _)| *on) {

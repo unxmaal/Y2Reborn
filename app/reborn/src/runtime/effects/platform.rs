@@ -30,6 +30,8 @@ impl Runtime {
             reborn_core::PlatformTask::SdRepair | reborn_core::PlatformTask::SdDisk(true)
         ) {
             self.sync_leave_card();
+            self.podcasts_leave_card();
+            self.photos_leave_card();
         }
         if task == reborn_core::PlatformTask::SdRepair {
             // A start still opening its sink may be a song on the card.

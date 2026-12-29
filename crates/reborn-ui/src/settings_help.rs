@@ -214,6 +214,14 @@ const HELP: &[Help] = &[
         "With Smooth Scrolling, rows slide when a list scrolls, which is easier to follow. Off, \
          lists jump a row at a time, which some people find calmer and faster.",
     ),
+    help(
+        "buttons_wake",
+        "With the screen off, any button or the wheel lights it. Off: only Power does.",
+        "Play/Pause, Previous, Next and the volume also do their work; the others only light the \
+         screen. Off, they work with the screen dark and only Power lights it, which saves battery \
+         in a pocket; the button layout Pocket does the same. Three short presses of Power lock \
+         all buttons.",
+    ),
     // ------------------------------------------------------------------ Battery
     help(
         "battery_saver",
@@ -566,6 +574,7 @@ fn default_label(key: &str) -> Option<String> {
         "screen_timeout" => crate::timeout_label(d.screen_timeout_seconds).to_owned(),
         "theme" => "Reborn".to_owned(),
         "smooth_scrolling" => on_off(d.smooth_scrolling),
+        "buttons_wake" => on_off(d.buttons_wake),
         "letters_start" => d.fast_scroll.start_label(),
         "letters_stay" => d.fast_scroll.stay_label(),
         "letters_album_views" => on_off(d.fast_scroll.album_views),
@@ -628,6 +637,10 @@ pub(crate) fn restore(m: &AppModel, key: &str) -> Option<Effect> {
         "smooth_scrolling" => {
             differs(s.smooth_scrolling == d.smooth_scrolling)?;
             Effect::SetSmoothScrolling(d.smooth_scrolling)
+        }
+        "buttons_wake" => {
+            differs(s.buttons_wake == d.buttons_wake)?;
+            Effect::SetButtonsWake(d.buttons_wake)
         }
         "battery_saver" => {
             differs(s.battery_saver == d.battery_saver)?;

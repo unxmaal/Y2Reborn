@@ -370,7 +370,7 @@ impl Drop for Worker {
 /// covers (`Key::folder_revision`, Y2Reborn #105).
 const THUMB_PREFIX: &str = "thumb4-";
 const LEGACY_THUMB_PREFIXES: [&str; 3] = ["thumb-", "thumb2-", "thumb3-"];
-const CACHED_BYTES: usize = THUMB_SIZE * THUMB_SIZE * 3 / 2;
+pub(crate) const CACHED_BYTES: usize = THUMB_SIZE * THUMB_SIZE * 3 / 2;
 fn cache_path(job: &Job) -> PathBuf {
     let (size, mtime) = job.art.revision();
     let folder = job.art.folder_revision();
@@ -379,10 +379,14 @@ fn cache_path(job: &Job) -> PathBuf {
         job.thumb
     ))
 }
+/// The file of a small picture that is no cover.
+pub(crate) fn thumb_file(key: u64) -> String {
+    format!("{THUMB_PREFIX}{key:016x}.t128")
+}
 /// A `THUMB_SIZE` cover as JPEG's 4:2:0 YCbCr (BT.601, full range): luma per
 /// texel, then Cb and Cr per 2x2 block. Half the bytes of RGB; at thumbnail
 /// size the shared colour is not visible.
-fn encode_420(rgba: &[u8]) -> Vec<u8> {
+pub(crate) fn encode_420(rgba: &[u8]) -> Vec<u8> {
     const N: usize = THUMB_SIZE;
     let rgb = |x: usize, y: usize| {
         let i = (y * N + x) * 4;
@@ -414,7 +418,7 @@ fn encode_420(rgba: &[u8]) -> Vec<u8> {
     out
 }
 /// Opaque RGBA from `encode_420`, chroma interpolated between block centres.
-fn decode_420(bytes: &[u8]) -> Vec<u8> {
+pub(crate) fn decode_420(bytes: &[u8]) -> Vec<u8> {
     const N: usize = THUMB_SIZE;
     const H: usize = N / 2;
     let (luma, chroma) = bytes.split_at(N * N);
@@ -448,7 +452,7 @@ fn decode_420(bytes: &[u8]) -> Vec<u8> {
     out
 }
 /// Remove the `count` least recently shown thumbnails; how many went.
-fn evict(dir: &Path, count: usize) -> usize {
+pub(crate) fn evict(dir: &Path, count: usize) -> usize {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;
     };
@@ -465,7 +469,7 @@ fn evict(dir: &Path, count: usize) -> usize {
         .count()
 }
 /// How many thumbnails `dir` holds; those of older formats are removed.
-fn count_cached(dir: &Path) -> usize {
+pub(crate) fn count_cached(dir: &Path) -> usize {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;
     };
@@ -483,7 +487,7 @@ fn count_cached(dir: &Path) -> usize {
         .count()
 }
 /// Mark a cached thumbnail as shown now, unless it was marked recently.
-fn touch(path: &Path) {
+pub(crate) fn touch(path: &Path) {
     let now = std::time::SystemTime::now();
     let Ok(file) = std::fs::File::options().write(true).open(path) else {
         return;

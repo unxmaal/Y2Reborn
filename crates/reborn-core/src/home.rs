@@ -16,9 +16,10 @@ pub const HOME_PINNABLE: [(&str, &str); 9] = [
 ];
 /// Home's own places that can be taken off Home, in Home's order: (key,
 /// label). Music stands first, the others after the pinned lists.
-pub const HOME_HIDEABLE: [(&str, &str); 6] = [
+pub const HOME_HIDEABLE: [(&str, &str); 7] = [
     ("music", "Music"),
     ("videos", "Videos"),
+    ("photos", "Photos"),
     ("playlists", "Playlists"),
     ("radio", "Radio"),
     ("apps", "Apps"),
@@ -26,10 +27,11 @@ pub const HOME_HIDEABLE: [(&str, &str); 6] = [
 ];
 
 /// Every place Home can show between Now Playing and Settings, in the standard order: (key, label).
-pub const HOME_PLACES: [(&str, &str); 16] = [
+pub const HOME_PLACES: [(&str, &str); 17] = [
     ("music", "Music"),
     ("audiobooks", "Audiobooks"),
     ("videos", "Videos"),
+    ("photos", "Photos"),
     ("artists", "Artists"),
     ("albums", "Albums"),
     ("tracks", "Songs"),
@@ -75,6 +77,8 @@ pub struct Shelves {
     /// A book (whether Audiobooks stands there also takes its switch).
     pub books: bool,
     pub videos: bool,
+    /// The library does not hold them: the photo pages look for one.
+    pub photos: bool,
     /// An app, or a folder in Apps.
     pub apps: bool,
 }
@@ -86,7 +90,7 @@ pub fn library_shelves(tracks: &[Track]) -> Shelves {
             .iter()
             .any(|t| t.book && t.online && !crate::books::is_episode(t)),
         videos: tracks.iter().any(|t| t.online && t.is_video()),
-        apps: false,
+        ..Shelves::default()
     }
 }
 
@@ -99,13 +103,15 @@ impl Settings {
             .collect()
     }
     /// Whether a place stands on Home: Audiobooks once the library holds a book,
-    /// Videos once it holds a film, Apps once there is one (both unless hidden), a Music list once pinned,
+    /// Videos, Photos and Apps once there is one (each unless hidden), a Music list once pinned,
     /// Home's own places unless hidden.
     pub fn home_place_shown(&self, key: &str, shelves: Shelves) -> bool {
         if key == "audiobooks" {
             self.audiobooks_on_home && shelves.books
         } else if key == "videos" {
             shelves.videos && self.home_shows(key)
+        } else if key == "photos" {
+            shelves.photos && self.home_shows(key)
         } else if key == "apps" {
             shelves.apps && self.home_shows(key)
         } else if HOME_PINNABLE.iter().any(|(k, _)| *k == key) {
@@ -138,6 +144,7 @@ mod tests {
                 "music",
                 "audiobooks",
                 "videos",
+                "photos",
                 "artists",
                 "albums",
                 "tracks",
@@ -176,6 +183,14 @@ mod tests {
                 ..Shelves::default()
             }
         ));
+        let photos = Shelves {
+            photos: true,
+            ..Shelves::default()
+        };
+        assert!(!s.home_place_shown("photos", Shelves::default()));
+        assert!(s.home_place_shown("photos", photos));
+        s.show_on_home("photos", false);
+        assert!(!s.home_place_shown("photos", photos));
         s.pin_home("albums", true);
         s.show_on_home("radio", false);
         assert!(s.home_place_shown("albums", Shelves::default()));

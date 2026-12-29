@@ -29,6 +29,7 @@ pub use glyph_cache::{
 };
 pub mod keyboard;
 mod light;
+mod lock_page;
 pub mod lyrics;
 mod maskdata;
 mod motion;
@@ -37,6 +38,7 @@ mod play_options;
 mod playing_return;
 pub mod playlist_index;
 mod playlists_ui;
+pub mod podcasts;
 pub mod qr;
 mod quick_menu;
 mod ratings;
@@ -57,6 +59,7 @@ pub mod skin;
 mod sleep_page;
 mod smart_ui;
 pub use sleep_page::SLEEP;
+pub mod photos;
 mod storage_use;
 mod text;
 pub mod theme;
@@ -589,6 +592,7 @@ pub struct Ui {
     pub lastfm: LastFmView,
     pub share: ShareView,
     pub sync: SyncView,
+    pub podcasts: podcasts::PodcastsView,
     pub tailnet: TailnetView,
     /// Read while Battery > Sleep is open.
     pub power_history: Option<reborn_core::platform::PowerHistory>,
@@ -600,6 +604,10 @@ pub struct Ui {
     pub(crate) adjusting_brightness: bool,
     /// Every button but Power is locked (Quick Menu > Lock). Never saved: a start unlocks.
     pub locked: bool,
+    /// Until when the lock screen is up.
+    pub lock_page: Option<Instant>,
+    /// The lock screen came up in the dark, which returns after it.
+    pub lock_glance: bool,
     pub clocks: clocks::Clocks,
     /// The buttons that are down, and whether the lock took their press.
     pub(crate) lock_presses: HashMap<reborn_core::PhysicalControl, bool>,
@@ -681,6 +689,7 @@ pub struct Ui {
     video_rows: RefCell<Option<views_videos::RowsCache>>,
     /// The playing film's picture and subtitle, as the app last uploaded them.
     pub video: views_videos::VideoPicture,
+    pub photos: photos::Photos,
     /// A film's title and time line show until this moment (a button was pressed).
     video_controls_until: Option<Instant>,
     /// A film's pictures are arriving: the screen is drawn at the panel's rate.
@@ -1189,7 +1198,8 @@ pub use reborn_core::{Levels, Spectrum};
 /// Customize > Cover Flow is on: Albums and Audiobooks show their covers in
 /// a row (8.36; Albums only before).
 pub(crate) fn cover_flow(m: &AppModel) -> bool {
-    m.settings.album_view == reborn_core::AlbumView::CoverFlow
+    let podcasts = m.screen == Screen::Audiobooks && podcasts::is_podcasts(&m.navigation.filter);
+    m.settings.album_view == reborn_core::AlbumView::CoverFlow && !podcasts
 }
 /// An artist tag as shown: names joined by ";" read with commas (#40).
 fn names_or_unknown(value: &str) -> std::borrow::Cow<'_, str> {
@@ -1447,6 +1457,8 @@ pub(crate) fn timeout_label(seconds: u32) -> String {
 #[cfg(test)]
 #[path = "../../../app/reborn/tests/common/cpu_time.rs"]
 mod cpu_time;
+#[cfg(test)]
+mod lock_page_tests;
 #[cfg(test)]
 mod monkey_tests;
 #[cfg(test)]

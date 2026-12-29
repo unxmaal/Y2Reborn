@@ -79,7 +79,7 @@ impl Ui {
             Screen::Playlists | Screen::Playlist => self.playlist_rows(m, tracks),
             Screen::Audiobooks => self.with_book_rows(m, tracks, <[Item]>::to_vec),
             Screen::Book => views_books::page_rows(self, m, tracks),
-            Screen::Videos => self.with_video_rows(tracks, <[Item]>::to_vec),
+            Screen::Videos => self.with_video_rows(m, tracks, <[Item]>::to_vec),
             Screen::Diagnostics => diagnostics::root(m),
             Screen::DiagnosticSection => diagnostics::section_rows(m, &m.navigation.filter),
             // A "more about" page offers the way back to how the setting came (Settings v2).
@@ -166,7 +166,7 @@ impl Ui {
         } else if m.screen == Screen::Audiobooks {
             self.with_book_rows(m, tracks, <[Item]>::len)
         } else if m.screen == Screen::Videos {
-            self.with_video_rows(tracks, <[Item]>::len)
+            self.with_video_rows(m, tracks, <[Item]>::len)
         } else if m.screen == Screen::Book {
             views_books::page_len(self, m, tracks)
         } else {
@@ -228,7 +228,7 @@ impl Ui {
         } else if m.screen == Screen::Audiobooks {
             self.with_book_rows(m, tracks, |rows| rows.get(index).cloned())
         } else if m.screen == Screen::Videos {
-            self.with_video_rows(tracks, |rows| rows.get(index).cloned())
+            self.with_video_rows(m, tracks, |rows| rows.get(index).cloned())
         } else if m.screen == Screen::Book {
             views_books::page_window(self, m, tracks, index, 1).pop()
         } else {
@@ -263,7 +263,7 @@ impl Ui {
         } else if m.screen == Screen::Book {
             views_books::page_window(self, m, tracks, offset, count)
         } else if m.screen == Screen::Videos {
-            self.with_video_rows(tracks, |rows| {
+            self.with_video_rows(m, tracks, |rows| {
                 rows.iter().skip(offset).take(count).cloned().collect()
             })
         } else {
@@ -347,6 +347,9 @@ impl Ui {
     pub(crate) fn context_rows(&self, m: &AppModel, tracks: &[Track]) -> Vec<Item> {
         if m.screen == Screen::NowPlaying {
             return self.playing_rows(m, tracks);
+        }
+        if crate::photos::here(m) {
+            return self.photo_menu_rows(m);
         }
         let selected_key = m.navigation.context_key.clone().or_else(|| {
             m.navigation

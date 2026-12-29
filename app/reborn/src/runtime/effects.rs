@@ -138,6 +138,7 @@ impl Runtime {
                 | Effect::ConfirmPairing(_)
                 | Effect::MarkMoment
                 | Effect::ScreenSleep
+                | Effect::PowerSleep
                 | Effect::ScreenWake
                 | Effect::SetScreenTimeout(_)
         ) {
@@ -168,6 +169,7 @@ impl Runtime {
             }
             Effect::CancelDownload => client::abort_download(),
             Effect::Sync(request) => self.sync_request(request),
+            Effect::Podcast(request) => self.podcast_request(request),
             Effect::Tailnet(request) => self.tailnet_request(request),
             Effect::Apps(request) => {
                 if let Err(why) = self.apps_request(request) {
@@ -294,6 +296,7 @@ impl Runtime {
                 .try_send(bluetooth::Command::Confirm(ok))
                 .map_err(|_| "Bluetooth busy")?,
             Effect::ScreenSleep => self.on_screen_sleep()?,
+            Effect::PowerSleep => self.on_power_sleep()?,
             Effect::ScreenWake => self.on_screen_wake()?,
             Effect::SetReplayGain(mode) => {
                 self.model.settings.replay_gain = mode;
@@ -401,12 +404,20 @@ impl Runtime {
                 self.model.settings.audiobooks_on_home = on;
                 self.checkpoint();
             }
+            Effect::SetPodcastsDeletePlayed(on) => {
+                self.model.settings.podcasts_delete_played = on;
+                self.checkpoint();
+            }
             Effect::SetAudiobookSeries(on) => {
                 self.model.settings.audiobook_series = on;
                 self.checkpoint();
             }
             Effect::SetSmoothScrolling(on) => {
                 self.model.settings.smooth_scrolling = on;
+                self.checkpoint();
+            }
+            Effect::SetButtonsWake(on) => {
+                self.model.settings.buttons_wake = on;
                 self.checkpoint();
             }
             Effect::SetBookFinished(key, finished) => self.set_book_finished(&key, finished)?,

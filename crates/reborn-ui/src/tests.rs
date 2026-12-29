@@ -316,6 +316,7 @@ fn music_holds_the_library_lists_and_back_returns_through_it() {
             "tracks",
             "genres",
             "folders",
+            "podcasts",
             "list:recent:added",
             "list:recent:played",
             "list:most:played"
@@ -384,6 +385,7 @@ fn home_menu_switches_pin_and_unpin_from_library() {
             "home_show:music",
             "home_audiobooks",
             "home_show:videos",
+            "home_show:photos",
             "home_pin:artists",
             "home_pin:albums",
             "home_pin:tracks",
@@ -400,26 +402,27 @@ fn home_menu_switches_pin_and_unpin_from_library() {
     );
     assert_eq!(rows[1].kind, crate::RowKind::Toggle(true));
     assert_eq!(rows[2].kind, crate::RowKind::Toggle(true), "Videos");
-    assert_eq!(rows[3].kind, crate::RowKind::Toggle(false));
-    assert_eq!(rows[11].kind, crate::RowKind::Toggle(true));
-    m.navigation.focus = 3;
+    assert_eq!(rows[3].kind, crate::RowKind::Toggle(true), "Photos");
+    assert_eq!(rows[4].kind, crate::RowKind::Toggle(false));
+    assert_eq!(rows[12].kind, crate::RowKind::Toggle(true));
+    m.navigation.focus = 4;
     assert_eq!(
         ui.action(&mut m, &tracks, Action::Select),
         Effect::SetHomePin("artists".into(), true)
     );
     m.settings.pin_home("artists", true);
-    assert_eq!(ui.rows(&m, &tracks)[3].kind, crate::RowKind::Toggle(true));
+    assert_eq!(ui.rows(&m, &tracks)[4].kind, crate::RowKind::Toggle(true));
     assert_eq!(
         ui.action(&mut m, &tracks, Action::Select),
         Effect::SetHomePin("artists".into(), false)
     );
-    m.navigation.focus = 11;
+    m.navigation.focus = 12;
     assert_eq!(
         ui.action(&mut m, &tracks, Action::Select),
         Effect::SetHomeShown("radio".into(), false)
     );
     m.settings.show_on_home("radio", false);
-    assert_eq!(ui.rows(&m, &tracks)[9].kind, crate::RowKind::Toggle(false));
+    assert_eq!(ui.rows(&m, &tracks)[10].kind, crate::RowKind::Toggle(false));
     assert_eq!(
         ui.action(&mut m, &tracks, Action::Select),
         Effect::SetHomeShown("radio".into(), true)
@@ -476,6 +479,7 @@ fn home_places_can_be_hidden_but_now_playing_and_settings_stay() {
             "tracks",
             "genres",
             "folders",
+            "podcasts",
             "list:recent:added",
             "list:recent:played",
             "list:most:played",
@@ -1641,7 +1645,7 @@ fn the_quick_menu_switches_radios_sets_brightness_and_turns_off() {
 }
 
 #[test]
-fn locked_buttons_are_unlocked_by_holding_power_which_still_turns_off() {
+fn holding_power_opens_no_menu_while_locked_and_still_turns_off() {
     let mut ui = radios();
     let mut m = app(Screen::Albums);
     ui.model_action(&mut m, Action::PowerHold);
@@ -1650,19 +1654,16 @@ fn locked_buttons_are_unlocked_by_holding_power_which_still_turns_off() {
     ui.model_action(&mut m, Action::PowerHoldCancel);
     assert_eq!(ui.model_action(&mut m, Action::Select), Effect::None);
     assert!(ui.locked && m.navigation.modal.is_none());
-    assert!(ui.notice.contains("Hold Power"), "{}", ui.notice);
-    // A short press turns the screen off as ever, and leaves the lock.
-    ui.model_action(&mut m, Action::PowerShort);
-    assert!(ui.locked);
+    assert!(ui.lock_page_shows() && ui.notice.is_empty());
+    ui.lock_page = None;
     ui.model_action(&mut m, Action::PowerHold);
-    assert!(
-        !ui.locked && m.navigation.modal.is_none(),
-        "unlocked, no menu over it"
-    );
+    assert!(ui.locked && ui.lock_page_shows() && m.navigation.modal.is_none());
     assert_eq!(ui.power_hold_complete(), None);
     let long = crate::quick_menu::QUICK_MENU_HOLD + POWER_HOLD;
     ui.power_hold = ui.power_hold.map(|ring| ring - long);
     assert_eq!(ui.power_hold_complete(), Some(Effect::PowerOff), "held on");
+    ui.model_action(&mut m, Action::PowerTriple(true));
+    assert!(!ui.locked);
     ui.model_action(&mut m, Action::PowerHold);
     assert_eq!(
         m.navigation.modal,
@@ -2157,7 +2158,8 @@ fn settings_has_eight_places_and_each_setting_has_one_home() {
             "screen_timeout",
             "choose:playing_return",
             "theme",
-            "smooth_scrolling"
+            "smooth_scrolling",
+            "buttons_wake"
         ]
     );
     m.navigation.focus = 4;
@@ -4125,27 +4127,23 @@ fn wheel_keeps_selection_visible_at_both_ends_of_realistic_library_sizes() {
 }
 
 #[test]
-fn power_short_sleeps_when_paused_and_blanks_during_playback() {
+fn a_short_press_of_power_darkens_and_a_long_one_opens_the_menu() {
     let mut ui = radios();
     let mut m = app(Screen::Home);
-    m.playback = reborn_core::PlaybackState::Paused;
-    assert_eq!(
-        ui.model_action(&mut m, Action::PowerShort),
-        Effect::Platform(PlatformTask::SleepRequest)
-    );
-    assert_eq!(
-        m.screen,
-        Screen::Home,
-        "a wake returns where the person was"
-    );
+    // Whether the player sleeps too is the runtime's to say (`on_power_sleep`).
     for state in [
+        reborn_core::PlaybackState::Paused,
         reborn_core::PlaybackState::Playing,
-        reborn_core::PlaybackState::Buffering,
     ] {
         m.playback = state;
         assert_eq!(
             ui.model_action(&mut m, Action::PowerShort),
-            Effect::ScreenSleep
+            Effect::PowerSleep
+        );
+        assert_eq!(
+            m.screen,
+            Screen::Home,
+            "a wake returns where the person was"
         );
     }
     ui.model_action(&mut m, Action::PowerHold);
@@ -9215,8 +9213,8 @@ fn podcasts_are_shows_with_their_episodes_and_stand_in_no_other_list() {
         let rows = ui.rows(m, &m.library.tracks).into_iter();
         rows.map(|r| (r.label, r.secondary)).collect()
     };
-    let podcasts = |rows: &[(String, String)]| rows.iter().any(|r| r.0 == "Podcasts");
-    assert!(!podcasts(&shown(&ui, &m)), "none in the library");
+    let none = ("Podcasts".to_owned(), String::new());
+    assert!(shown(&ui, &m).contains(&none), "the way to the first one");
     let songs = m.library.tracks.iter().filter(|t| t.is_music()).count();
     with_podcasts(&mut m);
     let tracks = m.library.tracks.clone();
@@ -9239,6 +9237,7 @@ fn podcasts_are_shows_with_their_episodes_and_stand_in_no_other_list() {
     let shows = [
         line("News", "1 new · 1 episode"),
         line("Tech Talk", "1 new · 2 episodes"),
+        line("Add Podcast", "Type its address"),
     ];
     assert_eq!(shown(&ui, &m), shows);
     let show = ui.rows(&m, &tracks)[1].key.clone();
@@ -10725,7 +10724,7 @@ fn a_playlist_moves_to_another_place_in_the_playlists_list() {
     assert_eq!(names(&ui, &m), ["Favorites", "Road Trip", "another"]);
 }
 
-/// Y2Reborn #74: with Playlists and Search off Home, Music has ten lists; turning down reaches
+/// Y2Reborn #74: with Playlists and Search off Home, Music has eleven lists; turning down reaches
 /// the last, which scrolls into view as in every list (it stayed below the screen).
 #[test]
 fn music_scrolls_its_lists_into_view() {
@@ -10735,11 +10734,11 @@ fn music_scrolls_its_lists_into_view() {
     m.settings.show_on_home("playlists", false);
     m.settings.show_on_home("search", false);
     let tracks = m.library.tracks.clone();
-    assert_eq!(ui.rows(&m, &tracks).len(), 10);
-    for _ in 0..9 {
+    assert_eq!(ui.rows(&m, &tracks).len(), 11);
+    for _ in 0..10 {
         ui.model_action(&mut m, Action::WheelClockwise(1));
     }
-    assert_eq!(m.navigation.focus, 9);
+    assert_eq!(m.navigation.focus, 10);
     let quads = ui.draw(&m, &tracks, false);
     let text = drawn_text(&quads);
     assert!(

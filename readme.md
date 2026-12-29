@@ -19,7 +19,8 @@ Reborn has no installer of its own: it is part of the Y2Linux image.
 | Sound | Five-band equalizer with presets, profiles for 48 headphones (AutoEq), volume normalization (ReplayGain), balance. The headphone jack, the speaker and each Bluetooth device keep an equalizer of their own. |
 | Bluetooth | Headphones and cars with SBC, AAC and LDAC. |
 | Radio | Internet radio from radio-browser.info with favorites and imported station lists. FM radio on Y2 revisions whose hardware receives it. |
-| Spoken word | Audiobooks and podcast files with chapters, a saved position and a speed per book from 0.75 to 2×. |
+| Spoken word | Audiobooks and podcasts, subscribed to or copied, with chapters, a saved position and a speed per book from 0.75 to 2×. |
+| Photos | JPEG, PNG and WebP in albums, a grid and full screen, with a slideshow that runs beside the music. |
 | Appearance | 23 skins, others copied onto the player as folders, and a skin store on the player. |
 | Controls | Every button except Power, and every turn of the wheel, can be given another command. |
 
@@ -33,8 +34,9 @@ The picture compares the two, together with the system each belongs to, as of 29
 </p>
 
 - [Star ratings](#star-ratings) and [smart playlists](#smart-playlists)
-- [Podcasts from a folder](#podcasts)
+- [Podcasts, subscribed to or from a folder](#podcasts)
 - [Visualizers](#visualizer)
+- [Photos](#photos)
 - [A stopwatch and a timer](#stopwatch-and-timer)
 - [A lock for the buttons](#lock)
 - Lists by composer and by compilation, and covers that turn over in [Cover Flow](#cover-flow)
@@ -62,6 +64,7 @@ the file or from `cover.jpg` or `folder.jpg` in the album's folder.
 | Hold Select | Opens the options of a song, album or playlist, and the menu of Now Playing. On a setting: explains it and offers Restore Default |
 | Back | Returns to the page before |
 | Power | Turns the screen off or on |
+| Power three times quickly | Locks or unlocks the buttons and the wheel |
 | Hold Power | Opens the Quick Menu: Wi-Fi, Bluetooth, brightness, sleep timer, Lock, Restart, Power Off |
 
 A list left alone while music plays returns to Now Playing after one minute. The time is set under Settings ›
@@ -113,13 +116,27 @@ clock.
 
 ### Podcasts
 
-Copy episodes into a folder named `Podcasts` with one folder for each show, on internal storage or the SD card:
+Shows are added under Music › Podcasts in one of two ways:
+
+- **Add Podcast**: type the address of the show's feed.
+- **Add All in ...**: appears when a list of feeds (OPML, or a text file with one address per line) lies in the folder
+  `Podcasts` on internal storage or the SD card. Afterwards the player offers to delete the list, because its addresses
+  can be read by anyone who has the card.
+
+A show lists the episodes on the player and those in its feed. Selecting one downloads it over Wi-Fi; selecting it again
+stops the download. Opening Podcasts checks the feeds when Wi-Fi is connected and the last check was an hour ago, and
+**Look for New Episodes** checks at once. Nothing is downloaded and Wi-Fi is not switched on automatically.
+
+Downloads that were finished are deleted after a day; **Heard Downloads** switches that off. Starred episodes and copied
+files stay. A download stops before less than 500 MB are free.
+
+Copied files work too, with one folder for each show:
 
 ```text
 Podcasts/Name of the Show/Episode 12.mp3
 ```
 
-Podcasts then appears under Music. Each show lists its episodes with the newest first. An episode keeps its position, speed
+Each show lists its episodes with the newest first. An episode keeps its position, speed
 and chapters, and is left out of the music lists and of shuffle.
 
 ### Audiobooks
@@ -137,6 +154,18 @@ tags. Timed lyrics follow the music. Reborn does not search the internet for the
 Choose Visualizer in Now Playing's menu. Each song brings the next pattern; Select changes it at once and keeps it until
 the page is left.
 
+### Photos
+
+Copy pictures into a folder named `Photos` on internal storage or the SD card. Folders in it are albums, and so are those a
+camera made under `DCIM` on the card. Photos then appears on Home.
+
+In an album the wheel chooses a photo and Select opens it. There the wheel goes to the next one, and Select starts or stops
+the slideshow. Time per Photo in the album's menu sets 5, 10 or 20 seconds. The slideshow keeps the screen on, ends 30 minutes
+after the last button, and does not run while the battery is low or Battery Saver is on.
+
+JPEG files up to 50 megapixels are shown (24 if progressive), PNG and WebP up to 12. HEIC photos, the iPhone's usual format,
+cannot be shown; export them as JPEG. The player only reads the pictures.
+
 ### Stopwatch and timer
 
 Both are under Settings › System › Date & Time, and can be put on Home. The timer runs from 1 minute to 24 hours. At its end
@@ -145,8 +174,15 @@ is nearly empty. A restart ends the timer.
 
 ### Lock
 
-Hold Power and choose Lock. The buttons and the wheel then do nothing until Power is held again. Holding Power on turns the
-player off as before, and starting it unlocks it.
+Press Power three times quickly, within about a second. The buttons and the wheel then do nothing, a small lock stands
+in the status bar, and the screen stays as it was: on until its usual time is over, or off. A single press of Power
+shows the lock screen for four seconds. Three presses unlock again. Hold Power and choose Lock does the same. The music
+and the buttons of headphones or a car are not affected. Holding Power on turns the player off as before, and starting
+it unlocks it.
+
+While it is not locked, any button or the wheel lights a dark screen. Play/Pause, Previous, Next and the volume also do
+their work. Settings › Display & Skin › Buttons Light Screen turns this off: only Power then lights the screen. A screen
+that is lit by accident costs battery, so in a pocket the lock, this setting or the Pocket layout is the better choice.
 
 ### Sleep timer
 

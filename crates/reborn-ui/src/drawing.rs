@@ -31,6 +31,7 @@ impl Ui {
         self.skin_visual.set(false);
         self.title_slides.set(false);
         self.skin_next_picture.set(None);
+        self.photos.not_drawn();
         draw()
     }
 

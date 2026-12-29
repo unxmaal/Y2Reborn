@@ -473,6 +473,7 @@ impl Runtime {
         !self.headless
             && self.model.screen_off
             && !self.sleep_prepared
+            && self.power_sleep_at.is_none()
             && !self.audible()
             && !self.working()
             && self.model.platform.busy.is_none()

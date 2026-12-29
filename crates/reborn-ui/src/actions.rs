@@ -37,6 +37,7 @@ impl Ui {
             .lyrics_action(m, action)
             .or_else(|| self.whats_new_action(m, action))
             .or_else(|| self.visualizer_action(m, action))
+            .or_else(|| self.photos_action(m, action))
             .unwrap_or_else(|| self.action_inner(m, tracks, action));
         if matches!(effect, Effect::AdjustVolume(_)) {
             self.volume_wheel = matches!(
@@ -93,6 +94,9 @@ impl Ui {
         if self.timer_rings() && transport.contains(&action) {
             return Effect::None;
         }
+        if let Some(effect) = self.lock_action(m, action) {
+            return effect;
+        }
         // The one-step update owns the screen until it restarts the player
         // or ends; Select is its Cancel while the download runs.
         if self.update_run {
@@ -124,16 +128,10 @@ impl Ui {
             Action::ScreenWake => return Effect::ScreenWake,
             Action::PowerShort if self.close_quick_menu(m) => return Effect::None,
             Action::PowerShort => {
-                if matches!(
-                    m.playback,
-                    reborn_core::PlaybackState::Playing | reborn_core::PlaybackState::Buffering
-                ) {
-                    return Effect::ScreenSleep;
-                }
                 // As stock: the screen goes off at once and a wake returns to
                 // where the person was (the Sleep page showed "Preparing to
                 // Sleep…" to a press during the preparation; Y2Linux F48).
-                return Effect::Platform(reborn_core::PlatformTask::SleepRequest);
+                return Effect::PowerSleep;
             }
             Action::PowerHold => {
                 self.power_held(m);
@@ -594,6 +592,9 @@ impl Ui {
             Self::back(m);
             return Effect::None;
         }
+        if self.select_photos(m, key) {
+            return Effect::None;
+        }
         if key.starts_with(crate::views_books::SERIES) {
             Self::go(m, Screen::Audiobooks, key);
             return Effect::None;
@@ -601,6 +602,9 @@ impl Ui {
         if key == crate::views_books::PODCASTS && m.screen == Screen::Music {
             Self::go(m, Screen::Audiobooks, key);
             return Effect::None;
+        }
+        if let Some(effect) = self.podcast_row(m, tracks, key) {
+            return effect;
         }
         if let Some(book) = key.strip_prefix("book:") {
             Self::go(m, Screen::Book, book);
@@ -865,7 +869,7 @@ impl Ui {
             };
         }
         if let Some(effect) = self.setting(m, key) {
-            Self::keep_home_focus(m, tracks, &effect);
+            self.keep_home_focus(m, tracks, &effect);
             return effect;
         }
         match m.screen {

@@ -103,6 +103,7 @@ fn home_menu(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
                 "audiobooks" if !shelves.books => "No books yet",
                 "videos" if !shelves.videos => "No videos yet",
                 "apps" if !shelves.apps => "No apps yet",
+                crate::photos::PHOTOS if !shelves.photos => "No photos yet",
                 crate::COMPOSERS if composers == 0 => "None in the tags",
                 crate::COMPILATIONS if compilations == 0 => "None yet",
                 _ => "",
@@ -142,10 +143,11 @@ fn music(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Vec<Item> {
         row("Compilations", crate::COMPILATIONS, count)
     }))
     .chain([row("Folders", "folders", "")])
-    .chain((episodes > 0).then(|| {
-        let counted = counted(episodes, "episode", "episodes");
-        row("Podcasts", crate::views_books::PODCASTS, counted)
-    }))
+    .chain([row(
+        "Podcasts",
+        crate::views_books::PODCASTS,
+        counted(episodes, "episode", "episodes"),
+    )])
     // Recently Added, Recently Played, Most Played (Y2Reborn #109, #158).
     .chain(
         crate::play_options::LISTS
@@ -295,6 +297,10 @@ fn page_of(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
             rows.push(
                 row("Smooth Scrolling", "smooth_scrolling", "")
                     .with_kind(RowKind::Toggle(m.settings.smooth_scrolling)),
+            );
+            rows.push(
+                row("Buttons Light Screen", "buttons_wake", "")
+                    .with_kind(RowKind::Toggle(m.settings.buttons_wake)),
             );
             Page::rows(rows)
         }

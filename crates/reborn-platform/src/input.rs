@@ -14,6 +14,10 @@ use std::{
 };
 
 pub const LONG_PRESS: Duration = Duration::from_millis(650);
+/// Three short presses of Power this close together, first to last, lock and unlock.
+pub const POWER_TAPS: Duration = Duration::from_millis(1200);
+/// Wheel steps closer than this belong to the turn that lit the screen.
+const SAME_TURN: Duration = Duration::from_millis(400);
 pub const REPEAT_START: Duration = Duration::from_millis(400);
 pub const REPEAT_RATE: Duration = Duration::from_millis(90);
 const RESCAN_RATE: Duration = Duration::from_secs(1);
@@ -282,10 +286,13 @@ pub fn wait_any<'a>(
     }
 }
 
+/// A device, its open file, the start of an unfinished record, whether its clock is monotonic.
+type InputFile = (Device, File, Vec<u8>, bool);
+
 /// The only layer that knows Linux event types, key codes, and device names.
 /// It converts those events into stable physical events and owns all timing.
 pub struct InputManager {
-    files: Vec<(Device, File, Vec<u8>, bool)>,
+    files: Vec<InputFile>,
     next_rescan: Instant,
     capture: Option<InputCapture>,
     pressed: HashMap<(String, PhysicalControl), Pressed>,
@@ -301,14 +308,14 @@ pub struct InputManager {
 impl InputManager {
     /// Saved press ages and wheel cadence do not cross whole-system sleep.
     /// Unmatched releases remain Cancel events; evdev overflow recovery is kept.
-    pub fn resumed(&mut self) {
-        // Closing evdev drops all old edges, even beyond the bounded read
-        // budget. Rediscover current identities and retry if resume hides one.
-        self.files.clear();
-        self.pressed.clear();
-        self.wheel.clear();
-        self.dropping.clear();
+    /// Returns what was still queued: for the count of Power's presses, not to act on.
+    pub fn resumed(&mut self) -> Vec<InputEvent> {
+        // The new files are open before the old ones close: in between a press would reach neither.
+        let old = std::mem::take(&mut self.files);
         self.rescan(devices());
+        let new = std::mem::replace(&mut self.files, old);
+        let queued = self.change_over(new);
+        // Rediscover current identities and retry if resume hides one.
         self.next_rescan = Instant::now();
         // F57: Power held through the wake sends no press after the reopen,
         // so that hold never turned the player off; held on, the PMIC's own
@@ -323,6 +330,23 @@ impl InputManager {
             .map(|(device, _, _, _)| device.identity.to_string_lossy().into_owned())
             .collect();
         self.held_through_resume(held, Instant::now());
+        queued
+    }
+
+    /// Go on with the files `new`; returns what the old ones held and what came since.
+    fn change_over(&mut self, new: Vec<InputFile>) -> Vec<InputEvent> {
+        self.next_rescan = Instant::now() + RESCAN_RATE;
+        let mut queued = self.poll();
+        // Closing evdev drops all old edges, even beyond the bounded read budget.
+        self.files = new;
+        // The new ones repeat what both have seen; a release may be in them alone.
+        let seen = queued.iter().filter_map(|event| event.kernel_mono_us).max();
+        let later = |event: &InputEvent| event.kernel_mono_us > seen;
+        queued.extend(self.poll().into_iter().filter(later));
+        self.pressed.clear();
+        self.wheel.clear();
+        self.dropping.clear();
+        queued
     }
 
     /// Power still down after a resume starts a hold from now. The wake
@@ -939,6 +963,13 @@ pub struct ActionRouter {
     held: HashMap<PhysicalControl, Held>,
     power_long: bool,
     power_started_on: Option<bool>,
+    /// Short presses of Power: when each ended, and whether the screen was lit as it began.
+    power_taps: Vec<(u64, bool)>,
+    /// The last step of a turn that found the screen dark.
+    dark_turn: Option<u64>,
+    /// When the sleep being prepared or slept began, and a triple press that ended in it.
+    asleep_from: Option<u64>,
+    slept_triple: Option<Action>,
     screen_on: Option<bool>,
     precise_wheel: bool,
     /// The screen's layer and layout, the keyboard and protected pages (`set_context`).
@@ -954,6 +985,11 @@ pub struct ActionRouter {
     /// The start-up escape: Back held this long in the first minute brings back Reborn Default.
     born: Option<Instant>,
     escaped: bool,
+}
+
+/// When the kernel saw it, or now.
+fn stamp(event: &InputEvent) -> u64 {
+    event.kernel_mono_us.or_else(monotonic_us).unwrap_or(0)
 }
 
 /// A button that is down.
@@ -1047,29 +1083,38 @@ impl ActionRouter {
         if let Some(actions) = self.keyboard_route(event.input, screen_on) {
             return actions;
         }
+        let at = stamp(event);
+        let lights = self.context.lights && !screen_on;
         match event.input {
             NormalizedInput::WheelClockwise(steps) => {
-                self.wheel(Control::WheelForward, steps, screen_on)
+                self.turn(Control::WheelForward, steps, at, screen_on)
             }
             NormalizedInput::WheelCounterClockwise(steps) => {
-                self.wheel(Control::WheelBack, steps, screen_on)
+                self.turn(Control::WheelBack, steps, at, screen_on)
             }
             NormalizedInput::Press(PhysicalControl::Power)
             | NormalizedInput::LongPress(PhysicalControl::Power)
             | NormalizedInput::Release(PhysicalControl::Power)
             | NormalizedInput::Cancel(PhysicalControl::Power)
-            | NormalizedInput::Repeat(PhysicalControl::Power) => self.power(event.input, screen_on),
+            | NormalizedInput::Repeat(PhysicalControl::Power) => {
+                self.power(event.input, at, screen_on)
+            }
             NormalizedInput::Press(button) => {
                 let Some(control) = Control::of_button(button) else {
                     return vec![];
                 };
                 let held = self.press(button, control, screen_on);
-                if held.at_once {
+                let mut actions = if held.at_once {
                     self.command(held.layer, held.protected, control, Gesture::Press)
                         .actions(1)
                 } else {
                     vec![]
+                };
+                // Its hold and its release still answer as in the dark.
+                if lights {
+                    actions.insert(0, Action::ScreenWake);
                 }
+                actions
             }
             NormalizedInput::Repeat(button) => {
                 let Some(control) = Control::of_button(button) else {
@@ -1132,6 +1177,54 @@ impl ActionRouter {
         }
     }
 
+    /// A step of the wheel. A turn that lit the screen answers to its end as in the dark.
+    fn turn(&mut self, control: Control, steps: u8, at: u64, screen_on: bool) -> Vec<Action> {
+        let dark = !screen_on || self.turns_from_dark(at);
+        self.dark_turn = (dark && self.context.lights).then_some(at);
+        let mut actions = self.wheel(control, steps, !dark);
+        if self.context.lights && !screen_on {
+            actions.insert(0, Action::ScreenWake);
+        }
+        actions
+    }
+
+    fn turns_from_dark(&self, at: u64) -> bool {
+        self.dark_turn
+            .is_some_and(|last| at.saturating_sub(last) < SAME_TURN.as_micros() as u64)
+    }
+
+    /// Whether this input goes on with a press or a turn that found the screen dark; asked before
+    /// `route`.
+    pub fn began_dark(&self, event: &InputEvent) -> bool {
+        match event.input {
+            NormalizedInput::WheelClockwise(_) | NormalizedInput::WheelCounterClockwise(_) => {
+                self.turns_from_dark(stamp(event))
+            }
+            NormalizedInput::Press(_) => false,
+            NormalizedInput::Release(button)
+            | NormalizedInput::LongPress(button)
+            | NormalizedInput::Repeat(button)
+            | NormalizedInput::Cancel(button) => self
+                .held
+                .get(&button)
+                .is_some_and(|held| held.layer == Layer::ScreenOff),
+        }
+    }
+
+    /// A short press of Power ended; the third in a row gives how the screen was before the first.
+    fn power_tap(&mut self, at: u64, lit: bool) -> Option<bool> {
+        let window = POWER_TAPS.as_micros() as u64;
+        self.power_taps
+            .retain(|(then, _)| at.saturating_sub(*then) <= window);
+        self.power_taps.push((at, lit));
+        if self.power_taps.len() < 3 {
+            return None;
+        }
+        let first = self.power_taps[0].1;
+        self.power_taps.clear();
+        Some(first)
+    }
+
     /// A button goes down: the layer and layout it answers in until it is released.
     fn press(&mut self, button: PhysicalControl, control: Control, screen_on: bool) -> Held {
         let layer = self.layer(screen_on);
@@ -1180,8 +1273,9 @@ impl ActionRouter {
         }
     }
 
-    /// Power is in no layout: short sleeps or wakes, held opens the Quick Menu (and turns off).
-    fn power(&mut self, input: NormalizedInput, screen_on: bool) -> Vec<Action> {
+    /// Power is in no layout: short sleeps or wakes, held opens the Quick Menu (and turns off),
+    /// three short presses lock or unlock. The first acts at once; the third puts the screen back.
+    fn power(&mut self, input: NormalizedInput, at: u64, screen_on: bool) -> Vec<Action> {
         match input {
             NormalizedInput::Press(_) => {
                 self.power_started_on = Some(screen_on);
@@ -1189,6 +1283,7 @@ impl ActionRouter {
             }
             NormalizedInput::LongPress(_) => {
                 self.power_long = true;
+                self.power_taps.clear();
                 if screen_on {
                     vec![Action::PowerHold]
                 } else {
@@ -1196,10 +1291,17 @@ impl ActionRouter {
                 }
             }
             NormalizedInput::Cancel(_) => {
-                self.power_started_on = None;
+                let woke = self.power_started_on.take().is_none();
                 if std::mem::take(&mut self.power_long) {
                     vec![Action::PowerHoldCancel]
+                } else if woke {
+                    // The press that woke the player, let go after the wake.
+                    self.power_tap(at, false)
+                        .map(Action::PowerTriple)
+                        .into_iter()
+                        .collect()
                 } else {
+                    self.power_taps.clear();
                     vec![]
                 }
             }
@@ -1207,6 +1309,8 @@ impl ActionRouter {
                 let started_on = self.power_started_on.take();
                 if std::mem::take(&mut self.power_long) {
                     vec![Action::PowerHoldCancel]
+                } else if let Some(lit) = self.power_tap(at, started_on.unwrap_or(screen_on)) {
+                    vec![Action::PowerTriple(lit)]
                 } else if started_on.is_some_and(|started| started != screen_on) {
                     vec![]
                 } else if screen_on {
@@ -1273,11 +1377,43 @@ impl ActionRouter {
         }
     }
 
+    /// The player sleeps from now on: no button acts, and Power's presses are only counted.
+    pub fn fall_asleep(&mut self) {
+        self.asleep_from = monotonic_us();
+        self.slept_triple = None;
+        self.power_taps.clear();
+    }
+
+    /// A button in the sleep, its preparation or the wake. Older ones and other buttons do not
+    /// count, and another button in between is a pocket.
+    pub fn asleep(&mut self, event: &InputEvent) {
+        let at = stamp(event);
+        if self.asleep_from.is_none_or(|from| at < from) {
+            return;
+        }
+        if !event.input.is_power() {
+            self.power_taps.clear();
+        } else if let [action @ Action::PowerTriple(_)] = self.power(event.input, at, false)[..] {
+            self.slept_triple = Some(action);
+        }
+    }
+
+    /// Awake again, after `reset`: a triple press if there was one.
+    pub fn wake_up(&mut self) -> Option<Action> {
+        self.asleep_from = None;
+        self.slept_triple.take()
+    }
+
+    /// A new start; at the end of a sleep the count of Power's presses goes on.
     pub fn reset(&mut self) {
         self.keyboard_held.clear();
         self.held.clear();
         self.power_long = false;
         self.power_started_on = None;
+        if self.asleep_from.is_none() {
+            self.power_taps.clear();
+        }
+        self.dark_turn = None;
         self.screen_on = None;
         self.precise_wheel = false;
     }
@@ -1710,6 +1846,183 @@ mod tests {
     }
 
     #[test]
+    fn three_short_presses_of_power_count_by_kernel_time() {
+        let run = |gaps: [u64; 3], lit: [bool; 3]| {
+            let mut router = ActionRouter::default();
+            let mut now = 50_000_000;
+            let mut last = vec![];
+            for (gap, lit) in gaps.into_iter().zip(lit) {
+                now += gap * 1000;
+                for input in [NormalizedInput::Press, NormalizedInput::Release] {
+                    let event = InputEvent {
+                        device: PMIC_KEYS.into(),
+                        kernel_mono_us: Some(now),
+                        input: input(PhysicalControl::Power),
+                    };
+                    last = router.route(&event, lit);
+                }
+            }
+            last
+        };
+        let on = [true, false, true];
+        assert_eq!(run([0, 600, 600], on), [Action::PowerTriple(true)]);
+        let off = [false, true, false];
+        assert_eq!(run([0, 600, 600], off), [Action::PowerTriple(false)]);
+        assert_eq!(run([0, 600, 601], on), [Action::PowerShort], "too slow");
+        // The screen may be slower than the finger.
+        assert_eq!(run([0, 90, 90], [true; 3]), [Action::PowerTriple(true)]);
+        // The first closed the Quick Menu, the second made it dark.
+        let menu = [true, true, false];
+        assert_eq!(run([0, 200, 200], menu), [Action::PowerTriple(true)]);
+    }
+
+    /// A short press at `ms` after `from`: down, then up.
+    fn short(from: u64, ms: u64, control: PhysicalControl) -> [InputEvent; 2] {
+        [NormalizedInput::Press, NormalizedInput::Release].map(|input| InputEvent {
+            device: PMIC_KEYS.into(),
+            kernel_mono_us: Some(from + ms * 1000),
+            input: input(control),
+        })
+    }
+
+    fn woken(router: &mut ActionRouter) -> Option<Action> {
+        router.reset();
+        router.wake_up()
+    }
+
+    #[test]
+    fn presses_in_a_sleep_count_and_go_on_after_it() {
+        use PhysicalControl::Power;
+        let triple = Action::PowerTriple(false);
+        for asleep in 1..=3u64 {
+            let mut router = ActionRouter::default();
+            router.fall_asleep();
+            let from = monotonic_us().unwrap();
+            for n in 0..asleep {
+                for event in short(from, 100 + n * 300, Power) {
+                    router.asleep(&event);
+                }
+            }
+            let mut got = woken(&mut router);
+            assert_eq!(got.is_some(), asleep == 3);
+            for n in asleep..3 {
+                for event in short(from, 100 + n * 300, Power) {
+                    got = router.route(&event, true).pop();
+                }
+            }
+            assert_eq!(got, Some(triple), "{asleep} in the sleep");
+        }
+        // The press that woke it, let go after the wake: the reader makes that a Cancel.
+        let mut router = ActionRouter::default();
+        router.fall_asleep();
+        let from = monotonic_us().unwrap();
+        router.asleep(&short(from, 100, Power)[0]);
+        assert_eq!(woken(&mut router), None);
+        let mut up = short(from, 300, Power)[1].clone();
+        up.input = NormalizedInput::Cancel(Power);
+        assert!(router.route(&up, true).is_empty());
+        router.route(&short(from, 500, Power)[0], true);
+        router.route(&short(from, 500, Power)[1], true);
+        router.route(&short(from, 700, Power)[0], false);
+        assert_eq!(router.route(&short(from, 700, Power)[1], false), [triple]);
+    }
+
+    #[test]
+    fn the_rest_of_a_press_begun_in_the_dark_counts_as_dark() {
+        use PhysicalControl::Select;
+        for lit in [true, false] {
+            let mut router = ActionRouter::default();
+            let [down, up] = short(monotonic_us().unwrap(), 0, Select);
+            router.route(&down, lit);
+            assert_eq!(router.began_dark(&up), !lit);
+        }
+    }
+
+    #[test]
+    fn presses_acted_on_before_the_sleep_do_not_count_in_it() {
+        use PhysicalControl::Power;
+        let mut router = ActionRouter::default();
+        let from = monotonic_us().unwrap() - 500_000;
+        for ms in [0, 200] {
+            for event in short(from, ms, Power) {
+                router.route(&event, true);
+            }
+        }
+        router.fall_asleep();
+        for event in short(from, 700, Power) {
+            router.asleep(&event);
+        }
+        assert_eq!(woken(&mut router), None);
+    }
+
+    #[test]
+    fn older_presses_and_a_pocket_do_not_lock_at_the_wake() {
+        use PhysicalControl::{Next, Power};
+        // Before the sleep, already acted on or still queued.
+        let mut router = ActionRouter::default();
+        let before = monotonic_us().unwrap() - 400_000;
+        for event in short(before, 0, Power) {
+            router.route(&event, true);
+        }
+        router.fall_asleep();
+        for event in short(before, 200, Power) {
+            router.asleep(&event);
+        }
+        let from = monotonic_us().unwrap();
+        for event in short(from, 100, Power) {
+            router.asleep(&event);
+        }
+        assert_eq!(woken(&mut router), None);
+        for event in short(from, 300, Power) {
+            assert_ne!(router.route(&event, true), [Action::PowerTriple(false)]);
+        }
+        // Other buttons, alone and between presses of Power.
+        for keys in [
+            [Next; 4],
+            [Power, Next, Power, Power],
+            [Power, Power, Next, Power],
+        ] {
+            let mut router = ActionRouter::default();
+            router.fall_asleep();
+            let from = monotonic_us().unwrap();
+            for (n, key) in keys.into_iter().enumerate() {
+                for event in short(from, 100 + n as u64 * 200, key) {
+                    router.asleep(&event);
+                }
+            }
+            assert_eq!(woken(&mut router), None, "{keys:?}");
+        }
+        // Awake, nothing is counted this way.
+        let mut router = ActionRouter::default();
+        for n in 0..3 {
+            for event in short(from, n * 100, Power) {
+                router.asleep(&event);
+            }
+        }
+        assert_eq!(woken(&mut router), None);
+    }
+
+    #[test]
+    fn a_press_whose_screen_changed_meanwhile_still_counts() {
+        let mut router = ActionRouter::default();
+        let mut last = vec![];
+        for n in 0..3u64 {
+            for (input, lit) in [
+                (NormalizedInput::Press(PhysicalControl::Power), true),
+                (NormalizedInput::Release(PhysicalControl::Power), n == 2),
+            ] {
+                let event = InputEvent {
+                    device: PMIC_KEYS.into(),
+                    kernel_mono_us: Some(1_000_000 + n * 200_000),
+                    input,
+                };
+                last = router.route(&event, lit);
+            }
+        }
+        assert_eq!(last, [Action::PowerTriple(true)]);
+    }
+
+    #[test]
     fn screen_off_drops_wheel_actions() {
         let mut router = ActionRouter::default();
         let event = InputEvent {
@@ -2040,6 +2353,38 @@ mod tests {
             true,
         ));
         (input, writer)
+    }
+
+    #[test]
+    fn a_press_across_the_change_of_files_is_seen_once() {
+        use std::io::Write;
+        let from = monotonic_us().unwrap() - 300_000;
+        let key = |value, ms: u64| record_bytes(EV_KEY, KEY_POWER, value, from + ms * 1000);
+        for split in 0..=4 {
+            let (mut input, mut old) = queued_input(PMIC_KEYS);
+            let (mut fresh, mut new) = queued_input(PMIC_KEYS);
+            let events = [key(1, 0), key(0, 60), key(1, 200), key(0, 260)];
+            // The old file is read up to `split`; the new one is open from the second on.
+            for (n, event) in events.iter().enumerate() {
+                if n < split {
+                    old.write_all(event).unwrap();
+                }
+                if n >= 1.min(split) {
+                    new.write_all(event).unwrap();
+                }
+            }
+            let queued = input.change_over(std::mem::take(&mut fresh.files));
+            let seen: Vec<_> = queued.iter().map(|e| (e.input, e.kernel_mono_us)).collect();
+            let power = PhysicalControl::Power;
+            let all = [
+                (NormalizedInput::Press(power), Some(from)),
+                (NormalizedInput::Release(power), Some(from + 60_000)),
+                (NormalizedInput::Press(power), Some(from + 200_000)),
+                (NormalizedInput::Release(power), Some(from + 260_000)),
+            ];
+            assert_eq!(seen, all, "{split}");
+            assert!(!input.held() && input.poll().is_empty());
+        }
     }
 
     #[test]
@@ -2395,6 +2740,7 @@ mod tests {
             ScreenOffButtons::Buttons,
             ScreenOffButtons::WheelAndButtons,
         ] {
+            router.reset();
             router.set_screen_off_buttons(mode);
             assert_eq!(
                 router.route(&nav(NormalizedInput::Press(VolumeUp)), false),

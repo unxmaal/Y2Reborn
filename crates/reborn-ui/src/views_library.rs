@@ -270,6 +270,7 @@ pub fn browse(
         }
         Screen::Folders => folder_list(c, ui, m, tracks, interactive),
         Screen::Queue => song_list(c, ui, m, tracks, interactive),
+        Screen::Videos if crate::photos::here(m) => crate::photos::draw(c, ui, m, interactive),
         _ => song_list(c, ui, m, tracks, interactive),
     }
 }
@@ -400,14 +401,14 @@ pub(crate) fn letter_bubble(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Tra
 // ---------------------------------------------------------------- album grid
 
 /// The sign of a row that plays or opens many songs, where an album has its cover: Play All,
-/// Shuffle All and a genre's All rows.
+/// Shuffle All, a genre's All rows and what Podcasts offers to do.
 pub(crate) fn row_sign(key: &str) -> Option<Icon> {
     match (crate::play_options::header_choice(key), key) {
         (Some(crate::play_options::Choice::Play), _) => Some(Icon::Play),
         (Some(_), _) => Some(Icon::Shuffle),
         (_, crate::catalog::ALL_ALBUMS) => Some(Icon::Vinyl),
         (_, crate::catalog::ALL_SONGS) => Some(Icon::Note),
-        _ => None,
+        _ => crate::podcasts::sign(key),
     }
 }
 /// Such a row among covers: its sign and its name.
@@ -845,7 +846,13 @@ fn folder_roots(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interac
     }
 }
 
-fn folder_list(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactive: bool) {
+pub(crate) fn folder_list(
+    c: &mut Canvas,
+    ui: &Ui,
+    m: &AppModel,
+    tracks: &[Track],
+    interactive: bool,
+) {
     let accent = ui.accent();
     components::status_bar(c, ui, m, &screen_title(m), true);
     let count = ui.row_count(m, tracks);
@@ -888,8 +895,12 @@ fn folder_list(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interact
                 } else {
                     Icon::Folder
                 };
-                c.icon(icon, 36., y + 25., 24., 0x6EA0FFFF);
-                c.text_mid(64., y + 25., 310., &row.label, Face::R15, color::TEXT);
+                let (mark, name) = match row.enabled {
+                    true => (0x6EA0FFFF, color::TEXT),
+                    false => (color::DIM, color::DIM),
+                };
+                c.icon(icon, 36., y + 25., 24., mark);
+                c.text_mid(64., y + 25., 310., &row.label, Face::R15, name);
                 // Counted once when the folder opened, not every frame.
                 c.text_mid_right(WIDTH - 36., y + 25., &row.secondary, Face::R11, color::DIM);
             }
@@ -912,7 +923,7 @@ fn folder_list(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interact
 // --------------------------------------------------------------- empty states
 
 pub(crate) fn empty(c: &mut Canvas, ui: &Ui, m: &AppModel, interactive: bool) {
-    let (title, body, action) = empty_copy(m);
+    let (title, body, action) = empty_words(ui, m);
     let mark = if m.library.scanning {
         components::Mark::Busy(ui.spin_phase())
     } else {
@@ -926,6 +937,18 @@ pub(crate) fn empty(c: &mut Canvas, ui: &Ui, m: &AppModel, interactive: bool) {
 
 /// The empty library's one button; Select on the empty list presses it.
 pub(crate) const SCAN_FOR_MUSIC: &str = "Scan for Music";
+
+/// `empty_copy`, or what Photos says.
+pub(crate) fn empty_words(
+    ui: &Ui,
+    m: &AppModel,
+) -> (&'static str, &'static str, Option<&'static str>) {
+    if crate::photos::here(m) {
+        let (title, body) = ui.photos.empty_copy(m);
+        return (title, body, None);
+    }
+    empty_copy(m)
+}
 
 pub(crate) fn empty_copy(m: &AppModel) -> (&'static str, &'static str, Option<&'static str>) {
     if m.screen == Screen::Queue {

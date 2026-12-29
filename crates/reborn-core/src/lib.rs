@@ -28,6 +28,7 @@ mod names;
 pub mod output_eq;
 pub use output_eq::{EqOutput, OutputEq, MAX_OUTPUT_EQS};
 pub mod marks;
+pub mod photos;
 pub mod platform;
 pub mod play_stats;
 pub mod playlist;
@@ -43,6 +44,7 @@ mod sleep;
 pub mod smart;
 pub mod sort;
 pub mod stopwatch;
+pub mod subscriptions;
 pub mod whats_new;
 mod zones;
 pub use names::{joined_names, split_artists, split_composers, split_genres};
@@ -698,6 +700,8 @@ pub enum Action {
     ScreenWake,
     ScreenSleep,
     PowerShort,
+    /// The third short press of Power in a row; whether the screen was lit before the first.
+    PowerTriple(bool),
     /// The Power button has been held long enough to start the turn-off hold.
     PowerHold,
     /// Power was released (or the press cancelled) after `PowerHold`.
@@ -1006,6 +1010,9 @@ pub struct Settings {
     pub wrap_around: WrapAround,
     #[serde(default)]
     pub playing_return: PlayingReturn,
+    /// How long a photo stays in a slideshow, in seconds.
+    #[serde(default = "default_photo_seconds")]
+    pub photo_seconds: u8,
     /// What the wheel and its buttons do while the screen is off (Beta 8.18).
     #[serde(default)]
     pub screen_off_buttons: ScreenOffButtons,
@@ -1031,9 +1038,15 @@ pub struct Settings {
     /// Audiobooks shows each series as one row that opens its books (Y2Linux #144).
     #[serde(default = "default_true")]
     pub audiobook_series: bool,
+    /// Episodes the player downloaded go a day after they were heard.
+    #[serde(default = "default_true")]
+    pub podcasts_delete_played: bool,
     /// Lists glide to the next row, in Reborn's look and in skins; off: they jump (Y2Reborn #114).
     #[serde(default = "default_true")]
     pub smooth_scrolling: bool,
+    /// In the dark every button and the wheel light the screen; off: only Power does.
+    #[serde(default = "default_true")]
+    pub buttons_wake: bool,
     /// When a fast spin steps by letter, how long the letter stays, and in album views at all
     /// (Settings > Buttons & Wheel > Fast Scrolling; Y2Reborn #256, #171).
     #[serde(default)]
@@ -1377,6 +1390,9 @@ impl WheelClick {
         self == Self::Always || self == Self::On && !playing
     }
 }
+fn default_photo_seconds() -> u8 {
+    10
+}
 fn default_true() -> bool {
     true
 }
@@ -1427,6 +1443,7 @@ impl Default for Settings {
             compilation_artists: true,
             wrap_around: WrapAround::Menus,
             playing_return: PlayingReturn::Minute,
+            photo_seconds: default_photo_seconds(),
             screen_off_buttons: ScreenOffButtons::Buttons,
             buttons: Default::default(),
             haptics: Haptics::Off,
@@ -1435,7 +1452,9 @@ impl Default for Settings {
             speaker: true,
             audiobooks_on_home: true,
             audiobook_series: true,
+            podcasts_delete_played: true,
             smooth_scrolling: true,
+            buttons_wake: true,
             fast_scroll: FastScroll::default(),
             playlist_sort: Default::default(),
             codec_revision: CODEC_REVISION,
@@ -1733,6 +1752,31 @@ pub enum TailnetRequest {
     Retry,
 }
 
+/// An address the owner typed: it may hold a secret, so `{:?}` does not show it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct TypedAddress(pub String);
+impl std::fmt::Debug for TypedAddress {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("TypedAddress")
+    }
+}
+
+/// What the Podcasts pages ask for. A show goes by its key, an episode by its number.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PodcastRequest {
+    Update,
+    Add(TypedAddress),
+    /// Subscribe to all in this list, a file in a Podcasts folder.
+    Read(PathBuf),
+    DeleteList(PathBuf),
+    /// Download it, or stop that.
+    Get(String, u32),
+    /// Delete a download.
+    Delete(PathBuf),
+    Remove(String),
+    Cancel,
+}
+
 /// What the Sync Music page asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncRequest {
@@ -1749,6 +1793,8 @@ pub enum SyncRequest {
 pub enum Effect {
     None,
     Sync(SyncRequest),
+    Podcast(PodcastRequest),
+    SetPodcastsDeletePlayed(bool),
     Tailnet(TailnetRequest),
     Platform(PlatformTask),
     WifiDisconnect,
@@ -1871,6 +1917,9 @@ pub enum Effect {
     /// Customize > Browsing > Audiobook Series.
     SetAudiobookSeries(bool),
     SetSmoothScrolling(bool),
+    SetButtonsWake(bool),
+    /// Dark now; with nothing playing, asleep once no third press of Power can follow.
+    PowerSleep,
     /// The playing book's speed (kept for that book).
     SetBookSpeed(u16),
     SetSleepTimer(SleepChoice),
