@@ -1418,9 +1418,16 @@ impl MainLoop {
         }
         if std::mem::take(&mut rt.input_resume) {
             if let Some(input) = &mut self.inputs {
-                input.resumed();
+                for event in input.resumed() {
+                    self.action_router.asleep(&event);
+                }
             }
-            self.action_router.reset();
+            if let Some(action) = self.action_router.wake_up() {
+                let effect = rt.ui.model_action(&mut rt.model, action);
+                if let Err(error) = rt.effect(effect) {
+                    rt.fail("ui", error);
+                }
+            }
         }
         if let Some(plugged) = self
             .jack
@@ -1453,6 +1460,7 @@ impl MainLoop {
                 // The first frame is revealed under the boot cover; input only
                 // counts once the finished UI is fully visible.
                 if rt.boot_fade > 0 || rt.sleep_prepared {
+                    self.action_router.asleep(&event);
                     continue;
                 }
                 if rt.locked_out(event.input) {
@@ -2065,7 +2073,13 @@ impl MainLoop {
             }
             let result: Result<Value, String> = match req.command.clone() {
                 Command::Status => Ok(rt.status()),
-                Command::SleepPrepare => rt.prepare_sleep(),
+                Command::SleepPrepare => {
+                    let prepared = rt.prepare_sleep();
+                    if prepared.is_ok() {
+                        self.action_router.fall_asleep();
+                    }
+                    prepared
+                }
                 Command::SleepRestore { dark } => rt.restore_sleep(dark),
                 Command::Audio => Ok(json!({"audio":rt.listening.playback.audio_state(),
                         "ffmpeg":reborn_media::runtime_components_if_loaded()})),

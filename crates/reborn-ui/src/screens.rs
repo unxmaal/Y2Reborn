@@ -454,6 +454,7 @@ fn photo_grid(
         skin::remap(c, at, &skin.palette, ui.cover_accent());
     };
     let scene = Scene {
+        locked: false,
         ui,
         m,
         tracks,
