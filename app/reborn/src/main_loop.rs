@@ -600,6 +600,7 @@ pub(crate) fn run() -> Result<(), String> {
         action_router,
         input_screen_off,
         last_sd,
+        card_here: storage::sd_here,
         usb_refresh,
         observation_pending,
         xrun_bundle,
@@ -713,7 +714,7 @@ impl Watchdog {
                                         (!headless).then(|| {
                                             (
                                                 // A card lent to the computer is gone for the player.
-                                                storage::sd_present() && !storage::sd_lent(),
+                                                storage::sd_here(),
                                                 storage::sources(&request.music),
                                             )
                                         }),
@@ -931,6 +932,7 @@ pub(crate) struct MainLoop {
     observation_requests: SyncSender<background::Request>,
     observations: std::sync::mpsc::Receiver<Observation>,
     last_snapshot: Arc<Mutex<Value>>,
+    /// Told to the watchdog.
     dark_quiet: Arc<std::sync::atomic::AtomicBool>,
     zone_tx: std::sync::mpsc::Sender<(String, Result<String, String>)>,
     zone_rx: std::sync::mpsc::Receiver<(String, Result<String, String>)>,
@@ -953,6 +955,7 @@ pub(crate) struct MainLoop {
     action_router: input::ActionRouter,
     input_screen_off: bool,
     last_sd: bool,
+    card_here: fn() -> bool,
     usb_refresh: storage::TransferRefresh,
     observation_pending: Option<background::Request>,
     xrun_bundle: f64,
@@ -2420,13 +2423,21 @@ impl MainLoop {
         }
     }
 
+    /// Battery and media, seldom in the dark; a card that went is still seen at the next look, for
+    /// the song on it.
+    fn observation_due(&self, rests: bool) -> bool {
+        !rests
+            || self.observed.elapsed() >= dark::OBSERVATION
+            || (self.last_sd && !(self.card_here)())
+    }
+
     /// The periodic block and the session checkpoint.
     fn periodic(&mut self, rt: &mut Runtime) {
         if self.periodic.elapsed() > PERIODIC_EVERY {
             rt.loud_listening_tick(self.periodic.elapsed());
             self.periodic = Instant::now();
             rt.automatic_sleep_tick();
-            let quiet = rt.dark_and_quiet();
+            let rests = rt.dark_at_rest();
             if rt.background.update(
                 &rt.model.settings.music_directory,
                 &rt.model.sources,
@@ -2436,7 +2447,7 @@ impl MainLoop {
             }
             rt.background.refresh_pending(&mut self.observation_pending);
             if self.observation_pending.is_none()
-                && (!quiet || self.observed.elapsed() >= dark::OBSERVATION)
+                && self.observation_due(rests)
                 && request_observation(
                     &rt.background,
                     &self.observation_requests,
@@ -2465,15 +2476,15 @@ impl MainLoop {
             {
                 let _ = rt.effect(Effect::ScreenSleep);
             }
-            // For the watchdog's bundle and the panic record: nothing changes
-            // while dark and quiet, so once as the quiet begins, then seldom.
-            if !quiet || !self.snapshot_quiet || self.snapshot_taken.elapsed() >= dark::SNAPSHOT {
+            // For the watchdog's bundle and the panic record: little changes in the
+            // dark, so once as it begins to rest, then seldom.
+            if !rests || !self.snapshot_quiet || self.snapshot_taken.elapsed() >= dark::SNAPSHOT {
                 if let Ok(mut s) = self.last_snapshot.lock() {
                     let status = rt.routine_status();
                     *s = rt.snapshot_with(status.clone());
                     self.log.context(status);
                 }
-                (self.snapshot_taken, self.snapshot_quiet) = (Instant::now(), quiet);
+                (self.snapshot_taken, self.snapshot_quiet) = (Instant::now(), rests);
             }
             let xruns = self.log.metric("audio_xruns");
             if xruns - self.xrun_bundle >= 3. {
@@ -2534,12 +2545,13 @@ impl MainLoop {
         } else {
             interval
         };
-        let quiet = !prewarming
+        let rests = !prewarming
             && self.monitor.is_none()
             && self.inputs.as_ref().is_some_and(|input| !input.held())
-            && rt.dark_and_quiet();
+            && rt.dark_at_rest();
         self.dark_quiet
-            .store(quiet, std::sync::atomic::Ordering::Relaxed);
+            .store(rests, std::sync::atomic::Ordering::Relaxed);
+        let quiet = rests && rt.dark_and_quiet();
         if let (true, Some(input)) = (quiet, &self.inputs) {
             // Dark and quiet: the next full pass comes with an event or the
             // first timer the loop owes (at most `dark::PASS`); in between, not
@@ -2853,6 +2865,7 @@ pub(crate) mod tests {
                 action_router: input::ActionRouter::new(),
                 input_screen_off: false,
                 last_sd: false,
+                card_here: || false,
                 usb_refresh: storage::TransferRefresh::since(0),
                 observation_pending: None,
                 xrun_bundle: 0.,

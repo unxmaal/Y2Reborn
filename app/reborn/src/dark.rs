@@ -19,14 +19,14 @@ use std::time::{Duration, Instant};
 pub const PASS: Duration = Duration::from_secs(5);
 /// Not watched, the shutdown intent and the USB state are read this often in between.
 pub const TICK: Duration = Duration::from_secs(1);
-/// Battery and media sources (the watchdog's observation) while dark and
-/// quiet; every 2 s otherwise, and once at once when the screen lights.
+/// Battery and media sources (the watchdog's observation) while dark, a song playing or not;
+/// every 2 s otherwise, and once at once when the screen lights or the card goes.
 pub const OBSERVATION: Duration = Duration::from_secs(10);
-/// The diagnostic snapshot and the panic summary while dark and quiet (once
-/// when the quiet begins, then this often); every 2 s otherwise.
+/// The diagnostic snapshot and the panic summary while dark, a song playing or not (once
+/// when the rest begins, then this often); every 2 s otherwise.
 pub const SNAPSHOT: Duration = Duration::from_secs(30);
-/// The watchdog's own pass (kernel log, health verdict) while dark and
-/// quiet; every second otherwise. Worker deadlines are 10-30 s.
+/// The watchdog's own pass (kernel log, health verdict) while dark, a song playing or not;
+/// every second otherwise. Worker deadlines are 10-30 s.
 pub const WATCHDOG: Duration = Duration::from_secs(5);
 
 /// How long the dark loop waits for the next full pass: until the earliest

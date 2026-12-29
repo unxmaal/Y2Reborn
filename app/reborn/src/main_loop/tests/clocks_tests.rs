@@ -74,6 +74,42 @@ fn a_nearly_empty_battery_goes_before_the_timer() {
     p.rt.headless = true;
 }
 
+/// y2r-tub: in the pocket the reports, the battery and the card's list are looked at seldom.
+#[test]
+fn a_song_in_the_dark_lets_the_reports_and_the_battery_rest() {
+    let mut p = dark("clocks-song");
+    let long = |s| Instant::now().checked_sub(Duration::from_secs(s)).unwrap();
+    p.rt.model.playback = PlaybackState::Playing;
+    assert!(p.rt.audible() && p.rt.dark_at_rest() && !p.rt.dark_and_quiet());
+    let mut reports = 0;
+    for _ in 0..5 {
+        *p.main.last_snapshot.lock().unwrap() = json!(null);
+        p.main.periodic = long(3);
+        p.main.periodic(&mut p.rt);
+        reports += usize::from(!p.main.last_snapshot.lock().unwrap().is_null());
+    }
+    assert_eq!(reports, 1, "once as it begins");
+    p.main.snapshot_taken = long(31);
+    p.main.periodic = long(3);
+    p.main.periodic(&mut p.rt);
+    assert!(!p.main.last_snapshot.lock().unwrap().is_null(), "seldom");
+    // The battery and the media.
+    p.main.observed = long(3);
+    assert!(!p.main.observation_due(p.rt.dark_at_rest()));
+    p.main.last_sd = true;
+    assert!(p.main.observation_due(p.rt.dark_at_rest()), "the card went");
+    p.main.card_here = || true;
+    assert!(!p.main.observation_due(p.rt.dark_at_rest()));
+    p.main.observed = long(11);
+    assert!(p.main.observation_due(p.rt.dark_at_rest()));
+    // Lit, at once again.
+    p.rt.model.screen_off = false;
+    p.main.observed = long(3);
+    assert!(!p.rt.dark_at_rest() && p.main.observation_due(p.rt.dark_at_rest()));
+    p.rt.model.playback = PlaybackState::Stopped;
+    p.rt.headless = true;
+}
+
 /// What the tone's stand-in output saw.
 #[derive(Default)]
 struct Heard {

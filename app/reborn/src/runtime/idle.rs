@@ -466,10 +466,15 @@ impl Runtime {
     /// no start, scan, reconfiguration, seek or wait for headphones in
     /// flight. The main loop and the watchdog then wait longer (`dark`).
     pub(crate) fn dark_and_quiet(&self) -> bool {
+        self.dark_at_rest() && !self.audible()
+    }
+
+    /// The same, but a song may play on: the battery, the media and the reports are looked at as
+    /// seldom, only the loop itself still follows the song.
+    pub(crate) fn dark_at_rest(&self) -> bool {
         !self.headless
             && self.model.screen_off
             && !self.sleep_prepared
-            && !self.audible()
             && !self.working()
             && self.model.platform.busy.is_none()
             && self.queued_platform.is_none()
