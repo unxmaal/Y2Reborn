@@ -8,12 +8,12 @@
 //! display is off.
 use reborn_core::{
     platform::{
-        BluetoothQuality, DailyCheck, DiagnosticSection, DownloadLive, Fact, HealthLevel,
-        InternalSetup, LdacQuality, OperationResult, PlatformInfo, PlatformSnapshot, PrivatePart,
-        RadioFirmware, ReportDestination, ReportLast, ReportLive, ReportState, ReportStep, SdCard,
-        SetupWait, SleepPhase, SleepProblem, SleepState, StorageState, UpdateFrom, UpdatePhase,
-        UpdateProblem, UpdateSource, UpdateState, UsbTransfer, VolumeSpace, VolumeState,
-        WakeReason,
+        BluetoothQuality, DailyCheck, DiagnosticSection, DownloadLive, Fact, FailedUpdate,
+        HealthLevel, InternalSetup, LdacQuality, OperationResult, PlatformInfo, PlatformSnapshot,
+        PrivatePart, RadioFirmware, ReportDestination, ReportLast, ReportLive, ReportState,
+        ReportStep, SdCard, SetupWait, SleepPhase, SleepProblem, SleepState, StorageState,
+        UpdateFrom, UpdatePhase, UpdateProblem, UpdateSource, UpdateState, UsbTransfer,
+        VolumeSpace, VolumeState, WakeReason,
     },
     PlatformTask,
 };
@@ -1325,6 +1325,14 @@ pub fn update(status: &Value, ota_enabled: bool) -> UpdateState {
         sources: update_sources(&u),
         daily_on: daily.on,
         daily_agreed: daily.agreed,
+        went_back: u
+            .journal
+            .sequence
+            .filter(|_| state == "RolledBack")
+            .map(|sequence| FailedUpdate {
+                sequence,
+                version: u.journal.release_version.clone(),
+            }),
         loses: download.map_or_else(Vec::new, |d| d.loses.iter().map(lost).collect()),
         phase,
     }
@@ -2937,6 +2945,36 @@ mod feature_completion_tests {
 #[cfg(test)]
 mod update_source_tests {
     use super::*;
+
+    #[test]
+    fn a_release_that_went_back_is_named_until_the_next_one() {
+        let read = |state: &str, download: serde_json::Value| {
+            let update = serde_json::json!({"state": state, "sequence": 23103,
+                "release_version": "1.1.0", "previous_sequence": 23102,
+                "failure": "new system did not confirm health", "download": download});
+            super::update(&serde_json::json!({"system": {"update": update}}), true)
+        };
+        let none = serde_json::Value::Null;
+        let failed = reborn_core::platform::FailedUpdate {
+            sequence: 23103,
+            version: Some("1.1.0".into()),
+        };
+        assert_eq!(
+            read("RolledBack", none.clone()).went_back,
+            Some(failed.clone())
+        );
+        // A check afterwards does not take it away.
+        let offer = serde_json::json!({"state": "Checked", "sequence": 23103,
+            "release_version": "1.1.0"});
+        let u = read("RolledBack", offer);
+        assert_eq!(
+            (u.went_back, u.offered_sequence),
+            (Some(failed), Some(23103))
+        );
+        for state in ["Idle", "Queued", "PendingHealth", "Acknowledged", "Failed"] {
+            assert_eq!(read(state, none.clone()).went_back, None, "{state}");
+        }
+    }
 
     #[test]
     fn the_daily_check_and_what_a_version_lacks_are_read() {

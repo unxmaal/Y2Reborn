@@ -1232,7 +1232,10 @@ fn time_left(seconds: u64) -> String {
 fn update(c: &mut Canvas, ui: &Ui, m: &AppModel, page: &Page, focus: usize, interactive: bool) {
     let accent = ui.accent();
     let phase = &m.platform.snapshot.update.phase;
+    let update = &m.platform.snapshot.update;
+    let failed = crate::pages::unseen_failure(m).or(m.settings.failed_before(update));
     let (tint, icon) = match phase {
+        _ if failed.is_some() => (color::WARNING, Icon::Warning),
         UpdatePhase::UpToDate => (color::SUCCESS, Icon::Check),
         UpdatePhase::Available { .. } | UpdatePhase::ReadyToInstall | UpdatePhase::Downloading => {
             (0x6EA0FFFF, Icon::Download)

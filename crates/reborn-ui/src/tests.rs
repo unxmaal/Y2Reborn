@@ -11325,6 +11325,101 @@ fn the_daily_check_asks_the_first_time_only() {
     assert_eq!(on, task(DailyCheck::On));
 }
 
+/// An update that went back is said once, with its number, and that release is not offered as news.
+#[test]
+fn an_update_that_went_back_is_said_once_and_asked_about_again() {
+    use reborn_core::platform::{FailedUpdate, PrivatePart};
+    let mut ui = radios();
+    let mut m = software_update();
+    m.platform.battery.percent = Some(80);
+    let failed = FailedUpdate {
+        sequence: 23103,
+        version: Some("1.1.2".into()),
+    };
+    m.platform.snapshot.update.went_back = Some(failed.clone());
+    m.settings.update_failures = vec![failed];
+    let text = |ui: &Ui, m: &AppModel| {
+        let page = pages::page(ui, m, &[]);
+        let hero = page.hero.expect("a hero");
+        let first = page.rows.first().map(|r| r.key.clone());
+        (format!("{} {}", hero.title, hero.body), first)
+    };
+    // Also on a player whose updates come from a computer.
+    for ota in [vec![], vec!["ota".to_owned()]] {
+        m.platform.snapshot.enabled = ota;
+        let (words, first) = text(&ui, &m);
+        assert!(
+            words.contains("The last update did not work. The previous version was restored."),
+            "{words}"
+        );
+        assert!(
+            words.contains("1.1.2") && words.contains("23103"),
+            "{words}"
+        );
+        assert_eq!(first.as_deref(), Some("update_failure_seen"));
+    }
+    assert_eq!(pages::update_summary(&m), "Last update failed");
+    assert_eq!(
+        select_key(&mut ui, &mut m, "update_failure_seen"),
+        Effect::UpdateFailureSeen
+    );
+    m.settings.update_failure_seen = true;
+    let (words, _) = text(&ui, &m);
+    assert!(!words.contains("did not work"), "{words}");
+    // The same release on offer.
+    let u = &mut m.platform.snapshot.update;
+    u.phase = UpdatePhase::Available {
+        version: "1.1.2".into(),
+    };
+    u.can_download = true;
+    u.offered_sequence = Some(23103);
+    assert_eq!(pages::update_summary(&m), "Failed before");
+    let (words, _) = text(&ui, &m);
+    assert!(
+        words.contains("Failed Before") && words.contains("23103"),
+        "{words}"
+    );
+    assert_eq!(select_key(&mut ui, &mut m, "update_now"), Effect::None);
+    assert!(!ui.update_run);
+    let (title, body) = ui.modal_copy(&m);
+    assert!(
+        title.contains("Again?") && body.contains("23103"),
+        "{title} {body}"
+    );
+    assert!(reborn_graphics_lines(&body) <= 4, "{body}");
+    ui.model_action(&mut m, Action::WheelClockwise(1));
+    // A yes to the try is no yes to a loss.
+    let again = PlatformTask::UpdateStage(Some(23103));
+    assert_eq!(
+        ui.model_action(&mut m, Action::Select),
+        Effect::Platform(again)
+    );
+    assert!(ui.update_run);
+    ui.update_run = false;
+    m.navigation.modal = None;
+    // With a loss as well, one question says both.
+    m.platform.snapshot.update.loses = vec![PrivatePart::Launcher];
+    assert_eq!(select_key(&mut ui, &mut m, "update_now"), Effect::None);
+    let (title, body) = ui.modal_copy(&m);
+    assert!(
+        title.contains("Again?") && body.contains("the app launcher"),
+        "{title} {body}"
+    );
+    assert!(reborn_graphics_lines(&body) <= 4, "{body}");
+    ui.model_action(&mut m, Action::Back);
+    // Another release is offered as always.
+    let u = &mut m.platform.snapshot.update;
+    u.loses.clear();
+    u.offered_sequence = Some(23104);
+    u.phase = UpdatePhase::Available {
+        version: "1.1.3".into(),
+    };
+    assert_eq!(
+        select_key(&mut ui, &mut m, "update_now"),
+        Effect::Platform(PlatformTask::UpdateStage(Some(23104)))
+    );
+}
+
 /// A version without private parts of this one: Update Now names them and goes on only after a yes.
 #[test]
 fn update_now_names_what_the_version_lacks() {

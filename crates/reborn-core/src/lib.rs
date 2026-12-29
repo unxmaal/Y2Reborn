@@ -1116,6 +1116,12 @@ pub struct Settings {
     /// restart or Wi-Fi connection.
     #[serde(default)]
     pub update_announced: String,
+    /// Releases that were installed and went back, the newest last; offered again only with a question.
+    #[serde(default)]
+    pub update_failures: Vec<platform::FailedUpdate>,
+    /// Software Update said so and the owner chose OK.
+    #[serde(default)]
+    pub update_failure_seen: bool,
     /// Wired headphone output level.
     #[serde(default)]
     pub hp_level: HpLevel,
@@ -1376,6 +1382,43 @@ pub enum WheelClick {
     Always,
 }
 impl Settings {
+    /// Remember a release that went back; true when something changed.
+    pub fn note_update(&mut self, update: &platform::UpdateState) -> bool {
+        use platform::UpdatePhase::{Installing, ReadyToInstall, Restoring};
+        // Another try is on its way: if it goes back too, that is said again.
+        if matches!(update.phase, ReadyToInstall | Installing | Restoring) {
+            return std::mem::take(&mut self.update_failure_seen);
+        }
+        let Some(failed) = &update.went_back else {
+            return false;
+        };
+        if self.update_failures.last() == Some(failed) {
+            return false;
+        }
+        self.update_failures.retain(|f| f != failed);
+        self.update_failures.push(failed.clone());
+        let old = self.update_failures.len().saturating_sub(8);
+        self.update_failures.drain(..old);
+        self.update_failure_seen = false;
+        // The daily check finding it again is no news.
+        self.update_announced = failed.version.clone().unwrap_or_default();
+        true
+    }
+
+    /// The release on offer, if it was installed before and went back. Right after a check only its
+    /// version is known.
+    pub fn failed_before(&self, update: &platform::UpdateState) -> Option<&platform::FailedUpdate> {
+        let platform::UpdatePhase::Available { version } = &update.phase else {
+            return None;
+        };
+        self.update_failures.iter().rev().find(|f| {
+            update.offered_sequence.is_none_or(|n| n == f.sequence)
+                && f.version
+                    .as_ref()
+                    .map_or(update.offered_sequence.is_some(), |v| v == version)
+        })
+    }
+
     /// Asked once; a listener who chose either already is not asked.
     pub fn feel_to_offer(&self) -> bool {
         !self.feel_offered && self.wheel_click == WheelClick::Off && self.haptics == Haptics::Off
@@ -1478,6 +1521,8 @@ impl Default for Settings {
             whats_new_seen: String::new(),
             fm_radio: true,
             update_announced: String::new(),
+            update_failures: Vec::new(),
+            update_failure_seen: false,
             hp_level: HpLevel::Low,
             volume_scale: VOLUME_SCALE,
             loud_ok: false,
@@ -1813,6 +1858,8 @@ pub enum Effect {
     SetScrobbleLog(bool),
     /// Settings → System → Software Update → Update Notifications (Y2Reborn #97).
     SetUpdateNotices(bool),
+    /// Software Update: the owner read that the last update went back.
+    UpdateFailureSeen,
     /// Software Update → What's New: the notes of this version, fetched once (Y2Linux #128).
     FetchWhatsNew,
     /// Software Update → Show What's New After Updates.

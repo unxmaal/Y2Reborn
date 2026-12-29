@@ -35,6 +35,13 @@ impl Runtime {
         self.checkpoint();
     }
 
+    fn note_update(&mut self) {
+        let update = &self.model.platform.snapshot.update;
+        if self.model.settings.note_update(update) {
+            self.checkpoint();
+        }
+    }
+
     /// "Software update available" once per version, and only when the listener turned Update
     /// Notifications on (Y2Reborn #97); the version is kept, so a restart does not say it again.
     fn announce_update(&mut self) {
@@ -218,6 +225,7 @@ impl Runtime {
                 if p.busy == Some(reborn_core::PlatformTask::Refresh) {
                     p.busy = None;
                 }
+                self.note_update();
                 self.announce_update();
             }
             client::Reply::Reports(task, result) => {
@@ -309,6 +317,8 @@ impl Runtime {
                                 u.phase = reborn_core::platform::UpdatePhase::ReadyToInstall;
                                 u.queued_version = release;
                                 u.offered_sequence = None;
+                                u.went_back = None;
+                                self.model.settings.note_update(u);
                                 u.can_install = true;
                                 u.can_cancel = true;
                                 u.can_download = false;

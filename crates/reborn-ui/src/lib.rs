@@ -1033,6 +1033,7 @@ fn confirm_label(action: ConfirmAction) -> &'static str {
         ConfirmAction::Platform(PlatformTask::UpdateRollback) => "Restore",
         ConfirmAction::Platform(PlatformTask::UpdateSource(_)) => "Change",
         ConfirmAction::Platform(PlatformTask::UpdateDaily(_)) => "Turn On",
+        ConfirmAction::Platform(PlatformTask::UpdateStage(_)) => "Try Again",
         ConfirmAction::Platform(PlatformTask::UpdateStageAccepted(_)) => "Update Without Them",
         ConfirmAction::Platform(PlatformTask::InternalStorageSetup) => "Set Up Now",
         ConfirmAction::Platform(PlatformTask::SdRepair) => "Repair",

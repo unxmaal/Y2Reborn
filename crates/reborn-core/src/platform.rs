@@ -528,6 +528,16 @@ pub struct UpdateState {
     pub daily_agreed: bool,
     /// What this image has and the release on offer has not.
     pub loses: Vec<PrivatePart>,
+    /// The last installed release did not start properly and the player went back from it.
+    pub went_back: Option<FailedUpdate>,
+}
+
+/// A release that was installed and did not work.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FailedUpdate {
+    pub sequence: i64,
+    #[serde(default)]
+    pub version: Option<String>,
 }
 
 /// The switch of the daily check; `Yes` turns it on and is the owner's agreement.

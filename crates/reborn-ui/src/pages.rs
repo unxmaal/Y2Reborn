@@ -1518,6 +1518,12 @@ pub fn update_summary(m: &AppModel) -> String {
     if m.platform.busy == Some(PlatformTask::UpdateCheck) {
         return "Working…".into();
     }
+    if unseen_failure(m).is_some() {
+        return "Last update failed".into();
+    }
+    if m.settings.failed_before(&s.update).is_some() {
+        return "Failed before".into();
+    }
     match &s.update.phase {
         UpdatePhase::UpToDate => "Up to date".into(),
         UpdatePhase::Available { .. } => "Update available".into(),
@@ -1811,6 +1817,33 @@ pub(crate) fn daily_question(m: &AppModel) -> (String, String) {
     )
 }
 
+/// The update that went back, until the owner chose OK under it.
+pub(crate) fn unseen_failure(m: &AppModel) -> Option<&reborn_core::platform::FailedUpdate> {
+    let failed = m.platform.snapshot.update.went_back.as_ref();
+    failed.filter(|_| !m.settings.update_failure_seen)
+}
+
+/// "1.1.0 (number 23103)": what the page and the computer's tools call a release.
+fn release_name(failed: &reborn_core::platform::FailedUpdate) -> String {
+    match &failed.version {
+        Some(version) => format!("{} (number {})", short_version(version), failed.sequence),
+        None => format!("number {}", failed.sequence),
+    }
+}
+
+/// Before a release that went back once is installed again.
+pub(crate) fn again_question(m: &AppModel) -> (String, String) {
+    let failed = m.settings.failed_before(&m.platform.snapshot.update);
+    (
+        "Try This Update Again?".into(),
+        format!(
+            "Version {} did not work last time. \
+             If it fails again, the player goes back to this version.",
+            failed.map(release_name).unwrap_or_default()
+        ),
+    )
+}
+
 /// Before an update without parts of this version: which ones.
 pub(crate) fn loss_question(m: &AppModel) -> (String, String) {
     use reborn_core::platform::PrivatePart;
@@ -1832,8 +1865,14 @@ pub(crate) fn loss_question(m: &AppModel) -> (String, String) {
     } else {
         ""
     };
+    let failed = m.settings.failed_before(&m.platform.snapshot.update);
+    let title = if failed.is_some() {
+        "It Failed Before. Try Again?"
+    } else {
+        "Update and Lose Something?"
+    };
     (
-        "Update and Lose Something?".into(),
+        title.into(),
         format!(
             "The new version comes without {}{and}{last}.{apps}",
             names.join(", ")
@@ -1864,6 +1903,16 @@ fn update_page(ui: &Ui, m: &AppModel) -> Page {
     if !s.observed {
         return Page::hero("Software Update", "Checking the installed version…");
     }
+    if let Some(failed) = unseen_failure(m) {
+        return Page::hero(
+            "Update Didn't Work",
+            format!(
+                "The last update did not work. The previous version was restored. Failed: {}.",
+                release_name(failed)
+            ),
+        )
+        .with_rows(vec![Item::new("OK", "update_failure_seen")]);
+    }
     if !s.enabled("ota") {
         return Page::hero(
             "Updates Are Installed with a Computer",
@@ -1881,6 +1930,26 @@ fn update_page(ui: &Ui, m: &AppModel) -> Page {
     } else {
         wifi()
     };
+    if let Some(failed) = m.settings.failed_before(u) {
+        return Page::hero(
+            "This Update Failed Before",
+            format!(
+                "Version {} was installed and did not work. The previous version was restored.",
+                release_name(failed)
+            ),
+        )
+        .with_rows(vec![
+            if ui.online() {
+                disabled(
+                    Item::new("Try Again", "update_now"),
+                    u.can_download && busy.is_none(),
+                )
+            } else {
+                wifi()
+            },
+            check,
+        ]);
+    }
     match &u.phase {
         UpdatePhase::UpToDate => Page::hero(
             "Up to Date",

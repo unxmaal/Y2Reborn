@@ -107,6 +107,8 @@ shows the whole reason (Y2Linux #161; its row says "Can't be used · Select for 
 **Check Every Day** on Software Update is the platform's daily check, off until it is agreed to: the first time a
 question says that it asks the chosen source once a day over Wi-Fi and downloads nothing, later it just switches.
 **Update Now** asks first when the new version lacks parts of this one (`UpdateState::loses`), and names them.
+A version that was installed and went back (`UpdateState::went_back`) is named here until **OK** is chosen; when the
+same one is on offer again the page says that it failed before, and **Try Again** asks first.
 
 Below it is **Update Notifications** (a toggle, off by default, Y2Reborn #97; grey without the daily check): when it is on, Reborn
 looks at the platform every two minutes while Wi-Fi is up, and when the platform's daily check has found a newer

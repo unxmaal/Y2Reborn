@@ -644,8 +644,13 @@ impl Ui {
                 return Effect::None;
             }
             let u = &m.platform.snapshot.update;
-            if key == "update_now" && !u.loses.is_empty() {
-                let task = PlatformTask::UpdateStageAccepted(u.offered_sequence);
+            let again = m.settings.failed_before(u).is_some();
+            if key == "update_now" && (again || !u.loses.is_empty()) {
+                let task = if u.loses.is_empty() {
+                    PlatformTask::UpdateStage(u.offered_sequence)
+                } else {
+                    PlatformTask::UpdateStageAccepted(u.offered_sequence)
+                };
                 Self::open_modal(m, Modal::Confirm(ConfirmAction::Platform(task)));
                 return Effect::None;
             }
@@ -656,6 +661,9 @@ impl Ui {
             } else {
                 PlatformTask::UpdateApply
             });
+        }
+        if key == "update_failure_seen" {
+            return Effect::UpdateFailureSeen;
         }
         if let Some(name) = key.strip_prefix("task:") {
             return Effect::Platform(platform_task(name));

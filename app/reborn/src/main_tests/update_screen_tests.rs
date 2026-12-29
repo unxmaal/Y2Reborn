@@ -88,3 +88,63 @@ fn with_notifications_on_any_screen_looks_for_the_daily_check_while_online() {
     ));
     assert!(UPDATE_WATCH <= Duration::from_secs(300));
 }
+
+#[test]
+fn a_release_that_went_back_is_remembered_and_said_again_only_after_another_try() {
+    use reborn_core::platform::{FailedUpdate, UpdatePhase, UpdateState};
+    let failed = |sequence: i64, version: &str| FailedUpdate {
+        sequence,
+        version: Some(version.into()),
+    };
+    let offer = |sequence, version: &str| UpdateState {
+        phase: UpdatePhase::Available {
+            version: version.into(),
+        },
+        offered_sequence: Some(sequence),
+        ..Default::default()
+    };
+    let back = |f| UpdateState {
+        went_back: Some(f),
+        ..Default::default()
+    };
+    let mut settings = reborn_core::Settings::default();
+    assert!(!settings.note_update(&offer(23103, "1.1.0")));
+    assert!(settings.note_update(&back(failed(23103, "1.1.0"))));
+    assert!(!settings.update_failure_seen);
+    settings.update_failure_seen = true;
+    assert!(!settings.note_update(&back(failed(23103, "1.1.0"))));
+    assert!(settings.update_failure_seen);
+    // The platform forgets the number with the next download; the player does not.
+    assert!(settings.failed_before(&offer(23103, "1.1.0")).is_some());
+    assert_eq!(settings.failed_before(&offer(23104, "1.1.1")), None);
+    // The same number of the other source is another release.
+    assert_eq!(settings.failed_before(&offer(23103, "9.3.20")), None);
+    // Right after a check the number is not there yet.
+    let mut checked = offer(23103, "1.1.0");
+    checked.offered_sequence = None;
+    assert!(settings.failed_before(&checked).is_some());
+    // Tried again: if it goes back again, that is said again.
+    let ready = UpdateState {
+        phase: UpdatePhase::ReadyToInstall,
+        ..Default::default()
+    };
+    assert!(settings.note_update(&ready) && !settings.note_update(&ready));
+    assert!(!settings.note_update(&back(failed(23103, "1.1.0"))));
+    assert!(!settings.update_failure_seen);
+    // Others after it: said each time, and the list stays short.
+    for n in 0..20 {
+        settings.update_failure_seen = true;
+        assert!(settings.note_update(&back(failed(23104 + n, "1.2.0"))));
+        assert!(!settings.update_failure_seen);
+    }
+    assert!(settings.update_failures.len() <= 8);
+    assert!(settings.failed_before(&offer(23123, "1.2.0")).is_some());
+    // Not announced as news either.
+    settings.update_notifications = true;
+    let notice = |v: &str| {
+        let phase = UpdatePhase::Available { version: v.into() };
+        update_notice(&settings, &phase, reborn_core::Screen::Home)
+    };
+    assert_eq!(notice("1.2.0"), UpdateNotice::None);
+    assert_eq!(notice("1.3.0"), UpdateNotice::Show("1.3.0".into()));
+}
