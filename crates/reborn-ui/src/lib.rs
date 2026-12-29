@@ -596,6 +596,8 @@ pub struct Ui {
     pub lastfm: LastFmView,
     pub share: ShareView,
     pub sync: SyncView,
+    /// A computer to sync music with is known.
+    pub sync_paired: bool,
     pub podcasts: podcasts::PodcastsView,
     pub tailnet: TailnetView,
     /// Read while Battery > Sleep is open.

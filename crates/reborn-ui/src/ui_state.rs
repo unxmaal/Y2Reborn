@@ -742,6 +742,7 @@ impl Ui {
         Shelves {
             photos: self.photos.any,
             apps,
+            sync: self.sync_paired,
             ..library
         }
     }

@@ -227,9 +227,19 @@ fn sync_cases(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel, 
             at(Screen::SettingsLibrary, ""),
             |ui, m| {
                 ui.sync = SyncView::Ready { last: None };
-                m.navigation.focus = 4;
+                m.navigation.focus = 0;
             },
         ),
+        case("69k-home-menu-sync", at(Screen::HomeMenu, ""), |ui, m| {
+            ui.sync_paired = true;
+            m.settings.pin_home("sync_music", true);
+            m.navigation.focus = m.settings.home_places().len() - 1;
+        }),
+        case("69l-home-sync", at(Screen::Home, ""), |ui, m| {
+            ui.sync_paired = true;
+            m.settings.pin_home("sync_music", true);
+            m.navigation.focus = 5;
+        }),
         case("69e-sync-ready", page(), |ui, _| {
             let last = Some("3 hours ago".into());
             ui.sync = SyncView::Ready { last };
