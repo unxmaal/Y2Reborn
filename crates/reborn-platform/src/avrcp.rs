@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 //! BlueZ's registered MPRIS player projects the existing model; it owns no playback state.
 use dbus::{
-    arg::{Dict, PropMap, RefArg, Variant},
+    arg::{Append, Arg, Dict, PropMap, RefArg, Variant},
     blocking::{stdintf::org_freedesktop_dbus::ObjectManager, Connection},
     channel::{BusType, Channel, MatchingReceiver, Sender},
     message::MatchRule,
@@ -211,14 +211,7 @@ impl View {
 type Properties = Vec<(&'static str, Variant<Box<dyn RefArg>>)>;
 const SECOND_US: i64 = 1_000_000;
 
-fn dict(
-    p: &Properties,
-) -> Dict<
-    '_,
-    &'static str,
-    &Variant<Box<dyn RefArg>>,
-    impl Iterator<Item = (&'static str, &Variant<Box<dyn RefArg>>)> + Clone,
-> {
+fn dict(p: &Properties) -> impl Append + Arg + '_ {
     Dict::new(p.iter().map(|(name, value)| (*name, value)))
 }
 
