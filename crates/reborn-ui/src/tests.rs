@@ -9121,6 +9121,26 @@ fn podcasts_are_shows_with_their_episodes_and_stand_in_no_other_list() {
 }
 
 #[test]
+fn podcasts_are_named_as_such_in_search_and_storage_and_are_no_audiobooks_on_home() {
+    let ui = radios();
+    let mut m = app(Screen::Search);
+    with_podcasts(&mut m);
+    let tracks = m.library.tracks.clone();
+    assert!(!reborn_core::home::home_shelves(&tracks).0, "no book yet");
+    m.navigation.filter = "tech".into();
+    let rows = ui.rows(&m, &tracks);
+    let at = rows.iter().position(|r| r.label == "Podcasts").unwrap();
+    assert_eq!(rows[at + 1].secondary, "Tech Talk");
+    assert!(!rows.iter().any(|r| r.label == "Audiobooks"));
+    let books = reborn_core::books::books(&tracks);
+    let kinds = crate::storage_use::by_source(&tracks, &books);
+    let sum = |f: fn(&crate::storage_use::Kinds) -> usize| kinds.values().map(f).sum::<usize>();
+    assert_eq!((sum(|k| k.podcasts.count), sum(|k| k.books.count)), (3, 0));
+    let sizes: u64 = tracks.iter().map(|t| t.size).sum();
+    assert_eq!(kinds.values().map(|k| k.bytes()).sum::<u64>(), sizes);
+}
+
+#[test]
 fn a_series_is_one_row_that_opens_its_books_in_order() {
     use reborn_core::books::{books, Shelf};
     let mut ui = radios();
