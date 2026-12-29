@@ -9121,6 +9121,50 @@ fn podcasts_are_shows_with_their_episodes_and_stand_in_no_other_list() {
 }
 
 #[test]
+fn a_podcast_episode_without_chapters_is_said_once() {
+    use reborn_core::books::{books, Listening};
+    let ui = radios();
+    let mut m = app(Screen::Book);
+    with_podcasts(&mut m);
+    let tracks = m.library.tracks.clone();
+    let two = books(&tracks)
+        .into_iter()
+        .find(|b| b.title == "Two")
+        .unwrap();
+    m.navigation.filter = two.key.clone();
+    let labels = |m: &AppModel| -> Vec<String> {
+        ui.rows(m, &tracks).into_iter().map(|r| r.label).collect()
+    };
+    assert_eq!(labels(&m), ["Play"]);
+    let text = drawn_text(&ui.draw(&m, &tracks, false));
+    assert!(
+        text.contains("30 min") && !text.contains("chapter"),
+        "{text}"
+    );
+    m.replace_queue(vec![tracks[two.parts[0]].clone()], 0)
+        .unwrap();
+    m.book = Some(Listening::new(&two, &tracks, 1.0));
+    m.position_ms = 600_000;
+    assert_eq!(labels(&m), ["Continue", "Start Over"]);
+    assert_eq!(ui.row_count(&m, &tracks), 2);
+    let text = drawn_text(&ui.draw(&m, &tracks, false));
+    assert_eq!(text.matches("20 min left").count(), 1, "{text}");
+    let now = crate::views_books::now(&m).unwrap();
+    assert_eq!(
+        (&*now.chapter, &*now.book, &*now.author),
+        ("Two", "", "Tech Talk")
+    );
+    m.screen = Screen::NowPlaying;
+    let text = drawn_text(&ui.draw(&m, &tracks, false));
+    assert_eq!(text.matches("Two").count(), 1, "{text}");
+    // With chapters of its own it lists them.
+    let l = m.book.as_mut().unwrap();
+    l.chapters.push(l.chapters[0].clone());
+    m.screen = Screen::Book;
+    assert_eq!(labels(&m).len(), 4);
+}
+
+#[test]
 fn podcasts_are_named_as_such_in_search_and_storage_and_are_no_audiobooks_on_home() {
     let ui = radios();
     let mut m = app(Screen::Search);

@@ -388,10 +388,18 @@ pub(crate) fn page_rows(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Vec<Item> {
     page_window(ui, m, tracks, 0, usize::MAX)
 }
 
+/// The chapters a page lists: none for an episode that is one chapter, itself.
+fn listed(l: &Listening) -> usize {
+    match l.chapters.len() {
+        1 if l.key.starts_with(books::EPISODE) => 0,
+        count => count,
+    }
+}
+
 /// How many rows the page has.
 pub(crate) fn page_len(ui: &Ui, m: &AppModel, tracks: &[Track]) -> usize {
     ui.book(tracks, &m.navigation.filter).map_or(0, |book| {
-        page_buttons(m, tracks, &book).len() + ui.page_chapters(m, tracks, &book).chapters.len()
+        page_buttons(m, tracks, &book).len() + listed(&ui.page_chapters(m, tracks, &book))
     })
 }
 
@@ -408,7 +416,7 @@ pub(crate) fn page_window(
     };
     let buttons = page_buttons(m, tracks, &book);
     let l = ui.page_chapters(m, tracks, &book);
-    let end = (buttons.len() + l.chapters.len()).min(offset.saturating_add(count));
+    let end = (buttons.len() + listed(&l)).min(offset.saturating_add(count));
     (offset..end)
         .filter_map(|row| match row.checked_sub(buttons.len()) {
             Some(chapter) => chapter_row(&l, chapter),
@@ -478,7 +486,7 @@ pub(crate) fn book_page(
     let l = ui.page_chapters(m, tracks, &book);
     let buttons = buttons(at.is_some(), is_finished);
     let pills = buttons.len();
-    let count = pills + l.chapters.len();
+    let count = pills + listed(&l);
     let focus = m.navigation.focus.min(count.saturating_sub(1));
     // The header stays; only the chapters under it scroll (8.37).
     let first = components::header_list_first(focus, pills, count, m.navigation.scroll);
@@ -529,19 +537,22 @@ pub(crate) fn book_page(
         // The author stands above: a new book's line is its length alone.
         let mut line = match at {
             None if !is_finished => {
-                let parts = components::count(l.chapters.len(), "chapter", "chapters");
-                if book.duration_ms > 0 {
-                    format!("{} · {parts}", length(book.duration_ms))
-                } else {
-                    parts
-                }
+                let parts = match listed(&l) {
+                    0 => String::new(),
+                    count => components::count(count, "chapter", "chapters"),
+                };
+                let time = (book.duration_ms > 0).then(|| length(book.duration_ms));
+                let said = time.into_iter().chain(Some(parts));
+                said.filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" · ")
             }
             _ if is_finished => FINISHED.into(),
             _ => place_line(&book, &l, at),
         };
         if let Some((done, total)) = at
             .and_then(|(part, pos)| l.progress(part, pos))
-            .filter(|(d, t)| *t > *d)
+            .filter(|(d, t)| *t > *d && book.show.is_none())
         {
             line += &format!(" · {} left", length(total - done));
         }
@@ -597,7 +608,11 @@ pub(crate) fn now(m: &AppModel) -> Option<BookNow> {
     let (done, total) = l.progress(part, m.position_ms).unwrap_or((0, 0));
     Some(BookNow {
         chapter: l.chapters[at].title.clone(),
-        book: l.title.clone(),
+        // An episode's one chapter has its title already.
+        book: match listed(l) {
+            0 => String::new(),
+            _ => l.title.clone(),
+        },
         author: l.author.clone(),
         chapter_start: start,
         chapter_ms: ms,
