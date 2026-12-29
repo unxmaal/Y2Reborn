@@ -111,3 +111,87 @@ fn stars_follow_a_song_the_library_finds_elsewhere() {
     p.rt.checkpoint();
     assert_eq!(saved(&p, &song), 4);
 }
+
+fn unplayed() -> reborn_core::smart::SmartList {
+    let list = json!({"id": "y2-1", "name": "New to Me", "rule": {"all": [
+        {"number": {"field": "plays", "op": "is", "value": 0}}]}});
+    serde_json::from_value(list).unwrap()
+}
+fn lists(p: &Player) -> usize {
+    let file = p.root.join(marks::SMART_FILE);
+    reborn_core::smart::SmartLists::load(&file).entries().len()
+}
+
+#[test]
+fn a_smart_playlist_is_saved_with_the_checkpoint_also_when_the_stars_are_not() {
+    let mut p = quiet_player("smart-saved");
+    let song = rate(&mut p, 3);
+    let file = block(&p);
+    p.rt.model.smart.put(unplayed());
+    p.rt.effect(Effect::SaveSoon).unwrap();
+    assert_eq!(lists(&p), 0, "not a write for each press");
+    p.rt.checkpoint();
+    assert_eq!(lists(&p), 1);
+    assert_eq!(p.rt.ui.notice, "Couldn't save your ratings.");
+    fs::remove_dir_all(&file).unwrap();
+    p.rt.marks_now();
+    p.rt.checkpoint();
+    assert_eq!(saved(&p, &song), 3);
+    assert!(!p.rt.model.smart.unsaved());
+}
+
+#[test]
+fn a_smart_playlist_that_cannot_be_saved_is_tried_again_and_said() {
+    let mut p = quiet_player("smart-blocked");
+    let file = p.root.join(marks::SMART_FILE);
+    fs::create_dir_all(file.join("x")).unwrap();
+    p.rt.model.smart.put(unplayed());
+    p.rt.effect(Effect::SaveSoon).unwrap();
+    p.rt.checkpoint();
+    assert_eq!(p.rt.ui.notice, "Couldn't save your smart playlists.");
+    assert!(p.rt.model.smart.unsaved() && p.rt.marks_retry.next().is_some());
+    fs::remove_dir_all(&file).unwrap();
+    p.rt.marks_now();
+    p.rt.checkpoint();
+    assert_eq!(lists(&p), 1);
+}
+
+/// A play takes a song out of the list it plays from, and never out of the queue.
+#[test]
+fn the_queue_keeps_a_song_that_left_its_smart_playlist() {
+    let mut p = quiet_player("smart-queue");
+    p.rt.model.smart.put(unplayed());
+    p.rt.model.library.tracks[0].duration_ms = 200_000;
+    let mut other = p.rt.model.library.tracks[0].clone();
+    other.id += 1;
+    other.path.set_file_name("other.flac");
+    p.rt.model.library.tracks.push(other);
+    p.rt.effect(Effect::PlayCollection {
+        selected: 0,
+        members: vec![0, 1],
+        shuffle: reborn_core::ShuffleMode::Off,
+        whole: true,
+        source: "New to Me".into(),
+        origin: Some(reborn_core::QueueOrigin {
+            screen: Screen::Tracks,
+            filter: "own:y2-1".into(),
+        }),
+    })
+    .unwrap();
+    let queue =
+        |p: &Player| -> Vec<PathBuf> { p.rt.model.queue.iter().map(|t| t.path.clone()).collect() };
+    let before = queue(&p);
+    assert_eq!(before.len(), 2);
+    let song = p.rt.model.library.tracks[0].clone();
+    p.rt.model.play_stats.record(&song);
+    // Also while the output is still starting.
+    p.rt.effect(Effect::SaveSoon).unwrap();
+    p.rt.checkpoint();
+    p.main.periodic(&mut p.rt);
+    p.rt.model.screen = Screen::Tracks;
+    p.rt.model.navigation.filter = "own:y2-1".into();
+    let shown = p.rt.ui.rows(&p.rt.model, &p.rt.model.library.tracks);
+    let has = |key: &str| shown.iter().any(|r| r.key == key);
+    assert!(!has("track:0") && has("track:1"), "gone from the list");
+    assert_eq!(queue(&p), before);
+}

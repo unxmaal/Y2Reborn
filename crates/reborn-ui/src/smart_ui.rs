@@ -121,6 +121,8 @@ fn ops(field: Field) -> Vec<(Op, &'static str)> {
     let (more, less) = match field {
         Field::Number(NumberField::Year) => ("is after", "is before"),
         Field::Number(NumberField::Seconds) => ("is longer than", "is shorter than"),
+        // Kept as more than and less than: "three stars and up" is more than two.
+        Field::Number(NumberField::Rating) => ("is at least", "is at most"),
         _ => ("is more than", "is less than"),
     };
     match field {
@@ -133,7 +135,7 @@ fn ops(field: Field) -> Vec<(Op, &'static str)> {
             (Op::Text(TextOp::EndsWith), "ends with"),
         ],
         // To the second is no use; one from a computer is shown all the same.
-        Field::Number(NumberField::Seconds | NumberField::Size) => vec![
+        Field::Number(NumberField::Rating | NumberField::Seconds | NumberField::Size) => vec![
             (Op::Number(NumberOp::Greater), more),
             (Op::Number(NumberOp::Less), less),
             (Op::Number(NumberOp::Is), "is"),
@@ -306,15 +308,23 @@ fn made(at: &At, key: &str) -> Option<Rule> {
     }
 }
 fn rule_text(rule: &Rule) -> String {
-    let words = parts(rule).map(|(field, op, _)| {
+    let words = parts(rule).map(|(field, at, _)| {
         let (field, name) = FIELDS[field];
-        let value = match rule {
-            Rule::Text { value, .. } => value.clone(),
-            Rule::Number { field, value, .. } => number_text(*field, *value),
-            Rule::InTheLast { count, unit, .. } => span_text(*count, *unit),
-            _ => String::new(),
+        let value = value_text(rule);
+        // One from a computer that is not a whole number of stars.
+        let op = match rule {
+            Rule::Number {
+                field: NumberField::Rating,
+                op,
+                value,
+            } if least_or_most(NumberField::Rating, *op, *value).is_none() => match op {
+                NumberOp::Greater => "is more than",
+                NumberOp::Less => "is less than",
+                _ => ops(field)[at].1,
+            },
+            _ => ops(field)[at].1,
         };
-        format!("{name} {} {value}", ops(field)[op].1)
+        format!("{name} {op} {value}")
     });
     words.unwrap_or_else(|| match rule {
         Rule::All(rules) => format!("All of {}", count(rules.len() as u64, "Rule")),
@@ -369,14 +379,28 @@ pub(crate) fn title(m: &AppModel, filter: &str) -> Option<String> {
         Page::Delete => "Delete Playlist?".into(),
     })
 }
+fn timed(rule: &Rule) -> bool {
+    match rule {
+        Rule::All(rules) | Rule::Any(rules) => rules.iter().any(timed),
+        rule => matches!(rule, Rule::InTheLast { .. }),
+    }
+}
+/// Changes with whatever the songs of the own lists come from; for lists that ask for days also
+/// each hour. Each part only grows, so the sum tells.
+pub(crate) fn follows(m: &AppModel, filter: &str) -> Option<u64> {
+    let id = match filter.strip_prefix(OWN) {
+        Some(id) => Some(id.to_owned()),
+        None if filter.starts_with(EDIT) => At::read(filter).map(|at| at.id),
+        None if filter == crate::playlists_ui::SMART => return Some(m.smart.generation()),
+        None => return None,
+    };
+    let list = id.and_then(|id| m.smart.get(&id));
+    let now = list.filter(|l| timed(&l.rule)).and_then(|_| m.smart.now());
+    let hours = now.map_or(0, |now| (now / 3600).unsigned_abs());
+    Some(m.smart.generation() + m.marks.generation() + m.play_stats.generation() + hours)
+}
 /// What an own list without a song says.
 pub(crate) fn empty(m: &AppModel, filter: &str) -> Option<(&'static str, &'static str)> {
-    fn timed(rule: &Rule) -> bool {
-        match rule {
-            Rule::All(rules) | Rule::Any(rules) => rules.iter().any(timed),
-            rule => matches!(rule, Rule::InTheLast { .. }),
-        }
-    }
     let list = m.smart.get(filter.strip_prefix(OWN)?)?;
     Some(if timed(&list.rule) && m.smart.now().is_none() {
         (
@@ -437,13 +461,16 @@ pub(crate) fn rows(m: &AppModel, tracks: &[Track], filter: &str) -> Option<Vec<I
         rows
     };
     Some(match at.page {
+        // Deleted, or from a session of another day.
+        Page::Rules if list.is_none() => list_rows(m),
         Page::Rules => {
             let list = list?;
             let (rules, any) = rules(list);
             let mut rows = vec![Item::new("Show Songs", format!("list:{OWN}{}", list.id))
                 .with_secondary(found_text(&find(m, tracks, list)))];
             for (n, rule) in rules.iter().enumerate() {
-                rows.push(Item::new(rule_text(rule), format!("smart_rule:{n}")));
+                let row = Item::new(rule_text(rule), format!("smart_rule:{n}"));
+                rows.push(row.with_secondary(rule_note(rule)));
             }
             rows.push(Item::new("Add Rule", "smart_add"));
             if rules.len() > 1 {
@@ -498,11 +525,24 @@ pub(crate) fn rows(m: &AppModel, tracks: &[Track], filter: &str) -> Option<Vec<I
                 ));
                 rows
             }
-            Field::Number(field) => choices(
-                (numbers(tracks, field).into_iter())
-                    .map(|n| (number_text(field, n), format!("sn:{n}")))
-                    .collect(),
-            ),
+            Field::Number(field) => {
+                let op = ops(FIELDS[at.field].0)[at.op].0;
+                let values = match (field, op) {
+                    (NumberField::Rating, Op::Number(NumberOp::Greater)) => (0..5).collect(),
+                    (NumberField::Rating, Op::Number(NumberOp::Less)) => (2..=5).collect(),
+                    _ => vec![],
+                };
+                let values: Vec<u64> = match values.is_empty() {
+                    true => numbers(tracks, field),
+                    false => values.into_iter().map(|n: u64| n * STAR).collect(),
+                };
+                let named = values.into_iter().map(|n| format!("sn:{n}"));
+                choices(
+                    named
+                        .filter_map(|key| Some((value_text(&made(&at, &key)?), key)))
+                        .collect(),
+                )
+            }
             Field::Time(_) => choices(
                 (SPANS.iter())
                     .map(|&(n, unit)| (span_text(n, unit), span_key(n, unit)))
@@ -538,9 +578,38 @@ pub(crate) fn rows(m: &AppModel, tracks: &[Track], filter: &str) -> Option<Vec<I
 fn value_text(rule: &Rule) -> String {
     match rule {
         Rule::Text { value, .. } => value.clone(),
-        Rule::Number { field, value, .. } => number_text(*field, *value),
+        Rule::Number { field, op, value } => match least_or_most(*field, *op, *value) {
+            Some(stars) => number_text(*field, stars),
+            None => number_text(*field, *value),
+        },
         Rule::InTheLast { count, unit, .. } => span_text(*count, *unit),
         _ => String::new(),
+    }
+}
+/// The stars of "at least" and "at most", which are kept as more than and less than.
+fn least_or_most(field: NumberField, op: NumberOp, value: u64) -> Option<u64> {
+    let whole = field == NumberField::Rating && value.is_multiple_of(STAR);
+    match op {
+        NumberOp::Greater if whole && value < 5 * STAR => Some(value + STAR),
+        NumberOp::Less if whole && (STAR..=5 * STAR).contains(&value) => Some(value - STAR),
+        _ => None,
+    }
+}
+/// What a rule takes in that its words do not say.
+fn rule_note(rule: &Rule) -> &'static str {
+    match rule {
+        Rule::InTheLast {
+            field, not: true, ..
+        } => match field {
+            DateField::LastSkipped => "Songs never skipped fit too",
+            _ => "Songs never played fit too",
+        },
+        Rule::Number {
+            field: NumberField::Rating,
+            op: NumberOp::Less,
+            value,
+        } if *value > 0 => "Songs without stars fit too",
+        _ => "",
     }
 }
 /// The library's names for `field`, each once.
@@ -670,7 +739,10 @@ impl Ui {
                 return Some(Effect::None);
             }
             let list = m.smart.get(own.strip_prefix(OWN)?)?.clone();
-            let found = find(m, tracks, &list);
+            let found = match timed(&list.rule) {
+                true => find(m, tracks, &list),
+                false => Found::default(),
+            };
             if found.undated > 0 && !found.songs.is_empty() {
                 let left = found.undated;
                 self.flash(format!("{left} left out: played at an unknown time"));
