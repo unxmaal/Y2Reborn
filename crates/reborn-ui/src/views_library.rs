@@ -401,14 +401,14 @@ pub(crate) fn letter_bubble(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Tra
 // ---------------------------------------------------------------- album grid
 
 /// The sign of a row that plays or opens many songs, where an album has its cover: Play All,
-/// Shuffle All and a genre's All rows.
+/// Shuffle All, a genre's All rows and what Podcasts offers to do.
 pub(crate) fn row_sign(key: &str) -> Option<Icon> {
     match (crate::play_options::header_choice(key), key) {
         (Some(crate::play_options::Choice::Play), _) => Some(Icon::Play),
         (Some(_), _) => Some(Icon::Shuffle),
         (_, crate::catalog::ALL_ALBUMS) => Some(Icon::Vinyl),
         (_, crate::catalog::ALL_SONGS) => Some(Icon::Note),
-        _ => None,
+        _ => crate::podcasts::sign(key),
     }
 }
 /// Such a row among covers: its sign and its name.

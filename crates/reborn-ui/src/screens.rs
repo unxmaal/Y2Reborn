@@ -1021,9 +1021,9 @@ pub(crate) fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
         Screen::SettingsDisplay if filter == crate::BATTERY_SAVER => "Battery Saver".into(),
         Screen::SettingsDisplay => "Display & Skin".into(),
         Screen::Customize => crate::customize::title(filter),
-        Screen::Audiobooks if filter == crate::views_books::PODCASTS => "Podcasts".into(),
-        Screen::Audiobooks => crate::views_books::parse_series(filter)
-            .map_or("Audiobooks", |(_, name)| name)
+        Screen::Audiobooks => crate::podcasts::title(filter)
+            .or_else(|| crate::views_books::parse_series(filter).map(|(_, name)| name))
+            .unwrap_or("Audiobooks")
             .into(),
         Screen::Videos if filter.starts_with("photo") => "Photos".into(),
         Screen::Videos => "Videos".into(),

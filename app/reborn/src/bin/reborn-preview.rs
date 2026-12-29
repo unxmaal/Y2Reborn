@@ -686,6 +686,52 @@ fn update_sources() -> Vec<reborn_core::platform::UpdateSource> {
     .to_vec()
 }
 
+/// Three subscriptions; of Tea Talk one episode is here, one on its way, the others in its feed.
+fn podcasts(ui: &mut Ui, m: &mut AppModel) {
+    use reborn_ui::podcasts::{Episode, Show};
+    let here = "/data/music/Podcasts/Tea Talk/first.mp3";
+    let titles = [
+        "Milk First? A Long Argument",
+        "The First Flush",
+        "Why Your Kettle Is Lying to You",
+        "Oolong, Slowly",
+    ];
+    let mut episodes: Vec<Episode> = (0..)
+        .zip(titles)
+        .map(|(n, title)| Episode {
+            number: n,
+            title: title.into(),
+            published: Some(1_798_502_400 - i64::from(n) * 7 * 86_400),
+            seconds: Some(1800 + n * 400),
+            bytes: Some(23_000_000 + u64::from(n) * 6_000_000),
+            ..Default::default()
+        })
+        .collect();
+    episodes[0].state = Some("12 of 23 MB".into());
+    episodes[1].path = Some(here.into());
+    m.library.tracks.push(Track {
+        id: 950,
+        title: titles[1].into(),
+        path: here.into(),
+        filename: "first.mp3".into(),
+        source_id: "internal".into(),
+        duration_ms: 2_200_000,
+        online: true,
+        book: true,
+        ..Default::default()
+    });
+    let show = |name: &str, episodes| Show {
+        key: name.to_lowercase(),
+        name: name.into(),
+        episodes,
+    };
+    let more = vec![Episode::default(); 12];
+    ui.podcasts.shows = vec![show("Tea Talk", episodes), show("Night Trains", more)];
+    ui.podcasts.busy = Some("Downloading…".into());
+    ui.podcasts.lists = vec!["/data/music/Podcasts/my.opml".into()];
+    ui.podcasts.revision = 1;
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Each state is drawn once: rasterise every CJK glyph it needs at once.
     reborn_ui::set_glyph_budget(None);
@@ -786,6 +832,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     case!("b6-book-hold", books_at(Screen::Audiobooks, ""), |ui, m| {
         ui.model_action(m, Action::ContextMenu);
     });
+    // Podcasts
+    for (name, filter, focus) in [
+        ("b7-podcasts", "podcasts", 1),
+        ("b8-podcast-show", "series:show:tea talk\u{1f}Tea Talk", 1),
+        ("b9-podcast-remove", "podcasts:ask:remove:tea talk", 1),
+        ("b9-podcast-list", "podcasts:ask:list:/x/my.opml", 1),
+    ] {
+        case!(name, at(Screen::Audiobooks, filter), move |ui, m| {
+            ui.accent = orange;
+            podcasts(ui, m);
+            m.navigation.focus = focus;
+        });
+    }
+    case!("b10-podcast-episode", at(Screen::Book, ""), |ui, m| {
+        podcasts(ui, m);
+        let tracks = m.library.tracks.clone();
+        m.navigation.filter = ui_book_key(ui, &tracks, "The First Flush");
+        m.navigation.focus = 1;
+    });
+    case!(
+        "b11-podcast-address",
+        at(Screen::Audiobooks, "podcasts"),
+        |ui, m| {
+            podcasts(ui, m);
+            let purpose = reborn_ui::keyboard::Purpose::PodcastAddress;
+            ui.keyboard = Some(reborn_ui::keyboard::Keyboard::new(purpose, "https://"));
+        }
+    );
     // Home, library
     case!("04-home-playing", at(Screen::Home, ""), move |ui, _| ui
         .accent =

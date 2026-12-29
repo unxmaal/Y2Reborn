@@ -2642,6 +2642,7 @@ pub(crate) mod tests {
     mod notices_tests;
     mod party_tests;
     mod playing_return_tests;
+    mod podcasts_tests;
     mod remote_tests;
     mod retry_tests;
     mod rollback_tests;

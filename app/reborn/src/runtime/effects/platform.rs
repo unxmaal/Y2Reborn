@@ -30,6 +30,7 @@ impl Runtime {
             reborn_core::PlatformTask::SdRepair | reborn_core::PlatformTask::SdDisk(true)
         ) {
             self.sync_leave_card();
+            self.podcasts_leave_card();
             self.photos_leave_card();
         }
         if task == reborn_core::PlatformTask::SdRepair {

@@ -32,6 +32,7 @@ mod play_options;
 mod playing_return;
 pub mod playlist_index;
 mod playlists_ui;
+pub mod podcasts;
 pub mod qr;
 mod quick_menu;
 mod ratings;
@@ -585,6 +586,7 @@ pub struct Ui {
     pub lastfm: LastFmView,
     pub share: ShareView,
     pub sync: SyncView,
+    pub podcasts: podcasts::PodcastsView,
     pub tailnet: TailnetView,
     /// Read while Battery > Sleep is open.
     pub power_history: Option<reborn_core::platform::PowerHistory>,
@@ -1179,7 +1181,8 @@ pub use reborn_core::{Levels, Spectrum};
 /// Customize > Cover Flow is on: Albums and Audiobooks show their covers in
 /// a row (8.36; Albums only before).
 pub(crate) fn cover_flow(m: &AppModel) -> bool {
-    m.settings.album_view == reborn_core::AlbumView::CoverFlow
+    let podcasts = m.screen == Screen::Audiobooks && podcasts::is_podcasts(&m.navigation.filter);
+    m.settings.album_view == reborn_core::AlbumView::CoverFlow && !podcasts
 }
 /// An artist tag as shown: names joined by ";" read with commas (#40).
 fn names_or_unknown(value: &str) -> std::borrow::Cow<'_, str> {
