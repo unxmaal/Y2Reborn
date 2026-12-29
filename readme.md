@@ -1,69 +1,75 @@
 # Y2Reborn
 
-**The music player for the Innioasis Y2 running [Y2Linux](https://github.com/SchulzCode/Y2Linux).** Made for the
-click wheel: smooth at 60 frames per second, quick with large libraries, and it looks the way you want with seventeen
-skins. Written in Rust, it decodes with FFmpeg, draws with OpenGL ES on the Y2's GPU and keeps its library in SQLite.
+Reborn is the music player of [Y2Linux](https://github.com/unxmaal/Y2Linux), a replacement operating system for the
+Innioasis Y2. It is built for the Y2's click wheel and small screen, and draws up to 60 frames per second.
+
+It is for owners of a Y2 who keep their own music files and want a player that needs no account, no phone and no network.
+Reborn has no installer of its own: it is part of the Y2Linux image.
 
 <p align="center">
   <img src="docs/images/reborn-hero.png" alt="Reborn's Home screen, Now Playing with its progress wave, and Cover Flow" width="100%">
 </p>
 
-> **Reborn comes with Y2Linux.** It has no installer of its own: install Y2Linux from its
-> **[latest release](https://github.com/SchulzCode/Y2Linux/releases/latest)** with the
-> [install guide](https://github.com/SchulzCode/Y2Linux/blob/main/docs/INSTALL.md), and Reborn updates together with
-> the system over Wi-Fi (Settings → System → Software Update). Reborn and Y2Linux share version numbers and the
-> `baseline-N` tags.
+## Features
 
-## What it does
+| Area | What Reborn does |
+| --- | --- |
+| Browsing | Artists, albums, songs, genres, composers, compilations and folders. Albums as Cover Flow or a grid. Search shows results while text is entered. |
+| Playback | Gapless playback, crossfade up to 12 s, shuffle by song or album, repeat, an editable queue, playlists, favorites, lyrics. |
+| Sound | Five-band equalizer with presets, profiles for 48 headphones (AutoEq), volume normalization (ReplayGain), balance. The headphone jack, the speaker and each Bluetooth device keep an equalizer of their own. |
+| Bluetooth | Headphones and cars with SBC, AAC and LDAC. |
+| Radio | Internet radio from radio-browser.info with favorites and imported station lists. FM radio on Y2 revisions whose hardware receives it. |
+| Spoken word | Audiobooks and podcasts, subscribed to or copied, with chapters, a saved position and a speed per book from 0.75 to 2×. |
+| Appearance | 23 skins, and others copied onto the player as folders. |
+| Controls | Every button except Power, and every turn of the wheel, can be given another command. |
 
-**Finding your music**
-- Home with Now Playing, Music, Playlists, Radio, Search and Settings (choose which, and in which order).
-- Artists, albums, songs, genres and folders from Internal Storage and the SD card; albums as **Cover Flow** or a
-  grid; covers from the album folder (`cover.jpg`, `folder.jpg`, …) or from the file.
-- Fast scrolling: turn the wheel quickly and long lists move several rows at a time; spin it and they jump letter
-  by letter.
-- **Search** with results while you type, across artists, albums, songs and playlists, with See All per section.
-- **Up Next**: Play Next and Add to Queue for songs, albums, artists, genres and folders; move or remove songs; the
-  songs you heard before stay in the list.
-- **Playlists** (`.m3u`/`.m3u8`) made and changed on the player or copied from a computer, and Favorites with a
-  heart. Changes are written back into the playlist file.
-- **Wi-Fi Share**: copy music without a cable. Settings → Library → Wi-Fi Share shows a QR code; a phone (an
-  iPhone too), tablet or computer on the same Wi-Fi then has a file browser for Internal Storage and the SD card
-  in its browser ([guide](https://github.com/SchulzCode/Y2Linux/blob/main/docs/WIFI-SHARE.md)).
+## What this fork adds
 
-**Listening**
-- **Lyrics:** Now Playing → Lyrics shows a song's lyrics from a `.lrc` file beside it or from its
-  tags; timed lyrics follow the music ([guide](docs/lyrics.md)).
-- Gapless playback, crossfade up to 12 s, shuffle by song or by album, repeat and a sleep timer.
-- A five-band equalizer with presets, headphone profiles for 48 headphones and IEMs (AutoEq) plus your own AutoEq
-  `ParametricEQ.txt` files, Normalize Volume (ReplayGain), balance, headphone level and DAC filter. The speaker,
-  the headphone jack and each Bluetooth device keep their own equalizer.
-- **Bluetooth headphones** with SBC, AAC and LDAC, picked automatically; the music follows them when they connect.
-- **Internet radio** from radio-browser.info: popular stations, countries, genres, search, favorites and your own
-  `.m3u`/`.pls` lists, with station logos and the song that is playing.
-- **FM radio** from the player's own tuner, on Y2s whose hardware receives FM (the first Y2 revision does not):
-  search the band, wired headphones as the antenna, no internet needed
-  ([guide](https://github.com/SchulzCode/Y2Linux/blob/main/docs/FM-RADIO.md)).
-- **Audiobooks** with chapters, your place in every book, a speed per book (0.75–2×) and a sleep timer
-  ([guide](https://github.com/SchulzCode/Y2Linux/blob/main/docs/AUDIOBOOKS.md)).
-- **Last.fm scrobbling**: scan a QR code with your phone to sign in; plays wait on the player while offline
-  ([guide](https://github.com/SchulzCode/Y2Linux/blob/main/docs/LASTFM.md)).
+This repository is a fork of [SchulzCode/Y2Reborn](https://github.com/SchulzCode/Y2Reborn), based on its 1.0 Beta 9.3.73.
+The picture compares the two, together with the system each belongs to, as of 29 December 2026.
 
-**Making it yours**
-- **Twenty-three skins** (Classic, Video, Colour, Mono, Nano Glass, Walkman, Terminal, Winamp, Paper, Big Type,
-  Cassette, Neon Night, Zune, Bunny Bow, Pixel Quest, Gilded Grove, Mosaic, Luna XP and five Mini colours), and more by copying a skin folder into `Skins` on the player
-  ([how to make one](docs/skins.md)).
-- Settings in eight places that say what they hold, a line under every page that explains the setting in focus,
-  and a longer explanation with Restore Default when you hold the centre button on it.
-- Cover Flow on or off, how albums are sorted, lists that wrap around, a wheel click, haptic ticks, and Buttons:
-  give any button, hold or turn of the wheel any command, in the menus, on Now Playing and with the screen off,
-  saved as layouts with Reborn Default always there to go back to.
-- A status bar with the clock, Wi-Fi, Bluetooth, a computer connection and the battery, and short messages when
-  something happens.
+<p align="center">
+  <img src="docs/images/fork-features.png" alt="Two boxes of features side by side, upstream and this fork. Both: Cover Flow, audiobooks, lyrics, internet and FM radio, Bluetooth, equalizer, sleep timer, Last.fm, skins. Only upstream: skin store, app store, app sandbox, app toolkit. Only this fork: star ratings, smart playlists, a podcasts folder, visualizers, stopwatch and timer, Hold lock, Tailscale access, updates over SSH, a player without root, container builds." width="100%">
+</p>
+
+- [Star ratings](#star-ratings) and [smart playlists](#smart-playlists)
+- [Podcasts, subscribed to or from a folder](#podcasts)
+- [Visualizers](#visualizer)
+- [A stopwatch and a timer](#stopwatch-and-timer)
+- [A lock for the buttons](#lock)
+- Lists by composer and by compilation, and covers that turn over in [Cover Flow](#cover-flow)
+- Reborn runs without root rights
+
+The [changelog](CHANGELOG.md) lists every change, the pull request it came from, and which changes have run on a Y2.
+Those under "Not in an image yet" have been tested on a computer only.
+
+## Install
+
+Install Y2Linux; Reborn comes with it. The [Y2Linux readme](https://github.com/unxmaal/Y2Linux#install) has the steps.
+This fork publishes no releases, so its additions need an image
+[built from source](https://github.com/unxmaal/Y2Linux#build-an-image). Upstream's
+[release](https://github.com/SchulzCode/Y2Linux/releases/latest) contains upstream's Reborn.
+
+## Use
+
+Copy music onto internal storage or the SD card over USB, in any folder layout. Reborn finds it by itself. Covers come from
+the file or from `cover.jpg` or `folder.jpg` in the album's folder.
+
+| Control | Action |
+| --- | --- |
+| Turn the wheel | Moves through a list; changes the volume on Now Playing. A fast turn jumps by letter in long lists |
+| Select (centre) | Opens or plays the row. On Now Playing: turn to pick a time, press again to go there |
+| Hold Select | Opens the options of a song, album or playlist, and the menu of Now Playing. On a setting: explains it and offers Restore Default |
+| Back | Returns to the page before |
+| Power | Turns the screen off or on |
+| Hold Power | Opens the Quick Menu: Wi-Fi, Bluetooth, brightness, sleep timer, Lock, Restart, Power Off |
+
+A list left alone while music plays returns to Now Playing after one minute. The time is set under Settings ›
+Display & Skin › Back to Now Playing.
 
 <p align="center">
   <img src="docs/images/reborn-browse.png" alt="Music, an album page and live search results" width="100%">
-  <br><em>Music, an album and live search</em>
+  <br><em>Music, an album and search</em>
 </p>
 
 <p align="center">
@@ -71,50 +77,145 @@ skins. Written in Rust, it decodes with FFmpeg, draws with OpenGL ES on the Y2's
   <br><em>Internet radio, an audiobook and Up Next</em>
 </p>
 
-<p align="center">
-  <img src="docs/images/reborn-settings.png" alt="Settings, the sound output page and a software update downloading" width="100%">
-  <br><em>Settings, where the sound goes, and an update over Wi-Fi</em>
-</p>
+*The pictures come from Reborn's own drawing code with sample music.*
+
+## Using each feature
+
+### Cover Flow
+
+Settings › Library › Browsing › Cover Flow sets what Select does on a cover: turn it over to show its songs, or open the
+album's page. Off shows albums as a list. On a turned cover the wheel picks a song, Select plays it and Back turns the
+cover again.
+
+### Up Next
+
+Hold Select on a song, album, artist, genre or folder and choose Play Next or Add to Queue. Now Playing's menu opens
+Up Next, where songs can be moved and removed.
+
+### Playlists
+
+New Playlist stands at the top of Playlists. Playlists copied from a computer (`.m3u`, `.m3u8`) appear beside those made
+on the player, and changes are written back into the file.
+
+### Star ratings
+
+Choose Rating in Now Playing's menu or in a song's menu and give one to five stars. Reborn keeps ratings itself and never
+writes into a music file. A song without a rating on the player shows the stars its tags contain.
+
+### Smart playlists
+
+Playlists › Smart Playlists holds lists that fill themselves: My Top Rated, Recently Added, Recently Played, Top 25 Most
+Played and Never Played.
+
+To make one, choose New Smart Playlist, add rules (stars, genre, artist, composer, year, plays, skips and others), then set
+the order and limit. Hold Select on the list to change its rules, rename or delete it. Rules that count days need a set
+clock.
+
+### Podcasts
+
+Music > Podcasts > Add Podcast subscribes to a show by the address of its feed. For several at once, put a list of feeds (OPML, or text with one address a line) into a folder named `Podcasts`; the player offers to add them all. Choosing an episode downloads it over Wi-Fi. Opening Podcasts looks for new episodes when Wi-Fi is connected and an hour has passed; nothing is downloaded by itself. Downloads you have heard are deleted after a day, unless you switch that off.
+
+Copy episodes into a folder named `Podcasts` with one folder for each show, on internal storage or the SD card:
+
+```text
+Podcasts/Name of the Show/Episode 12.mp3
+```
+
+Podcasts then appears under Music. Each show lists its episodes with the newest first. An episode keeps its position, speed
+and chapters, and is left out of the music lists and of shuffle.
+
+### Audiobooks
+
+Copy books into a folder named `Audiobooks`, one folder per book, or copy any `.m4b` file. Books keep their position when
+the player is off ([guide](https://github.com/unxmaal/Y2Linux/blob/main/docs/AUDIOBOOKS.md)).
+
+### Lyrics
+
+Choose Lyrics in Now Playing's menu. They are read from an `.lrc` file with the song's name beside it, or from the song's
+tags. Timed lyrics follow the music. Reborn does not search the internet for them ([guide](docs/lyrics.md)).
+
+### Visualizer
+
+Choose Visualizer in Now Playing's menu. Each song brings the next pattern; Select changes it at once and keeps it until
+the page is left.
+
+### Stopwatch and timer
+
+Both are under Settings › System › Date & Time, and can be put on Home. The timer runs from 1 minute to 24 hours. At its end
+the music pauses and a tone sounds; any button ends the alert. The player stays awake while a timer runs, unless the battery
+is nearly empty. A restart ends the timer.
+
+### Lock
+
+Hold Power and choose Lock. The buttons and the wheel then do nothing until Power is held again. Holding Power on turns the
+player off as before, and starting it unlocks it.
+
+### Sleep timer
+
+Choose Sleep Timer in the Quick Menu or in Now Playing's menu.
+
+### Radio
+
+Internet radio needs Wi-Fi. Stations are listed by popularity, country and genre, and found by search. Station lists can be
+imported as `.m3u` or `.pls` files. FM radio uses wired headphones as its antenna
+([guide](https://github.com/unxmaal/Y2Linux/blob/main/docs/FM-RADIO.md)).
+
+### Equalizer and headphone profiles
+
+Settings › Sound › Equalizer has presets, a custom curve and Headphone Profile. AutoEq `ParametricEQ.txt` files in a folder
+named `EQ` on internal storage or the SD card are offered there too ([guide](https://github.com/unxmaal/Y2Linux/blob/main/docs/HEADPHONE-OUTPUT.md)).
+
+### Skins
+
+Settings › Display & Skin › Skin changes the look. To add one, copy its folder into `Skins` on internal storage
+([how to make a skin](docs/skins.md)).
 
 <p align="center">
-  <img src="docs/images/reborn-skins.png" alt="Now Playing in eight of the nineteen skins" width="100%">
-  <br><em>Now Playing in eight of the nineteen skins</em>
+  <img src="docs/images/reborn-skins.png" alt="Now Playing in eight of the skins" width="100%">
+  <br><em>Now Playing in eight of the skins</em>
 </p>
 
-*The pictures come from Reborn's own drawing code with sample music (`reborn-preview`, 1.0 Beta 9.2.13).*
+### Buttons
 
-What is known not to work yet is listed in Y2Linux's
-[known issues](https://github.com/SchulzCode/Y2Linux/blob/main/readme.md#known-issues) and in
-[Reborn's current state](docs/CURRENT_REBORN_STATE.md). Found a problem? Please
-[open an issue](https://github.com/SchulzCode/Y2Reborn/issues) and send an error report from the player
-(Settings → System → Error Reports).
+Settings › Buttons & Wheel › Buttons gives each button, hold and turn of the wheel another command, separately for menus,
+Now Playing and the dark screen ([guide](https://github.com/unxmaal/Y2Linux/blob/main/docs/BUTTONS.md)). The same page has
+the wheel's click and the haptic ticks.
 
-## How scrobbling stays safe
+### Home
 
-- **Your password:** with the QR sign-in it is typed only into Last.fm's own page on your phone; the fallback sends
-  it once over HTTPS and never stores, logs or displays it.
-- **Your sign-in:** the player keeps only Last.fm's session key, in one root-only file in `/data/reborn/state` (not
-  reachable over USB, never in logs, diagnostics or update images). It can scrobble but cannot read or change your
-  password or e-mail; revoke it any time on last.fm (Settings → Applications).
-- **The connection:** HTTPS with certificate checks only; every request is signed as Last.fm requires; keys and data
-  travel in the request body on curl's standard input, never on a command line.
-- **The app key** is not in this repository. Y2Linux's release build installs it as a root-only file
-  (`/usr/share/reborn/lastfm-api.json`); a build without it simply has no Last.fm. Forks: register your own key.
+Settings › Library › Home Menu sets which entries Home shows and in which order.
 
-Code: `crates/reborn-core/src/scrobble.rs` (what counts), `crates/reborn-platform/src/scrobble.rs` (offline queue,
-log, clock), `crates/reborn-platform/src/lastfm.rs` (Last.fm API, signing), `app/reborn/src/scrobbling.rs` (the
-player's side) and `crates/reborn-ui/src/qr.rs` (QR codes).
+### Last.fm
+
+Settings › Library › Last.fm › Connect with Your Phone shows a QR code for signing in. Plays wait on the player while it is
+offline ([guide](https://github.com/unxmaal/Y2Linux/blob/main/docs/LASTFM.md)).
+
+- With the QR code, the password is typed only into Last.fm's own page. The sign-in by password sends it once over HTTPS and
+  does not store it.
+- The player keeps Last.fm's session key in one file in `/data/reborn/state`, which is not reachable over USB. Access can be
+  revoked on last.fm under Settings › Applications.
+- The app key is not in this repository. An image built without one has no Last.fm.
+
+## Known issues
+
+They are listed in the [Y2Linux readme](https://github.com/unxmaal/Y2Linux#known-issues) and in
+[Reborn's current state](docs/CURRENT_REBORN_STATE.md). This fork has no issue tracker. Report a
+problem to [upstream](https://github.com/SchulzCode/Y2Reborn/issues) only if it also occurs with upstream's release.
 
 ## Development
 
-Want to help? Read **[how to contribute](CONTRIBUTING.md)** first: until 1.0 fixes and improvements to what is
-there, each agreed in an issue before the pull request.
+### Build
 
-Use Rust **1.99.0**; `rust-toolchain.toml` pins it together with the `armv7-unknown-linux-gnueabihf` target. All
-crates are vendored in `vendor/`, so builds work offline. Host builds link the system's development libraries through
-`pkg-config`: FFmpeg (`libavformat`, `libavcodec`, `libavutil`, `libavfilter`, `libswresample`, `libswscale`), ALSA,
-D-Bus, SQLite, libdrm, GBM, EGL and GLES v2. Code follows Y2Linux's
-[coding standard](https://github.com/SchulzCode/Y2Linux/blob/main/docs/CODING-STANDARD.md).
+Reborn is written in Rust **1.99.0**, which `rust-toolchain.toml` pins together with the `armv7-unknown-linux-gnueabihf`
+target. All crates are in `vendor/`, so builds work offline. A build on the host needs `pkg-config` and the development
+libraries of FFmpeg (`libavformat`, `libavcodec`, `libavutil`, `libavfilter`, `libswresample`, `libswscale`), ALSA, D-Bus,
+SQLite, libdrm, GBM, EGL and GLES v2.
+
+The program for the player is built only by Y2Linux, which provides the cross compiler and the libraries. Check out this
+repository next to Y2Linux as `../Y2Reborn` and follow
+[its build instructions](https://github.com/unxmaal/Y2Linux#build-an-image).
+
+### Test
 
 ```sh
 cargo fmt --all -- --check
@@ -122,33 +223,38 @@ cargo test --workspace --locked --offline
 cargo clippy --workspace --all-targets --locked --offline -- -D warnings
 ```
 
-UI previews render the production drawing code on the host with sample data:
+Tests on a computer do not cover the display, sound or power of a Y2. Those need the device.
+
+### Draw the screens
+
+`reborn-preview` draws every page with sample data, using the code that runs on the player:
 
 ```sh
 cargo run --release --bin reborn-preview -- OUT [--skin skins/classic]
 python3 tools/preview/render_previews.py OUT --output PNG_DIR
 ```
 
-The ARM binary is built only through Y2Linux's Buildroot, which provides the cross toolchain, sysroot, FFmpeg,
-SQLite, ALSA, D-Bus and Mesa. Check out this repository **next to** Y2Linux (`../Y2Reborn`);
-`tools/build/cross.sh` is what the Buildroot recipe calls. Host tests don't prove anything about the real Y2:
-display, audio and power behaviour need the device.
+### Contribute
+
+Read [CONTRIBUTING](CONTRIBUTING.md) and Y2Linux's
+[coding standard](https://github.com/unxmaal/Y2Linux/blob/main/docs/CODING-STANDARD.md).
+
+### Source tree
 
 | Path | Contents |
 | --- | --- |
-| `app/reborn` | The player binary, `rebornctl`, `reborn-bench` and `reborn-preview` |
-| `crates/` | `reborn-core` (state), `reborn-ui`, `reborn-graphics`, `reborn-audio`, `reborn-media` (FFmpeg membrane), `reborn-library` (SQLite), `reborn-platform` (Y2Linux API), `reborn-control`, `reborn-observability` |
-| `skins/` | The seventeen shipped skins |
+| `app/reborn` | The player, `rebornctl`, `reborn-bench` and `reborn-preview` |
+| `crates/` | `reborn-core` (state), `reborn-ui`, `reborn-graphics`, `reborn-audio`, `reborn-media` (FFmpeg), `reborn-library` (SQLite), `reborn-platform` (Y2Linux API), `reborn-control`, `reborn-observability` |
+| `skins/` | The skins that come with Reborn |
 | `assets/` | Fonts, UI art and media test fixtures |
 | `tools/` | Cross build, previews, asset generation, qualification helpers |
 | `vendor/` | Vendored, checksummed crate sources |
 | `docs/` | Documentation; start at [docs/README.md](docs/README.md) |
 
-On the device the player keeps its state in `/data/reborn` (including the Last.fm session and waiting plays in
-`state/`) and plays music from `/media/internal/music` and `/media/sd`.
+On the player, Reborn keeps its state in `/data/reborn` and plays music from `/media/internal/music` and `/media/sd`.
 
 ## Licence
 
 MIT (see [LICENSE](LICENSE)). The Open Sans glyph data is under the SIL Open Font Licence
-(`assets/fonts/OpenSans-OFL.txt`). No firmware, keys (including the Last.fm API key), Bluetooth bonds or private
-device data belong in this repository.
+(`assets/fonts/OpenSans-OFL.txt`). Firmware, keys (including the Last.fm API key), Bluetooth bonds and private device data do
+not belong in this repository.

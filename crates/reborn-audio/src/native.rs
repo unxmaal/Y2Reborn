@@ -208,14 +208,18 @@ fn output_name(output: &AudioOutput) -> Result<(String, bool), String> {
         }
     }
 }
+/// The address in `bluealsa:DEV=<address>,PROFILE=a2dp`.
+fn bluetooth_address(device: &str) -> Option<&str> {
+    device
+        .strip_prefix("bluealsa:DEV=")
+        .and_then(|rest| rest.split(',').next())
+}
+
 fn bluetooth_pcm_lease(
     device: &str,
 ) -> Result<Option<reborn_platform::bluetooth::StreamLease>, String> {
-    // `bluealsa:DEV=<address>,PROFILE=a2dp`: the radio daemon changes no codec while it is open.
-    let Some(address) = device
-        .strip_prefix("bluealsa:DEV=")
-        .and_then(|rest| rest.split(',').next())
-    else {
+    // The radio daemon changes no codec while it is open.
+    let Some(address) = bluetooth_address(device) else {
         return Ok(None);
     };
     reborn_platform::bluetooth::playback_pcm_lease(address)
@@ -707,6 +711,9 @@ impl AudioSink for AlsaSink {
         u64::try_from(avail)
             .ok()
             .map(|free| u64::from(self.params.buffer).saturating_sub(free))
+    }
+    fn stopped(&self) -> Option<bool> {
+        reborn_platform::bluetooth::stream_stopped(bluetooth_address(&self.params.device)?)
     }
     fn set_hardware_gain(&mut self, left_cdb: i32, right_cdb: i32) -> Result<bool, String> {
         // SAFETY: same-thread mixer write on the handle this sink uniquely owns.

@@ -100,6 +100,7 @@ pub const METRICS: &[&str] = &[
     "bluetooth_disconnects",
     "bluetooth_errors",
     "bluetooth_bridge_frames",
+    "bluetooth_reopened",
     "bluetooth_xruns",
     "sd_insertions",
     "sd_removals",

@@ -370,3 +370,19 @@ fn a_state_that_arrives_in_two_parts_is_read_whole() {
     daemon.shutdown(std::net::Shutdown::Both).unwrap();
     assert!(client.read(&mut lines, &mut line).is_err());
 }
+
+#[test]
+fn a_stream_the_far_side_stopped_is_told_from_a_running_one_and_an_unknown_one() {
+    let mut s = connected();
+    for (running, stopped) in [
+        (Some(false), Some(true)),
+        (Some(true), Some(false)),
+        (None, None),
+    ] {
+        s.pcms[0].running = running;
+        assert_eq!(s.stream_stopped("12:34:56:78:90:AB"), stopped);
+    }
+    assert_eq!(s.stream_stopped("00:00:00:00:00:00"), None);
+    // No radio daemon answers here.
+    assert_eq!(super::stream_stopped("12:34:56:78:90:AB"), None);
+}
