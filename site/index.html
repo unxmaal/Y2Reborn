@@ -26,6 +26,7 @@
     <a href="#video">Videos</a>
     <a href="#skins">Skins</a>
     <a href="#make">Make a skin</a>
+    <a href="#apps">Apps</a>
     <a href="#new">What's new</a>
     <a href="#install">Install</a>
   </nav>
@@ -78,6 +79,7 @@
   <a class="card" href="#more"><h3>Radio and audiobooks</h3><p>Internet stations, FM on Y2s that receive it, and books that keep their place.</p></a>
   <a class="card" href="#video"><h3>Videos <span class="tag">new</span></h3><p>Films on the Y2, decoded by its own video chip.</p></a>
   <a class="card" href="#skins"><h3>Skins</h3><p>From Classic to Pixel Quest, or make your own.</p></a>
+  <a class="card" href="#apps"><h3>Apps <span class="tag">new</span></h3><p>Other programs beside the music, or one of your own.</p></a>
 </section>
 
 <section class="tour" id="tour" aria-label="A tour through Reborn">
@@ -220,11 +222,15 @@
 <section class="skins" id="skins">
   <p class="eyebrow">Making it yours</p>
   <h2>One player, many looks.</h2>
-  <p class="lead">Pick a skin in Settings, or copy your own into the <code>Skins</code> folder. A skin is a folder with a text file and pictures; the <a href="https://github.com/SchulzCode/Y2Reborn/blob/main/docs/skins.md">skin guide</a> shows how to make one.</p>
+  <p class="lead">Pick a skin in Settings, or get more from the community right on the player. A skin is a folder with a text file and pictures; the <a href="https://github.com/SchulzCode/Y2Reborn/blob/main/docs/skins.md">skin guide</a> shows how to make one.</p>
   <div class="skin-stage">
     <img id="skin" src="img/skin-classic.png" width="480" height="360" alt="Now Playing in the Classic skin">
   </div>
   <div class="chips" id="chips" role="group" aria-label="Skins"></div>
+  <div class="actions">
+    <a class="button" href="skins/">See all skins</a>
+    <a class="button ghost" href="skins/submit.html">Submit yours</a>
+  </div>
   <ul class="plain">
     <li>Choose what stands on Home, and in which order.</li>
     <li>Cover Flow on or off, lists that wrap around, a wheel click and haptic ticks.</li>
@@ -247,7 +253,7 @@
       <a class="button" href="https://github.com/SchulzCode/Y2Reborn/blob/main/docs/skins.md">Read the skin guide</a>
       <a class="button ghost" href="https://github.com/SchulzCode/Y2Reborn/tree/main/docs/skin-example">Three example skins</a>
     </div>
-    <p class="note">Made one you like? Share the folder, or <a href="https://github.com/SchulzCode/Y2Reborn/issues">open an issue</a> to have it shipped with Reborn. Only include fonts and pictures you may share.</p>
+    <p class="note">Made one you like? <a href="skins/submit.html">Submit it</a> to the skin store. Only include fonts and pictures you may share.</p>
   </div>
   <div class="shots make-shots">
     <pre class="code" aria-label="A complete skin: skin.json"><code>{
@@ -263,6 +269,30 @@
 }</code></pre>
     <figure><img loading="lazy" src="img/guide-colours.png" width="960" height="360" alt="The Ember example: Now Playing and Home in Reborn's layout with warm colours"><figcaption>That file on the player: Ember, colours only</figcaption></figure>
     <figure><img loading="lazy" src="img/guide-poster.png" width="960" height="720" alt="The Poster example skin: Now Playing, Home, Artists and a radio station"><figcaption>Poster, an example with its own layouts</figcaption></figure>
+  </div>
+</section>
+
+<section class="feature flip" id="apps">
+  <div class="copy">
+    <p class="eyebrow">Apps · new</p>
+    <h2>More than a music player.</h2>
+    <p>Hold Back on Home, or in any app, and your apps are there in two rows. Turn the wheel, press Select, and the app opens; hold Back again and you are out of it. One program runs at a time, so music stops while an app is open. Your queue waits where you left it.</p>
+    <ul>
+      <li><strong>Locked in.</strong> An app sees only what it asked for: sound, the internet, reading your files, vibration. You read that before you install it.</li>
+      <li><strong>Get Apps</strong> on the player is the store. Every app in it is built from public source code that a person has read. It has just opened and is still empty.</li>
+      <li><strong>Make one yourself</strong> in C or C++. A small app works in a window on your computer after two commands, no player needed.</li>
+    </ul>
+    <div class="actions">
+      <a class="button" href="apps/submit.html">Make and submit an app</a>
+      <a class="button ghost" href="https://github.com/SchulzCode/Y2Linux/blob/main/docs/developer/APP-GUIDE.md">Read the app guide</a>
+      <a class="button ghost" href="apps/">The app store</a>
+    </div>
+  </div>
+  <div class="shots two">
+    <figure><img loading="lazy" src="img/apps.png" width="480" height="360" alt="The apps on a new player: Reborn, Get Apps and All Apps"><figcaption>Hold Back: your apps</figcaption></figure>
+    <pre class="code" aria-label="From nothing to a working app"><code>y2app new <b>"My App"</b>
+y2app sim my-app
+y2app check my-app</code></pre>
   </div>
 </section>
 

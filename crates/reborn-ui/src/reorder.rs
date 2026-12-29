@@ -49,6 +49,13 @@ fn carry_input(carry: Carry, action: Action, count: usize) -> CarryInput {
     }
 }
 
+/// Home's places; Apps only on a player that offers them.
+fn places_here(m: &AppModel) -> Vec<(&'static str, &'static str)> {
+    let mut places = m.settings.home_places();
+    places.retain(|(key, _)| *key != "apps" || m.platform.snapshot.apps.is_some());
+    places
+}
+
 impl Ui {
     /// The settings modes that take the wheel; `None` leaves the action to the screen.
     pub(crate) fn mode_input(&mut self, m: &mut AppModel, action: Action) -> Option<Effect> {
@@ -69,7 +76,7 @@ impl Ui {
 
     /// Home's places in the order the Home Menu shows them, with a carried place at its new spot.
     pub(crate) fn home_menu_places(&self, m: &AppModel) -> Vec<(&'static str, &'static str)> {
-        let places = m.settings.home_places();
+        let places = places_here(m);
         match self.home_moving {
             Some(c) => moved(&places, c.from, c.to),
             None => places,
@@ -78,7 +85,7 @@ impl Ui {
 
     /// Hold Select on the Home Menu: carry the focused place.
     pub(crate) fn start_home_move(&mut self, m: &AppModel) {
-        let count = m.settings.home_places().len();
+        let count = places_here(m).len();
         if m.navigation.focus < count {
             self.home_moving = Some(Carry::at(m.navigation.focus));
         }
@@ -90,7 +97,7 @@ impl Ui {
             self.home_moving = None;
             return None;
         }
-        let places = m.settings.home_places();
+        let places = places_here(m);
         Some(match carry_input(carry, action, places.len()) {
             CarryInput::Moved(c) => {
                 self.home_moving = Some(c);

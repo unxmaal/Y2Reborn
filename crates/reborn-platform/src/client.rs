@@ -36,7 +36,9 @@ use std::{
 
 const LIMIT: u64 = 1024 * 1024;
 const PROGRAM: &str = "/usr/sbin/y2-platform";
+use reborn_core::apps::{App, AppRequest, Apps, Failed, Permission};
 use y2p_contract::lenient;
+use y2p_contract::programs::{Place, Programs, Role};
 use y2p_contract::radio::FirmwareStatus;
 use y2p_contract::reports::{ReportPhase, ReportProgress};
 use y2p_contract::request::{self, Answer, CodecSetting, OnOff, Request, SaveTo};
@@ -372,10 +374,11 @@ fn reading(raw: &[u8], success: bool) -> Result<Value, String> {
     }
     // Health exit 1 is valid evidence, not a transport failure.
     if !success && value["schema"] != HEALTH_SCHEMA {
-        return Err(value["failure"]
-            .as_str()
-            .unwrap_or("operation_failed")
-            .to_owned());
+        let refused = Refused::deserialize(&value).unwrap_or_default();
+        return Err(refused
+            .failure
+            .or(refused.reason)
+            .unwrap_or_else(|| "operation_failed".to_owned()));
     }
     Ok(value)
 }
@@ -387,6 +390,13 @@ fn poll(elapsed: Duration) -> Duration {
     } else {
         250
     })
+}
+
+/// Why the platform did not do it (an `app` command says `reason`).
+#[derive(Default, Deserialize)]
+struct Refused {
+    failure: Option<String>,
+    reason: Option<String>,
 }
 
 fn schema(value: Value, expected: &str) -> Result<Value, String> {
@@ -421,6 +431,7 @@ fn execute(platform: &Platform, task: PlatformTask) -> Reply {
                     snapshot.reports = call(Request::ReportStatus)
                         .ok()
                         .and_then(|v| report_state(&v));
+                    snapshot.apps = apps();
                     Reply::Snapshot(Box::new(snapshot))
                 }
                 (Err(error), _) | (_, Err(error)) => Reply::Failed(task, friendly_error(&error)),
@@ -528,6 +539,129 @@ fn execute(platform: &Platform, task: PlatformTask) -> Reply {
             .map(|v| operation(&v))
             .map_err(|e| friendly_error(&e)),
     )
+}
+
+/// Only a player that is root may start the program for them; the service takes no such request.
+fn app_call(args: &[&str], seconds: u64) -> Result<Value, String> {
+    if OldWays::settled() == OldWays::Closed {
+        return Err("not_offered".into());
+    }
+    run(PROGRAM, args, Duration::from_secs(seconds), false)
+}
+
+/// Whether the platform's own apps are offered. Off: ours run beside the music, theirs instead.
+const APPS_OFFERED: bool = false;
+
+/// The other programs of the player; `None`: not offered, or an older platform.
+pub fn apps() -> Option<Apps> {
+    apps_by(|| app_call(&["app", "list"], 10))
+}
+
+fn apps_by(ask: impl FnOnce() -> Result<Value, String>) -> Option<Apps> {
+    if !APPS_OFFERED {
+        return None;
+    }
+    let answer = ask().ok()?;
+    Some(apps_of(Programs::deserialize(&answer).ok()?))
+}
+
+/// `y2-platform app list` as the core type: every program but Reborn. One on a storage is listed
+/// while its version is not the installed one.
+fn apps_of(list: Programs) -> Apps {
+    let own = list.default_home;
+    Apps {
+        apps: list
+            .programs
+            .into_iter()
+            .filter(|p| Some(&p.id) != own.as_ref())
+            .filter(|p| p.from.is_none() || p.installed.as_ref() != Some(&p.version))
+            .map(|p| App {
+                id: p.id,
+                name: p.name,
+                version: p.version,
+                description: p.description.unwrap_or_default(),
+                home: p.role == Role::Home,
+                removable: p.place == Place::Installed,
+                from: p.from,
+                storage: match p.place {
+                    Place::Sd => "SD Card",
+                    _ => "Internal Storage",
+                },
+                installed: p.installed,
+                permissions: p.permissions.into_iter().map(permission).collect(),
+                icon: p.icon,
+                revision: p.store_revision.unwrap_or(0),
+            })
+            .collect(),
+        rejected: list
+            .rejected
+            .into_iter()
+            .map(|r| {
+                let folder = r.from.rsplit('/').next().unwrap_or_default().to_owned();
+                (folder, unusable(&r.reason).to_owned())
+            })
+            .collect(),
+        other_home: list.home.filter(|home| Some(home) != own.as_ref()),
+        failed: list.last_failure.map(|f| Failed {
+            silent: f.reason == "no_first_frame",
+            replaced: f.home_replaced,
+            name: f.name,
+        }),
+    }
+}
+
+fn permission(of: y2p_contract::programs::Permission) -> Permission {
+    use y2p_contract::programs::Permission as Platform;
+    match of {
+        Platform::Sound => Permission::Sound,
+        Platform::Network => Permission::Network,
+        Platform::Files => Permission::Files,
+        Platform::Vibration => Permission::Vibration,
+        Platform::FullAccess => Permission::FullAccess,
+    }
+}
+
+/// The newest program interface this player has.
+pub const APP_INTERFACE: u32 = y2p_contract::programs::API;
+
+/// Why a folder in `Apps` can't be used, short enough for its row.
+fn unusable(reason: &str) -> &'static str {
+    match reason {
+        "needs_newer_player" => "Needs an update",
+        "no_program_file" => "Program missing",
+        "part_of_the_system" => "Name is taken",
+        "manifest_permissions" | "manifest_home_needs_full_access" => "Permissions are wrong",
+        _ => "Damaged",
+    }
+}
+
+/// Open, install or remove an app, or choose the home. An app that opens ends Reborn, so the answer
+/// may never come.
+pub fn app_request(request: &AppRequest) -> Result<(), String> {
+    let (args, seconds): ([&str; 4], u64) = match request {
+        AppRequest::Open(id) => (["app", "open", "--id", id], 15),
+        AppRequest::Home(id) => (["app", "home", "--id", id], 15),
+        AppRequest::Remove(id) => (["app", "remove", "--id", id], 60),
+        AppRequest::Install(from) => (["app", "install", "--from", from], 300),
+        // The store's own worker does these.
+        AppRequest::Store | AppRequest::Get(_) | AppRequest::Cancel => return Ok(()),
+    };
+    app_call(&args, seconds).map(|_| ()).map_err(|reason| {
+        match reason.as_str() {
+            "no_space" => "Not enough free space on the player.",
+            "running" => "It is open right now.",
+            "update_check" => "The player is finishing an update. Try again in a few minutes.",
+            "busy" => "The player is busy. Try again in a moment.",
+            "not_installed" => "It isn't installed any more.",
+            "needs_newer_player" => "It needs a newer Y2Linux. Update in Settings › System.",
+            "isolation_unavailable" => {
+                "This player can't run apps safely. Update in Settings › System."
+            }
+            "timeout" => "That took too long. Please try again.",
+            _ => "That didn't work. Please try again.",
+        }
+        .to_owned()
+    })
 }
 
 /// Run an error report task, then read the state it left.
@@ -1242,6 +1376,7 @@ pub fn snapshot(status: &Value, caps: &Value) -> PlatformSnapshot {
         health: HealthLevel::Unknown,
         diagnostics: diagnostics(status, caps),
         reports: None,
+        apps: None,
         enabled,
     }
 }
@@ -1919,6 +2054,50 @@ mod request_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Home's place for apps is another list's then: it must not get this one.
+    #[test]
+    fn without_the_platforms_apps_nothing_is_asked_and_none_are_named() {
+        let answer = json!({"home": "reborn", "default_home": "reborn", "programs": [
+            {"id": "clock", "name": "Clock", "version": "1",
+             "role": "app", "place": "installed"}]});
+        let mut asked = false;
+        let named = apps_by(|| {
+            asked = true;
+            Ok(answer)
+        });
+        assert_eq!((named, asked), (None, false));
+        assert_eq!(apps(), None);
+    }
+
+    #[test]
+    fn apps_are_every_program_but_reborn_and_new_versions_on_a_storage() {
+        let list = json!({"schema": "org.y2linux.programs/v1", "home": "shell",
+            "default_home": "reborn", "programs": [
+            {"id": "reborn", "name": "Reborn", "version": "1", "role": "home", "place": "image"},
+            {"id": "shell", "name": "Shell", "version": "1", "role": "home", "place": "installed"},
+            {"id": "maps", "name": "Maps", "version": "1", "role": "app", "place": "installed"},
+            {"id": "maps", "name": "Maps", "version": "1", "role": "app", "place": "sd",
+             "from": "/media/sd/Apps/maps", "installed": "1"},
+            {"id": "maps", "name": "Maps", "version": "2", "role": "app", "place": "internal",
+             "from": "/media/internal/music/Apps/maps", "installed": "1"}],
+            "rejected": [{"from": "/media/sd/Apps/x", "reason": "manifest_invalid"}],
+            "last_failure": {"schema": 1, "id": "shell", "name": "Shell", "status": null,
+             "reason": "no_first_frame", "home_replaced": true}});
+        let apps = apps_of(Programs::deserialize(&list).unwrap());
+        let ids: Vec<_> = apps
+            .apps
+            .iter()
+            .map(|a| (a.id.as_str(), a.version.as_str()))
+            .collect();
+        assert_eq!(ids, [("shell", "1"), ("maps", "1"), ("maps", "2")]);
+        assert!(apps.apps[0].home && apps.apps[1].removable);
+        assert_eq!(apps.other_home.as_deref(), Some("shell"));
+        assert_eq!(apps.rejected, [("x".to_owned(), "Damaged".to_owned())]);
+        // Given up as a home, it is still in the list (Y2Linux #207).
+        let why = apps.failed.unwrap().words();
+        assert_eq!(why, "Shell didn't say it was ready, so Reborn took over.");
+    }
 
     #[test]
     fn report_progress_is_read_from_the_platform_record() {
