@@ -31,6 +31,8 @@ const DAY_S: i64 = 86_400;
 const SOON_S: i64 = 120;
 /// Without the chip it stays awake for an alarm this near.
 const AWAKE_FOR_S: i64 = 8 * 3600;
+/// By then the platform has written a new time into the chip's own clock, by which it counts.
+const CHIP_FOLLOWS: Duration = Duration::from_secs(10);
 const TRY_AGAIN: Duration = Duration::from_secs(60);
 const RINGS: Duration = Duration::from_secs(600);
 /// Unanswered on Bluetooth: then the speaker.
@@ -84,6 +86,10 @@ pub(crate) struct Keeper {
     chip: Option<Chip>,
     asking: Option<(Receiver<Result<(), String>>, Chip)>,
     failed: Option<Instant>,
+    /// The clock as last seen, less the time since the start.
+    clock: Option<i64>,
+    /// When the chip is set a second time after the clock changed.
+    pub(crate) again: Option<Instant>,
     zone: String,
     pub(crate) rings: Option<Ringing>,
     /// The volume of the song an alarm plays, in place of the owner's.
@@ -99,6 +105,8 @@ impl Default for Keeper {
             chip: None,
             asking: None,
             failed: None,
+            clock: None,
+            again: None,
             zone: String::new(),
             rings: None,
             level: None,
@@ -113,6 +121,10 @@ impl Keeper {
         (self.chip, self.failed) = (None, None);
     }
     pub(crate) fn asking(&self) -> bool {
+        self.asking.is_some() || self.again.is_some()
+    }
+    #[cfg(test)]
+    pub(crate) fn unanswered(&self) -> bool {
         self.asking.is_some()
     }
     fn set_for(&self, next: i64) -> bool {
@@ -257,6 +269,16 @@ impl Runtime {
         let next = self.next_alarm().map(|(at, _)| at);
         let keeper = &mut self.listening.alarm;
         if keeper.failed.is_some_and(|at| at.elapsed() >= TRY_AGAIN) {
+            keeper.woke();
+        }
+        let clock = now - running;
+        if keeper.clock.is_none_or(|seen| (seen - clock).abs() > 2) {
+            keeper.clock = Some(clock);
+            keeper.again = Some(Instant::now() + CHIP_FOLLOWS);
+        }
+        keeper.again = keeper.again.filter(|_| next.is_some());
+        if keeper.again.is_some_and(|at| Instant::now() >= at) {
+            keeper.again = None;
             keeper.woke();
         }
         // None was ever set by this run: there is nothing to clear.

@@ -47,6 +47,8 @@ fn evening_of(mut p: Player) -> Set {
         refused,
     };
     set.at(EVENING);
+    // The second time after a start is a test of its own.
+    set.p.rt.listening.alarm.again = None;
     set
 }
 
@@ -61,7 +63,7 @@ impl Set {
     /// Until the chip has answered.
     fn settle(&mut self) {
         let limit = Instant::now() + Duration::from_secs(5);
-        while self.p.rt.listening.alarm.asking() {
+        while self.p.rt.listening.alarm.unanswered() {
             assert!(Instant::now() < limit, "no answer");
             thread::sleep(Duration::from_millis(2));
             self.p.rt.alarms_tick();
@@ -144,7 +146,7 @@ fn the_chip_is_set_again_after_everything_that_moves_the_alarm() {
         // The time since the start goes on as before.
         let now = s.p.rt.ui.clock_fixed.unwrap();
         s.p.rt.alarms_at(now, EVENING);
-        s.settle_at(now);
+        s.answered_at(now, EVENING);
         let wanted = match what {
             "network time" | "by hand" => SEVEN - now - 3,
             _ => wanted,
@@ -158,14 +160,35 @@ impl Set {
         change(&mut alarm);
         self.p.rt.model.alarms.put(Some(at), alarm, EVENING);
     }
-    fn settle_at(&mut self, now: i64) {
+    fn answered_at(&mut self, now: i64, running: i64) {
         let limit = Instant::now() + Duration::from_secs(5);
-        while self.p.rt.listening.alarm.asking() {
+        while self.p.rt.listening.alarm.unanswered() {
             assert!(Instant::now() < limit, "no answer");
             thread::sleep(Duration::from_millis(2));
-            self.p.rt.alarms_at(now, EVENING);
+            self.p.rt.alarms_at(now, running);
         }
     }
+}
+
+/// The platform writes a new time into the chip's own clock only after the system's has jumped: an
+/// alarm set in between is off by the jump.
+#[test]
+fn after_a_clock_change_the_chip_is_set_a_second_time() {
+    let mut s = evening("alarm-jump");
+    s.asked();
+    for (now, wanted) in [
+        (EVENING + 7200, 9 * 3600 - 3),
+        (EVENING + 7230, 9 * 3600 - 33),
+    ] {
+        s.p.rt.alarms_at(now, now - 7200);
+        s.answered_at(now, now - 7200);
+        assert_eq!(s.asked(), [wanted]);
+        let due = &mut s.p.rt.listening.alarm.again;
+        *due = due.and(Some(Instant::now()));
+    }
+    assert!(!s.p.rt.listening.alarm.asking());
+    s.p.rt.alarms_at(EVENING + 7260, EVENING + 60);
+    assert_eq!(s.asked(), [0; 0], "twice, no more");
 }
 
 #[test]
