@@ -732,6 +732,33 @@ fn podcasts(ui: &mut Ui, m: &mut AppModel) {
     ui.podcasts.revision = 1;
 }
 
+/// Drums at 120 beats a minute, a bass line and chords, as a spectrum `at` seconds.
+fn band_music(at: f32) -> reborn_ui::Spectrum {
+    let mut s = reborn_ui::Spectrum::default();
+    let hit = |every: f32, from: f32, fall: f32| (-((at + every - from) % every) * fall).exp();
+    let (kick, snare, hat) = (hit(0.5, 0., 7.), hit(1., 0.5, 8.), hit(0.25, 0.125, 16.));
+    let chord = 3 + (at / 2.) as usize % 4;
+    let bands = s.bands.len() as f32;
+    for (i, band) in s.bands.iter_mut().enumerate() {
+        let x = i as f32;
+        let near = |centre: f32, wide: f32| (-((x - centre) / wide).powi(2)).exp();
+        let voice = 0.45 + 0.2 * (at * 3.1 + x).sin();
+        *band = (0.95 * kick * near(0.5, 2.2)
+            + 0.7 * snare * near(9., 4.)
+            + 0.6 * hat * near(bands - 2., 3.)
+            + voice * (near(chord as f32, 1.) + 0.8 * near(chord as f32 + 5., 1.4)))
+        .clamp(0., 1.);
+    }
+    for (i, point) in s.wave.iter_mut().enumerate() {
+        let x = i as f32;
+        *point = 0.7 * kick * (x * 0.11 + at * 9.).sin()
+            + 0.25 * (x * 0.1 * chord as f32 + at * 5.).sin()
+            + 0.25 * snare * (x * 2.3 + at * 71.).sin()
+            + 0.1 * hat * (x * 2.9).sin();
+    }
+    s
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Each state is drawn once: rasterise every CJK glyph it needs at once.
     reborn_ui::set_glyph_budget(None);
@@ -1131,10 +1158,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ui.photos.found(vec![]);
     });
     for (name, filter, loud) in [
-        ("14g-visualizer-orbits", "", 0.85),
-        ("14h-visualizer-orbits-quiet", "", 0.3),
+        ("14g-visualizer-orbits", "orbits", 0.85),
+        ("14h-visualizer-orbits-quiet", "orbits", 0.3),
         ("14i-visualizer-hexagons", "hexagons", 0.85),
         ("14j-visualizer-hexagons-quiet", "hexagons", 0.3),
+        ("14k-visualizer-blocks", "blocks", 0.85),
+        ("14l-visualizer-blocks-quiet", "blocks", 0.3),
+        ("14m-visualizer-scope", "scope", 0.85),
+        ("14n-visualizer-scope-quiet", "scope", 0.3),
+        ("14o-visualizer-fire", "fire", 0.85),
+        ("14p-visualizer-fire-quiet", "fire", 0.3),
+        ("14q-visualizer-tunnel", "tunnel", 0.85),
+        ("14r-visualizer-tunnel-quiet", "tunnel", 0.3),
+        ("14s-visualizer-stars", "stars", 0.85),
+        ("14t-visualizer-stars-quiet", "stars", 0.3),
     ] {
         case!(name, at(Screen::Visualizer, filter), move |ui, m| {
             ui.accent = orange;
@@ -3075,6 +3112,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .unwrap(),
         )
     };
+    // `--film`: only the visualizers, eight seconds each at 20 pictures a second.
+    if args.iter().any(|a| a == "--film") {
+        for name in reborn_ui::visualizer_names() {
+            let (mut ui, m) = (ui(), at(Screen::Visualizer, name));
+            (ui.skin, ui.light, ui.accent) = (skin.clone(), light, orange);
+            ui.set_heard(Some(reborn_ui::Levels::default()));
+            for picture in 0..160 {
+                ui.set_spectrum(Some(band_music(picture as f32 / 20.)));
+                write(&format!("{name}-{picture:03}"), &ui.draw(&m, &[], true), 0)?;
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        }
+        return Ok(());
+    }
     let keys: Vec<u64> = tracks().iter().map(reborn_ui::art_key).collect();
     let mut home = vec![];
     for (name, mut m, setup) in cases {
