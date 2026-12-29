@@ -184,8 +184,14 @@ fn a_computer_that_takes_the_card_ends_work_on_it_without_a_new_scan() {
     p.rt.model.library.scanning = true;
     STATE.with_borrow_mut(|s| s.lent = || true);
     until(&mut p, "said", |p| p.rt.ui.photos.card == Card::Lent);
+    until(&mut p, "its reader is gone", |_| {
+        !coming() && alive(&h) < h.started.load(Ordering::SeqCst)
+    });
     h.allowed.store(100, Ordering::SeqCst);
-    until(&mut p, "quiet", |_| !coming());
+    for _ in 0..20 {
+        p.rt.photos_tick();
+        std::thread::sleep(Duration::from_millis(2));
+    }
     assert_eq!(small(&h), 7, "nothing more from the card");
     STATE.with_borrow_mut(|s| s.lent = || false);
     until(&mut p, "it is back", |p| p.rt.ui.photos.card == Card::In);

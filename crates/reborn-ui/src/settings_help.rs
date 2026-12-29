@@ -410,6 +410,12 @@ const HELP: &[Help] = &[
         "",
     ),
     help(
+        "sync_stars",
+        "Send your star ratings to the computer and bring those given there.",
+        "When a song's rating changed in both places, the computer's stays. Whether your ratings \
+         are written into its music library is decided there.",
+    ),
+    help(
         "wifi_share",
         "Copy music from a phone or computer over Wi-Fi, without a cable.",
         "",

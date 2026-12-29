@@ -8,9 +8,16 @@ use std::time::Instant;
 
 impl Runtime {
     /// Whether the lock takes this press. It is no activity: a button pressed in a pocket keeps
-    /// neither the screen nor the player awake, and does not click.
+    /// neither the screen nor the player awake, and does not click. On a lit screen it shows the lock.
     pub(crate) fn locked_out(&mut self, input: NormalizedInput) -> bool {
-        self.timer_takes(input) || self.ui.lock_takes(input)
+        if self.timer_takes(input) {
+            return true;
+        }
+        let taken = self.ui.lock_takes(input);
+        if taken && !self.model.screen_off && self.ui.lock_says(input) {
+            self.dirty.mark_render();
+        }
+        taken
     }
     /// `Effect::PowerSleep`: dark at once. The sleep waits until no third press can follow, so that
     /// three presses in a row do not close the sound or an app's work on the way.

@@ -30,7 +30,7 @@ This repository is a fork of [SchulzCode/Y2Reborn](https://github.com/SchulzCode
 The picture compares the two, together with the system each belongs to, as of 29 December 2026.
 
 <p align="center">
-  <img src="docs/images/fork-features.png" alt="Two boxes of features side by side, upstream and this fork. Both: Cover Flow, audiobooks, lyrics, internet and FM radio, Bluetooth, equalizer, sleep timer, Last.fm, skins. Only upstream: skin store, app store, app sandbox, app toolkit. Only this fork: star ratings, smart playlists, a podcasts folder, visualizers, stopwatch and timer, Hold lock, Tailscale access, updates over SSH, a player without root, container builds." width="100%">
+  <img src="docs/images/fork-features.png" alt="Two boxes of features side by side, upstream and this fork. Both: Cover Flow, audiobooks, lyrics, internet and FM radio, Bluetooth, equalizer, sleep timer, Last.fm, skins, skin store. Only upstream: app store, app sandbox, app toolkit. Only this fork: star ratings, smart playlists, podcasts, visualizers, stopwatch and timer, Hold lock, Tailscale access, updates over SSH, a player without root, photos." width="100%">
 </p>
 
 - [Star ratings](#star-ratings) and [smart playlists](#smart-playlists)
@@ -104,6 +104,10 @@ on the player, and changes are written back into the file.
 
 Choose Rating in Now Playing's menu or in a song's menu and give one to five stars. Reborn keeps ratings itself and never
 writes into a music file. A song without a rating on the player shows the stars its tags contain.
+
+**Sync Star Ratings**, in Settings › Library › Sync Music, exchanges them with the computer the songs are synced from.
+It is off at first and needs a sync program that can do it. When a song's rating changed in both places, the
+computer's stays.
 
 ### Smart playlists
 
@@ -182,7 +186,8 @@ is nearly empty. A restart ends the timer.
 
 Press Power three times quickly, within about a second. The buttons and the wheel then do nothing, a small lock stands
 in the status bar, and the screen stays as it was: on until its usual time is over, or off. A single press of Power
-shows the lock screen for four seconds. Three presses unlock again. Hold Power and choose Lock does the same. The music
+shows the lock screen for four seconds, on a lit screen any other button and the wheel too, also over an app. Three
+presses unlock again. Hold Power and choose Lock does the same. The music
 and the buttons of headphones or a car are not affected. Holding Power on turns the player off as before, and starting
 it unlocks it.
 

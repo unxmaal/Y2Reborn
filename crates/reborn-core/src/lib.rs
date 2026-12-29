@@ -1090,6 +1090,9 @@ pub struct Settings {
     /// (Rockbox format, for upload tools); works without an account.
     #[serde(default)]
     pub scrobble_log: bool,
+    /// Sync Music exchanges the star ratings with the computer too.
+    #[serde(default)]
+    pub sync_stars: bool,
     /// With a Last.fm account: send counted plays, and the song playing now.
     #[serde(default = "default_true")]
     pub lastfm_scrobble: bool,
@@ -1513,6 +1516,7 @@ impl Default for Settings {
             home_order: Vec::new(),
             playlist_order: Vec::new(),
             scrobble_log: false,
+            sync_stars: false,
             lastfm_scrobble: true,
             lastfm_now_playing: true,
             internal_setup_asked: false,
@@ -1856,6 +1860,7 @@ pub enum Effect {
     Playlist(Box<PlaylistRequest>),
     LastFm(LastFmRequest),
     SetScrobbleLog(bool),
+    SetSyncStars(bool),
     /// Settings → System → Software Update → Update Notifications (Y2Reborn #97).
     SetUpdateNotices(bool),
     /// Software Update: the owner read that the last update went back.

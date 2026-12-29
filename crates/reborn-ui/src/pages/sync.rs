@@ -63,7 +63,7 @@ fn failure(why: &str, numbers: [u64; 2]) -> (&'static str, String) {
     }
 }
 
-pub(super) fn page(ui: &Ui) -> Page {
+pub(super) fn page(ui: &Ui, m: &AppModel) -> Page {
     let start = |label: &str| vec![row(label, "sync_start", "")];
     match &ui.sync {
         SyncView::Hidden => Page::hero("Sync Music", "Not available on this player."),
@@ -73,7 +73,11 @@ pub(super) fn page(ui: &Ui) -> Page {
                 "Sync Music",
                 "Copies the playlists you chose on your computer over Wi-Fi.",
             )
-            .with_rows(start("Sync Now"))
+            .with_rows(vec![
+                row("Sync Now", "sync_start", ""),
+                row("Sync Star Ratings", "sync_stars", "")
+                    .with_kind(RowKind::Toggle(m.settings.sync_stars)),
+            ])
         },
         SyncView::Working(step) => {
             let (title, body) = match step {
@@ -123,6 +127,9 @@ pub(super) fn page(ui: &Ui) -> Page {
             if done.kept > 0 {
                 let files = crate::components::count(done.kept as usize, "file", "files");
                 said.push(format!("{files} changed on the card and left alone."));
+            }
+            if done.stars_failed {
+                said.push("The star ratings could not be synced.".into());
             }
             Page {
                 status: done.scanning.then(|| "Adding to your library…".to_owned()),

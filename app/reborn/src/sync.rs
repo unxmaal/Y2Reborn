@@ -9,9 +9,14 @@ use reborn_platform::party::{Answer, For, Need, Party};
 use reborn_platform::power::AwakeReason;
 use reborn_platform::scrobble::boottime_ms;
 use reborn_platform::sd_window::{Ask, SdWindow};
+use reborn_platform::stars::{read_soon, Came};
 use reborn_ui::{SyncDone, SyncStep, SyncView};
 use std::cell::RefCell;
 use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, TryRecvError};
+
+#[path = "sync_stars.rs"]
+mod stars;
 
 pub(crate) struct Places {
     pub program: PathBuf,
@@ -61,6 +66,13 @@ pub(crate) struct Sync {
     party: bool,
     page: bool,
     scanning: bool,
+    /// Whether the program can exchange star ratings, once it says so.
+    knows_stars: Option<Receiver<bool>>,
+    with_stars: bool,
+    /// Where the answer of this run comes to, if it exchanges them.
+    stars_to: Option<PathBuf>,
+    /// Taken in once the songs that came are in the library.
+    stars_came: Option<(Receiver<Vec<Came>>, PathBuf)>,
 }
 
 impl Sync {
@@ -176,6 +188,11 @@ impl Runtime {
             let Ok(window) = SdWindow::open(places.window) else {
                 return failed("stopped");
             };
+            s.knows_stars = (self.model.settings.sync_stars)
+                .then(|| music_sync::knows_stars(&places.program.to_string_lossy()));
+            s.with_stars = false;
+            s.stars_to = None;
+            s.stars_came = None;
             s.window = Some(window);
             s.asked = Some(request);
             s.playing = Default::default();
@@ -199,6 +216,14 @@ impl Runtime {
     /// Start the program once the card can be written.
     fn sync_open(&mut self) {
         let failed = SYNC.with_borrow_mut(|s| {
+            // First, as the card's answer comes only once.
+            if let Some(told) = s.knows_stars.as_ref().map(Receiver::try_recv) {
+                if told == Err(TryRecvError::Empty) && !s.cancelled {
+                    return None;
+                }
+                s.with_stars = told == Ok(true);
+                s.knows_stars = None;
+            }
             let answer = s.window.as_ref().map(SdWindow::answer)?;
             if s.cancelled {
                 return Some("cancelled");
@@ -211,8 +236,11 @@ impl Runtime {
                 Ok(()) if std::fs::create_dir(&places.folder).is_ok() => {}
                 Ok(()) => return Some("storage"),
             }
-            match launch(places, request == SyncRequest::StartWithRemovals) {
+            let stars = (s.with_stars.then(|| self.stars_for(places))).flatten();
+            let removals = request == SyncRequest::StartWithRemovals;
+            match launch(places, removals, stars.as_ref()) {
                 Ok(run) => {
+                    s.stars_to = stars.map(|(_, answer)| answer);
                     s.run = Some(run);
                     s.asked = None;
                     None
@@ -290,6 +318,7 @@ impl Runtime {
                 }
             }));
         }
+        self.take_stars();
         let scanned = !self.model.library.scanning;
         if scanned && SYNC.with_borrow_mut(|s| std::mem::take(&mut s.scanning)) {
             if let SyncView::Done(done) = &mut self.ui.sync {
@@ -323,6 +352,7 @@ impl Runtime {
             s.run = None;
             s.asked = None;
             s.window = None;
+            s.knows_stars = None;
         });
         let view = match outcome {
             Outcome::Done(report) => {
@@ -331,7 +361,11 @@ impl Runtime {
                     json!({"added": report.added, "removed": report.removed,
                         "kept": report.kept.len(), "deferred": report.deferred.len(),
                         "stale": report.stale, "listens_failed": report.listens_failed,
-                        "listens_refused": report.listens_refused}),
+                        "listens_refused": report.listens_refused,
+                        "stars_given": report.stars_given,
+                        "stars_written": report.stars_written,
+                        "stars_waiting": report.stars_waiting,
+                        "stars_failed": report.stars_failed}),
                 );
                 self.sync_done(&report)
             }
@@ -363,9 +397,14 @@ impl Runtime {
         if changed {
             let _ = self.on_scan_library();
         }
-        SYNC.with_borrow_mut(|s| {
+        let stars = SYNC.with_borrow_mut(|s| {
             let _ = std::fs::write(s.places.stamp(), "");
             s.scanning = changed;
+            let answer = s.stars_to.take()?;
+            // Otherwise what lies there may be from another time.
+            (report.stars_failed == Some(false)).then(|| {
+                s.stars_came = Some((read_soon(answer.clone()), answer));
+            })
         });
         SyncView::Done(SyncDone {
             added: report.added,
@@ -374,6 +413,7 @@ impl Runtime {
             deferred: report.deferred.len() as u64,
             stale: report.stale,
             scanning: changed,
+            stars_failed: self.model.settings.sync_stars && stars.is_none(),
         })
     }
 
@@ -383,7 +423,11 @@ impl Runtime {
     }
 }
 
-fn launch(places: &Places, removals: bool) -> std::io::Result<MusicSync> {
+fn launch(
+    places: &Places,
+    removals: bool,
+    stars: Option<&(PathBuf, PathBuf)>,
+) -> std::io::Result<MusicSync> {
     let (pairing, state) = (
         places.data.join("pairing.json"),
         places.data.join("state.db"),
@@ -413,6 +457,10 @@ fn launch(places: &Places, removals: bool) -> std::io::Result<MusicSync> {
     let heard = listens::hand_over(&places.data).map(|p| p.to_string_lossy().into_owned());
     if let Some(heard) = &heard {
         args.extend(["--listens", heard]);
+    }
+    let stars = stars.map(|(own, came)| (own.to_string_lossy(), came.to_string_lossy()));
+    if let Some((own, came)) = &stars {
+        args.extend(["--stars", own, "--stars-out", came]);
     }
     MusicSync::start(program, &args)
 }
