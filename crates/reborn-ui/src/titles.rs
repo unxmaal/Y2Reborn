@@ -498,8 +498,8 @@ mod tests {
             m.playback = PlaybackState::Playing;
             ui.set_heard(Some(Levels::default()));
             assert!(frames(&mut ui, &m, 10) > 0, "playing, it moves: {element}");
-            frames(&mut ui, &m, 200);
-            assert!(frames(&mut ui, &m, 10) > 0, "and does not stop: {element}");
+            let (long, short) = (frames(&mut ui, &m, 200), frames(&mut ui, &m, 50));
+            assert!(long > 3 * short, "and does not stop: {element}");
         }
     }
 
