@@ -265,22 +265,27 @@ impl Runtime {
                 Ok(result) => result,
             };
             keeper.chip = Some(*chip);
-            keeper.failed = result.as_ref().err().map(|_| Instant::now());
             let set = chip.target.is_some();
+            // One that could not be cleared wakes the player once; that is not worth a try a minute.
+            let failed = set && result.is_err();
+            keeper.failed = failed.then(Instant::now);
             keeper.asking = None;
-            let unsure = set && result.is_err();
-            if unsure && !self.ui.clocks.unsure {
+            let again = failed && self.ui.clocks.unsure;
+            if failed && !again {
                 self.tell(reborn_ui::alarms::UNSURE);
             }
-            self.ui.clocks.unsure = unsure;
+            self.ui.clocks.unsure = failed;
             self.dirty.mark_render();
             let (level, error) = match result {
                 Ok(()) => (Level::Info, None),
                 Err(error) => (Level::Warn, Some(error)),
             };
-            let state = json!({"set": set, "error": error});
-            self.log
-                .emit(level, "clock", "wake_alarm", "Wake alarm", None, state);
+            // A platform without the request would fill the log.
+            if !again {
+                let state = json!({"set": set, "error": error});
+                self.log
+                    .emit(level, "clock", "wake_alarm", "Wake alarm", None, state);
+            }
         }
         let next = self.next_alarm().map(|(at, _)| at);
         let keeper = &mut self.listening.alarm;

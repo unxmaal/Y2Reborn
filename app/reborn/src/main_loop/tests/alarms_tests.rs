@@ -247,6 +247,20 @@ fn without_the_chip_it_stays_awake_only_for_a_near_one_and_says_so() {
     s.at(EVENING + 1);
     assert!(s.p.rt.ui.clocks.unsure);
     assert_eq!(s.p.rt.ui.notice, reborn_ui::alarms::UNSURE);
+    s.asked();
+    s.at(EVENING + 2);
+    assert_eq!(s.asked(), [0; 0], "not in every pass");
+    // The next try is neither said nor logged again.
+    let logged = |s: &Set| {
+        let events = s.p.rt.log.events(500, None, None, None);
+        let ours = events.iter().filter(|e| e["event"] == "wake_alarm");
+        ours.count()
+    };
+    let (before, _) = (logged(&s), std::mem::take(&mut s.p.rt.ui.notice));
+    s.p.rt.listening.alarm.woke();
+    s.at(EVENING + 3);
+    assert_eq!((s.asked().len(), logged(&s)), (1, before));
+    assert_eq!(s.p.rt.ui.notice, "");
     assert_eq!(why(&s.p), None, "eleven hours: asleep");
     s.at(SEVEN - 8 * 3600);
     assert_eq!(why(&s.p), Some(AwakeReason::Busy));
