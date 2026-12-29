@@ -120,8 +120,7 @@ fn name(path: &str) -> Option<&str> {
 
 impl Mark {
     fn rating(&self) -> u8 {
-        let exact = self.exact.filter(|e| whole_stars(*e) == self.stars);
-        exact.unwrap_or(self.stars.min(MOST_STARS) * 20)
+        self.exact.unwrap_or(self.stars.min(MOST_STARS) * 20)
     }
     fn describe(&mut self, track: &Track) -> bool {
         let before = self.clone();

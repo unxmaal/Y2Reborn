@@ -29,9 +29,9 @@ impl Runtime {
         written.ok()
     }
 
-    /// What the program brought, once no scan runs: it knows songs that are new here.
+    /// What the program brought, once the library is read again: it knows songs that are new here.
     pub(super) fn take_stars(&mut self) {
-        if self.model.library.scanning {
+        if self.model.library.scanning || self.query.is_some() {
             return;
         }
         let told = SYNC.with_borrow_mut(|s| {

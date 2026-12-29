@@ -157,7 +157,13 @@ fn a_song_that_just_came_gets_its_stars_after_the_scan() {
     songs(&mut p, &set, &["Ponticello/Music/new.mp3"]);
     p.rt.sync_tick();
     assert_eq!(rating(&p, 0), None, "the scan still runs");
+    // The scan is through, its songs are still being read.
     p.rt.model.library.scanning = false;
+    let (_songs, reading) = std::sync::mpsc::channel();
+    p.rt.query = Some(reading);
+    p.rt.sync_tick();
+    assert_eq!(rating(&p, 0), None, "not in the library yet");
+    p.rt.query = None;
     p.rt.sync_tick();
     assert_eq!(rating(&p, 0), Some((80, Some(80))));
 }
@@ -203,6 +209,61 @@ fn an_old_answer_is_never_taken_in() {
 }
 
 #[test]
+fn an_answer_that_still_waits_ends_with_the_next_sync() {
+    let two = r#"here="${0%/*}"; if [ -e "$here/second" ]; then echo '{"result":"failed","why":"unreachable"}'; exit; fi; "#;
+    let end = r#"{"result":"done","added":1,"stars_failed":false}"#;
+    let script = two.to_owned() + &program(&came("Music/a.mp3", 100, "null"), end);
+    let (mut p, set) = wanted("waits", &script);
+    assert!(!done(&mut p));
+    fs::write(set.folder.join("second"), "").unwrap();
+    ask(&mut p, SyncRequest::Start);
+    follow(&mut p, ended);
+    p.rt.model.library.scanning = false;
+    a_moment(&mut p);
+    assert_eq!(rating(&p, 0), None);
+}
+
+/// The first sync of a large library brings most of them at once.
+#[test]
+fn fifteen_hundred_come_in_one_write() {
+    let names: Vec<_> = (0..1500)
+        .map(|n| format!("Music/Some Artist/An Album/{n:04} song.mp3"))
+        .collect();
+    let answer: Vec<_> = names.iter().map(|name| came(name, 80, "null")).collect();
+    let (mut p, set) = wanted("many", &program(&answer.join("\n"), DONE));
+    let paths: Vec<_> = names
+        .iter()
+        .map(|name| format!("Ponticello/{name}"))
+        .collect();
+    songs(
+        &mut p,
+        &set,
+        &paths.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
+    p.rt.model.library.scanning = true;
+    ask(&mut p, SyncRequest::Start);
+    follow(&mut p, ended);
+    a_moment(&mut p);
+    p.rt.model.library.scanning = false;
+    let begun = Instant::now();
+    p.rt.sync_tick();
+    println!("taken in {:?}", begun.elapsed());
+    assert!((0..1500).all(|n| rating(&p, n) == Some((80, Some(80)))));
+    let (whole, lines) = (
+        p.root.join(crate::marks::FILE),
+        p.root.join("state/song-marks.later"),
+    );
+    assert!(whole.exists() != lines.exists(), "one file");
+    let size = [whole, lines]
+        .iter()
+        .filter_map(|f| fs::metadata(f).ok())
+        .map(|m| m.len())
+        .sum::<u64>();
+    println!("{size} bytes");
+    assert!(size < 1 << 20);
+}
+
+#[test]
 fn the_answer_goes_once_the_stars_are_on_the_disk() {
     let (mut p, set) = wanted("durable", &program(&came("Music/a.mp3", 100, "null"), DONE));
     let answer = set.folder.join("data/stars-out");
@@ -213,6 +274,7 @@ fn the_answer_goes_once_the_stars_are_on_the_disk() {
     assert!(!done(&mut p));
     assert_eq!(rating(&p, 0), Some((100, Some(100))));
     assert!(answer.exists(), "not saved yet");
+    assert_eq!(p.rt.ui.notice, "Couldn't save your ratings.");
     fs::remove_dir_all(&marks).unwrap();
     p.rt.model.marks = Marks::default();
     assert!(!done(&mut p));
@@ -267,12 +329,14 @@ fn a_card_that_is_out_or_another_one_says_nothing() {
 
 #[test]
 fn a_cancel_while_the_program_is_asked_ends_it() {
-    let slow = r#"[ "$*" = --features ] && sleep 1; echo "$*" >>"${0%/*}/calls"; echo '{"result":"done"}'"#;
+    let slow = r#"[ "$*" = --features ] && sleep 4; echo "$*" >>"${0%/*}/calls"; echo '{"result":"done"}'"#;
     let (mut p, set) = wanted("cancel", slow);
     ask(&mut p, SyncRequest::Start);
     p.rt.sync_tick();
+    let cancelled = Instant::now();
     ask(&mut p, SyncRequest::Cancel);
     follow(&mut p, ended);
     assert_eq!(why(&p.rt.ui.sync), "cancelled");
+    assert!(cancelled.elapsed() < Duration::from_secs(2));
     assert!(!read(&set, "calls").contains("--lines"));
 }
