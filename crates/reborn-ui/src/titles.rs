@@ -86,7 +86,9 @@ pub(crate) fn frame() {
 }
 
 #[cfg(test)]
-thread_local!(static AHEAD: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::ZERO) });
+thread_local! {
+    static AHEAD: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::ZERO) };
+}
 
 /// Now; a test moves it on.
 pub(crate) fn now() -> Instant {
@@ -145,7 +147,10 @@ mod tests {
         AppModel, Screen, Ui,
     };
 
-    const LONG: &str = "Symphony No. 9 in D Minor, Op. 125 \"Choral\": IV. Finale. Presto, Allegro assai, Andante maestoso";
+    const LONG: &str = concat!(
+        "Symphony No. 9 in D Minor, Op. 125 \"Choral\": IV. Finale. ",
+        "Presto, Allegro assai, Andante maestoso"
+    );
 
     /// Draws as the main loop does, at most 29 frames a second for `seconds`; how many frames.
     fn frames(ui: &Ui, m: &AppModel, seconds: u32) -> u32 {
