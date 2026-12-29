@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- The contribution page is this fork's own: any pull request is welcome, without an issue, approval or size limit first. (#162)
 - Upstream's 1.0.0-beta.9.3.74 to 9.3.81 are in: Get Skins with its skins, smooth edges in Cover Flow, a slider's step that no longer waits, Play after the queue ran out, a song's own cover before its folder's. Upstream's app drawer and app store are in the code and switched off: this fork starts its apps beside the player, which goes on running. (#158)
 - Sync Music can exchange star ratings with the computer, with a switch that is off at first. The computer's rating stays when both sides changed one, and ratings that do not fall on whole stars are kept exactly. It needs a sync program that can do it; with an older one the music syncs as before. (#160)
 - Lock: a button or the wheel pressed while the player is locked and the screen is lit shows the lock screen for 4 seconds, over an app too, instead of doing nothing without a word. The press still does nothing and keeps neither the screen nor the player awake; in the dark only Power lights the screen. (#159)
