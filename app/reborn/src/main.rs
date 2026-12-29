@@ -407,6 +407,8 @@ struct Runtime {
     /// Power asked to sleep (the screen went dark at once); a wake before the
     /// platform prepares means the person changed their mind (F48).
     sleep_requested_at: Option<Instant>,
+    /// When a sleep asked for by Power is requested, unless the screen is lit again before.
+    power_sleep_at: Option<Instant>,
     /// Wi-Fi was blocked at runtime by that policy and must be restored on wake.
     wifi_idle_off: bool,
     /// Names the radios that are off for idle: read again when Reborn restarts in the dark.
@@ -971,6 +973,7 @@ fn input_ticks(
                     | Action::PowerHold
                     | Action::PowerHoldCancel
                     | Action::PowerShort
+                    | Action::PowerTriple(_)
             )
         });
     dark_act

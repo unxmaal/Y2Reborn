@@ -89,6 +89,9 @@ impl Ui {
         if self.timer_rings() && transport.contains(&action) {
             return Effect::None;
         }
+        if let Some(effect) = self.lock_action(m, action) {
+            return effect;
+        }
         // The one-step update owns the screen until it restarts the player
         // or ends; Select is its Cancel while the download runs.
         if self.update_run {
@@ -120,16 +123,10 @@ impl Ui {
             Action::ScreenWake => return Effect::ScreenWake,
             Action::PowerShort if self.close_quick_menu(m) => return Effect::None,
             Action::PowerShort => {
-                if matches!(
-                    m.playback,
-                    reborn_core::PlaybackState::Playing | reborn_core::PlaybackState::Buffering
-                ) {
-                    return Effect::ScreenSleep;
-                }
                 // As stock: the screen goes off at once and a wake returns to
                 // where the person was (the Sleep page showed "Preparing to
                 // Sleep…" to a press during the preparation; Y2Linux F48).
-                return Effect::Platform(reborn_core::PlatformTask::SleepRequest);
+                return Effect::PowerSleep;
             }
             Action::PowerHold => {
                 self.power_held(m);

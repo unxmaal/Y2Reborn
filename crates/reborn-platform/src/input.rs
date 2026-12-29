@@ -14,6 +14,10 @@ use std::{
 };
 
 pub const LONG_PRESS: Duration = Duration::from_millis(650);
+/// Three short presses of Power this close together, first to last, lock and unlock.
+pub const POWER_TAPS: Duration = Duration::from_millis(1200);
+/// Wheel steps closer than this belong to the turn that lit the screen.
+const SAME_TURN: Duration = Duration::from_millis(400);
 pub const REPEAT_START: Duration = Duration::from_millis(400);
 pub const REPEAT_RATE: Duration = Duration::from_millis(90);
 const RESCAN_RATE: Duration = Duration::from_secs(1);
@@ -939,6 +943,10 @@ pub struct ActionRouter {
     held: HashMap<PhysicalControl, Held>,
     power_long: bool,
     power_started_on: Option<bool>,
+    /// Short presses of Power: when each ended, and whether the screen was lit as it began.
+    power_taps: Vec<(u64, bool)>,
+    /// The last step of a turn that found the screen dark.
+    dark_turn: Option<u64>,
     screen_on: Option<bool>,
     precise_wheel: bool,
     /// The screen's layer and layout, the keyboard and protected pages (`set_context`).
@@ -954,6 +962,11 @@ pub struct ActionRouter {
     /// The start-up escape: Back held this long in the first minute brings back Reborn Default.
     born: Option<Instant>,
     escaped: bool,
+}
+
+/// When the kernel saw it, or now.
+fn stamp(event: &InputEvent) -> u64 {
+    event.kernel_mono_us.or_else(monotonic_us).unwrap_or(0)
 }
 
 /// A button that is down.
@@ -1047,29 +1060,38 @@ impl ActionRouter {
         if let Some(actions) = self.keyboard_route(event.input, screen_on) {
             return actions;
         }
+        let at = stamp(event);
+        let lights = self.context.lights && !screen_on;
         match event.input {
             NormalizedInput::WheelClockwise(steps) => {
-                self.wheel(Control::WheelForward, steps, screen_on)
+                self.turn(Control::WheelForward, steps, at, screen_on)
             }
             NormalizedInput::WheelCounterClockwise(steps) => {
-                self.wheel(Control::WheelBack, steps, screen_on)
+                self.turn(Control::WheelBack, steps, at, screen_on)
             }
             NormalizedInput::Press(PhysicalControl::Power)
             | NormalizedInput::LongPress(PhysicalControl::Power)
             | NormalizedInput::Release(PhysicalControl::Power)
             | NormalizedInput::Cancel(PhysicalControl::Power)
-            | NormalizedInput::Repeat(PhysicalControl::Power) => self.power(event.input, screen_on),
+            | NormalizedInput::Repeat(PhysicalControl::Power) => {
+                self.power(event.input, at, screen_on)
+            }
             NormalizedInput::Press(button) => {
                 let Some(control) = Control::of_button(button) else {
                     return vec![];
                 };
                 let held = self.press(button, control, screen_on);
-                if held.at_once {
+                let mut actions = if held.at_once {
                     self.command(held.layer, held.protected, control, Gesture::Press)
                         .actions(1)
                 } else {
                     vec![]
+                };
+                // Its hold and its release still answer as in the dark.
+                if lights {
+                    actions.insert(0, Action::ScreenWake);
                 }
+                actions
             }
             NormalizedInput::Repeat(button) => {
                 let Some(control) = Control::of_button(button) else {
@@ -1132,6 +1154,54 @@ impl ActionRouter {
         }
     }
 
+    /// A step of the wheel. A turn that lit the screen answers to its end as in the dark.
+    fn turn(&mut self, control: Control, steps: u8, at: u64, screen_on: bool) -> Vec<Action> {
+        let dark = !screen_on || self.turns_from_dark(at);
+        self.dark_turn = (dark && self.context.lights).then_some(at);
+        let mut actions = self.wheel(control, steps, !dark);
+        if self.context.lights && !screen_on {
+            actions.insert(0, Action::ScreenWake);
+        }
+        actions
+    }
+
+    fn turns_from_dark(&self, at: u64) -> bool {
+        self.dark_turn
+            .is_some_and(|last| at.saturating_sub(last) < SAME_TURN.as_micros() as u64)
+    }
+
+    /// Whether this input goes on with a press or a turn that found the screen dark; asked before
+    /// `route`.
+    pub fn began_dark(&self, event: &InputEvent) -> bool {
+        match event.input {
+            NormalizedInput::WheelClockwise(_) | NormalizedInput::WheelCounterClockwise(_) => {
+                self.turns_from_dark(stamp(event))
+            }
+            NormalizedInput::Press(_) => false,
+            NormalizedInput::Release(button)
+            | NormalizedInput::LongPress(button)
+            | NormalizedInput::Repeat(button)
+            | NormalizedInput::Cancel(button) => self
+                .held
+                .get(&button)
+                .is_some_and(|held| held.layer == Layer::ScreenOff),
+        }
+    }
+
+    /// A short press of Power ended; the third in a row gives how the screen was before the first.
+    fn power_tap(&mut self, at: u64, lit: bool) -> Option<bool> {
+        let window = POWER_TAPS.as_micros() as u64;
+        self.power_taps
+            .retain(|(then, _)| at.saturating_sub(*then) <= window);
+        self.power_taps.push((at, lit));
+        if self.power_taps.len() < 3 {
+            return None;
+        }
+        let first = self.power_taps[0].1;
+        self.power_taps.clear();
+        Some(first)
+    }
+
     /// A button goes down: the layer and layout it answers in until it is released.
     fn press(&mut self, button: PhysicalControl, control: Control, screen_on: bool) -> Held {
         let layer = self.layer(screen_on);
@@ -1180,8 +1250,9 @@ impl ActionRouter {
         }
     }
 
-    /// Power is in no layout: short sleeps or wakes, held opens the Quick Menu (and turns off).
-    fn power(&mut self, input: NormalizedInput, screen_on: bool) -> Vec<Action> {
+    /// Power is in no layout: short sleeps or wakes, held opens the Quick Menu (and turns off), three
+    /// short presses lock or unlock. The first acts at once; the third puts the screen back.
+    fn power(&mut self, input: NormalizedInput, at: u64, screen_on: bool) -> Vec<Action> {
         match input {
             NormalizedInput::Press(_) => {
                 self.power_started_on = Some(screen_on);
@@ -1189,6 +1260,7 @@ impl ActionRouter {
             }
             NormalizedInput::LongPress(_) => {
                 self.power_long = true;
+                self.power_taps.clear();
                 if screen_on {
                     vec![Action::PowerHold]
                 } else {
@@ -1197,6 +1269,7 @@ impl ActionRouter {
             }
             NormalizedInput::Cancel(_) => {
                 self.power_started_on = None;
+                self.power_taps.clear();
                 if std::mem::take(&mut self.power_long) {
                     vec![Action::PowerHoldCancel]
                 } else {
@@ -1207,6 +1280,8 @@ impl ActionRouter {
                 let started_on = self.power_started_on.take();
                 if std::mem::take(&mut self.power_long) {
                     vec![Action::PowerHoldCancel]
+                } else if let Some(lit) = self.power_tap(at, started_on.unwrap_or(screen_on)) {
+                    vec![Action::PowerTriple(lit)]
                 } else if started_on.is_some_and(|started| started != screen_on) {
                     vec![]
                 } else if screen_on {
@@ -1278,6 +1353,8 @@ impl ActionRouter {
         self.held.clear();
         self.power_long = false;
         self.power_started_on = None;
+        self.power_taps.clear();
+        self.dark_turn = None;
         self.screen_on = None;
         self.precise_wheel = false;
     }
@@ -1707,6 +1784,54 @@ mod tests {
         bad.extend_from_slice(&7u32.to_ne_bytes());
         bad.extend_from_slice(&2_000_000u32.to_ne_bytes());
         assert_eq!(record_timestamp_us(&bad), None);
+    }
+
+    #[test]
+    fn three_short_presses_of_power_count_by_kernel_time() {
+        let run = |gaps: [u64; 3], lit: [bool; 3]| {
+            let mut router = ActionRouter::default();
+            let mut now = 50_000_000;
+            let mut last = vec![];
+            for (gap, lit) in gaps.into_iter().zip(lit) {
+                now += gap * 1000;
+                for input in [NormalizedInput::Press, NormalizedInput::Release] {
+                    let event = InputEvent {
+                        device: PMIC_KEYS.into(),
+                        kernel_mono_us: Some(now),
+                        input: input(PhysicalControl::Power),
+                    };
+                    last = router.route(&event, lit);
+                }
+            }
+            last
+        };
+        let on = [true, false, true];
+        assert_eq!(run([0, 600, 600], on), [Action::PowerTriple(true)]);
+        let off = [false, true, false];
+        assert_eq!(run([0, 600, 600], off), [Action::PowerTriple(false)]);
+        assert_eq!(run([0, 600, 601], on), [Action::PowerShort], "too slow");
+        // The screen may be slower than the finger.
+        assert_eq!(run([0, 90, 90], [true; 3]), [Action::PowerTriple(true)]);
+    }
+
+    #[test]
+    fn a_press_whose_screen_changed_meanwhile_still_counts() {
+        let mut router = ActionRouter::default();
+        let mut last = vec![];
+        for n in 0..3u64 {
+            for (input, lit) in [
+                (NormalizedInput::Press(PhysicalControl::Power), true),
+                (NormalizedInput::Release(PhysicalControl::Power), n != 1),
+            ] {
+                let event = InputEvent {
+                    device: PMIC_KEYS.into(),
+                    kernel_mono_us: Some(1_000_000 + n * 200_000),
+                    input,
+                };
+                last = router.route(&event, lit);
+            }
+        }
+        assert_eq!(last, [Action::PowerTriple(true)]);
     }
 
     #[test]
@@ -2395,6 +2520,7 @@ mod tests {
             ScreenOffButtons::Buttons,
             ScreenOffButtons::WheelAndButtons,
         ] {
+            router.reset();
             router.set_screen_off_buttons(mode);
             assert_eq!(
                 router.route(&nav(NormalizedInput::Press(VolumeUp)), false),

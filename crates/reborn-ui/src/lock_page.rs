@@ -1,6 +1,6 @@
 //! The lock screen: a short press of Power shows it for a few seconds while the player is locked.
 //! A skin that names its pages in a bar gets that bar, its fonts and its colours.
-use crate::skin::{Align, Bx, El, Node, Paint, Seg, Skin, Var};
+use crate::skin::{Align, Bx, El, FillMode, Level, Node, Paint, Seg, Skin, Var};
 use crate::theme::{color, HEIGHT, WIDTH};
 use crate::{canvas::Canvas, components, text::Face, *};
 
@@ -14,10 +14,70 @@ impl Ui {
         self.lock_page = Some(Instant::now() + SHOWN);
     }
 
+    /// The player woke locked: the lock screen, then dark again.
+    pub fn show_lock_glance(&mut self) {
+        self.show_lock_page();
+        self.lock_glance = true;
+    }
+
+    /// Whether the look at the lock screen is over and the screen goes dark again. An alert that
+    /// came meanwhile keeps it lit for the usual time.
+    pub fn lock_glance_over(&mut self) -> bool {
+        if !self.locked || self.timer_rings() {
+            self.lock_glance = false;
+        }
+        let over = self.lock_glance && self.power_hold.is_none() && !self.lock_page_shows();
+        self.lock_glance &= !over;
+        over
+    }
+
+    /// What Power does to the lock: three short presses set and lift it, and while it is set one
+    /// press shows it.
+    pub(crate) fn lock_action(&mut self, m: &mut AppModel, action: Action) -> Option<Effect> {
+        match action {
+            Action::PowerTriple(_) if self.locked => {
+                self.locked = false;
+                self.lock_page = None;
+                self.lock_glance = false;
+                self.flash("Unlocked");
+                Some(Effect::ScreenWake)
+            }
+            Action::PowerTriple(lit) => {
+                if replacing_root(m) || m.platform.shutting_down.is_some() {
+                    return Some(Effect::None);
+                }
+                self.close_quick_menu(m);
+                self.locked = true;
+                if !lit {
+                    return Some(Effect::ScreenSleep);
+                }
+                self.show_lock_page();
+                Some(Effect::ScreenWake)
+            }
+            Action::ScreenWake if self.locked && m.screen_off => {
+                self.show_lock_glance();
+                Some(Effect::ScreenWake)
+            }
+            Action::PowerShort if self.locked => {
+                self.show_lock_page();
+                Some(Effect::ScreenWake)
+            }
+            _ => None,
+        }
+    }
+
     /// The timer's alert goes over it.
     pub fn lock_page_shows(&self) -> bool {
         self.locked && !self.timer_rings() && self.lock_page.is_some_and(|t| t > Instant::now())
     }
+}
+
+/// The platform replaces the system; it owns the screen and the restart.
+fn replacing_root(m: &AppModel) -> bool {
+    matches!(
+        m.platform.busy,
+        Some(PlatformTask::UpdateApply | PlatformTask::UpdateRollback)
+    )
 }
 
 pub(crate) fn draw(c: &mut Canvas, ui: &Ui, m: &AppModel) {
@@ -123,7 +183,8 @@ fn bar(nodes: &[Node], down: f32) -> Vec<Node> {
     kept.collect()
 }
 
-/// Whether blocks suit it: square covers, and nothing in its bar shines or is a picture.
+/// Whether blocks suit it: square covers, a progress bar uncovered from a picture (of blocks), and
+/// nothing in its title bar shines or is a picture.
 pub(crate) fn blocks(skin: &Skin, bar: &[Node]) -> bool {
     fn flat(nodes: &[Node]) -> bool {
         nodes.iter().all(|node| match &node.el {
@@ -131,7 +192,19 @@ pub(crate) fn blocks(skin: &Skin, bar: &[Node]) -> bool {
             el => !matches!(el, El::Gradient { .. } | El::Picture { .. }),
         })
     }
-    skin.square_covers && flat(bar)
+    fn uncovers(nodes: &[Node]) -> bool {
+        nodes.iter().any(|node| match &node.el {
+            El::Group { children, .. } => uncovers(children),
+            El::Bar {
+                level: Level::Progress,
+                fill_picture: Some(_),
+                fill_mode,
+                ..
+            } => !matches!(fill_mode, FillMode::Stretch),
+            _ => false,
+        })
+    }
+    skin.square_covers && flat(bar) && skin.layout("now_playing").is_some_and(uncovers)
 }
 
 fn text_with(nodes: &[Node], what: Var) -> Option<&El> {

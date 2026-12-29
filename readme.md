@@ -62,6 +62,7 @@ the file or from `cover.jpg` or `folder.jpg` in the album's folder.
 | Hold Select | Opens the options of a song, album or playlist, and the menu of Now Playing. On a setting: explains it and offers Restore Default |
 | Back | Returns to the page before |
 | Power | Turns the screen off or on |
+| Power three times quickly | Locks or unlocks the buttons and the wheel |
 | Hold Power | Opens the Quick Menu: Wi-Fi, Bluetooth, brightness, sleep timer, Lock, Restart, Power Off |
 
 A list left alone while music plays returns to Now Playing after one minute. The time is set under Settings ›
@@ -159,8 +160,15 @@ is nearly empty. A restart ends the timer.
 
 ### Lock
 
-Hold Power and choose Lock. The buttons and the wheel then do nothing until Power is held again. Holding Power on turns the
-player off as before, and starting it unlocks it.
+Press Power three times quickly, within about a second. The buttons and the wheel then do nothing, a small lock stands
+in the status bar, and the screen stays as it was: on until its usual time is over, or off. A single press of Power
+shows the lock screen for four seconds. Three presses unlock again. Hold Power and choose Lock does the same. The music
+and the buttons of headphones or a car are not affected. Holding Power on turns the player off as before, and starting
+it unlocks it.
+
+While it is not locked, any button or the wheel lights a dark screen. Play/Pause, Previous, Next and the volume also do
+their work. Settings › Display & Skin › Buttons Light Screen turns this off: only Power then lights the screen. A screen
+that is lit by accident costs battery, so in a pocket the lock, this setting or the Pocket layout is the better choice.
 
 ### Sleep timer
 

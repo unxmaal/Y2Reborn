@@ -1643,7 +1643,7 @@ fn the_quick_menu_switches_radios_sets_brightness_and_turns_off() {
 }
 
 #[test]
-fn locked_buttons_are_unlocked_by_holding_power_which_still_turns_off() {
+fn holding_power_opens_no_menu_while_locked_and_still_turns_off() {
     let mut ui = radios();
     let mut m = app(Screen::Albums);
     ui.model_action(&mut m, Action::PowerHold);
@@ -1652,19 +1652,16 @@ fn locked_buttons_are_unlocked_by_holding_power_which_still_turns_off() {
     ui.model_action(&mut m, Action::PowerHoldCancel);
     assert_eq!(ui.model_action(&mut m, Action::Select), Effect::None);
     assert!(ui.locked && m.navigation.modal.is_none());
-    assert!(ui.notice.contains("Hold Power"), "{}", ui.notice);
-    // A short press turns the screen off as ever, and leaves the lock.
-    ui.model_action(&mut m, Action::PowerShort);
-    assert!(ui.locked);
+    assert!(ui.lock_page_shows() && ui.notice.is_empty());
+    ui.lock_page = None;
     ui.model_action(&mut m, Action::PowerHold);
-    assert!(
-        !ui.locked && m.navigation.modal.is_none(),
-        "unlocked, no menu over it"
-    );
+    assert!(ui.locked && ui.lock_page_shows() && m.navigation.modal.is_none());
     assert_eq!(ui.power_hold_complete(), None);
     let long = crate::quick_menu::QUICK_MENU_HOLD + POWER_HOLD;
     ui.power_hold = ui.power_hold.map(|ring| ring - long);
     assert_eq!(ui.power_hold_complete(), Some(Effect::PowerOff), "held on");
+    ui.model_action(&mut m, Action::PowerTriple(true));
+    assert!(!ui.locked);
     ui.model_action(&mut m, Action::PowerHold);
     assert_eq!(
         m.navigation.modal,
@@ -2159,7 +2156,8 @@ fn settings_has_eight_places_and_each_setting_has_one_home() {
             "screen_timeout",
             "choose:playing_return",
             "theme",
-            "smooth_scrolling"
+            "smooth_scrolling",
+            "buttons_wake"
         ]
     );
     m.navigation.focus = 4;
@@ -4127,27 +4125,23 @@ fn wheel_keeps_selection_visible_at_both_ends_of_realistic_library_sizes() {
 }
 
 #[test]
-fn power_short_sleeps_when_paused_and_blanks_during_playback() {
+fn a_short_press_of_power_darkens_and_a_long_one_opens_the_menu() {
     let mut ui = radios();
     let mut m = app(Screen::Home);
-    m.playback = reborn_core::PlaybackState::Paused;
-    assert_eq!(
-        ui.model_action(&mut m, Action::PowerShort),
-        Effect::Platform(PlatformTask::SleepRequest)
-    );
-    assert_eq!(
-        m.screen,
-        Screen::Home,
-        "a wake returns where the person was"
-    );
+    // Whether the player sleeps too is the runtime's to say (`on_power_sleep`).
     for state in [
+        reborn_core::PlaybackState::Paused,
         reborn_core::PlaybackState::Playing,
-        reborn_core::PlaybackState::Buffering,
     ] {
         m.playback = state;
         assert_eq!(
             ui.model_action(&mut m, Action::PowerShort),
-            Effect::ScreenSleep
+            Effect::PowerSleep
+        );
+        assert_eq!(
+            m.screen,
+            Screen::Home,
+            "a wake returns where the person was"
         );
     }
     ui.model_action(&mut m, Action::PowerHold);

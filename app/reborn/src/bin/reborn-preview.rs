@@ -1931,6 +1931,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ui.locked = true;
         ui.show_lock_page();
     });
+    case!("37e-locked-list", at(Screen::Albums, ""), move |ui, m| {
+        ui.accent = orange;
+        m.platform.battery.percent = Some(72);
+        ui.locked = true;
+    });
     case!("38-battery-low", at(Screen::Home, ""), move |ui, m| {
         ui.accent = orange;
         m.platform.battery = BatteryState {

@@ -108,6 +108,7 @@ impl Runtime {
         }
         self.last_activity = Instant::now();
         self.dark_since = None;
+        self.power_sleep_at = None;
         self.wifi_idle_restore();
         // The platform may have switched the radio during a sleep.
         let _ = self.send_wifi(wifi::Command::Refresh);

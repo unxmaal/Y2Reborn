@@ -120,6 +120,22 @@ fn files() -> Mem {
     Mem::default().with("images/bar.png", b"8x30")
 }
 
+/// Every skin that ships, by name.
+pub(crate) fn shipped() -> Vec<(String, Skin)> {
+    let all = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skins");
+    let mut skins: Vec<_> = std::fs::read_dir(all)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|dir| dir.join("skin.json").exists())
+        .map(|dir| {
+            let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+            (name, folder(&dir))
+        })
+        .collect();
+    skins.sort_by(|a, b| a.0.cmp(&b.0));
+    assert!(skins.len() > 20);
+    skins
+}
 /// The skin in `dir`, its pictures by their size only.
 pub(crate) fn folder(dir: &std::path::Path) -> Skin {
     fn read(dir: &std::path::Path, under: &str, mem: &mut Mem) {

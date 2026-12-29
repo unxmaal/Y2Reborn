@@ -2,25 +2,43 @@
 //! goes back to the one before (`Ui::buttons_trial_expired`), also when its sheet was left with
 //! Back or the new buttons could not reach Keep.
 use crate::Runtime;
-use reborn_core::NormalizedInput;
+use reborn_core::{Effect, NormalizedInput, PlatformTask};
+use reborn_platform::input::POWER_TAPS;
 use std::time::Instant;
 
 impl Runtime {
-    /// Whether the lock takes this press; on a lit screen it says so. It is no activity: a button
-    /// pressed in a pocket keeps neither the screen nor the player awake, and does not click.
+    /// Whether the lock takes this press. It is no activity: a button pressed in a pocket keeps
+    /// neither the screen nor the player awake, and does not click.
     pub(crate) fn locked_out(&mut self, input: NormalizedInput) -> bool {
-        if self.timer_takes(input) {
-            return true;
+        self.timer_takes(input) || self.ui.lock_takes(input)
+    }
+    /// `Effect::PowerSleep`: dark at once. The sleep waits until no third press can follow, so that
+    /// three presses in a row do not close the sound or an app's work on the way.
+    pub(crate) fn on_power_sleep(&mut self) -> Result<(), String> {
+        self.effect_inner(Effect::ScreenSleep)?;
+        self.power_sleep_at = self.power_may_sleep().then(|| Instant::now() + POWER_TAPS);
+        Ok(())
+    }
+    fn power_may_sleep(&self) -> bool {
+        use reborn_core::PlaybackState::{Buffering, Playing};
+        !matches!(self.model.playback, Playing | Buffering)
+    }
+    /// The screen goes dark again after a look at the lock, and a sleep asked for by Power begins.
+    pub(crate) fn power_tick(&mut self) {
+        if self.ui.lock_glance_over() && !self.model.screen_off {
+            if let Err(error) = self.effect(Effect::PowerSleep) {
+                self.fail("ui", error);
+            }
         }
-        if !self.ui.lock_takes(input) {
-            return false;
+        if self.power_sleep_at.is_none_or(|at| Instant::now() < at) {
+            return;
         }
-        if self.ui.locked && !self.model.screen_off && !matches!(input, NormalizedInput::Release(_))
-        {
-            self.ui.show_locked();
-            self.dirty.mark_render();
+        self.power_sleep_at = None;
+        if self.model.screen_off && !self.sleep_prepared && self.power_may_sleep() {
+            if let Err(error) = self.effect(Effect::Platform(PlatformTask::SleepRequest)) {
+                self.fail("ui", error);
+            }
         }
-        true
     }
     pub(crate) fn buttons_trial_tick(&mut self) {
         if let Some(previous) = self

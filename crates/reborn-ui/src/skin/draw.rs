@@ -1661,6 +1661,7 @@ fn indicators(c: &mut Canvas, s: &Scene, right: f32, top: f32, look: IndicatorLo
             look.on,
         ),
         (s.flag(Flag::WifiConnected, None), Icon::Wifi, look.on),
+        (s.ui.locked, Icon::Lock, look.on),
     ];
     let mut x = right;
     for (_, icon, paint) in shown.into_iter().filter(|(on, _, _)| *on) {

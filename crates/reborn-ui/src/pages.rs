@@ -292,6 +292,10 @@ fn page_of(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
                 row("Smooth Scrolling", "smooth_scrolling", "")
                     .with_kind(RowKind::Toggle(m.settings.smooth_scrolling)),
             );
+            rows.push(
+                row("Buttons Light Screen", "buttons_wake", "")
+                    .with_kind(RowKind::Toggle(m.settings.buttons_wake)),
+            );
             Page::rows(rows)
         }
         Screen::Customize => crate::customize::page(ui, m),
