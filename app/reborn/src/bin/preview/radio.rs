@@ -230,12 +230,12 @@ fn sync_cases(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel, 
                 m.navigation.focus = 0;
             },
         ),
-        case("69m-home-menu-sync", at(Screen::HomeMenu, ""), |ui, m| {
+        case("69m-home-menu-sync", at(Screen::HomeMenu, ""), |_, m| {
             m.sync_paired = true;
             m.settings.pin_home("sync_music", true);
             m.navigation.focus = m.settings.home_places().len() - 1;
         }),
-        case("69n-home-sync", at(Screen::Home, ""), |ui, m| {
+        case("69n-home-sync", at(Screen::Home, ""), |_, m| {
             m.sync_paired = true;
             m.settings.pin_home("sync_music", true);
             m.navigation.focus = 5;
