@@ -413,6 +413,7 @@ fn a_short_stall_of_the_radio_link_opens_nothing() {
 #[test]
 fn a_car_that_takes_no_new_stream_is_asked_once() {
     let car = Car::new(Some(true));
+    assert!(!car.p.output_stopped(0) && !car.p.output_stopped(1));
     car.clock.lock().unwrap().refuses = true;
     car.stops_the_stream();
     assert_eq!(car.sound_after(Duration::from_secs(4)), None);

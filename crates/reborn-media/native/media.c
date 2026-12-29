@@ -1700,6 +1700,16 @@ static int jpeg_complete(const uint8_t *b, size_t n) {
   return 0;
 }
 
+/* Frees `scale`. sws_scale reads four planes and strides whatever the format. */
+static int scale_rgba(struct SwsContext *scale, const AVFrame *frame, uint8_t *out, int row) {
+  uint8_t *dest[4] = {out};
+  int stride[4] = {row};
+  int r = sws_scale(scale, (const uint8_t *const *)frame->data, frame->linesize,
+      0, frame->height, dest, stride);
+  sws_freeContext(scale);
+  return r;
+}
+
 static int decode_art(enum AVCodecID id, AVCodecParameters *params,
                        AVPacket *packet, uint8_t *out, int side, int damaged) {
   if (!image_codec(id) || !packet || packet->size <= 0 || packet->size > 16 * 1024 * 1024)
@@ -1736,10 +1746,7 @@ static int decode_art(enum AVCodecID id, AVCodecParameters *params,
     struct SwsContext *scale = art_scaler(frame, side, side);
     if (!scale) r = AVERROR(ENOMEM);
     else {
-      uint8_t *dest[] = {out}; int stride[] = {side * 4};
-      r = sws_scale(scale, (const uint8_t *const *)frame->data, frame->linesize,
-          0, frame->height, dest, stride);
-      sws_freeContext(scale);
+      r = scale_rgba(scale, frame, out, side * 4);
     }
   }
   avcodec_free_context(&ctx); av_frame_free(&frame);
@@ -1978,11 +1985,8 @@ int rb_media_logo_file(const char *path, uint8_t *out, int side) {
     struct SwsContext *scale = art_scaler(frame, w, h);
     if (!scale) r = AVERROR(ENOMEM);
     else {
-      uint8_t *dest[] = {out + ((size_t)((side - h) / 2) * side + (side - w) / 2) * 4};
-      int stride[] = {side * 4};
-      r = sws_scale(scale, (const uint8_t *const *)frame->data, frame->linesize,
-          0, frame->height, dest, stride);
-      sws_freeContext(scale);
+      r = scale_rgba(scale, frame, out + ((size_t)((side - h) / 2) * side + (side - w) / 2) * 4,
+          side * 4);
     }
   }
   avcodec_free_context(&ctx);
@@ -2029,10 +2033,7 @@ int rb_media_image_file(const char *path, uint8_t *out, int max_w, int max_h,
         frame->width, frame->height, AV_PIX_FMT_RGBA, SWS_POINT, NULL, NULL, NULL);
     if (!scale) r = AVERROR(ENOMEM);
     else {
-      uint8_t *dest[] = {out}; int stride[] = {frame->width * 4};
-      r = sws_scale(scale, (const uint8_t *const *)frame->data, frame->linesize,
-          0, frame->height, dest, stride);
-      sws_freeContext(scale);
+      r = scale_rgba(scale, frame, out, frame->width * 4);
     }
     if (r >= 0) {
       *w = frame->width;

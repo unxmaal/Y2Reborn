@@ -411,7 +411,8 @@ impl Playback {
             .map_err(|e| e.to_string())?
             .thread()
             .clone();
-        let stopped = Arc::new(AtomicU64::new(0));
+        // No generation yet: the first one is 0.
+        let stopped = Arc::new(AtomicU64::new(u64::MAX));
         let output_worker = SinkWorker {
             stopped: stopped.clone(),
             al,
@@ -491,7 +492,6 @@ impl Playback {
     pub fn spectrum(&self) -> Option<reborn_core::Spectrum> {
         crate::meter::spectrum_now(&self.levels)
     }
-    /// The queue entries that could not be opened and were gone past.
     /// As the sink thread gives up a Bluetooth stream.
     #[cfg(test)]
     pub(crate) fn stop_output(&self, generation: u64) {
@@ -506,6 +506,7 @@ impl Playback {
     pub fn output_stopped(&self, generation: u64) -> bool {
         self.stopped.load(Ordering::Acquire) == generation
     }
+    /// The queue entries that could not be opened and were gone past.
     pub fn unopened(&self) -> std::collections::HashSet<QueueEntryId> {
         let unopened = self.unopened.lock();
         unopened.unwrap_or_else(|e| e.into_inner()).clone()
