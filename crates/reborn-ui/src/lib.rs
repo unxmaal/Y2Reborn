@@ -9,6 +9,7 @@ mod catalog;
 pub mod charge;
 mod clusters;
 mod components;
+mod cover_turn;
 mod customize;
 mod date_time;
 pub mod diagnostics;
@@ -770,6 +771,9 @@ pub struct Ui {
     /// Cover Flow's scroll position and the cover's flight to the album page.
     flow: RefCell<flow::Flow>,
     transition: std::cell::Cell<Option<flow::Transition>>,
+    /// The covers around the one last shown in the middle, and the turned one's songs as drawn.
+    around: RefCell<cover_turn::Around>,
+    turned_card: RefCell<Vec<Quad>>,
     /// Freeze Cover Flow motion at its target (previews and tests).
     pub motion_fixed: bool,
     /// The cover now in the collection-art texture (full resolution).
@@ -1150,7 +1154,7 @@ pub use reborn_core::{Levels, Spectrum};
 /// Customize > Cover Flow is on: Albums and Audiobooks show their covers in
 /// a row (8.36; Albums only before).
 pub(crate) fn cover_flow(m: &AppModel) -> bool {
-    m.settings.album_view == reborn_core::AlbumView::CoverFlow
+    m.settings.album_view != reborn_core::AlbumView::Grid
 }
 /// An artist tag as shown: names joined by ";" read with commas (#40).
 fn names_or_unknown(value: &str) -> std::borrow::Cow<'_, str> {

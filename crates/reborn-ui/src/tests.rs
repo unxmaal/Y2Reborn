@@ -2078,10 +2078,9 @@ fn settings_has_eight_places_and_each_setting_has_one_home() {
         "Library › Browsing",
         "where it is"
     );
-    assert_eq!(row(&ui, &m, "album_view").kind, RowKind::Toggle(true));
     assert_eq!(
-        select_key(&mut ui, &mut m, "album_view"),
-        Effect::SetAlbumView(reborn_core::AlbumView::Grid)
+        row(&ui, &m, "choose:album_view").secondary,
+        "Cover Turns Over"
     );
     assert_eq!(row(&ui, &m, "album_order").secondary, "By Title");
     assert_eq!(
@@ -4947,13 +4946,13 @@ fn albums_use_cover_flow_by_default_and_the_grid_by_setting() {
     m.settings.album_view = reborn_core::AlbumView::Grid;
     let grid = ui.draw(&m, &tracks, false);
     assert!(grid.iter().all(|q| q.warp.is_none()));
-    // The setting is a switch in Settings > Customize > Browsing.
+    // The setting is in Settings > Library > Browsing.
     let mut m = app(Screen::Customize);
-    m.navigation.filter = crate::customize::BROWSING.into();
+    m.navigation.filter = "choose:album_view".into();
     let rows = ui.rows(&m, &tracks);
-    m.navigation.focus = rows.iter().position(|r| r.key == "album_view").unwrap();
-    assert_eq!(rows[m.navigation.focus].label, "Cover Flow");
-    assert_eq!(rows[m.navigation.focus].kind, RowKind::Toggle(true));
+    let labels: Vec<_> = rows.iter().map(|r| r.label.as_str()).collect();
+    assert_eq!(labels, ["Cover Turns Over", "Album Page Opens", "Off"]);
+    m.navigation.focus = 2;
     assert_eq!(
         ui.action(&mut m, &tracks, Action::Select),
         Effect::SetAlbumView(reborn_core::AlbumView::Grid)

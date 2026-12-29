@@ -161,6 +161,7 @@ fn layout_keys(m: &AppModel, page: Option<&Page>, empty: bool) -> &'static [&'st
         Screen::Tracks => &["songs", "list"],
         Screen::Search => &["search", "list"],
         Screen::Folders => &["folders", "list"],
+        Screen::Album if crate::cover_turn::turned(m).is_some() => &["cover_flow"],
         Screen::Album => &["album", "list"],
         Screen::Artist => &["artist", "list"],
         Screen::Queue => &["queue", "list"],

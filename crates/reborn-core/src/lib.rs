@@ -1086,29 +1086,17 @@ pub struct Settings {
     pub output_eqs: Vec<OutputEq>,
 }
 
-/// How Albums and Audiobooks show their covers: Customize > Cover Flow.
+/// How Albums and Audiobooks show their covers: Browsing > Cover Flow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum AlbumView {
-    /// Cover Flow On.
+    /// Cover Flow; Select turns an album's cover over to its songs.
     #[default]
     CoverFlow,
+    /// Cover Flow; Select opens the album's page. Versions before it read Cover Flow.
+    CoverFlowPages,
     /// Cover Flow Off: the plain lists (saved as "grid").
     Grid,
-}
-impl AlbumView {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::CoverFlow => "On",
-            Self::Grid => "Off",
-        }
-    }
-    pub fn next(self) -> Self {
-        match self {
-            Self::CoverFlow => Self::Grid,
-            Self::Grid => Self::CoverFlow,
-        }
-    }
 }
 /// How Albums (and Cover Flow) order the albums: Customize > Album Order (#56).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
