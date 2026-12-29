@@ -2588,13 +2588,13 @@ impl MainLoop {
         } else {
             interval.min(rt.power_sleep_wait())
         };
-        let rests = !prewarming
+        let quiet = !prewarming
             && self.monitor.is_none()
             && self.inputs.as_ref().is_some_and(|input| !input.held())
             && rt.dark_at_rest();
         self.dark_quiet
-            .store(rests, std::sync::atomic::Ordering::Relaxed);
-        let quiet = rests && rt.dark_and_quiet();
+            .store(quiet, std::sync::atomic::Ordering::Relaxed);
+        let quiet = quiet && rt.dark_and_quiet();
         if let (true, Some(input)) = (quiet, &self.inputs) {
             // Dark and quiet: the next full pass comes with an event or the
             // first timer the loop owes (at most `dark::PASS`); in between, not
