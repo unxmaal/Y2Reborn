@@ -18,6 +18,7 @@ pub mod music_sync;
 mod native;
 pub mod party;
 pub mod playlists;
+pub mod podcasts;
 pub mod power;
 pub mod power_history;
 pub mod radio;
