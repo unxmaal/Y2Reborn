@@ -289,6 +289,10 @@ pub fn unreadable(error: &io::Error) -> bool {
     let code = error.raw_os_error();
     error.kind() != io::ErrorKind::NotFound && code.is_some_and(|code| !DAMAGE.contains(&code))
 }
+/// Whether `path` could not be read, so that `save` does not write it.
+pub fn left_alone(path: &Path) -> bool {
+    locked(&KEEPER).unread.contains(path)
+}
 /// What the newest copy of `path` holds. The file itself is left alone until it reads again.
 pub fn unread<T>(path: &Path, read: impl Fn(&[u8]) -> Option<T>) -> Option<T> {
     let mut keeper = locked(&KEEPER);

@@ -469,7 +469,7 @@ impl Ui {
         // A scale (an equalizer band's dB) never jumps from one end to the other.
         let scale = matches!(
             m.navigation.modal,
-            Some(Modal::EqBand(_) | Modal::SleepTimer)
+            Some(Modal::EqBand(_) | Modal::SleepTimer | Modal::Rating)
         );
         let wraps = match m.settings.wrap_around {
             _ if scale => false,

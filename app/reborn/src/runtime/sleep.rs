@@ -73,6 +73,7 @@ impl Runtime {
             self.model.platform.snapshot.sleep.phase =
                 reborn_core::platform::SleepPhase::SleepPreparing;
             // A failed save (full storage) is logged; staying awake would not mend it.
+            self.marks_now();
             self.checkpoint();
             self.listening.held_since = None;
             self.listening.seek_until = None;
