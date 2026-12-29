@@ -1,6 +1,6 @@
-use super::recover_settings;
+use super::{session, settings as recover_settings};
 use reborn_core::{AppModel, CodecPreference, Settings, SESSION_SCHEMA_VERSION};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::fs;
 
 #[test]
@@ -67,4 +67,97 @@ fn every_output_equalizer_survives_a_newer_session_and_is_checked() {
     assert!(settings.output_eqs.is_empty());
     assert!(matches!(settings.eq_output, Some(EqOutput::Jack)));
     assert!(settings.eq_enabled);
+}
+
+/// Every text in `value`, by where it is.
+fn texts(value: &Value, at: String, found: &mut Vec<String>) {
+    match value {
+        Value::String(_) => found.push(at),
+        Value::Object(map) => map
+            .iter()
+            .for_each(|(k, v)| texts(v, format!("{at}/{k}"), found)),
+        Value::Array(list) => {
+            (list.iter().enumerate()).for_each(|(i, v)| texts(v, format!("{at}/{i}"), found))
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn one_unknown_value_costs_that_value_and_nothing_else() {
+    let path = std::env::temp_dir().join(format!("reborn-unknown-{}.json", std::process::id()));
+    let song = |id| reborn_core::Track {
+        id,
+        title: format!("Song {id}"),
+        ..Default::default()
+    };
+    let mut model = AppModel {
+        queue: vec![song(1), song(2), song(3)],
+        queue_position: 1,
+        position_ms: 71_000,
+        ..Default::default()
+    };
+    model.settings.volume = 62;
+    model.settings.buttons.active = "pocket".into();
+    let sorts = &mut model.settings.playlist_sort;
+    sorts.insert("One".into(), reborn_core::PlaylistSort::Album);
+    sorts.insert("Two".into(), reborn_core::PlaylistSort::Title);
+    model.queue_origin = Some(reborn_core::QueueOrigin {
+        screen: reborn_core::Screen::Albums,
+        filter: "x".into(),
+    });
+    let saved = serde_json::to_value(&model).unwrap();
+    let mut places = vec![];
+    texts(&saved["settings"], "/settings".into(), &mut places);
+    places.push("/queue_origin/screen".into());
+    let mut refused = 0;
+    for place in &places {
+        let mut value = saved.clone();
+        *value.pointer_mut(place).unwrap() = "from-a-later-reborn".into();
+        let whole = json!({"schema": SESSION_SCHEMA_VERSION, "model": value});
+        fs::write(&path, serde_json::to_vec(&whole).unwrap()).unwrap();
+        if AppModel::restore(&path).is_ok() {
+            continue; // a free text
+        }
+        refused += 1;
+        let back = session(&path).unwrap_or_else(|| panic!("{place}: nothing kept"));
+        assert_eq!((back.queue.len(), back.queue_position), (3, 1), "{place}");
+        assert_eq!(
+            (back.position_ms, back.settings.volume),
+            (71_000, 62),
+            "{place}"
+        );
+        let (now, before) = (
+            serde_json::to_value(&back.settings).unwrap(),
+            &saved["settings"],
+        );
+        for other in places.iter().filter(|p| *p != place) {
+            let Some(other) = other.strip_prefix("/settings") else {
+                continue;
+            };
+            assert_eq!(
+                now.pointer(other),
+                before.pointer(other),
+                "{place} took {other}"
+            );
+        }
+    }
+    fs::remove_file(&path).unwrap();
+    assert!(
+        refused > 15,
+        "only {refused} of {} were tried",
+        places.len()
+    );
+}
+
+#[test]
+fn a_queue_in_a_later_form_is_not_guessed_at() {
+    let path = std::env::temp_dir().join(format!("reborn-later-{}.json", std::process::id()));
+    let value = serde_json::to_value(AppModel::default()).unwrap();
+    let whole = json!({"schema": SESSION_SCHEMA_VERSION + 1, "model": value});
+    fs::write(&path, serde_json::to_vec(&whole).unwrap()).unwrap();
+    assert!(session(&path).is_none() && recover_settings(&path, &Settings::default()).is_some());
+    fs::write(&path, b"{\"schema\":1,\"model\":{\"sett").unwrap();
+    assert!(session(&path).is_none(), "a cut file");
+    fs::remove_file(&path).unwrap();
 }

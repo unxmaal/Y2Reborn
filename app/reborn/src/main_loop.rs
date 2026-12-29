@@ -39,22 +39,28 @@ fn open_session(path: &Path, log: &Observer) -> AppModel {
     }
     // Keep the refused file (a newer Reborn may read it again after the
     // update is installed once more) and every setting this one knows.
+    let salvaged = salvage::session(path);
     let (copy, kept) = copies::restore(path, |b| AppModel::read(b).ok());
     let copied = copy.is_some();
-    let mut model = copy.unwrap_or_default();
+    let recovered = salvaged.is_some();
+    let copy = copy.unwrap_or_default();
     let refused = kept.as_deref().unwrap_or(path);
-    let settings = recover_settings(refused, &model.settings);
+    let settings = salvage::settings(refused, &copy.settings);
     log.emit(
         Level::Warn,
         "core",
         "restore_failed",
-        "Saved session was rejected; starting with its readable settings",
+        "Saved session was rejected; starting with what can be read of it",
         None,
         json!({"path":path,"error":error.to_string(),"copy":copied,
-            "settings_recovered":settings.is_some(),"kept":kept}),
+            "settings_recovered":settings.is_some(),"queue_recovered":recovered,
+            "kept":kept}),
     );
+    let mut model = salvaged.unwrap_or(copy);
     if let Some(settings) = settings {
         model.settings = settings;
+        // Until something changes nothing is saved, and the file is the older copy by now.
+        let _ = model.checkpoint(path);
     }
     model
 }
@@ -3501,6 +3507,19 @@ mod tests {
             (back.settings.volume, &*back.settings.theme),
             (20, "classic")
         );
+        // One value a later Reborn wrote: its own queue and place, not the copy's.
+        model.queue.truncate(1);
+        model.queue_entry_ids.truncate(1);
+        (model.queue_position, model.position_ms) = (0, 42_000);
+        let mut later = serde_json::json!({"schema": 3, "model": model});
+        later["model"]["queue_origin"] = serde_json::json!({"screen": "podcasts"});
+        later["model"]["settings"]["repeat"] = "podcast".into();
+        fs::write(&path, later.to_string()).unwrap();
+        let back = open_session(&path, &p.main.log);
+        assert_eq!((back.queue.len(), back.position_ms), (1, 42_000));
+        assert_eq!((back.settings.volume, back.queue_origin), (20, None));
+        let next = AppModel::restore(&path).unwrap();
+        assert_eq!((next.queue.len(), next.position_ms), (1, 42_000));
         // A reset removes the file: nothing comes back, now or later.
         fs::remove_file(&path).unwrap();
         assert!(open_session(&path, &p.main.log).queue.is_empty());

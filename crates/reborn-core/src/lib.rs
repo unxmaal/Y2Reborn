@@ -2165,11 +2165,14 @@ impl AppModel {
         fs::File::open(path)?
             .take(SESSION_MAX_BYTES as u64 + 1)
             .read_to_end(&mut bytes)?;
-        let mut m = Self::read(&bytes)?;
-        if let Some(ms) = m.saved_position(path) {
-            m.position_ms = ms;
+        Ok(Self::read(&bytes)?.at_saved_position(path))
+    }
+    /// With the position saved after the session at `path`, if it is on the same song.
+    pub fn at_saved_position(mut self, path: &Path) -> Self {
+        if let Some(ms) = self.saved_position(path) {
+            self.position_ms = ms;
         }
-        Ok(m)
+        self
     }
     /// The session in a file's `bytes`, ready to start with.
     pub fn read(bytes: &[u8]) -> io::Result<Self> {
