@@ -473,6 +473,7 @@ fn carry_out(ui: &mut Ui, m: &mut AppModel, effect: Effect) {
         Effect::SetFastScroll(v) => m.settings.fast_scroll = v,
         Effect::SetButtons(v) => m.settings.buttons = *v,
         Effect::SetAudiobooksOnHome(v) => m.settings.audiobooks_on_home = v,
+        Effect::SetPodcastsDeletePlayed(v) => m.settings.podcasts_delete_played = v,
         Effect::SetAudiobookSeries(v) => m.settings.audiobook_series = v,
         Effect::SetTimeZone(v) => m.settings.time_zone = v,
         Effect::SetHomeOrder(v) => m.settings.home_order = v,

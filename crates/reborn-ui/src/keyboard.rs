@@ -49,6 +49,8 @@ pub enum Purpose {
     },
     /// The name cars, phones and headphones list the player by (#217).
     DeviceName,
+    /// A podcast feed's address.
+    PodcastAddress,
 }
 
 impl Purpose {
@@ -63,6 +65,7 @@ impl Purpose {
             Self::LastFmUser => 32,
             Self::LastFmPassword { .. } => 64,
             Self::DeviceName => DEVICE_NAME_MAX_BYTES,
+            Self::PodcastAddress => 1000,
         }
     }
     /// Wi-Fi limits are in bytes (a 32 byte SSID, a 63 byte passphrase), and so is the
@@ -90,6 +93,7 @@ impl Purpose {
             Self::LastFmUser => "Next",
             Self::LastFmPassword { .. } => "Sign In",
             Self::DeviceName => "Save",
+            Self::PodcastAddress => "Add",
         }
     }
     pub(crate) fn title(&self) -> String {
@@ -105,6 +109,7 @@ impl Purpose {
             Self::LastFmUser => "Last.fm Username".into(),
             Self::LastFmPassword { .. } => "Last.fm Password".into(),
             Self::DeviceName => "Name".into(),
+            Self::PodcastAddress => "Add Podcast".into(),
         }
     }
     fn prompt(&self) -> String {
@@ -123,6 +128,7 @@ impl Purpose {
             Self::SmartValue => "Capital letters make no difference".into(),
             Self::LastFmUser => "Username".into(),
             Self::LastFmPassword { username } => format!("Password for “{username}”"),
+            Self::PodcastAddress => "The address of its feed".into(),
             Self::DeviceName => "What cars and headphones show (empty: Y2Linux)".into(),
         }
     }

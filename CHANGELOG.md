@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- Podcasts can be subscribed to on the player: type a feed's address under Music › Podcasts, or put a list of feeds (OPML or text) into a folder named Podcasts. A show lists its episodes and each is downloaded by choosing it. Opening Podcasts looks for new episodes when Wi-Fi is connected and an hour has passed; nothing switches Wi-Fi on or downloads by itself. Heard downloads are deleted after a day, which can be switched off, and 500 MB always stay free. (#151)
 - Groundwork for photos, not used by any page yet: JPEG up to 50 megapixels, PNG and WebP up to 12 are decoded small in a process of their own with 128 MB at most, turned as the camera was held; a photo that is broken or too large costs only itself. HEIC is recognized and refused (#149)
 - Bluetooth: when a car or headphones stop the sound stream while a song plays, the player starts it again within about a second at the same place, once; before, playback ended after three seconds with an error. If that does not work the song pauses and says so, and Play goes on. The log now names a stalled stream and who stopped it (#148).
 - Covers, station logos and skin pictures: the code that scales them read a few bytes beyond its own data. No fault of a player is known to come from it (#146).

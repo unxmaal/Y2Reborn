@@ -166,6 +166,7 @@ impl Runtime {
             }
             Effect::CancelDownload => client::abort_download(),
             Effect::Sync(request) => self.sync_request(request),
+            Effect::Podcast(request) => self.podcast_request(request),
             Effect::Tailnet(request) => self.tailnet_request(request),
             Effect::Radio(request) => self.radio(request)?,
             Effect::LastFm(request) => self.lastfm_request(request)?,
@@ -380,6 +381,10 @@ impl Runtime {
             Effect::SetBookSpeed(percent) => self.on_set_book_speed(percent)?,
             Effect::SetAudiobooksOnHome(on) => {
                 self.model.settings.audiobooks_on_home = on;
+                self.checkpoint();
+            }
+            Effect::SetPodcastsDeletePlayed(on) => {
+                self.model.settings.podcasts_delete_played = on;
                 self.checkpoint();
             }
             Effect::SetAudiobookSeries(on) => {
