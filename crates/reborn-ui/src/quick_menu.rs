@@ -2,7 +2,7 @@
 //! Brightness, the sleep timer, Restart and Power Off, in the wheel's order over the panel's tiles
 //! (`views_quick`); holding on turns the player off as before.
 use crate::*;
-use reborn_core::platform::ChargingState;
+use reborn_core::{platform::ChargingState, NormalizedInput};
 
 /// How long Power is held, with the menu open, before the turn-off ring appears; the ring then
 /// fills over `POWER_HOLD`. The hardware's own reset (10 s) stays well beyond the two.
@@ -36,6 +36,28 @@ impl Ui {
             Duration::ZERO
         };
         self.power_hold = Some(Instant::now() + ring);
+    }
+
+    /// Whether the lock takes this input. A press belongs whole to the side of the lock it began
+    /// on: one held as the lock goes on still gets its release, one begun while locked never acts.
+    pub fn lock_takes(&mut self, input: NormalizedInput) -> bool {
+        use NormalizedInput::*;
+        if input.is_power() {
+            return false;
+        }
+        match input {
+            Press(button) => {
+                self.lock_presses.insert(button, self.locked);
+                self.locked
+            }
+            LongPress(button) | Repeat(button) => {
+                *self.lock_presses.get(&button).unwrap_or(&self.locked)
+            }
+            Release(button) | Cancel(button) => {
+                self.lock_presses.remove(&button).unwrap_or(self.locked)
+            }
+            WheelClockwise(_) | WheelCounterClockwise(_) => self.locked,
+        }
     }
 
     /// A button was pressed while they are locked: how to unlock them.
