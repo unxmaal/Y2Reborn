@@ -1444,6 +1444,9 @@ impl MainLoop {
                 if rt.boot_fade > 0 || rt.sleep_prepared {
                     continue;
                 }
+                if rt.locked_out(event.input) {
+                    continue;
+                }
                 if !rt.model.screen_off {
                     rt.interaction_hints.interactive();
                 }
@@ -3548,6 +3551,31 @@ mod tests {
         assert!(fs::symlink_metadata(&path).unwrap().is_symlink());
         fs::rename(&good, &path).unwrap();
         assert_eq!(fs::read(&path).unwrap(), saved);
+    }
+
+    #[test]
+    fn a_locked_button_shows_the_lock_and_is_no_activity() {
+        use reborn_core::{NormalizedInput as N, PhysicalControl as C};
+        let mut p = quiet_player("locked");
+        assert!(!p.rt.locked_out(N::Press(C::Select)));
+        p.rt.ui.locked = true;
+        let before = p.rt.last_activity;
+        for input in [
+            N::Press(C::VolumeUp),
+            N::WheelClockwise(3),
+            N::LongPress(C::Back),
+        ] {
+            p.rt.ui.notice.clear();
+            p.rt.dirty.render = false;
+            assert!(p.rt.locked_out(input), "{input:?}");
+            assert!(p.rt.ui.notice.contains("Hold Power") && p.rt.dirty.render);
+        }
+        p.rt.model.screen_off = true;
+        p.rt.ui.notice.clear();
+        p.rt.dirty.render = false;
+        assert!(p.rt.locked_out(N::Press(C::Next)) && p.rt.ui.notice.is_empty());
+        assert!(!p.rt.dirty.render && p.rt.last_activity == before);
+        assert!(!p.rt.locked_out(N::LongPress(C::Power)), "never locked");
     }
 
     fn quiet_player(name: &str) -> Player {

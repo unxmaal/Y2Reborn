@@ -11,7 +11,14 @@ pub const QUICK_MENU_HOLD: Duration = Duration::from_secs(3);
 impl Ui {
     /// Power was held: open the menu where it can show, and start the turn-off clock. Over the
     /// keyboard, a pairing question or a message the ring starts at once, as before.
+    ///
+    /// With the buttons locked the hold unlocks them instead; held on, it turns the player off.
     pub(crate) fn power_held(&mut self, m: &mut AppModel) {
+        if std::mem::take(&mut self.locked) {
+            self.flash("Buttons Unlocked");
+            self.power_hold = Some(Instant::now() + QUICK_MENU_HOLD);
+            return;
+        }
         let menu = self.keyboard.is_none() && self.pairing.is_none() && self.alert.is_none();
         if menu {
             self.adjusting_brightness = false;
@@ -29,6 +36,11 @@ impl Ui {
             Duration::ZERO
         };
         self.power_hold = Some(Instant::now() + ring);
+    }
+
+    /// A button was pressed while they are locked: how to unlock them.
+    pub fn show_locked(&mut self) {
+        self.flash("Buttons Locked. Hold Power to unlock");
     }
 
     /// A short press of Power closes an open Quick Menu rather than sleeping.
@@ -78,6 +90,7 @@ impl Ui {
             (Some(t), None) => sleep_choice_label(t.choice, m.book_part().is_some()),
         };
         rows.push(Item::new("Sleep Timer", "quick:sleep").with_secondary(timer));
+        rows.push(Item::new("Lock", "quick:lock").with_secondary("Buttons"));
         // A layout of one's own: one Select back to Reborn Default (the Quick Menu itself always
         // answers as Reborn Default, and Power, which opens it, is in no layout).
         if m.settings.buttons.active != reborn_core::buttons::REBORN_DEFAULT {
@@ -147,6 +160,12 @@ impl Ui {
             }
             "quick:wifi" => Effect::WifiPower,
             "quick:bluetooth" => Effect::BluetoothPower,
+            "quick:lock" => {
+                Self::close_modal(m);
+                self.locked = true;
+                self.show_locked();
+                Effect::None
+            }
             "quick:buttons" => {
                 Self::close_modal(m);
                 self.run_command(m, &[], reborn_core::buttons::Command::RebornDefault)

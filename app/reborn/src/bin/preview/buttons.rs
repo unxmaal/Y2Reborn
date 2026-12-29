@@ -53,7 +53,7 @@ pub fn cases(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel, S
             Box::new(|_, m| {
                 m.settings.buttons.active = "pocket".into();
                 m.navigation.modal = Some(reborn_core::Modal::QuickMenu);
-                m.navigation.modal_focus = 4;
+                m.navigation.modal_focus = 5;
             }),
         ),
     ]

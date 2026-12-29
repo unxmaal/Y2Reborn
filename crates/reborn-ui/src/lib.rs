@@ -589,6 +589,8 @@ pub struct Ui {
     pub pairing_focus: usize,
     /// The Brightness card follows the wheel until Select or Back.
     pub(crate) adjusting_brightness: bool,
+    /// Every button but Power is locked (Quick Menu > Lock). Never saved: a start unlocks.
+    pub locked: bool,
     /// The Fast Scrolling card that follows the wheel until Select or Back.
     pub(crate) adjusting_fast: Option<fast_scrolling::Slider>,
     /// Draft audiobook playback speed (in percent, 50..=200) while `Modal::BookSpeed` is open.

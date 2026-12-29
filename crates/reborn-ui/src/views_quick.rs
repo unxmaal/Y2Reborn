@@ -18,30 +18,31 @@ const RADIUS: f32 = 22.;
 const TILE_RADIUS: f32 = 16.;
 const TILE_FILL: u32 = 0xFFFFFF14;
 
-/// `four`: the bottom row has four tiles (the Buttons tile, while a layout other than Reborn
-/// Default is in use), in the rows' order: Sleep Timer, Buttons, Restart, Power Off.
-fn tile(key: &str, four: bool) -> (f32, f32, f32, f32) {
-    let bottom = |i: f32| {
-        if four {
-            (44. + i * 100.5, 234., 90.5, 80.)
-        } else {
-            (44. + i.min(2.) * 134., 234., 124., 80.)
-        }
-    };
+/// The bottom row holds every row after Brightness side by side: four tiles, or five with Buttons
+/// while a layout other than Reborn Default is in use.
+fn tile(key: &str, rows: &[Item]) -> (f32, f32, f32, f32) {
     match key {
         "quick:wifi" => (44., 82., 192., 88.),
         "quick:bluetooth" => (244., 82., 192., 88.),
         "quick:brightness" => (44., 180., 392., 44.),
-        "quick:sleep" => bottom(0.),
-        "quick:buttons" => bottom(1.),
-        "quick:restart" => bottom(if four { 2. } else { 1. }),
-        _ => bottom(if four { 3. } else { 2. }),
+        _ => {
+            let above = |r: &&Item| {
+                ["quick:wifi", "quick:bluetooth", "quick:brightness"].contains(&r.key.as_str())
+            };
+            let row = || rows.iter().filter(|r| !above(r));
+            let gap = if row().count() > 4 { 8. } else { 10. };
+            let n = row().count().max(1) as f32;
+            let i = row().position(|r| r.key == key).unwrap_or(0) as f32;
+            let w = (392. - gap * (n - 1.)) / n;
+            (44. + i * (w + gap), 234., w, 80.)
+        }
     }
 }
 
-/// Whether the bottom row has the Buttons tile.
-fn four(m: &AppModel) -> bool {
-    m.settings.buttons.active != reborn_core::buttons::REBORN_DEFAULT
+#[cfg(test)]
+pub(crate) fn bottom_tiles(rows: &[Item]) -> Vec<(f32, f32, f32, f32)> {
+    let all = rows.iter().map(|r| tile(&r.key, rows));
+    all.filter(|t| t.1 > 230.).collect()
 }
 
 /// A value easing toward `target` (at once in previews and tests).
@@ -159,13 +160,13 @@ pub(crate) fn draw(c: &mut Canvas, ui: &Ui, m: &AppModel) {
     c.text_mid_right(px + pw - 20., py + 24., &line, face, color::MUTED);
     let rows = ui.quick_menu_rows(m);
     let focus = m.navigation.modal_focus.min(rows.len().saturating_sub(1));
-    focus_frame(c, ui, rows.get(focus), four(m));
+    focus_frame(c, ui, rows.get(focus), &rows);
     for (i, row) in rows.iter().enumerate() {
         let at = c.draw.len();
         match row.key.as_str() {
             "quick:wifi" | "quick:bluetooth" => radio_tile(c, ui, row),
             "quick:brightness" => brightness(c, ui, m, row),
-            _ => action_tile(c, ui, row, four(m)),
+            _ => action_tile(c, ui, row, &rows),
         }
         // The tiles appear one after another as the panel grows in.
         let entrance = ((shown - i as f32 * 0.06) / 0.7).clamp(0., 1.);
@@ -183,11 +184,11 @@ pub(crate) fn draw(c: &mut Canvas, ui: &Ui, m: &AppModel) {
 }
 
 /// The frame around the focused tile, gliding to the next one.
-fn focus_frame(c: &mut Canvas, ui: &Ui, row: Option<&Item>, four: bool) {
+fn focus_frame(c: &mut Canvas, ui: &Ui, row: Option<&Item>, rows: &[Item]) {
     let Some(row) = row else {
         return;
     };
-    let (x, y, w, h) = tile(&row.key, four);
+    let (x, y, w, h) = tile(&row.key, rows);
     let glide = |key: &str, to: f32| eased(ui, key, None, to, motion::QUICK, 0.3);
     let (x, y) = (glide("quick.fx", x), glide("quick.fy", y));
     let (w, h) = (glide("quick.fw", w), glide("quick.fh", h));
@@ -217,7 +218,7 @@ fn focus_frame(c: &mut Canvas, ui: &Ui, row: Option<&Item>, four: bool) {
 
 /// Wi-Fi or Bluetooth: the icon's disc fills with the accent while the radio is on.
 fn radio_tile(c: &mut Canvas, ui: &Ui, row: &Item) {
-    let (x, y, w, h) = tile(&row.key, false);
+    let (x, y, w, h) = tile(&row.key, &[]);
     let powered = if row.key == "quick:wifi" {
         ui.wifi.powered
     } else {
@@ -261,7 +262,7 @@ fn radio_tile(c: &mut Canvas, ui: &Ui, row: &Item) {
 
 /// The brightness slider: the sun grows with the level, the fill glides to it.
 fn brightness(c: &mut Canvas, ui: &Ui, m: &AppModel, row: &Item) {
-    let (x, y, w, h) = tile(&row.key, false);
+    let (x, y, w, h) = tile(&row.key, &[]);
     c.rrect(x, y, w, h, TILE_RADIUS, TILE_FILL);
     let min = f32::from(reborn_core::BRIGHTNESS_MIN);
     let target = ((f32::from(m.settings.brightness) - min) / (100. - min)).clamp(0., 1.);
@@ -276,13 +277,14 @@ fn brightness(c: &mut Canvas, ui: &Ui, m: &AppModel, row: &Item) {
 }
 
 /// Sleep Timer, Restart and Power Off; Power Off carries the turn-off ring while Power is held.
-fn action_tile(c: &mut Canvas, ui: &Ui, row: &Item, four: bool) {
-    let (x, y, w, _) = tile(&row.key, four);
+fn action_tile(c: &mut Canvas, ui: &Ui, row: &Item, rows: &[Item]) {
+    let (x, y, w, _) = tile(&row.key, rows);
     c.rrect(x, y, w, 80., TILE_RADIUS, TILE_FILL);
     let (icon, tint) = match row.key.as_str() {
         "quick:sleep" => (Icon::Moon, color::TEXT),
         "quick:restart" => (Icon::Refresh, color::TEXT),
         "quick:buttons" => (Icon::Sliders, color::TEXT),
+        "quick:lock" => (Icon::Lock, color::TEXT),
         _ => (Icon::Power, color::DANGER),
     };
     let ink = if row.enabled { color::TEXT } else { color::DIM };
@@ -299,7 +301,11 @@ fn action_tile(c: &mut Canvas, ui: &Ui, row: &Item, four: bool) {
         .power_hold_progress()
         .filter(|_| row.key == "quick:power_off");
     let label = if holding.is_some() {
-        "Hold to Turn Off"
+        if w < 80. {
+            "Turning Off"
+        } else {
+            "Hold to Turn Off"
+        }
     } else {
         row.label.as_str()
     };
@@ -307,16 +313,18 @@ fn action_tile(c: &mut Canvas, ui: &Ui, row: &Item, four: bool) {
         c.ring(cx, cy, 20., 3., color::GLASS);
         c.arc(cx, cy, 20., progress, color::DANGER);
     }
-    let face = if holding.is_some() {
-        Face::R13
+    let faces = if holding.is_some() {
+        [Face::R13, Face::R11]
     } else {
-        Face::S15
+        [Face::S15, Face::R11]
     };
+    let fits = |f: &Face| crate::text::width(*f, label) <= w - 4. || holding.is_some() && w >= 80.;
+    let face = faces.into_iter().find(fits).unwrap_or(Face::R11);
     let detail = !row.secondary.is_empty();
     let ly = if detail { y + 53. } else { y + 60. };
     c.text_center(cx, ly + face.mid_offset(), label, face, ink);
     if detail {
-        let shown = crate::text::fit(Face::R11, &row.secondary, w - 16.);
+        let shown = crate::text::fit(Face::R11, &row.secondary, w - 8.);
         c.text_center(
             cx,
             y + 70. + Face::R11.mid_offset(),
