@@ -205,10 +205,8 @@ pub fn music(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactiv
             "albums" => (0xFF7A59FF, Icon::Vinyl),
             "tracks" => (0x38C9B4FF, Icon::Headphones),
             "genres" => (0xA07BFFFF, Icon::Note),
-            "list:recent:added" => (0xFFC14DFF, Icon::Plus),
-            "list:recent:played" => (0xFF6FAEFF, Icon::Refresh),
-            "list:most:played" => (0xFF5C7AFF, Icon::Trend),
-            _ => (0x5CCB7AFF, Icon::Folder),
+            "folders" => (0x5CCB7AFF, Icon::Folder),
+            key => list_tile(key),
         };
         let y = 42. + (i - first) as f32 * MUSIC_H;
         components::menu_entry(c, row, y, MUSIC_H, tint, icon, interactive && i == focus);
@@ -922,10 +920,21 @@ pub(crate) fn empty_copy(m: &AppModel) -> (&'static str, &'static str, Option<&'
         );
     }
     let filter = m.navigation.filter.as_str();
+    if m.screen == Screen::Tracks && filter == crate::play_options::TOP_RATED {
+        return (
+            "No Top Songs Yet",
+            "Hold Select on a song and choose Rating. Songs with four or five stars show up here.",
+            None,
+        );
+    }
+    if m.screen == Screen::Tracks && filter == crate::play_options::NEVER_PLAYED {
+        return ("All Played", "Every song was played at least once.", None);
+    }
     if m.screen == Screen::Tracks
         && [
             crate::play_options::RECENTLY_PLAYED,
             crate::play_options::MOST_PLAYED,
+            crate::play_options::TOP_25,
         ]
         .contains(&filter)
     {
@@ -940,6 +949,18 @@ pub(crate) fn empty_copy(m: &AppModel) -> (&'static str, &'static str, Option<&'
         "Connect Y2 to a computer and copy songs to Internal Storage or the SD card.",
         Some(SCAN_FOR_MUSIC),
     )
+}
+
+/// The tile of one of the lists made by the player (`play_options`).
+pub(crate) fn list_tile(key: &str) -> (u32, Icon) {
+    match key {
+        "list:recent:added" => (0xFFC14DFF, Icon::Plus),
+        "list:recent:played" => (0xFF6FAEFF, Icon::Refresh),
+        "list:most:played" | "list:top:played" => (0xFF5C7AFF, Icon::Trend),
+        "list:top:rated" => (0xFFC14DFF, Icon::StarOn),
+        "list:never:played" => (0x6EA0FFFF, Icon::Eye),
+        _ => (0x5CCB7AFF, Icon::Folder),
+    }
 }
 
 /// Heading and explanation of an empty list, for product-surface tests.

@@ -6082,7 +6082,13 @@ fn playlists_section_lists_favorites_first_then_a_to_z_and_opens_a_playlist() {
         .collect();
     assert_eq!(
         labels,
-        ["New Playlist", "Favorites", "another", "Road Trip"]
+        [
+            "New Playlist",
+            "Smart Playlists",
+            "Favorites",
+            "another",
+            "Road Trip"
+        ]
     );
     select_key(&mut ui, &mut m, "playlist:2");
     assert_eq!(m.screen, Screen::Playlist);
@@ -6553,8 +6559,8 @@ fn now_playing_knows_the_song_playing_by_its_id_and_its_source() {
 fn deleting_a_playlist_asks_first_and_favorites_cannot_be_deleted() {
     use reborn_core::PlaylistRequest;
     let (mut ui, mut m) = playlists_app();
-    // Favorites (row 1): no Rename, no Delete.
-    m.navigation.focus = 1;
+    // Favorites (row 2): no Rename, no Delete.
+    m.navigation.focus = 2;
     ui.model_action(&mut m, Action::ContextMenu);
     let options: Vec<_> = ui
         .modal_rows_public(&m, &m.library.tracks)
@@ -6576,7 +6582,7 @@ fn deleting_a_playlist_asks_first_and_favorites_cannot_be_deleted() {
         ]
     );
     ui.model_action(&mut m, Action::Back);
-    m.navigation.focus = 3;
+    m.navigation.focus = 4;
     ui.model_action(&mut m, Action::ContextMenu);
     let options: Vec<_> = ui
         .modal_rows_public(&m, &m.library.tracks)
@@ -6632,7 +6638,7 @@ fn songs_in_a_playlist_are_not_added_twice_and_a_playlist_can_be_cleared() {
     assert_eq!(pick(&mut ui, &mut m, vec![1]), Effect::None);
     assert_eq!(ui.notice, "Already in Road Trip");
     // Clear Playlist on Favorites: the question, then the edit.
-    m.navigation.focus = 1;
+    m.navigation.focus = 2;
     ui.model_action(&mut m, Action::ContextMenu);
     let options: Vec<_> = (ui.modal_rows_public(&m, &tracks).into_iter())
         .map(|r| r.key)
@@ -10009,12 +10015,12 @@ fn a_playlist_moves_to_another_place_in_the_playlists_list() {
     let names = |ui: &Ui, m: &AppModel| -> Vec<String> {
         ui.rows(m, &[])
             .into_iter()
-            .skip(1)
+            .skip(2)
             .map(|r| r.label)
             .collect()
     };
     assert_eq!(names(&ui, &m), ["Favorites", "another", "Road Trip"]);
-    m.navigation.focus = 3;
+    m.navigation.focus = 4;
     ui.model_action(&mut m, Action::ContextMenu);
     let options: Vec<_> = ui
         .modal_rows_public(&m, &[])

@@ -386,8 +386,7 @@ impl Catalog {
             m.navigation.filter.clone(),
             m.settings.artists_list,
             (m.settings.album_order, m.settings.artist_albums),
-            crate::play_options::follows_plays(&m.navigation.filter)
-                .then(|| m.play_stats.generation()),
+            crate::play_options::follows(m, &m.navigation.filter),
         );
         if self.stamp.as_ref() == Some(&stamp) {
             return;
