@@ -100,10 +100,15 @@ impl Ui {
             || self.power_hold.is_some()
             || (self.spinning && self.spinner_drawn.get())
             || self.skin_animated.get()
-            || (self.skin_next_picture.get()).is_some_and(|at| Instant::now() >= at)
+            || (self.skin_next_picture.get()).is_some_and(|at| crate::titles::now() >= at)
             || self.in_motion()
             || (self.ui_motion && self.motion.live())
             || glyph_cache::pending()
+    }
+
+    /// A title slides: the next frame is wanted at the calm rate, not at the loop's next look.
+    pub fn titles_sliding(&self) -> bool {
+        self.title_slides.get()
     }
 
     /// Motion that wants the panel's full frame rate: Cover Flow's glide and
@@ -418,6 +423,10 @@ impl Ui {
     /// turning over. Returns whether the screen needs redrawing; a spinner
     /// on screen keeps turning through `animating`.
     pub fn observe(&mut self, m: &AppModel) -> bool {
+        if m.screen_off {
+            crate::titles::forget();
+            self.title_slides.set(false);
+        }
         let before = (
             self.usb_state,
             self.alert.clone(),

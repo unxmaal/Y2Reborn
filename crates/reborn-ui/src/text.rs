@@ -195,11 +195,20 @@ pub fn fit(face: Face, text: &str, max_width: f32) -> String {
 /// Split `text` into at most `lines` lines of at most `max_width`; the last
 /// line is cut with an ellipsis when text remains.
 pub fn wrap(face: Face, text: &str, max_width: f32, lines: usize) -> Vec<String> {
+    let mut out = wrap_whole(face, text, max_width, lines);
+    if let Some(last) = out.last_mut() {
+        *last = fit(face, last, max_width);
+    }
+    out
+}
+
+/// `wrap`, with the last line whole however wide it is.
+pub fn wrap_whole(face: Face, text: &str, max_width: f32, lines: usize) -> Vec<String> {
     let mut out = vec![];
     let mut remaining = text.trim();
     while !remaining.is_empty() && out.len() < lines {
         if out.len() == lines - 1 || width(face, remaining) <= max_width {
-            out.push(fit(face, remaining, max_width));
+            out.push(remaining.to_owned());
             break;
         }
         let mut split = remaining.len();

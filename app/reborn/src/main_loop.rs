@@ -2457,6 +2457,7 @@ impl MainLoop {
                 self.render_time.elapsed(),
             )
         };
+        let interval = title_interval(interval, rt.ui.titles_sliding(), self.render_time.elapsed());
         let interval = if rt.sound_due() {
             Duration::ZERO
         } else if rt.sleep_fade_near() {
