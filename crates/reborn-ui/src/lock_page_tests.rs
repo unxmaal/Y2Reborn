@@ -78,6 +78,36 @@ fn a_timer_that_rings_during_a_look_at_the_lock_keeps_the_screen_lit() {
 }
 
 #[test]
+fn the_page_under_it_is_drawn_again_when_its_time_is_up() {
+    let (mut ui, m) = player(false);
+    ui.locked = true;
+    ui.show_lock_page();
+    assert!(!ui.expire_notice());
+    // A timer's alert that ends meanwhile leaves the lock screen, one that lasts longer the page.
+    ui.show_timer_over("5 min".into());
+    assert!(!ui.lock_page_shows());
+    ui.close_timer_alert(&m);
+    assert!(ui.lock_page_shows());
+    ui.show_timer_over("5 min".into());
+    ui.lock_page = ui.lock_page.map(|t| t - PAST);
+    assert!(ui.expire_notice(), "nothing asks for a frame");
+    assert!(!ui.expire_notice(), "for ever");
+    ui.close_timer_alert(&m);
+    assert!(!ui.lock_page_shows());
+}
+
+#[test]
+fn a_look_from_the_dark_shows_no_page_before_the_dark() {
+    let (mut ui, _) = player(false);
+    ui.locked = true;
+    ui.show_lock_glance();
+    ui.lock_page = ui.lock_page.map(|t| t - PAST);
+    assert!(!ui.expire_notice());
+    assert!(ui.lock_glance_over());
+    assert!(ui.expire_notice() && ui.lock_page.is_none());
+}
+
+#[test]
 fn while_the_system_is_replaced_the_lock_can_be_lifted_but_not_set() {
     let (mut ui, mut m) = player(false);
     m.platform.busy = Some(PlatformTask::UpdateApply);
@@ -127,7 +157,7 @@ type IconSet = [bool; 5];
 fn albums() -> Vec<Track> {
     let mut tracks = crate::skin::tests::library(200);
     for (i, track) in tracks.iter_mut().enumerate() {
-        track.album = format!("Album {i:03}").into();
+        track.album = format!("Album {i:03}");
         track.album_artist = "Artist".into();
     }
     tracks
