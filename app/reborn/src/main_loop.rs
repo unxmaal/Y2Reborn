@@ -2527,6 +2527,8 @@ impl MainLoop {
         let interval = title_interval(interval, rt.ui.titles_sliding(), self.render_time.elapsed());
         let interval = if rt.sound_due() {
             Duration::ZERO
+        } else if crate::photos::coming() {
+            interval.min(Duration::from_millis(30))
         } else if rt.sleep_fade_near() {
             interval.min(Duration::from_millis(50))
         } else {
@@ -2624,7 +2626,7 @@ impl MainLoop {
 // The guards read this file up to here, so what is only for tests stands below.
 #[allow(clippy::items_after_test_module)]
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     mod book_places_tests;
     mod car_tests;
@@ -2744,13 +2746,13 @@ mod tests {
     }
 
     /// The whole player without a screen, its first song playing.
-    struct Player {
-        rt: Runtime,
+    pub(crate) struct Player {
+        pub(crate) rt: Runtime,
         main: MainLoop,
         heard: Arc<Mutex<Heard>>,
         /// What the watchdog tells the main loop.
         observer: SyncSender<Observation>,
-        root: PathBuf,
+        pub(crate) root: PathBuf,
     }
     impl Drop for Player {
         fn drop(&mut self) {
@@ -2760,7 +2762,7 @@ mod tests {
     }
     impl Player {
         /// Songs named by id from 1, of `seconds` each; `speaker`: the open output is the speaker's.
-        fn new(
+        pub(crate) fn new(
             name: &str,
             seconds: &[u32],
             crossfade_ms: u32,

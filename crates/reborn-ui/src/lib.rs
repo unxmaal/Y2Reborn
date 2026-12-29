@@ -53,6 +53,7 @@ pub mod skin;
 mod sleep_page;
 mod smart_ui;
 pub use sleep_page::SLEEP;
+pub mod photos;
 mod storage_use;
 mod text;
 pub mod theme;
@@ -680,6 +681,7 @@ pub struct Ui {
     video_rows: RefCell<Option<views_videos::RowsCache>>,
     /// The playing film's picture and subtitle, as the app last uploaded them.
     pub video: views_videos::VideoPicture,
+    pub photos: photos::Photos,
     /// A film's title and time line show until this moment (a button was pressed).
     video_controls_until: Option<Instant>,
     /// A film's pictures are arriving: the screen is drawn at the panel's rate.

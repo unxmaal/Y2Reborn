@@ -346,6 +346,56 @@ fn home_focus(ui: &Ui, m: &mut AppModel, key: &str) {
         .unwrap_or_else(|| panic!("Home has no {key}"));
 }
 
+/// Photo keys render_previews.py draws as landscapes.
+const PHOTOS: u64 = 1 << 40;
+fn photo_albums(ui: &mut Ui) {
+    use reborn_core::photos::{Album, Photo};
+    let mut key = PHOTOS;
+    let mut album = |name: &str, card: bool, count: usize, file: &str| {
+        let photos = (1..=count).map(|i| {
+            key += 1;
+            let ending = if i == 9 { "heic" } else { "jpg" };
+            Photo {
+                name: format!("{file}{i:04}.{ending}"),
+                path: PathBuf::new(),
+                key,
+            }
+        });
+        Album {
+            key: name.to_lowercase(),
+            name: name.into(),
+            card,
+            photos: photos.collect(),
+        }
+    };
+    let albums = vec![
+        album("Lake District", false, 48, "IMG_"),
+        album("Birthday", false, 12, "DSC"),
+        album("Garden", false, 1, "IMG_"),
+        album("100ANDRO", true, 1000, "PXL_"),
+        album("Holiday 2026", true, 236, "P10"),
+    ];
+    ui.photos.card = reborn_ui::photos::Card::In;
+    ui.photos.found(albums);
+    ui.photos
+        .failed(PHOTOS + 9, reborn_media::PhotoError::Heic.message());
+}
+/// Select, `select` times from the list of albums; the photo is there.
+fn photo_page(ui: &mut Ui, m: &mut AppModel, select: usize, at: u8) {
+    photo_albums(ui);
+    for i in 0..select {
+        if i == 1 && at > 0 {
+            ui.action(m, &[], reborn_core::Action::WheelClockwise(at));
+        }
+        ui.action(m, &[], reborn_core::Action::Select);
+    }
+    ui.photos.shown = Some(reborn_ui::photos::Shown {
+        key: PHOTOS + 1 + u64::from(at),
+        width: 480,
+        height: 320,
+    });
+}
+
 fn at(screen: Screen, filter: &str) -> AppModel {
     let mut m = model();
     m.screen = screen;
@@ -1050,6 +1100,63 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ui.set_spectrum(sound(0.25));
         }
     );
+    case!("ph1-home", at(Screen::Home, ""), move |ui, m| {
+        ui.accent = orange;
+        photo_albums(ui);
+        m.navigation.focus = 3;
+    });
+    for (name, select, wheel) in [
+        ("ph2-albums", 0, 0),
+        ("ph3-grid", 1, 0),
+        ("ph5-photo", 2, 6),
+        ("ph6-heic", 2, 8),
+        ("ph7-slideshow", 3, 6),
+    ] {
+        case!(name, at(Screen::Videos, "photos"), move |ui, m| {
+            ui.accent = orange;
+            photo_page(ui, m, select, wheel);
+        });
+    }
+    case!(
+        "ph4-grid-further",
+        at(Screen::Videos, "photos"),
+        move |ui, m| {
+            ui.accent = orange;
+            photo_page(ui, m, 1, 0);
+            ui.action(m, &[], reborn_core::Action::WheelClockwise(23));
+        }
+    );
+    case!("ph8-menu", at(Screen::Videos, "photos"), move |ui, m| {
+        ui.accent = orange;
+        photo_page(ui, m, 1, 0);
+        ui.action(m, &[], reborn_core::Action::ContextMenu);
+    });
+    case!(
+        "ph9-card-lent",
+        at(Screen::Videos, "photos"),
+        move |ui, m| {
+            ui.accent = orange;
+            photo_page(ui, m, 0, 0);
+            ui.photos.card_gone();
+            ui.photos.card = reborn_ui::photos::Card::Lent;
+            m.navigation.filter = "photos:gone".into();
+        }
+    );
+    case!(
+        "ph9b-albums-card-lent",
+        at(Screen::Videos, "photos"),
+        move |ui, m| {
+            ui.accent = orange;
+            photo_page(ui, m, 0, 0);
+            ui.photos.card_gone();
+            ui.photos.card = reborn_ui::photos::Card::Lent;
+            m.navigation.focus = 0;
+        }
+    );
+    case!("ph9c-none", at(Screen::Videos, "photos"), |ui, _| {
+        ui.photos.card = reborn_ui::photos::Card::In;
+        ui.photos.found(vec![]);
+    });
     for (name, filter, loud) in [
         ("14g-visualizer-orbits", "orbits", 0.85),
         ("14h-visualizer-orbits-quiet", "orbits", 0.3),
@@ -3019,7 +3126,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // 09:41 UTC.
         ui.clock_fixed = Some(1_791_798_060);
         setup(&mut ui, &mut m);
-        ui.set_resident_thumbs(keys.clone());
+        // The next lines of a grid are still on their way.
+        let photos = (PHOTOS..PHOTOS + 27).filter(|k| *k != PHOTOS + 9);
+        ui.set_resident_thumbs(keys.iter().copied().chain(photos));
         let tracks = std::mem::take(&mut m.library.tracks);
         ui.normalize(&mut m, &tracks);
         m.library.tracks = tracks;
