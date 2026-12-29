@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- Restarting and switching off: when the power service is busy for a moment just as everything is saved, the player waits for it instead of ending at once. Before, that answer could be lost, and the dark screen stayed up to ten seconds longer. (#161)
 - Sync Music can exchange star ratings with the computer, with a switch that is off at first. The computer's rating stays when both sides changed one, and ratings that do not fall on whole stars are kept exactly. It needs a sync program that can do it; with an older one the music syncs as before. (#160)
 - Lock: a button or the wheel pressed while the player is locked and the screen is lit shows the lock screen for 4 seconds, over an app too, instead of doing nothing without a word. The press still does nothing and keeps neither the screen nor the player awake; in the dark only Power lights the screen. (#159)
 - Podcasts: each show has a switch for automatic downloads, off at first. The newest three episodes come while the screen is on and Wi-Fi is connected anyway, up to 1 GB for all shows and never below 500 MB free; not on a low battery, and what was heard or deleted does not come back. (#157)
