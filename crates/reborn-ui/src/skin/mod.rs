@@ -23,6 +23,7 @@ use crate::{canvas::Icon, text::Face, theme};
 use serde::Deserialize;
 use std::{collections::HashMap, path::PathBuf};
 
+pub(crate) use compile::contrast;
 pub use compile::{compile, relative_name};
 pub(crate) use draw::{draw_layout, remap, Scene, Sheet};
 

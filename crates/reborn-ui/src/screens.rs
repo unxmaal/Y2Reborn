@@ -333,6 +333,7 @@ fn shows_its_rows(
             label_end: Default::default(),
             rows: Default::default(),
             trial_focus: Some(focus),
+            locked: false,
         };
         skin::draw_layout(c, &scene, layout);
     });
@@ -402,6 +403,7 @@ fn skinned(ui: &Ui, skin: &Skin, m: &AppModel, tracks: &[Track], has_art: bool) 
                 label_end: Default::default(),
                 rows: Default::default(),
                 trial_focus: None,
+                locked: false,
             };
             skin::draw_layout(&mut c, &scene, layout);
         }
@@ -453,6 +455,7 @@ fn skinned_overlays(
         label_end: Default::default(),
         rows: Default::default(),
         trial_focus: None,
+        locked: false,
     };
     // A sheet or dialog: (title, body, rows, focus, danger, is a dialog).
     let mut sheet: Option<(String, String, Vec<Item>, usize, bool, bool)> = None;
@@ -608,9 +611,29 @@ fn skinned_overlays(
         }
     }
     if ui.lock_page_shows() {
+        let own = crate::lock_page::in_skin(skin);
         let at = c.draw.len();
-        crate::lock_page::draw(c, ui, m);
-        skin::remap(c, at, &skin.palette, ui.cover_accent());
+        match own {
+            Some(nodes) => {
+                c.rect(0., 0., WIDTH, HEIGHT, skin.bg());
+                let s = Scene {
+                    locked: true,
+                    ..scene(None, None, 1.)
+                };
+                skin::draw_layout(c, &s, &nodes);
+                let at = c.draw.len();
+                if crate::lock_page::blocks(skin, &nodes) {
+                    crate::lock_page::block_padlock(c);
+                } else {
+                    crate::lock_page::padlock(c, color::ACCENT);
+                }
+                skin::remap(c, at, &skin.palette, ui.cover_accent());
+            }
+            None => {
+                crate::lock_page::draw(c, ui, m);
+                skin::remap(c, at, &skin.palette, ui.cover_accent());
+            }
+        }
     }
     // Toasts.
     let toast = if let Some(banner) = ui.battery_banner(m) {

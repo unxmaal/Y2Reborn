@@ -299,6 +299,7 @@ fn the_seek_screen_picks_a_time_and_seeks_only_on_select() {
         label_end: std::cell::Cell::new(None),
         rows: std::cell::OnceCell::new(),
         trial_focus: None,
+        locked: false,
     };
     assert_eq!(s.screen_text(Var::Elapsed), "0:31");
     assert_eq!(s.screen_text(Var::Remaining), "-0:41");

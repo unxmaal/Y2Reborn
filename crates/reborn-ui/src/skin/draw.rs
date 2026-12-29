@@ -55,6 +55,8 @@ pub(crate) struct Scene<'a> {
     pub rows: std::cell::OnceCell<usize>,
     /// The focused row of a trial drawing (`skin::reachable`) instead of the model's.
     pub trial_focus: Option<usize>,
+    /// The lock screen: the bar names it, and no page is under it.
+    pub locked: bool,
 }
 
 /// A sheet or dialog: its copy, choices and focus.
@@ -116,6 +118,12 @@ impl Scene<'_> {
         );
         let b = m.platform.battery;
         match f {
+            Flag::HasTitle if self.locked => true,
+            Flag::Back | Flag::Empty | Flag::HasStatus | Flag::HasBody | Flag::HasFacts
+                if self.locked =>
+            {
+                false
+            }
             Flag::Playing => playing && m.current().is_some(),
             Flag::Paused => !playing && m.current().is_some(),
             Flag::HasTrack => m.current().is_some(),
@@ -340,6 +348,7 @@ impl Scene<'_> {
                 .and_then(crate::views_playing::quality_label)
                 .unwrap_or_default(),
             Var::Output => pages::output_name(self.ui, m),
+            Var::Screen if self.locked => crate::lock_page::TITLE.into(),
             Var::Screen => screen_title(m),
             Var::Battery => m
                 .platform
