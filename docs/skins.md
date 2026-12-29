@@ -232,7 +232,8 @@ element, then your title bar over it:
 ```
 
 Reborn's drawing includes its own title, so give your title bar an opaque background (the `rect` in step 3) to
-cover it. `{position}` says where you are, such as "25 of 100". Add `"captions": false` to the `native` element to
+cover it. `{position}` says where you are, such as "25 of 100". Too long for `w`, a text with another
+value before `{position}` is cut in front of it: "Compil… · 4 of 17". Add `"captions": false` to the `native` element to
 write the album's name, artist and length yourself with `{flow_title}`, `{flow_artist}` and `{flow_detail}`.
 Text with these values glides and fades with the covers like Reborn's own captions, so put it after the `native`
 element; at rest it stands where you placed it.
@@ -512,7 +513,7 @@ The screen names `screens` can use. Each falls back as described in
 | `list` | every list without its own layout |
 | `page` | pages with a heading or facts (About, Storage, Song Info…) |
 | `music`, `artists`, `albums`, `genres`, `songs`, `folders`, `album`, `artist`, `queue` | Music and its library screens; `queue` is Up Next |
-| `audiobooks`, `book` | Audiobooks and one book; also Podcasts, a show and one episode |
+| `audiobooks`, `book` | Audiobooks and one book; also Podcasts, a show and one episode. A book has a heading: `{page_title}` is its title, `{page_body}` its author or show and, on a line of its own, its length or what is left. Without `book` the group is `page`. |
 | `playlists`, `playlist`, `search` | Playlists, one playlist, Search |
 | `radio`, `radio_stations`, `radio_categories`, `radio_info` | Radio, a station list, countries or genres, Station Info |
 | `cover_flow` | Albums in Cover Flow (only this name), also while a cover is turned over to its songs, which the native part draws and `{flow_title}` to `{flow_detail}` stay out of: see [step 5](#step-5-cover-flow-and-square-covers) |
