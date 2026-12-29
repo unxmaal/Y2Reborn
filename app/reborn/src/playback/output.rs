@@ -440,7 +440,8 @@ impl SinkWorker {
     }
 
     /// A wheel click over the music: it starts with the next block. While the wheel turns the queue
-    /// is let down to `NEAR` first; true while there is more than that in it.
+    /// is let down to `NEAR` first, and fills up again `LINGER` after the last click; true while
+    /// there is more than `NEAR` in it.
     fn click_over_music(&mut self, st: &mut Playing) -> bool {
         if self.sink_click_over.swap(false, Ordering::AcqRel) && st.wired() && st.sink.is_some() {
             st.click.start(st.rate);
@@ -449,7 +450,7 @@ impl SinkWorker {
         let Some(since) = st.clicked_over else {
             return false;
         };
-        if since.elapsed() >= CLICK_KEEP {
+        if since.elapsed() >= LINGER {
             st.clicked_over = None;
             return false;
         }
