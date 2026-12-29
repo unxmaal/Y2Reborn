@@ -855,6 +855,8 @@ pub fn update_check_error(error: &str) -> String {
         "An update check is already running. Try again in a moment."
     } else if e.contains("update_source_other_key") {
         UPDATE_OTHER_KEY
+    } else if e.contains("index replay") {
+        "The update server sent an older list than before. Nothing was changed."
     } else if e.contains("update_already_pending") {
         "An update is already waiting to be installed."
     } else if e.contains("timeout") || e.contains("timed out") {
@@ -978,7 +980,7 @@ pub fn update_problem(error: &str) -> UpdateProblem {
         UpdateProblem::NeedsNetwork
     } else if e.contains("space") || e.contains("reserve") {
         UpdateProblem::NotEnoughSpace
-    } else if ["signature", "hash", "manifest", "other_key"]
+    } else if ["signature", "hash", "manifest", "other_key", "replay"]
         .iter()
         .any(|w| e.contains(w))
     {
@@ -2980,6 +2982,10 @@ mod update_source_tests {
             assert!(said.contains("Nothing was"), "{said}");
         }
         assert!(update_check_error(other_key).contains("source"));
+        // The server was reached; what it said is older than what this player saw.
+        let replay = "release index replay refused";
+        assert!(update_check_error(replay).contains("older"));
+        assert_eq!(update_problem(replay), UpdateProblem::VerificationFailed);
         assert!(friendly_error("update_daily_needs_yes").contains("confirm"));
     }
 
