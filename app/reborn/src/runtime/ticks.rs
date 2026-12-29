@@ -15,6 +15,7 @@ impl Runtime {
         self.receive_chapters();
         self.sleep_timer_tick();
         self.clocks_tick();
+        self.podcasts_tick();
         self.sound_tick();
         self.buttons_trial_tick();
         self.video_tick();

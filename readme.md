@@ -19,7 +19,7 @@ Reborn has no installer of its own: it is part of the Y2Linux image.
 | Sound | Five-band equalizer with presets, profiles for 48 headphones (AutoEq), volume normalization (ReplayGain), balance. The headphone jack, the speaker and each Bluetooth device keep an equalizer of their own. |
 | Bluetooth | Headphones and cars with SBC, AAC and LDAC. |
 | Radio | Internet radio from radio-browser.info with favorites and imported station lists. FM radio on Y2 revisions whose hardware receives it. |
-| Spoken word | Audiobooks and podcast files with chapters, a saved position and a speed per book from 0.75 to 2×. |
+| Spoken word | Audiobooks and podcasts, subscribed to or copied, with chapters, a saved position and a speed per book from 0.75 to 2×. |
 | Appearance | 23 skins, and others copied onto the player as folders. |
 | Controls | Every button except Power, and every turn of the wheel, can be given another command. |
 
@@ -33,7 +33,7 @@ The picture compares the two, together with the system each belongs to, as of 29
 </p>
 
 - [Star ratings](#star-ratings) and [smart playlists](#smart-playlists)
-- [Podcasts from a folder](#podcasts)
+- [Podcasts, subscribed to or from a folder](#podcasts)
 - [Visualizers](#visualizer)
 - [A stopwatch and a timer](#stopwatch-and-timer)
 - [A lock for the buttons](#lock)
@@ -113,13 +113,27 @@ clock.
 
 ### Podcasts
 
-Copy episodes into a folder named `Podcasts` with one folder for each show, on internal storage or the SD card:
+Shows are added under Music › Podcasts in one of two ways:
+
+- **Add Podcast**: type the address of the show's feed.
+- **Add All in ...**: appears when a list of feeds (OPML, or a text file with one address per line) lies in the folder
+  `Podcasts` on internal storage or the SD card. Afterwards the player offers to delete the list, because its addresses
+  can be read by anyone who has the card.
+
+A show lists the episodes on the player and those in its feed. Selecting one downloads it over Wi-Fi; selecting it again
+stops the download. Opening Podcasts checks the feeds when Wi-Fi is connected and the last check was an hour ago, and
+**Look for New Episodes** checks at once. Nothing is downloaded and Wi-Fi is not switched on automatically.
+
+Downloads that were finished are deleted after a day; **Heard Downloads** switches that off. Starred episodes and copied
+files stay. A download stops before less than 500 MB are free.
+
+Copied files work too, with one folder for each show:
 
 ```text
 Podcasts/Name of the Show/Episode 12.mp3
 ```
 
-Podcasts then appears under Music. Each show lists its episodes with the newest first. An episode keeps its position, speed
+Each show lists its episodes with the newest first. An episode keeps its position, speed
 and chapters, and is left out of the music lists and of shuffle.
 
 ### Audiobooks

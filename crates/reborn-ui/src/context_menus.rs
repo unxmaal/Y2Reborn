@@ -607,6 +607,15 @@ impl Ui {
                         self.keyboard = None;
                         Effect::LastFm(reborn_core::LastFmRequest::Login { username, password })
                     }
+                    Purpose::PodcastAddress => {
+                        if !reborn_core::feed::web_address(&text) {
+                            self.flash("Type an address that begins with https:// or http://");
+                            return Effect::None;
+                        }
+                        self.keyboard = None;
+                        let address = reborn_core::TypedAddress(text);
+                        Effect::Podcast(reborn_core::PodcastRequest::Add(address))
+                    }
                     Purpose::RadioSearch => {
                         if text.chars().count() < 2 {
                             self.flash("Type at least two letters");

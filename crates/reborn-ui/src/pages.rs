@@ -140,10 +140,11 @@ fn music(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Vec<Item> {
         row("Compilations", crate::COMPILATIONS, count)
     }))
     .chain([row("Folders", "folders", "")])
-    .chain((episodes > 0).then(|| {
-        let counted = counted(episodes, "episode", "episodes");
-        row("Podcasts", crate::views_books::PODCASTS, counted)
-    }))
+    .chain([row(
+        "Podcasts",
+        crate::views_books::PODCASTS,
+        counted(episodes, "episode", "episodes"),
+    )])
     // Recently Added, Recently Played, Most Played (Y2Reborn #109, #158).
     .chain(
         crate::play_options::LISTS

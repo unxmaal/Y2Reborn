@@ -61,7 +61,7 @@ fn hour_label(hour: u8, twelve: bool) -> String {
     }
 }
 
-fn month_name(month: u8) -> &'static str {
+pub(crate) fn month_name(month: u8) -> &'static str {
     MONTHS[usize::from(month.clamp(1, 12)) - 1]
 }
 

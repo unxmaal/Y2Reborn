@@ -50,6 +50,24 @@ fn feed_address(url: &str) -> bool {
     url.len() <= MAX_VALUE && web_address(url)
 }
 
+/// `text` as a show's name. Some lists and feeds put the address there, which may hold a secret:
+/// that counts as no name.
+fn show_name(text: &str) -> String {
+    let name = line(text);
+    let address = |w: &str| w.contains("://") || w.split_once('/').is_some_and(|(h, _)| dotted(h));
+    let bare = !name.contains(' ') && name.contains('.') && name.contains(['@', '=']);
+    if bare || name.split(' ').any(address) {
+        String::new()
+    } else {
+        name
+    }
+}
+/// "feeds.example.com", also with a port or a login.
+fn dotted(host: &str) -> bool {
+    host.split_once('.')
+        .is_some_and(|(a, b)| !a.is_empty() && !b.is_empty())
+}
+
 /// One line for the screen: no control or direction characters, at most `MAX_NAME` letters.
 fn line(text: &str) -> String {
     let hidden = |c: char| {
@@ -280,7 +298,7 @@ pub fn read(bytes: &[u8]) -> Option<Feed> {
                 } else if matches!(name.as_str(), "item" | "entry") {
                     feed.episodes.extend(episode.take().and_then(whole));
                 } else if name == "title" && matches!(parent, "channel" | "feed") {
-                    feed.title = line(&value);
+                    feed.title = show_name(&value);
                 }
                 value.clear();
             }
@@ -455,8 +473,9 @@ pub fn list(bytes: &[u8]) -> Vec<(String, String)> {
         };
         if name.eq_ignore_ascii_case("outline") {
             let get = |wanted| attribute(attributes, wanted);
-            let title = get("text").or_else(|| get("title")).unwrap_or_default();
-            add(line(&title), &get("xmlUrl").unwrap_or_default());
+            let names = ["text", "title"].into_iter().filter_map(get);
+            let name = names.map(|n| show_name(&n)).find(|n| !n.is_empty());
+            add(name.unwrap_or_default(), &get("xmlUrl").unwrap_or_default());
         }
     }
     found

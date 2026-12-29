@@ -20,6 +20,7 @@ mod outputs;
 mod performance;
 mod playback;
 mod playlists;
+mod podcasts;
 mod retry;
 mod runtime;
 mod salvage;
