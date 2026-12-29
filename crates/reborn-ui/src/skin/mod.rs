@@ -542,6 +542,16 @@ pub(crate) struct Scroll {
     pub thumb: Paint,
 }
 
+/// What a text's `scroll` asks for: a text too long for its box slides through twice and stays cut,
+/// or slides for as long as it shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Moves {
+    #[default]
+    No,
+    Twice,
+    Always,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum El {
     Rect {
@@ -574,7 +584,7 @@ pub(crate) enum El {
         tracking: f32,
         case: Case,
         /// A line too long for its box moves along to show the rest.
-        scroll: bool,
+        scroll: Moves,
     },
     Icon {
         x: f32,
@@ -843,4 +853,4 @@ impl Skin {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

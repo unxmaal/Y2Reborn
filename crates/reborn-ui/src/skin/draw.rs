@@ -3,7 +3,8 @@
 use super::{
     atlas::{Font, Glyph},
     Align, ArtSource, Band, Bx, Case, El, FillMode, Flag, FontRef, IconRef, IndicatorLook, Level,
-    ListSource, NativePart, Node, Paint, Palette, Scroll, Seg, Skin, Sliced, Turn, Var, LAYOUTS,
+    ListSource, Moves, NativePart, Node, Paint, Palette, Scroll, Seg, Skin, Sliced, Turn, Var,
+    LAYOUTS,
 };
 use crate::visual::Visual;
 use crate::{
@@ -700,12 +701,13 @@ impl Writer<'_> {
             out
         }
     }
+    /// Up to `lines` lines; the last one holds the whole rest, however long.
     fn wrap(&self, s: &str, max: f32, lines: usize) -> Vec<String> {
         let mut out = vec![];
         let mut rest = s.trim();
         while !rest.is_empty() && out.len() < lines {
             if out.len() + 1 == lines || max <= 0. || self.width(rest) <= max {
-                out.push(self.fit(rest, max));
+                out.push(rest.to_owned());
                 break;
             }
             let mut split = rest.len();
@@ -1005,83 +1007,30 @@ fn pan_art(c: &mut Canvas, start: usize) {
     c.animated |= panned;
 }
 
-/// Moving text (`scroll`, #165): a line wider than its box rests at its start for a moment, then
-/// slides left until the start comes round again after a gap, and rests again. It starts over
-/// whenever it newly appears (another song, another highlighted row). False when it fits.
-fn marquee(c: &mut Canvas, w: &Writer, value: &str, b: Bx, color: u32) -> bool {
+/// Moving text (`scroll`, #165) that is too long for its box slides as Reborn's own titles do, on
+/// the same clock (`titles`). False while it rests: it is drawn cut then.
+fn marquee(c: &mut Canvas, w: &Writer, value: &str, b: Bx, cy: f32, how: Moves, tint: u32) -> bool {
     let clean: String = value
         .chars()
         .filter(|c| !c.is_control())
         .take(1024)
         .collect();
     let width = w.width(&clean);
-    if width <= b.w || b.w <= 0. {
+    if how == Moves::No || width <= b.w || b.w <= 0. {
         return false;
     }
-    let key = {
-        use std::hash::{Hash, Hasher};
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        (&clean, b.x.to_bits(), b.y.to_bits()).hash(&mut h);
-        h.finish()
+    let key = (&clean, b.x.to_bits(), cy.to_bits());
+    let Some(by) = c.slides(key, width, how == Moves::Always) else {
+        return false;
     };
-    let travel = width + MARQUEE_GAP;
-    let shift = MARQUEES.with(|m| m.borrow_mut().shift(key, travel, clock()));
     let start = c.draw.len();
-    let cy = b.y + b.h / 2. + w.mid();
-    for x in [b.x - shift, b.x - shift + travel] {
+    for x in [b.x - by, b.x - by + width + crate::titles::GAP] {
         if x < b.x + b.w {
-            w.draw(c, x.round(), cy, &clean, color);
+            w.draw(c, x.round(), cy + w.mid(), &clean, tint);
         }
     }
     c.clip_x(start, b.x, b.x + b.w);
-    c.animated = true;
     true
-}
-
-/// Pixels a second a moving text slides: one a frame at the calm rate.
-const MARQUEE_SPEED: f32 = 30.;
-/// Seconds a moving text rests at its start.
-const MARQUEE_REST: f32 = 2.;
-/// Pixels between a moving text's end and its start coming round again.
-const MARQUEE_GAP: f32 = 48.;
-
-/// The moving texts on screen, which move together (Y2Reborn #291): they rest at their starts
-/// together, set off together, and a shorter one waits at its start until the longest has come
-/// round, so the lines never drift apart.
-#[derive(Default)]
-pub(super) struct Marquees {
-    /// Per text: when it appeared, when it was last drawn, and its travel (width and gap).
-    texts: std::collections::HashMap<u64, (f64, f64, f32)>,
-}
-
-impl Marquees {
-    /// How far text `key`, which travels `travel` pixels a round, has slid at `now` (seconds).
-    pub(super) fn shift(&mut self, key: u64, travel: f32, now: f64) -> f32 {
-        // Gone for a second: shown again, it starts over.
-        self.texts.retain(|_, (_, seen, _)| now - *seen < 1.);
-        let entry = self.texts.entry(key).or_insert((now, now, travel));
-        entry.1 = now;
-        entry.2 = travel;
-        // The texts drawn lately share one round: from the newest one's start (a new text starts
-        // them all over), as long as the longest.
-        let (start, longest) = self
-            .texts
-            .values()
-            .filter(|(_, seen, _)| now - *seen < 0.5)
-            .fold((0f64, 0f32), |(s, l), (since, _, t)| {
-                (s.max(*since), l.max(*t))
-            });
-        let round = MARQUEE_REST + longest / MARQUEE_SPEED;
-        let phase = ((now - start).max(0.) % f64::from(round)) as f32;
-        ((phase - MARQUEE_REST).max(0.) * MARQUEE_SPEED)
-            .min(travel)
-            .round()
-    }
-}
-
-thread_local! {
-    /// Moving texts on screen.
-    static MARQUEES: std::cell::RefCell<Marquees> = Default::default();
 }
 
 fn clock() -> f64 {
@@ -1277,20 +1226,11 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
             let color = flow_glide(c, text, &mut b, s.paint(*paint));
             let from = c.draw.len();
             let named = row.is_some() && text.contains(&Seg::Var(Var::Label));
-            if *scroll && marquee(c, &w, &value, b, color) {
-                if named {
-                    c.label = from..c.draw.len();
-                }
-                if row.is_some() && only(Var::Label) {
-                    s.label_end.set(Some(b.x + b.w));
-                }
-                return;
-            }
             let pitch = if *line > 0. { *line } else { w.line() };
             let shown = if *lines > 1 {
                 w.wrap(&value, b.w, *lines)
             } else {
-                vec![w.fit(&value, b.w)]
+                vec![value]
             };
             // Several lines are centred as a block in `h`, or start at `y`.
             let top = b.y + ((b.h - pitch * shown.len() as f32) / 2.).max(0.);
@@ -1300,6 +1240,15 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
                 } else {
                     b.y + b.h / 2.
                 };
+                // The last line holds all that is left: it slides, or is cut.
+                let last = i + 1 == shown.len();
+                if last && marquee(c, &w, l, b, cy, *scroll, color) {
+                    if row.is_some() && only(Var::Label) {
+                        s.label_end.set(Some(b.x + b.w));
+                    }
+                    continue;
+                }
+                let l = &if last { w.fit(l, b.w) } else { l.clone() };
                 let width = w.width(l);
                 let x = match align {
                     Align::Left => b.x,
