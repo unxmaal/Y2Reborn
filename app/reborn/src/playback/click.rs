@@ -12,13 +12,14 @@ const LENGTH_MS: u32 = 4;
 /// The tick's pitch and how fast it dies away.
 const PITCH_HZ: f64 = 3000.0;
 const DECAY_S: f64 = 0.0008;
-/// A paused stream that clicked plays silence this long after the last click, then pauses again.
+/// A paused stream that clicked plays silence this long after the last click, then pauses again;
+/// over music the queue stays short this long, no longer: it is the reserve when the player is held up.
 pub(super) const LINGER: Duration = Duration::from_secs(1);
 /// A sink opened (or kept) for clicks stays open this long after the last one (#77).
 pub(super) const CLICK_KEEP: Duration = Duration::from_secs(10);
 
 /// While the wheel clicks over music only this much is queued ahead, or a click would be heard as
-/// late as the full queue is long (8,192 frames, 186 ms). In time rather than taken back: music
+/// late as the full queue is long (4,096 frames, 93 ms). In time rather than taken back: music
 /// taken back out of the queue crackled (9.2.5).
 pub(super) const NEAR: Duration = Duration::from_millis(60);
 

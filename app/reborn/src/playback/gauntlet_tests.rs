@@ -317,7 +317,7 @@ fn clicks_over_music_are_heard_soon_and_starve_nothing() {
     let folder = Folder::new("clicks-over");
     let clock = Clock::start();
     let ring = Ring::new(&clock);
-    let (first, next) = (folder.song("1.wav", 3), folder.song("2.wav", 3));
+    let (first, next) = (folder.song("1.wav", 3), folder.song("2.wav", 6));
     let mut p = folder.play(&ring, first, vec![next]);
     listen(&clock, &p, Duration::from_millis(1_000));
     let queued = || {
@@ -337,6 +337,18 @@ fn clicks_over_music_are_heard_soon_and_starve_nothing() {
     }
     assert_eq!(changes, 1, "over a song change");
     assert!(most < 2_646. + 512., "{most} frames before a click");
+    // The wheel rests: the whole reserve comes back, until the next step.
+    listen(&clock, &p, Duration::from_millis(1_200));
+    let mut rested = 0f64;
+    for _ in 0..30 {
+        listen(&clock, &p, Duration::from_millis(10));
+        rested = rested.max(queued().0);
+    }
+    assert!(rested > 3_500., "{rested} frames after the last click");
+    p.click_over_music();
+    listen(&clock, &p, Duration::from_millis(200));
+    let again = queued().0;
+    assert!(again < 2_646. + 512., "{again} frames after a click");
     assert_eq!(queued().1, before, "underruns");
     p.stop(2);
     p.shutdown(3).unwrap();
