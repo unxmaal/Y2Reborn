@@ -1,5 +1,16 @@
 # Current Reborn state on the Y2
 
+## Photos: the decoder (y2r-qnwh.16, PR 145; no page yet)
+
+- `reborn_library::photo_helper::PhotoReader::read(path, PhotoSize, stop)` runs on a worker and starts the player
+  again as `--photo-helper` (`reborn_media::confine`: `RLIMIT_DATA` 128 MB, writes nothing, first to go when memory is
+  short). 20 s a photo; a helper that dies, hangs or talks nonsense is ended and the next photo starts another.
+- `reborn_media::read_photo` (`photo.rs`) reads the headers: size, turn, the camera's preview for `Square`; sizes and
+  FFmpeg's `lowres` are chosen there, `native/photo.c` only decodes and scales. Limits: 52 MP, progressive 25 MP (its
+  coefficients stay in memory), PNG and WebP 12.6 MP, file 40 MB. `PhotoError` has no path or name in it.
+- `REBORN_PHOTO_ROUNDS=60000` runs `spoiled_photos_give_a_picture_or_an_error` long; done once with FFmpeg 9.0.2 and
+  `photo.c` under AddressSanitizer: nothing found but short arrays for `sws_scale` (`dest[4]`), also in `media.c`.
+
 ## Settings v2: eight places that say what they hold, every setting explained
 
 - **Tree** ([map](ui/REBORN-SETTINGS-MAP.md), [plan](ui/REBORN-SETTINGS-V2-PLAN.md)): Bluetooth (› Sound Quality =

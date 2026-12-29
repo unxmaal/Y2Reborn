@@ -337,6 +337,12 @@ impl Car {
         c.advance();
         (c.suspended, c.running) = (true, false);
     }
+    /// The link is back: what is queued plays on, without a write.
+    fn goes_on(&self) {
+        let mut c = self.clock.lock().unwrap();
+        c.advance();
+        (c.suspended, c.running) = (false, c.queued > 0.0);
+    }
     fn opens(&self) -> u64 {
         self.clock.lock().unwrap().opens
     }
@@ -403,8 +409,10 @@ fn a_short_stall_of_the_radio_link_opens_nothing() {
     let car = Car::new(Some(false));
     for _ in 0..3 {
         car.stops_the_stream();
+        // Stopped in the moment after a write: nothing more fits.
+        car.clock.lock().unwrap().queued = RING as f64;
         thread::sleep(Duration::from_millis(700));
-        car.clock.lock().unwrap().suspended = false;
+        car.goes_on();
         assert!(car.sound_after(Duration::from_secs(1)).is_some());
     }
     assert_eq!((car.opens(), car.errors().len()), (1, 0));

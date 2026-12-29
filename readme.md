@@ -113,9 +113,21 @@ clock.
 
 ### Podcasts
 
-Music > Podcasts > Add Podcast subscribes to a show by the address of its feed. For several at once, put a list of feeds (OPML, or text with one address a line) into a folder named `Podcasts`; the player offers to add them all. Choosing an episode downloads it over Wi-Fi. Opening Podcasts looks for new episodes when Wi-Fi is connected and an hour has passed; nothing is downloaded by itself. Downloads you have heard are deleted after a day, unless you switch that off.
+Subscribe to a show in one of two ways, both under Music > Podcasts:
 
-Your own files work too: copy episodes into a folder named `Podcasts` with one folder for each show, on internal storage or the SD card:
+- **Add Podcast**: type the address of its feed.
+- **Add All in ...**: put a list of feeds (OPML, or a text file with one address a line) into a folder named `Podcasts`,
+  on internal storage or the SD card. Anyone with the card can read the addresses in it, so the player offers to delete
+  the list afterwards.
+
+A show lists the episodes on the player and those in its feed. Choose one to download it over Wi-Fi, choose it again to
+stop. Opening Podcasts looks for new episodes when Wi-Fi is connected and an hour has passed since the last time; **Look
+for New Episodes** does it at once. The player downloads nothing by itself and does not switch Wi-Fi on for it.
+
+A download you have heard to its end is deleted a day later, the next time you open Podcasts. Starred episodes and files
+you copied yourself stay. **Heard Downloads** switches this off. 500 MB always stay free.
+
+Your own files work too: one folder for each show in the folder `Podcasts`.
 
 ```text
 Podcasts/Name of the Show/Episode 12.mp3
