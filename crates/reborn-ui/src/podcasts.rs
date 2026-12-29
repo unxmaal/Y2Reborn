@@ -20,6 +20,8 @@ pub struct Show {
     pub key: String,
     pub name: String,
     pub episodes: Vec<Episode>,
+    /// New ones are downloaded by themselves.
+    pub auto: bool,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Episode {
@@ -82,7 +84,7 @@ pub(crate) fn sign(key: &str) -> Option<Icon> {
         "podcast_add" | "podcast_list" => Icon::Plus,
         "podcast_no" => Icon::Back,
         "podcast_stop" | "podcast_yes" | "podcast_remove" => Icon::Close,
-        "podcast_old" => Icon::Sliders,
+        "podcast_old" | "podcast_auto" => Icon::Sliders,
         _ => return None,
     })
 }
@@ -182,6 +184,12 @@ impl PodcastsView {
         rows.extend(others.map(|e| (e.published.unwrap_or(0), row(key, e))));
         rows.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
         let mut rows: Vec<Item> = rows.into_iter().map(|(_, item)| item).collect();
+        let auto = if show.auto {
+            "Newest 3, on Wi-Fi"
+        } else {
+            "Off"
+        };
+        rows.push(Item::new("Automatic Downloads", "podcast_auto").with_secondary(auto));
         rows.push(Item::new("Remove Podcast", "podcast_remove"));
         rows
     }
@@ -238,6 +246,10 @@ impl Ui {
             ("podcast_get", rest) => {
                 let (number, show) = rest.split_once(':')?;
                 PodcastRequest::Get(show.into(), number.parse().ok()?)
+            }
+            ("podcast_auto", _) => {
+                let show = self.podcasts.show(show_key(&filter)?)?;
+                PodcastRequest::ByItself(show.key.clone(), !show.auto)
             }
             ("podcast_remove", _) => {
                 Self::ask(m, REMOVE, show_key(&filter)?);

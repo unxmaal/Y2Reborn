@@ -724,6 +724,7 @@ fn podcasts(ui: &mut Ui, m: &mut AppModel) {
         key: name.to_lowercase(),
         name: name.into(),
         episodes,
+        auto: name == "Tea Talk",
     };
     let more = vec![Episode::default(); 12];
     ui.podcasts.shows = vec![show("Tea Talk", episodes), show("Night Trains", more)];

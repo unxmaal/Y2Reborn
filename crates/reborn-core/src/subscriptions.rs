@@ -15,6 +15,15 @@ const DAY: i64 = 24 * HOUR;
 const CLOCK_SET: i64 = 1_577_836_800;
 const MAX_FOLDER: usize = 60;
 const MAX_ETAG: usize = 200;
+/// What is downloaded by itself: so many of a show's newest episodes, all together at most this.
+pub const AUTO_EPISODES: usize = 3;
+pub const AUTO_BYTES: u64 = 1_000_000_000;
+/// The smallest room worth a try when a feed does not say how large an episode is.
+pub const LEAST_ROOM: u64 = 1_000_000;
+/// A feed is asked by itself at most this often, and an episode is tried this many times.
+const AUTO_ASKED: i64 = 3 * HOUR;
+const AUTO_TRIES: usize = 5;
+const MAX_HAD: usize = 200;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -37,6 +46,14 @@ pub struct Subscription {
     pub home: bool,
     pub etag: String,
     pub episodes: Vec<Known>,
+    /// The owner wants new episodes downloaded by themselves.
+    pub auto: bool,
+    /// Unix seconds when this feed was last asked.
+    pub looked: i64,
+    /// Numbers of episodes that were here, or that the owner stopped: not by themselves again.
+    pub had: Vec<u32>,
+    /// The number of an episode for each time it did not come by itself.
+    pub failed: Vec<u32>,
 }
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -57,6 +74,8 @@ pub struct Download {
     pub bytes: u64,
     /// Unix seconds when it was whole.
     pub at: i64,
+    /// It came by itself.
+    pub auto: bool,
 }
 
 // An address must not get into a log by way of `{:?}`.
@@ -106,6 +125,13 @@ pub fn episode_file(episode: &Known) -> String {
     let number = episode_number(episode);
     let title = file_name(&episode.title, 60);
     format!("{}{title} {number:08x}", day.unwrap_or_default())
+}
+
+fn remember(had: &mut Vec<u32>, number: u32) {
+    had.retain(|n| *n != number);
+    had.push(number);
+    let over = had.len().saturating_sub(MAX_HAD);
+    had.drain(..over);
 }
 
 impl Subscriptions {
@@ -195,11 +221,41 @@ impl Subscriptions {
     }
     /// The file at `path` is deleted, or is not the player's any more.
     pub fn let_go(&mut self, path: &Path) {
-        for e in self.feeds.iter_mut().flat_map(|f| &mut f.episodes) {
-            if e.file.as_ref().is_some_and(|d| d.path == path) {
-                e.file = None;
+        for feed in &mut self.feeds {
+            let (episodes, had) = (&mut feed.episodes, &mut feed.had);
+            for e in episodes {
+                if e.file.as_ref().is_some_and(|d| d.path == path) {
+                    e.file = None;
+                    remember(had, episode_number(e));
+                }
             }
         }
+    }
+
+    pub fn any_auto(&self) -> bool {
+        self.feeds.iter().any(|f| f.auto)
+    }
+    /// The shows whose feeds may be asked by themselves now, the one asked longest ago first.
+    pub fn auto_feeds(&self, now: i64) -> Vec<String> {
+        let rests = |at: i64| (at..at.saturating_add(AUTO_ASKED)).contains(&now);
+        let due = self.feeds.iter().filter(|f| f.auto && !rests(f.looked));
+        let mut due: Vec<_> = due.collect();
+        due.sort_by_key(|f| f.looked);
+        due.into_iter().map(Subscription::key).collect()
+    }
+    /// How much more may come by itself.
+    pub fn auto_room(&self) -> u64 {
+        let own = self.downloads().filter(|d| d.auto).map(|d| d.bytes);
+        AUTO_BYTES.saturating_sub(own.sum())
+    }
+    /// The episode to download by itself with `room` bytes left: the newest one missing.
+    pub fn auto_episode(&self, room: u64) -> Option<(String, u32)> {
+        let fits = |e: &&Known| e.bytes.unwrap_or(0).max(LEAST_ROOM) <= room;
+        let shows = self.feeds.iter().filter(|f| f.auto);
+        shows
+            .filter_map(|f| Some((f, f.auto_missing().find(fits)?)))
+            .max_by_key(|(_, e)| e.published)
+            .map(|(f, e)| (f.key(), episode_number(e)))
     }
 }
 
@@ -245,6 +301,25 @@ impl Subscription {
         }
         self.keep(feed::MAX_EPISODES);
         new
+    }
+    fn auto_missing(&self) -> impl Iterator<Item = &Known> {
+        let here = self.episodes.iter().filter_map(|e| e.file.as_ref());
+        let full = here.filter(|d| d.auto).count() >= AUTO_EPISODES;
+        let newest = self.episodes.iter().take(AUTO_EPISODES);
+        newest.filter(move |e| {
+            let number = episode_number(e);
+            let tries = self.failed.iter().filter(|n| **n == number).count();
+            !full && e.file.is_none() && !self.had.contains(&number) && tries < AUTO_TRIES
+        })
+    }
+    /// The owner stopped this episode: it does not come by itself any more.
+    pub fn decline(&mut self, number: u32) {
+        remember(&mut self.had, number);
+    }
+    pub fn did_not_come(&mut self, number: u32) {
+        self.failed.push(number);
+        let over = self.failed.len().saturating_sub(MAX_HAD);
+        self.failed.drain(..over);
     }
     /// The newest `most` episodes and every downloaded one.
     fn keep(&mut self, most: usize) {
