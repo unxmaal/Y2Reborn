@@ -203,10 +203,11 @@ fn one_rating_among_many_writes_one_line() {
         .collect();
     let mut marks = Marks::default();
     for (song, n) in songs.iter().zip(0..) {
-        marks.rate(song, 1 + (n % 5) as u8);
+        marks.rate_at(song, 1 + (n % 5) as u8, THEN.map(|t| t + n));
     }
     marks.save(&path).unwrap();
     let whole = fs::read(&path).unwrap();
+    eprintln!("20000 marks: {} bytes", whole.len());
     assert!(whole.len() < SESSION_MAX_BYTES / 2, "{}", whole.len());
     for stars in [3, 2] {
         marks.rate(&songs[7], stars);
@@ -361,4 +362,95 @@ fn a_song_in_the_queue_follows_the_library_s_tags() {
     m.rehydrate_queue();
     let ratings: Vec<_> = m.queue.iter().map(|t| t.tag_rating).collect();
     assert_eq!(ratings, [Some(100), Some(40), None]);
+}
+
+const THEN: Option<i64> = Some(1_798_567_080);
+fn time(marks: &Marks, track: &Track) -> Option<i64> {
+    marks.songs[&*key(track)].at
+}
+/// What Reborn read and wrote before a mark had a time.
+#[derive(Serialize, Deserialize)]
+struct OldMark {
+    stars: u8,
+    seq: u64,
+    source: u32,
+    size: u64,
+    title: u32,
+    duration_ms: u64,
+}
+#[derive(Serialize, Deserialize)]
+struct OldMarks {
+    seq: u64,
+    songs: HashMap<String, OldMark>,
+}
+
+#[test]
+fn a_mark_has_the_time_of_its_last_change_if_the_clock_was_set() {
+    let a = song("sd", "/m/a.mp3", 200);
+    let mut marks = Marks::default();
+    marks.rate_at(&a, 3, THEN);
+    assert_eq!(time(&marks, &a), THEN);
+    marks.rate_at(&a, 3, Some(5));
+    assert_eq!(time(&marks, &a), THEN, "the same stars again");
+    marks.rate_at(&a, 0, Some(1_798_567_081));
+    assert_eq!(time(&marks, &a), Some(1_798_567_081), "taken away");
+    // The time of an earlier change is not that of this one.
+    marks.rate_at(&a, 4, None);
+    assert_eq!(time(&marks, &a), None);
+    let text = serde_json::to_string(&marks).unwrap();
+    assert!(!text.contains("\"at\""), "{text}");
+}
+
+#[test]
+fn a_mark_with_a_time_is_unchanged_by_a_scan_and_keeps_it_under_new_tags() {
+    let a = song("sd", "/m/a.mp3", 200);
+    let mut marks = Marks::default();
+    marks.rate_at(&a, 3, THEN);
+    let folder = Folder::new();
+    marks.save(&folder.file()).unwrap();
+    let before = marks.generation();
+    marks.follow(std::slice::from_ref(&a), std::slice::from_ref(&a));
+    assert!(!marks.unsaved() && marks.generation() == before);
+    let mut tagged = a.clone();
+    (tagged.title, tagged.size) = ("Another title".into(), 207);
+    marks.follow(std::slice::from_ref(&tagged), std::slice::from_ref(&a));
+    assert!(marks.unsaved());
+    assert_eq!(time(&marks, &tagged), THEN);
+}
+
+#[test]
+fn the_time_survives_files_moves_and_a_new_encoding() {
+    let folder = Folder::new();
+    let path = folder.file();
+    let (a, b) = (song("sd", "/m/a.flac", 200), song("sd", "/m/b.mp3", 300));
+    let mut marks = Marks::default();
+    marks.rate_at(&a, 3, THEN);
+    marks.save(&path).unwrap();
+    marks.rate_at(&b, 4, Some(7));
+    marks.save(&path).unwrap();
+    assert!(later(&path).exists());
+    let mut marks = Marks::load(&path);
+    assert_eq!((time(&marks, &a), time(&marks, &b)), (THEN, Some(7)));
+    // Gone in one scan and back in the next, with a restart between.
+    marks.follow(&[], &[a.clone(), b.clone()]);
+    assert!(marks.songs.is_empty());
+    marks.save(&path).unwrap();
+    let mut marks = Marks::load(&path);
+    let moved = at(&b, "/n/b.mp3");
+    let mut anew = at(&a, "/m/a.mp3");
+    anew.size = 90;
+    marks.follow(&[moved.clone(), anew.clone()], &[]);
+    assert_eq!((marks.stars(&anew), marks.stars(&moved)), (3, 4));
+    assert_eq!((time(&marks, &anew), time(&marks, &moved)), (THEN, Some(7)));
+}
+
+#[test]
+fn an_older_reborn_reads_marks_with_times_and_its_own_load_here() {
+    let a = song("sd", "/m/a.mp3", 200);
+    let mut marks = Marks::default();
+    marks.rate_at(&a, 3, THEN);
+    let old: OldMarks = serde_json::from_slice(&serde_json::to_vec(&marks).unwrap()).unwrap();
+    assert_eq!(old.songs["/m/a.mp3"].stars, 3);
+    let back = Marks::read(&serde_json::to_vec(&old).unwrap()).unwrap();
+    assert_eq!((back.stars(&a), time(&back, &a)), (3, None));
 }

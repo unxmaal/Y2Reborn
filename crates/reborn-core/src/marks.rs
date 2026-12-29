@@ -32,6 +32,9 @@ struct Mark {
     size: u64,
     title: u32,
     duration_ms: u64,
+    /// When it was given, in Unix seconds; none while the clock was not set, or by an older Reborn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -233,6 +236,10 @@ impl Marks {
     }
     /// Give `track` its stars; 0 takes them away, also those of its tags.
     pub fn rate(&mut self, track: &Track, stars: u8) {
+        self.rate_at(track, stars, None);
+    }
+    /// `now` is the time from a clock that is set.
+    pub fn rate_at(&mut self, track: &Track, stars: u8, now: Option<i64>) {
         let stars = stars.min(MOST_STARS);
         // Stars as the tags have them become the listener's own: later tags do not change them.
         if self.own(track).unwrap_or(0) == stars && (stars > 0 || self.stars(track) == 0) {
@@ -242,6 +249,7 @@ impl Marks {
         let mark = self.songs.entry(key(track).into_owned()).or_default();
         mark.stars = stars;
         mark.seq = self.seq;
+        mark.at = now;
         mark.describe(track);
         self.given.insert(key(track).into_owned());
         self.changed();

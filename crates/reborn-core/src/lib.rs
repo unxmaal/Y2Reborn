@@ -1778,6 +1778,8 @@ pub enum PodcastRequest {
     /// Delete a download.
     Delete(PathBuf),
     Remove(String),
+    /// Download a show's new episodes by themselves, or no longer.
+    ByItself(String, bool),
     Cancel,
 }
 
