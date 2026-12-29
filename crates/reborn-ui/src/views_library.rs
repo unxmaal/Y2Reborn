@@ -307,13 +307,18 @@ fn song_list(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactiv
                 .position(|t| t.id == q.id && t.source_id == q.source_id)
                 .map(|i| (i, &tracks[i]))
         });
-        if let Some(choice) = crate::play_options::header_choice(&row.key) {
-            // Play All and Shuffle All: their sign where a cover would be.
-            let icon = if choice == crate::play_options::Choice::Play {
-                Icon::Play
-            } else {
-                Icon::Shuffle
-            };
+        // Play All, Shuffle All and a genre's All rows: their sign where a cover would be.
+        let icon = match (
+            crate::play_options::header_choice(&row.key),
+            row.key.as_str(),
+        ) {
+            (Some(crate::play_options::Choice::Play), _) => Some(Icon::Play),
+            (Some(_), _) => Some(Icon::Shuffle),
+            (_, crate::catalog::ALL_ALBUMS) => Some(Icon::Vinyl),
+            (_, crate::catalog::ALL_SONGS) => Some(Icon::Note),
+            _ => None,
+        };
+        if let Some(icon) = icon {
             c.icon(icon, 39., y + 26., 24., accent);
         } else if artists {
             // Artists are round.
@@ -330,9 +335,11 @@ fn song_list(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactiv
         } else {
             song.map_or(0., |t| crate::ratings::row_end_width(m, t) + 16.)
         };
+        // A sign's row without a second line stands in the middle.
+        let alone = icon.is_some() && row.secondary.is_empty();
         c.text_mid(
             70.,
-            y + 18.,
+            y + if alone { 26. } else { 18. },
             340. - tail_w,
             &row.label,
             title_face,
