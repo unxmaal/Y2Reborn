@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- Podcasts: each show has a switch for automatic downloads, off at first. The newest three episodes come while the screen is on and Wi-Fi is connected anyway, up to 1 GB for all shows and never below 500 MB free; not on a low battery, and what was heard or deleted does not come back.
 - Skins: a long title (a photo album's folder, Last.fm Username, Headphone Level) no longer runs into the icons or the clock beside it; it ends with an ellipsis where the free place does. Mono shows 12:58 PM whole. Measured in all 23 skins with every icon on. (#155)
 - Three quick presses of Power lock the buttons and the wheel, with the screen on or off, and three more unlock them. While locked, one press of Power shows a lock screen in the look's own style, and a small lock stands in the status bar, whose icons now stay clear of its frame, clock and title in every look. Holding Power no longer unlocks. In the dark any button or the wheel lights the screen, and Play/Pause, Previous, Next and the volume still act; Settings › Display & Skin › Buttons Light Screen turns that off (#154).
 - Photos: the pictures under `Photos`, and under `DCIM` on the card, as albums, a grid and full screen, with a slideshow beside the music. Home shows the place once there are photos; HEIC is named and not shown. An app, another page or a dark screen ends the process that decodes, and frees its memory (#152)
