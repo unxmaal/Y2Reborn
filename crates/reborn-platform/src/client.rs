@@ -554,10 +554,14 @@ const APPS_OFFERED: bool = false;
 
 /// The other programs of the player; `None`: not offered, or an older platform.
 pub fn apps() -> Option<Apps> {
+    apps_by(|| app_call(&["app", "list"], 10))
+}
+
+fn apps_by(ask: impl FnOnce() -> Result<Value, String>) -> Option<Apps> {
     if !APPS_OFFERED {
         return None;
     }
-    let answer = app_call(&["app", "list"], 10).ok()?;
+    let answer = ask().ok()?;
     Some(apps_of(Programs::deserialize(&answer).ok()?))
 }
 
@@ -2050,6 +2054,20 @@ mod request_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Home's place for apps is another list's then: it must not get this one.
+    #[test]
+    fn without_the_platforms_apps_nothing_is_asked_and_none_are_named() {
+        let answer = json!({"home": "reborn", "default_home": "reborn", "programs": [
+            {"id": "clock", "name": "Clock", "version": "1", "role": "app", "place": "installed"}]});
+        let mut asked = false;
+        let named = apps_by(|| {
+            asked = true;
+            Ok(answer)
+        });
+        assert_eq!((named, asked), (None, false));
+        assert_eq!(apps(), None);
+    }
 
     #[test]
     fn apps_are_every_program_but_reborn_and_new_versions_on_a_storage() {
