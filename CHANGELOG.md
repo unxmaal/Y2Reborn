@@ -19,6 +19,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 - The test that many songs are queued and cleared in good time counts what each step passes over, no longer the time, so a busy computer does not fail it. Nothing in the player changed. (#117)
 - A title too long for its place moves in Reborn's own look: in the row in focus and on Now Playing it slides through twice and then stays cut as before. It stands still with the screen off and in Battery Saver, and nothing is drawn while it rests. (#120)
 - On Now Playing a press of Select moves through the song: turn the wheel to pick a time, Select goes there, Back leaves it, and after ten seconds without a button it closes by itself. Holding Select opens the options, which a press did before. Stations and videos keep the press for their options, and a button layout of your own stays as it was saved. (#118)
+- Home's title is only Reborn. The version is in System > About, as before, and in every error report. (#123)
 - A drawing that leaves early, as an app's does, no longer keeps what moved on the screen before it: with a skin whose title or picture moves, the player went on drawing for as long as the app was open. (#121)
 
 ## Image T, 28 December 2026

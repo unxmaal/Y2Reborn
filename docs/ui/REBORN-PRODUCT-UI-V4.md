@@ -244,8 +244,8 @@ previews, spelling (3).
   battery 25 × 13; back arrow 22 px. Long names stop short of the cluster
   (`components::status_cluster` returns its left edge). Skins keep the compact cluster
   (`roomy: false`) in their own layouts.
-* **Home header:** "Reborn" and the short version ("1.0 Beta 7.5", muted) where other screens
-  show their name (`components::home_bar`).
+* **Home header:** "Reborn" where other screens show their name (`components::home_bar`); the
+  version is in System > About.
 * **Messages:** the status-bar pill is 30 px high with SemiBold 15 text and an 18 px icon.
 * **Skin:** Theme is renamed Skin and is a Settings place of its own (seven rows of 44 px
   fit without scrolling; palette icon). Display keeps Brightness and four rows and no
