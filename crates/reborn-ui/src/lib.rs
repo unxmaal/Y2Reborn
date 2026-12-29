@@ -594,6 +594,8 @@ pub struct Ui {
     pub(crate) adjusting_brightness: bool,
     /// Every button but Power is locked (Quick Menu > Lock). Never saved: a start unlocks.
     pub locked: bool,
+    /// The buttons that are down, and whether the lock took their press.
+    pub(crate) lock_presses: HashMap<reborn_core::PhysicalControl, bool>,
     /// The Fast Scrolling card that follows the wheel until Select or Back.
     pub(crate) adjusting_fast: Option<fast_scrolling::Slider>,
     /// Draft audiobook playback speed (in percent, 50..=200) while `Modal::BookSpeed` is open.

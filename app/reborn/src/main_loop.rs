@@ -3578,6 +3578,42 @@ mod tests {
         assert!(!p.rt.locked_out(N::LongPress(C::Power)), "never locked");
     }
 
+    #[test]
+    fn a_press_belongs_to_the_side_of_the_lock_it_began_on() {
+        use reborn_core::{Action, NormalizedInput as N, PhysicalControl as C};
+        let mut p = quiet_player("lock-held");
+        let mut router = reborn_platform::input::ActionRouter::default();
+        let mut send = |p: &mut Player, input: N| -> Option<Vec<Action>> {
+            let event = reborn_platform::input::InputEvent {
+                device: "test".into(),
+                kernel_mono_us: None,
+                input,
+            };
+            (!p.rt.locked_out(input)).then(|| router.route(&event, true))
+        };
+        // Held as the lock goes on: its hold and its release still arrive, the next press does not.
+        for key in [C::Next, C::Previous, C::VolumeUp, C::PlayPause] {
+            p.rt.ui.locked = false;
+            send(&mut p, N::Press(key)).unwrap();
+            p.rt.ui.locked = true;
+            assert!(send(&mut p, N::LongPress(key)).is_some(), "{key:?} hold");
+            assert!(send(&mut p, N::Repeat(key)).is_some(), "{key:?} repeat");
+            assert!(send(&mut p, N::Release(key)).is_some(), "{key:?} release");
+            assert_eq!(send(&mut p, N::Press(key)), None, "{key:?} again");
+            // Pressed while locked: nothing of it acts, also when it ends unlocked.
+            p.rt.ui.locked = false;
+            for input in [N::Repeat(key), N::LongPress(key), N::Release(key)] {
+                assert_eq!(send(&mut p, input), None, "{input:?}");
+            }
+            assert!(send(&mut p, N::Press(key)).is_some(), "{key:?} fresh");
+            assert!(send(&mut p, N::Cancel(key)).is_some());
+        }
+        // A button whose press was never seen is locked; the wheel has no press.
+        p.rt.ui.locked = true;
+        assert_eq!(send(&mut p, N::Release(C::Back)), None);
+        assert_eq!(send(&mut p, N::WheelClockwise(1)), None);
+    }
+
     fn quiet_player(name: &str) -> Player {
         Player::new(name, &[2], 0, RepeatMode::Off, false)
     }
