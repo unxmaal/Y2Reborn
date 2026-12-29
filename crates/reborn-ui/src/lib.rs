@@ -24,6 +24,7 @@ pub use glyph_cache::{
 };
 pub mod keyboard;
 mod light;
+mod lock_page;
 pub mod lyrics;
 mod maskdata;
 mod motion;
@@ -595,6 +596,8 @@ pub struct Ui {
     pub(crate) adjusting_brightness: bool,
     /// Every button but Power is locked (Quick Menu > Lock). Never saved: a start unlocks.
     pub locked: bool,
+    /// Until when the lock screen is up.
+    pub lock_page: Option<Instant>,
     pub clocks: clocks::Clocks,
     /// The buttons that are down, and whether the lock took their press.
     pub(crate) lock_presses: HashMap<reborn_core::PhysicalControl, bool>,

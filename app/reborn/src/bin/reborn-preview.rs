@@ -1851,6 +1851,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ui.model_action(m, Action::Select);
         }
     );
+    case!("37d-lock-screen", at(Screen::Home, ""), move |ui, m| {
+        ui.accent = orange;
+        m.platform.battery.percent = Some(72);
+        ui.locked = true;
+        ui.show_lock_page();
+    });
     case!("38-battery-low", at(Screen::Home, ""), move |ui, m| {
         ui.accent = orange;
         m.platform.battery = BatteryState {

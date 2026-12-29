@@ -607,6 +607,11 @@ fn skinned_overlays(
             }
         }
     }
+    if ui.lock_page_shows() {
+        let at = c.draw.len();
+        crate::lock_page::draw(c, ui, m);
+        skin::remap(c, at, &skin.palette, ui.cover_accent());
+    }
     // Toasts.
     let toast = if let Some(banner) = ui.battery_banner(m) {
         Some((banner, true))
@@ -719,6 +724,9 @@ fn overlays(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track]) {
     } else {
         ui.draw_folding(c);
         ui.draw_scrub(c, m);
+    }
+    if ui.lock_page_shows() {
+        crate::lock_page::draw(c, ui, m);
     }
     if let Some(banner) = ui.battery_banner(m) {
         components::toast(c, &banner, Tone::Error);
