@@ -150,8 +150,9 @@ tags. Timed lyrics follow the music. Reborn does not search the internet for the
 
 ### Visualizer
 
-Choose Visualizer in Now Playing's menu. Each song brings the next pattern; Select changes it at once and keeps it until
-the page is left.
+Choose Visualizer in Now Playing's menu. There are seven: a spectrum of blocks, orbits round the cover, an oscilloscope,
+hexagons, a fire, a tunnel and a flight through stars. Each song brings the next one; Select changes it at once and keeps it
+until the page is left. The blocks take the colours of a skin that shows a spectrum on Now Playing.
 
 ### Photos
 
