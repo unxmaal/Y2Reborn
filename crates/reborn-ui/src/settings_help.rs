@@ -352,9 +352,9 @@ const HELP: &[Help] = &[
     help(
         "choose:album_view",
         "Albums and audiobooks as covers sliding past, or as a list.",
-        "Cover Flow shows albums as covers you turn through with the wheel. Select turns one over to \
-         its songs, or opens its page. Off, Albums is a list with small covers, which is quicker \
-         in a large library.",
+        "Cover Flow shows albums as covers you turn through with the wheel. Select turns one \
+         over to its songs, or opens its page. Off, Albums is a list with small covers, which is \
+         quicker in a large library.",
     ),
     help(
         "album_order",
