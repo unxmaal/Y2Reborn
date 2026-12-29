@@ -74,12 +74,15 @@ fn with_notifications_on_any_screen_looks_for_the_daily_check_while_online() {
     // platform, so its answer reached Reborn only when Settings was opened (Y2Reborn #97).
     use std::time::Duration;
     let mut settings = reborn_core::Settings::default();
-    assert!(!update_watch_due(&settings, true, UPDATE_WATCH));
+    assert!(!update_watch_due(&settings, true, true, UPDATE_WATCH));
     settings.update_notifications = true;
-    assert!(update_watch_due(&settings, true, UPDATE_WATCH));
-    assert!(!update_watch_due(&settings, false, UPDATE_WATCH));
+    assert!(update_watch_due(&settings, true, true, UPDATE_WATCH));
+    assert!(!update_watch_due(&settings, true, false, UPDATE_WATCH));
+    // Without the daily check nothing new can be there.
+    assert!(!update_watch_due(&settings, false, true, UPDATE_WATCH));
     assert!(!update_watch_due(
         &settings,
+        true,
         true,
         UPDATE_WATCH - Duration::from_secs(1)
     ));

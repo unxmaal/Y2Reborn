@@ -576,6 +576,7 @@ impl Ui {
                         && match task {
                             PlatformTask::UpdateApply => u.can_install,
                             PlatformTask::UpdateCancel => u.can_cancel,
+                            PlatformTask::UpdateStageAccepted(_) => u.can_download,
                             PlatformTask::UpdateRollback => u.can_rollback,
                             // Only the old storage the platform still reports waiting.
                             PlatformTask::InternalStorageSetup => matches!(
@@ -641,6 +642,12 @@ impl Ui {
                 "Playback Speed",
                 "Turn the wheel, then Select · Back cancels.",
             ),
+            Some(Modal::Confirm(ConfirmAction::Platform(PlatformTask::UpdateDaily(_)))) => {
+                return pages::daily_question(m)
+            }
+            Some(Modal::Confirm(ConfirmAction::Platform(PlatformTask::UpdateStageAccepted(_)))) => {
+                return pages::loss_question(m)
+            }
             Some(Modal::Confirm(action)) => confirm_copy(action),
             Some(Modal::PlaylistPicker) => ("Add to Playlist", "Songs are added at the end."),
             Some(Modal::ContextMenu) => {

@@ -839,6 +839,9 @@ pub enum PlatformTask {
     /// Download and queue the release on offer; with its sequence, only that release (Y2Reborn
     /// #192): the platform downloads nothing when the channel moved on since the check.
     UpdateStage(Option<i64>),
+    /// The same, after the owner read what the release lacks (`UpdateState::loses`).
+    UpdateStageAccepted(Option<i64>),
+    UpdateDaily(platform::DailyCheck),
     UpdateApply,
     UpdateCancel,
     UpdateRollback,
@@ -880,7 +883,8 @@ pub enum PlatformTask {
 impl PlatformTask {
     /// The download of an update, whichever release it is pinned to.
     pub fn is_update_stage(self) -> bool {
-        matches!(self, PlatformTask::UpdateStage(_))
+        use PlatformTask::{UpdateStage, UpdateStageAccepted};
+        matches!(self, UpdateStage(_) | UpdateStageAccepted(_))
     }
 }
 

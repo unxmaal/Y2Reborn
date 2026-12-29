@@ -120,7 +120,10 @@ impl Ui {
                     },
                     ConfirmAction::PowerOff => Effect::PowerOff,
                     ConfirmAction::Reboot => Effect::Reboot,
-                    ConfirmAction::Platform(task) => Effect::Platform(task),
+                    ConfirmAction::Platform(task) => {
+                        self.update_run |= task.is_update_stage();
+                        Effect::Platform(task)
+                    }
                     ConfirmAction::ReportsQuestion => {
                         Effect::Platform(PlatformTask::ReportEnable(key == "confirm"))
                     }

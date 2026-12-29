@@ -59,11 +59,7 @@ impl Runtime {
         if self.model.platform.busy.is_none() {
             if let Some(task) = self.queued_platform.take() {
                 if let Err(error) = self.effect(Effect::Platform(task)) {
-                    if matches!(
-                        task,
-                        reborn_core::PlatformTask::UpdateStage(_)
-                            | reborn_core::PlatformTask::UpdateApply
-                    ) {
+                    if task.is_update_stage() || task == reborn_core::PlatformTask::UpdateApply {
                         self.ui.update_run = false;
                     }
                     self.ui.flash(error);
@@ -264,6 +260,7 @@ impl Runtime {
                     task,
                     reborn_core::PlatformTask::UpdateCheck
                         | reborn_core::PlatformTask::UpdateStage(_)
+                        | reborn_core::PlatformTask::UpdateStageAccepted(_)
                         | reborn_core::PlatformTask::UpdateApply
                 ) {
                     self.log.emit(
@@ -299,7 +296,7 @@ impl Runtime {
                         p.failure = None;
                         p.result = Some(result);
                         match task {
-                            UpdateStage(_) => {
+                            UpdateStage(_) | UpdateStageAccepted(_) => {
                                 // Ready at once, wherever the owner is; the
                                 // refresh that follows confirms the journal.
                                 let release = p.result.as_ref().and_then(|r| {
@@ -353,6 +350,13 @@ impl Runtime {
                                 u.phase = reborn_core::platform::UpdatePhase::Unknown;
                                 u.can_download = false;
                                 u.sources.iter_mut().for_each(|s| s.chosen = s.from == from);
+                            }
+                            // Shown at once; the refresh that follows reads the platform's own.
+                            UpdateDaily(set) => {
+                                use reborn_core::platform::DailyCheck;
+                                let u = &mut p.snapshot.update;
+                                u.daily_on = set != DailyCheck::Off;
+                                u.daily_agreed |= set == DailyCheck::Yes;
                             }
                             Export => self.ui.flash("Player data exported"),
                             LdacQuality(_) | LdacAbr(_) | SbcAbr(_) | AacQuality(_) | AacAbr(_) => {
@@ -414,7 +418,7 @@ impl Runtime {
                     }
                     Err(error) => {
                         // The update page presents its own journaled reason.
-                        if matches!(task, UpdateStage(_) | UpdateApply) {
+                        if task.is_update_stage() || task == UpdateApply {
                             self.ui.update_run = false;
                             self.ui.update_restarting = false;
                         }
@@ -423,7 +427,9 @@ impl Runtime {
                         } else if task.is_update_stage()
                             && (error == client::UPDATE_CANCELLED
                                 || error == client::UPDATE_RELEASE_CHANGED
-                                || error == client::UPDATE_RELEASE_WITHDRAWN)
+                                || error == client::UPDATE_RELEASE_WITHDRAWN
+                                || error == client::UPDATE_LACKS_PARTS
+                                || error == client::UPDATE_OTHER_KEY)
                         {
                             // A newer release, or the shown one withdrawn: the refresh below offers
                             // the release on offer for the owner to approve again (Y2Reborn #192).

@@ -1006,7 +1006,8 @@ fn confirm_action(name: &str) -> Option<ConfirmAction> {
 pub(crate) fn confirm_is_danger(action: ConfirmAction) -> bool {
     !matches!(action, ConfirmAction::Platform(task)
         if !matches!(task, PlatformTask::InternalStorageSetup
-            | PlatformTask::SdRepair | PlatformTask::UpdateSource(_)))
+            | PlatformTask::SdRepair | PlatformTask::UpdateSource(_)
+            | PlatformTask::UpdateStageAccepted(_)))
         && action != ConfirmAction::KeepButtons
 }
 
@@ -1028,6 +1029,8 @@ fn confirm_label(action: ConfirmAction) -> &'static str {
         ConfirmAction::Platform(PlatformTask::UpdateCancel) => "Cancel Update",
         ConfirmAction::Platform(PlatformTask::UpdateRollback) => "Restore",
         ConfirmAction::Platform(PlatformTask::UpdateSource(_)) => "Change",
+        ConfirmAction::Platform(PlatformTask::UpdateDaily(_)) => "Turn On",
+        ConfirmAction::Platform(PlatformTask::UpdateStageAccepted(_)) => "Update Without Them",
         ConfirmAction::Platform(PlatformTask::InternalStorageSetup) => "Set Up Now",
         ConfirmAction::Platform(PlatformTask::SdRepair) => "Repair",
         ConfirmAction::Platform(PlatformTask::ReportNewId) => "New ID",

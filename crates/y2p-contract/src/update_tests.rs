@@ -23,6 +23,10 @@ fn reborn_reads_back_what_update_status_prints() {
                 chosen: true,
                 one_way: false,
             }],
+            daily_check: Some(DailyCheck {
+                on: false,
+                agreed: true,
+            }),
             full_system: true,
             physical_qualification: false,
         }),
@@ -37,6 +41,9 @@ fn reborn_reads_back_what_update_status_prints() {
     assert_eq!(download.download_bytes, Some(57));
     let records = read.records.unwrap();
     assert!(records.sources[0].chosen && records.sources[0].id == "own");
+    assert!(records
+        .daily_check
+        .is_some_and(|daily| daily.agreed && !daily.on));
 }
 
 #[test]

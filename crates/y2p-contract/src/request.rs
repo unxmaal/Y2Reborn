@@ -29,6 +29,15 @@ impl UpdateFrom {
     }
 }
 
+/// The switch of the daily check: `on` is refused until `yes` (on, and agreed to) was sent once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateDaily {
+    On,
+    Yes,
+    Off,
+}
+
 /// Where a report is saved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -176,6 +185,9 @@ pub enum Request {
     UpdateStage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sequence: Option<i64>,
+        /// The owner was shown what the release has not (`Download::loses`) and wants it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        accept_loss: bool,
     },
     #[serde(deserialize_with = "no_fields")]
     UpdateApply,
@@ -186,6 +198,10 @@ pub enum Request {
     UpdateSource {
         #[serde(deserialize_with = "word")]
         from: UpdateFrom,
+    },
+    UpdateDaily {
+        #[serde(deserialize_with = "word")]
+        set: UpdateDaily,
     },
     #[serde(deserialize_with = "no_fields")]
     ExportState,
@@ -291,15 +307,32 @@ impl Request {
             Request::ReportSend => &["report", "send"],
             Request::ReportSave { to } => &["report", "save", "--to", to.as_str()],
             Request::UpdateCheck => &["update", "check"],
-            Request::UpdateStage { sequence: None } => &["update", "stage"],
-            Request::UpdateStage { sequence: Some(n) } => {
+            Request::UpdateStage {
+                sequence: None,
+                accept_loss,
+            } => match accept_loss {
+                true => &["update", "stage", "--accept-loss"],
+                false => &["update", "stage"],
+            },
+            Request::UpdateStage {
+                sequence: Some(n),
+                accept_loss,
+            } => {
                 number = n.to_string();
-                &["update", "stage", "--sequence", &number]
+                match accept_loss {
+                    true => &["update", "stage", "--sequence", &number, "--accept-loss"],
+                    false => &["update", "stage", "--sequence", &number],
+                }
             }
             Request::UpdateApply => &["update", "apply"],
             Request::UpdateCancel => &["update", "cancel"],
             Request::UpdateRollback => &["update", "rollback"],
             Request::UpdateSource { from } => &["update", "source", "--source", from.as_str()],
+            Request::UpdateDaily { set } => match set {
+                UpdateDaily::On => &["update", "daily-on"],
+                UpdateDaily::Yes => &["update", "daily-yes"],
+                UpdateDaily::Off => &["update", "daily-off"],
+            },
             Request::ExportState => &["export-state", "--include-database"],
             Request::ExportDiagnostics => &["export-diagnostics"],
             Request::Codec { setting } => {
@@ -363,6 +396,7 @@ impl Request {
             | Request::Codec { .. }
             | Request::UsbSdDisk { .. }
             | Request::UpdateSource { .. }
+            | Request::UpdateDaily { .. }
             | Request::TailnetStatus
             | Request::TimeSet { .. } => 10,
             Request::MediaWrite { .. } => 15,

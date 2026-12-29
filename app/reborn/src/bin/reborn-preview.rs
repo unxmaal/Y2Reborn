@@ -1910,6 +1910,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ));
         }
     );
+    case!(
+        "33-update-daily-question",
+        at(Screen::Update, "software"),
+        |_, m| {
+            m.platform.snapshot.update.sources = update_sources();
+            m.navigation.modal = Some(reborn_core::Modal::Confirm(
+                reborn_core::ConfirmAction::Platform(reborn_core::PlatformTask::UpdateDaily(
+                    reborn_core::platform::DailyCheck::Yes,
+                )),
+            ));
+        }
+    );
+    case!(
+        "33-update-loss-question",
+        at(Screen::Update, "software"),
+        |_, m| {
+            use reborn_core::platform::PrivatePart::*;
+            let u = &mut m.platform.snapshot.update;
+            u.phase = reborn_core::platform::UpdatePhase::Available {
+                version: "1.1.0".into(),
+            };
+            u.can_download = true;
+            u.loses = vec![Launcher, Aptx, LastFm, Reports];
+            m.navigation.modal = Some(reborn_core::Modal::Confirm(
+                reborn_core::ConfirmAction::Platform(
+                    reborn_core::PlatformTask::UpdateStageAccepted(None),
+                ),
+            ));
+        }
+    );
     // #217: System > Name (Settings v2: out of About), and the keyboard it opens.
     case!("33c-about-name", at(Screen::Update, ""), |ui, m| {
         ui.bluetooth.name = Some("Kitchen Y2".into());

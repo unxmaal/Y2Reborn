@@ -522,6 +522,30 @@ pub struct UpdateState {
     pub space_needed_mb: Option<u64>,
     /// Whose releases updates can come from (empty when the image names only one place).
     pub sources: Vec<UpdateSource>,
+    /// The platform looks for a release once a day by itself.
+    pub daily_on: bool,
+    /// The owner said yes to that once.
+    pub daily_agreed: bool,
+    /// What this image has and the release on offer has not.
+    pub loses: Vec<PrivatePart>,
+}
+
+/// The switch of the daily check; `Yes` turns it on and is the owner's agreement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DailyCheck {
+    On,
+    Yes,
+    Off,
+}
+
+/// A part that only some images hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrivatePart {
+    Launcher,
+    Aptx,
+    LastFm,
+    Reports,
+    Other,
 }
 
 /// Whose releases the updates are.

@@ -643,10 +643,16 @@ impl Ui {
                 self.flash("Connect the charger or charge to half first");
                 return Effect::None;
             }
+            let u = &m.platform.snapshot.update;
+            if key == "update_now" && !u.loses.is_empty() {
+                let task = PlatformTask::UpdateStageAccepted(u.offered_sequence);
+                Self::open_modal(m, Modal::Confirm(ConfirmAction::Platform(task)));
+                return Effect::None;
+            }
             self.update_run = true;
             return Effect::Platform(if key == "update_now" {
                 // The release this page showed, and no other (Y2Reborn #192).
-                PlatformTask::UpdateStage(m.platform.snapshot.update.offered_sequence)
+                PlatformTask::UpdateStage(u.offered_sequence)
             } else {
                 PlatformTask::UpdateApply
             });

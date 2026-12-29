@@ -2,9 +2,9 @@
 use super::*;
 use reborn_core::{
     platform::{
-        BatteryState, ChargingState, DiagnosticSection, Fact, LowBattery, PlatformSnapshot, SdCard,
-        StorageState, UpdateFrom, UpdatePhase, UpdateProblem, UpdateState, UsbTransfer,
-        VolumeSpace, VolumeState, WifiProblem,
+        BatteryState, ChargingState, DailyCheck, DiagnosticSection, Fact, LowBattery,
+        PlatformSnapshot, SdCard, StorageState, UpdateFrom, UpdatePhase, UpdateProblem,
+        UpdateState, UsbTransfer, VolumeSpace, VolumeState, WifiProblem,
     },
     AppModel, DateField, Effect, PlaybackState, Source,
 };
@@ -10927,6 +10927,7 @@ fn without_wifi_the_update_page_leads_to_wifi_instead_of_waiting() {
         keys(&ui, &m),
         [
             "task:update_check",
+            "update_daily",
             "update_notifications",
             "whats_new",
             "whats_new_after_update"
@@ -10937,6 +10938,7 @@ fn without_wifi_the_update_page_leads_to_wifi_instead_of_waiting() {
         keys(&ui, &m),
         [
             "wifi",
+            "update_daily",
             "update_notifications",
             "whats_new",
             "whats_new_after_update"
@@ -10956,6 +10958,7 @@ fn without_wifi_the_update_page_leads_to_wifi_instead_of_waiting() {
         keys(&ui, &m),
         [
             "wifi",
+            "update_daily",
             "update_notifications",
             "whats_new",
             "whats_new_after_update"
@@ -10966,6 +10969,7 @@ fn without_wifi_the_update_page_leads_to_wifi_instead_of_waiting() {
         keys(&ui, &m),
         [
             "update_now",
+            "update_daily",
             "update_notifications",
             "whats_new",
             "whats_new_after_update"
@@ -10979,6 +10983,7 @@ fn update_notifications_are_a_toggle_on_software_update_and_start_off() {
     let mut ui = radios();
     let mut m = software_update();
     assert!(!m.settings.update_notifications);
+    m.platform.snapshot.update.daily_on = true;
     let toggle = |ui: &Ui, m: &AppModel| {
         crate::pages::page(ui, m, &[])
             .rows
@@ -11274,6 +11279,100 @@ fn with_sources(m: &mut AppModel, chosen: UpdateFrom) {
         one_way: from == UpdateFrom::Upstream,
     })
     .to_vec();
+}
+
+/// Off until agreed to: the first time it says what it does and whom it asks, later it just switches.
+#[test]
+fn the_daily_check_asks_the_first_time_only() {
+    let mut ui = radios();
+    let mut m = software_update();
+    with_sources(&mut m, UpdateFrom::Fork);
+    let daily = |ui: &Ui, m: &AppModel| {
+        let rows = pages::page(ui, m, &[]).rows;
+        let row = |key: &str| rows.iter().find(|r| r.key == key).unwrap().clone();
+        (
+            row("update_daily").kind,
+            row("update_notifications").enabled,
+        )
+    };
+    let task = |set| Effect::Platform(PlatformTask::UpdateDaily(set));
+    // Nothing is announced while nobody looks.
+    assert_eq!(daily(&ui, &m), (RowKind::Toggle(false), false));
+    assert_eq!(select_key(&mut ui, &mut m, "update_daily"), Effect::None);
+    let (title, body) = ui.modal_copy(&m);
+    assert!(title.contains("Every Day?") && body.contains("unxmaal"));
+    assert!(body.contains("Wi-Fi") && body.contains("Nothing is downloaded"));
+    assert_eq!(ui.model_action(&mut m, Action::Back), Effect::None);
+    assert_eq!(m.navigation.modal, None);
+    let _ = select_key(&mut ui, &mut m, "update_daily");
+    ui.model_action(&mut m, Action::WheelClockwise(1));
+    assert_eq!(
+        ui.model_action(&mut m, Action::Select),
+        task(DailyCheck::Yes)
+    );
+    m.platform.snapshot.update.daily_on = true;
+    m.platform.snapshot.update.daily_agreed = true;
+    assert_eq!(daily(&ui, &m), (RowKind::Toggle(true), true));
+    let off = select_key(&mut ui, &mut m, "update_daily");
+    assert_eq!(off, task(DailyCheck::Off));
+    m.platform.snapshot.update.daily_on = false;
+    let on = select_key(&mut ui, &mut m, "update_daily");
+    assert_eq!(on, task(DailyCheck::On));
+}
+
+/// A version without private parts of this one: Update Now names them and goes on only after a yes.
+#[test]
+fn update_now_names_what_the_version_lacks() {
+    use reborn_core::platform::PrivatePart::*;
+    let mut ui = radios();
+    let mut m = software_update();
+    let u = &mut m.platform.snapshot.update;
+    u.phase = UpdatePhase::Available {
+        version: "1.0.0-beta.9".into(),
+    };
+    u.can_download = true;
+    u.offered_sequence = Some(19900);
+    m.platform.battery.percent = Some(80);
+    for (loses, words, silent) in [
+        (vec![Launcher], vec!["the app launcher.", "opened"], "aptX"),
+        (vec![Aptx], vec!["aptX."], "opened"),
+        (
+            vec![Launcher, Aptx, LastFm, Reports],
+            vec!["the app launcher, aptX, Last.fm and error reports."],
+            "something",
+        ),
+        (
+            vec![Other],
+            vec!["something this version doesn't know."],
+            "aptX",
+        ),
+    ] {
+        m.platform.snapshot.update.loses = loses;
+        assert_eq!(select_key(&mut ui, &mut m, "update_now"), Effect::None);
+        assert!(!ui.update_run);
+        let (_, body) = ui.modal_copy(&m);
+        for word in words {
+            assert!(body.contains(word), "{body}");
+        }
+        assert!(!body.contains(silent), "{body}");
+        let whole = reborn_graphics_lines(&body);
+        assert!(whole <= 4, "the dialog shows four lines: {body}");
+        ui.model_action(&mut m, Action::Back);
+        assert!(m.navigation.modal.is_none() && !ui.update_run);
+    }
+    let _ = select_key(&mut ui, &mut m, "update_now");
+    ui.model_action(&mut m, Action::WheelClockwise(1));
+    let yes = PlatformTask::UpdateStageAccepted(Some(19900));
+    assert!(yes.is_update_stage() && confirm_is_danger(reborn_core::ConfirmAction::Platform(yes)));
+    assert_eq!(
+        ui.model_action(&mut m, Action::Select),
+        Effect::Platform(yes)
+    );
+    assert!(ui.update_run, "it goes on to the installation by itself");
+}
+
+fn reborn_graphics_lines(body: &str) -> usize {
+    crate::text::wrap(crate::text::Face::R13, body, 300., 9).len()
 }
 
 #[test]

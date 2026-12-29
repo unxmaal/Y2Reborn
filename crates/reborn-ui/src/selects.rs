@@ -1,6 +1,6 @@
 //! Selecting on the radio, settings, Bluetooth and Wi-Fi screens, and playing what is chosen.
 use crate::*;
-use reborn_core::platform::NetworkSecurity;
+use reborn_core::platform::{DailyCheck, NetworkSecurity};
 use reborn_core::{SyncRequest, TailnetRequest};
 
 /// A network the user typed a password for: its keyboard reopens with it after a wrong password.
@@ -339,6 +339,19 @@ impl Ui {
                     return Some(Effect::None);
                 }
                 Effect::Platform(task)
+            }
+            "update_daily" => {
+                let u = &m.platform.snapshot.update;
+                let set = match (u.daily_on, u.daily_agreed) {
+                    (true, _) => DailyCheck::Off,
+                    (false, true) => DailyCheck::On,
+                    (false, false) => {
+                        let task = PlatformTask::UpdateDaily(DailyCheck::Yes);
+                        Self::open_modal(m, Modal::Confirm(ConfirmAction::Platform(task)));
+                        return Some(Effect::None);
+                    }
+                };
+                Effect::Platform(PlatformTask::UpdateDaily(set))
             }
             "update_notifications" => Effect::SetUpdateNotices(!m.settings.update_notifications),
             "whats_new_after_update" => {

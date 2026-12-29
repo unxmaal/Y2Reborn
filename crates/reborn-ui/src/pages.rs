@@ -1769,10 +1769,16 @@ fn update_status(ui: &Ui, m: &AppModel) -> Page {
                 u.can_check && m.platform.busy.is_none(),
             ));
         }
-        page.rows.push(
+        page.rows.push(disabled(
+            row("Check Every Day", "update_daily", "").with_kind(RowKind::Toggle(u.daily_on)),
+            m.platform.snapshot.enabled("ota") && m.platform.busy.is_none(),
+        ));
+        // They tell what the daily check found.
+        page.rows.push(disabled(
             row("Update Notifications", "update_notifications", "")
                 .with_kind(RowKind::Toggle(m.settings.update_notifications)),
-        );
+            u.daily_on,
+        ));
         // This version's release notes, and whether they open by themselves after an update
         // (Y2Linux #128; off unless turned on).
         page.rows
@@ -1787,6 +1793,52 @@ fn update_status(ui: &Ui, m: &AppModel) -> Page {
         );
     }
     page
+}
+
+/// Before the daily check is on for the first time: what it does, and whom it asks.
+pub(crate) fn daily_question(m: &AppModel) -> (String, String) {
+    let sources = &m.platform.snapshot.update.sources;
+    let whom = sources
+        .iter()
+        .find(|s| s.chosen)
+        .map_or("the update server", |s| s.title.as_str());
+    (
+        "Check for Updates Every Day?".into(),
+        format!(
+            "Once a day, over Wi-Fi, the player asks {whom} for a newer version. \
+             Nothing is downloaded until you choose Update Now."
+        ),
+    )
+}
+
+/// Before an update without parts of this version: which ones.
+pub(crate) fn loss_question(m: &AppModel) -> (String, String) {
+    use reborn_core::platform::PrivatePart;
+    let loses = &m.platform.snapshot.update.loses;
+    let mut names: Vec<&str> = loses
+        .iter()
+        .map(|part| match part {
+            PrivatePart::Launcher => "the app launcher",
+            PrivatePart::Aptx => "aptX",
+            PrivatePart::LastFm => "Last.fm",
+            PrivatePart::Reports => "error reports",
+            PrivatePart::Other => "something this version doesn't know",
+        })
+        .collect();
+    let last = names.pop().unwrap_or_default();
+    let and = if names.is_empty() { "" } else { " and " };
+    let apps = if loses.contains(&PrivatePart::Launcher) {
+        " Your apps stay on the player, but can't be opened."
+    } else {
+        ""
+    };
+    (
+        "Update and Lose Something?".into(),
+        format!(
+            "The new version comes without {}{and}{last}.{apps}",
+            names.join(", ")
+        ),
+    )
 }
 
 fn update_page(ui: &Ui, m: &AppModel) -> Page {
