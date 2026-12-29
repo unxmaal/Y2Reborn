@@ -1037,7 +1037,9 @@ fn fatal_record(error: &str) -> Value {
 }
 
 fn main() {
-    if reborn_library::tag_helper::serve_if_asked() {
+    if reborn_library::tag_helper::serve_if_asked()
+        || reborn_library::photo_helper::serve_if_asked()
+    {
         return;
     }
     if let Err(error) = run() {

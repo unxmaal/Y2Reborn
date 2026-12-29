@@ -144,7 +144,7 @@ type MediaCrossfade = unsafe extern "C" fn(
     *mut c_int,
 ) -> c_int;
 
-struct MediaApi {
+pub(crate) struct MediaApi {
     // Kept open for the whole process. Decoder contexts can outlive the call
     // which first loaded this membrane, so unloading is deliberately absent.
     _handle: *mut c_void,
@@ -168,6 +168,7 @@ struct MediaApi {
     logo_file: MediaArtworkFile,
     lyrics_file: MediaArtworkFile,
     image_file: MediaImageFile,
+    pub(crate) photo: crate::photo::Decode,
     convert: MediaConvert,
     crossfade: MediaCrossfade,
 }
@@ -231,6 +232,7 @@ impl MediaApi {
                     logo_file: symbol(handle, b"rb_media_logo_file\0")?,
                     lyrics_file: symbol(handle, b"rb_media_lyrics_file\0")?,
                     image_file: symbol(handle, b"rb_media_image_file\0")?,
+                    photo: symbol(handle, b"rb_photo\0")?,
                     convert: symbol(handle, b"rb_media_convert\0")?,
                     crossfade: symbol(handle, b"rb_media_crossfade\0")?,
                 })
@@ -255,7 +257,7 @@ pub(crate) fn handle() -> Result<*mut c_void, String> {
     api().map(|api| api._handle)
 }
 
-fn api() -> Result<&'static MediaApi, String> {
+pub(crate) fn api() -> Result<&'static MediaApi, String> {
     match API.get_or_init(|| {
         let api = MediaApi::load()?;
         // SAFETY: OnceLock serializes this process-wide allocation limit before worker access.

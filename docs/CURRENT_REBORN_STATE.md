@@ -1,5 +1,16 @@
 # Current Reborn state on the Y2
 
+## Photos: the decoder (y2r-qnwh.16, PR 145; no page yet)
+
+- `reborn_library::photo_helper::PhotoReader::read(path, PhotoSize, stop)` runs on a worker and starts the player
+  again as `--photo-helper` (`reborn_media::confine`: `RLIMIT_DATA` 128 MB, writes nothing, first to go when memory is
+  short). 20 s a photo; a helper that dies, hangs or talks nonsense is ended and the next photo starts another.
+- `reborn_media::read_photo` (`photo.rs`) reads the headers: size, turn, the camera's preview for `Square`; sizes and
+  FFmpeg's `lowres` are chosen there, `native/photo.c` only decodes and scales. Limits: 52 MP, progressive 25 MP (its
+  coefficients stay in memory), PNG and WebP 12.6 MP, file 40 MB. `PhotoError` has no path or name in it.
+- `REBORN_PHOTO_ROUNDS=60000` runs `spoiled_photos_give_a_picture_or_an_error` long; done once with FFmpeg 9.0.2 and
+  `photo.c` under AddressSanitizer: nothing found but short arrays for `sws_scale` (`dest[4]`), also in `media.c`.
+
 ## Apps: drawer, store, opening and coming back (Beta 9.3.80)
 
 - **Drawer** (`crates/reborn-ui/src/app_drawer.rs`): filter "apps:drawer" on `Screen::SettingsSystem`, two rows gliding
@@ -258,6 +269,8 @@ a saved device: Connect Automatically (#78). #92: a rolled-back output change ke
 AVRCP answers only calls that want an answer.
 #145: a loading song is "Playing"; `View::changes` sends only what changed, metadata first (BlueZ takes any metadata as
 a track change at 0 and any position but 0 as seeking); `View::other` + `Player::publish_view` for something else than a song.
+#148: a remote AVDTP Suspend ends BlueALSA's encoder but leaves the client's pipe open and full, so no error comes: the sink
+thread (`SinkWorker::stalled`) asks the daemon for `running` and opens the stream again once per `REOPEN_AGAIN` of sound.
 
 ## 1.0.0-beta.9.2.16 — Y2Linux 1.0 Beta 9.2.16 (Baseline 207), 2026-11-02: steadier Bluetooth codecs
 

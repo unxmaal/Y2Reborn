@@ -8,6 +8,9 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- Groundwork for photos, not used by any page yet: JPEG up to 50 megapixels, PNG and WebP up to 12 are decoded small in a process of their own with 128 MB at most, turned as the camera was held; a photo that is broken or too large costs only itself. HEIC is recognized and refused (#149)
+- Bluetooth: when a car or headphones stop the sound stream while a song plays, the player starts it again within about a second at the same place, once; before, playback ended after three seconds with an error. If that does not work the song pauses and says so, and Play goes on. The log now names a stalled stream and who stopped it (#148).
+- Covers, station logos and skin pictures: the code that scales them read a few bytes beyond its own data. No fault of a player is known to come from it (#146).
 - Bluetooth remote: a car or headphones no longer hear "paused" while the next song loads, after a skip or at the end of a song, and a pause and the play after it no longer look like a new song at 0:00. A pause, a stop or a song that cannot be played is told at once, not up to a quarter of a second later (#145).
 - With a skin, the page of an audiobook or a podcast episode names its title, its author or show, and how long it is or what is left of it; before, most skins showed only its buttons. In Cover Flow a long title no longer cuts off which album you are at: the name is shortened instead (#144)
 - A skin whose title, picture strip or drifting cover never stops moving comes to rest one minute after a pause or the last button press, so that the screen is no longer redrawn; it goes on with play, a button or when the screen is lit. While music plays nothing changes. (#143)
@@ -42,6 +45,8 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 - A genre leads to its artists, then to their albums in that genre. All Albums, All Songs and Shuffle All stand above the artists. A genre of one artist opens its albums at once, and an artist with one album in the genre opens that album. (#128)
 - In Cover Flow, Select turns the cover over in its place: its songs are on the back, the wheel picks one, Select plays it and Back turns the cover again. Settings > Library > Browsing > Cover Flow has the choice between this, the album's page and Off. It turns at once, without moving, with Smooth Scrolling off or in Battery Saver. (#129)
 - Music has Composers and Compilations where songs are tagged so. A composer opens their albums and songs, the search finds composers, and a Smart Playlist can ask for one. Compilations lists the albums marked as one or by Various Artists, and Artists List > Without Compilations leaves out artists who are on nothing else. The tags of all songs are read once more for this in the background; the library stays usable meanwhile. (#130)
+- The tests of moving titles, covers and pictures, and of a short stall of Bluetooth sound, no longer depend on how busy the computer is. Nothing in the player changed. (#150)
+- The readme is rewritten: what the player is, what this fork adds and in one picture how it compares with upstream, then installing, using, each feature, and development last. (#147)
 
 ## Image T, 28 December 2026
 

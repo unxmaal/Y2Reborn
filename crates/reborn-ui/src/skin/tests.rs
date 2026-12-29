@@ -1574,14 +1574,13 @@ fn a_sprite_sheet_steps_its_frames_while_it_shows() {
     assert_eq!(first[2], 16, "one frame of the 64 px sheet");
     // The main loop's rule: draw when `animating` says so. Each drawing shows another picture.
     let (mut last, mut drawn) = (first[0], 0);
-    let end = std::time::Instant::now() + std::time::Duration::from_millis(1000);
-    while std::time::Instant::now() < end {
+    for _ in 0..1_000 {
         if ui.animating() {
             let now = frame(&ui, &m).unwrap()[0];
             assert_ne!(now, last, "redrawn with nothing new to show");
             (last, drawn) = (now, drawn + 1);
         }
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        crate::titles::later(std::time::Duration::from_millis(1));
     }
     assert!((3..=16).contains(&drawn), "it steps: {drawn}");
     m.playback = PlaybackState::Paused;

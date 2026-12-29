@@ -8,6 +8,7 @@ mod platform_tests;
 pub use files::supported;
 #[cfg(test)]
 use platform_tests::scan_sources;
+pub mod photo_helper;
 pub mod tag_helper;
 pub mod unplayable;
 use reborn_core::{MediaSource, Source, Track};
