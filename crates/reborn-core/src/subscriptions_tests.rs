@@ -23,7 +23,7 @@ fn file(path: &str) -> Option<Download> {
     Some(Download {
         path: path.into(),
         bytes: 5,
-        at: 0,
+        ..Default::default()
     })
 }
 
@@ -183,4 +183,133 @@ fn an_address_is_not_in_what_is_printed() {
         shown.contains("One") && !shown.contains("s3cret"),
         "{shown}"
     );
+}
+
+/// Two shows with five episodes each; Tea's are the newer ones.
+fn two_shows() -> Subscriptions {
+    let mut all = Subscriptions::default();
+    for (name, from) in [("Tea", 100), ("Old", 0)] {
+        let url = format!("https://a.example/{name}");
+        let key = all.subscribe(name, &url).unwrap();
+        let episodes = (from + 1..=from + 5).map(|n| episode(&n.to_string(), n));
+        let s = all.get_mut(&key).unwrap();
+        s.merge(news(episodes.collect()), "");
+        s.episodes
+            .iter_mut()
+            .for_each(|e| e.bytes = Some(200 * 1_000_000));
+    }
+    all
+}
+fn number(id: i64) -> u32 {
+    episode_number(&Known {
+        id: id.to_string(),
+        ..Default::default()
+    })
+}
+/// Let every episode come that may, in order.
+fn come(all: &mut Subscriptions) -> Vec<u32> {
+    let mut came = vec![];
+    while let Some((key, n)) = all.auto_episode(all.auto_room()) {
+        let mut episodes = all.get_mut(&key).unwrap().episodes.iter_mut();
+        let e = episodes.find(|e| episode_number(e) == n).unwrap();
+        e.file = Some(Download {
+            path: format!("/{n}").into(),
+            bytes: 200 * 1_000_000,
+            auto: true,
+            ..Default::default()
+        });
+        came.push(n);
+        assert!(came.len() < 20, "it must end");
+    }
+    came
+}
+
+#[test]
+fn by_themselves_come_a_shows_newest_three_and_all_together_a_gigabyte() {
+    let mut all = two_shows();
+    assert!(!all.any_auto() && come(&mut all).is_empty(), "off at first");
+    all.feeds[0].auto = true;
+    assert_eq!(come(&mut all), [105, 104, 103].map(number));
+    all.feeds[1].auto = true;
+    assert_eq!(come(&mut all), [5, 4].map(number), "five are a gigabyte");
+    // One the owner fetched is not counted.
+    let own = all.feeds[1].episodes[0].file.as_mut().unwrap();
+    own.auto = false;
+    assert_eq!(come(&mut all), [3].map(number));
+}
+
+#[test]
+fn a_new_episode_waits_until_one_of_three_is_gone() {
+    let mut all = two_shows();
+    all.feeds[0].auto = true;
+    come(&mut all);
+    all.feeds[0].merge(news(vec![episode("106", 106)]), "");
+    assert!(come(&mut all).is_empty(), "three unheard ones are here");
+    all.let_go(Path::new(&format!("/{}", number(103))));
+    assert_eq!(come(&mut all), [106].map(number));
+}
+
+#[test]
+fn what_was_here_or_was_stopped_does_not_come_again() {
+    let mut all = two_shows();
+    all.feeds[0].auto = true;
+    all.feeds[0].decline(number(104));
+    assert_eq!(come(&mut all), [105, 103].map(number));
+    all.let_go(Path::new(&format!("/{}", number(105))));
+    assert!(come(&mut all).is_empty(), "not an older one instead");
+    // The feed loses it, and has it again.
+    let feed = |from: i64| news((from..=105).map(|n| episode(&n.to_string(), n)).collect());
+    all.feeds[0].merge(news(vec![episode("103", 103)]), "");
+    all.feeds[0].merge(feed(101), "");
+    assert!(come(&mut all).is_empty());
+    let mut all = Subscriptions::read(&all.write().unwrap()).unwrap();
+    assert!(come(&mut all).is_empty(), "also after a start");
+    all.feeds[0].merge(news(vec![episode("106", 106)]), "");
+    assert_eq!(come(&mut all), [106].map(number));
+}
+
+#[test]
+fn an_episode_that_does_not_come_is_given_up() {
+    let mut all = two_shows();
+    all.feeds[0].auto = true;
+    for _ in 0..AUTO_TRIES {
+        assert_eq!(all.auto_episode(AUTO_BYTES).unwrap().1, number(105));
+        all.feeds[0].did_not_come(number(105));
+    }
+    assert_eq!(all.auto_episode(AUTO_BYTES).unwrap().1, number(104));
+    assert_eq!(all.auto_episode(199 * 1_000_000), None, "it is larger");
+    (0..1000).for_each(|n| all.feeds[0].did_not_come(n));
+    (0..1000).for_each(|n| all.feeds[0].decline(n));
+    let feed = &all.feeds[0];
+    assert_eq!((feed.failed.len(), feed.had.len()), (MAX_HAD, MAX_HAD));
+}
+
+#[test]
+fn only_chosen_feeds_are_asked_by_themselves_every_three_hours() {
+    let mut all = two_shows();
+    let now = 1_800_000_000;
+    assert!(all.auto_feeds(now).is_empty());
+    all.feeds.iter_mut().for_each(|f| f.auto = true);
+    all.feeds[0].looked = now - 3 * HOUR;
+    assert_eq!(all.auto_feeds(now), ["old", "tea"], "longest ago first");
+    all.feeds[1].looked = now - 3 * HOUR + 1;
+    assert_eq!(all.auto_feeds(now), ["tea"]);
+    all.feeds[1].looked = now + 1;
+    assert_eq!(all.auto_feeds(now).len(), 2, "the clock went back");
+}
+
+#[test]
+fn a_file_of_an_older_reborn_downloads_nothing_by_itself() {
+    let mut all = two_shows();
+    all.feeds[0].auto = true;
+    come(&mut all);
+    let mut old = String::from_utf8(all.write().unwrap()).unwrap();
+    for field in ["auto", "looked", "had", "failed"] {
+        let name = format!("\"{field}\":");
+        assert!(old.contains(&name), "{field}");
+        old = old.replace(&name, &format!("\"not_{field}\":"));
+    }
+    let back = Subscriptions::read(old.as_bytes()).unwrap();
+    assert!(!back.any_auto());
+    assert_eq!(back.downloads().count(), 3);
 }
