@@ -476,13 +476,15 @@ mod tests {
     fn paused_and_at_rest_no_element_asks_for_a_frame() {
         let text = r#""type": "text", "x": 100, "y": 50, "w": 120, "h": 24, "text": "{title}""#;
         let art = r#""type": "art", "x": 10, "y": 90, "size": 100"#;
+        let visual = r#""type": "visual", "x": 0, "y": 0, "w": 200, "h": 40, "color": "text""#;
         for element in [
             format!(r#"{text}, "scroll": "always""#),
             format!(r#"{art}, "pan": true"#),
             format!(r#"{art}, "spin": 33"#),
-            r#""type": "visual", "x": 0, "y": 0, "w": 200, "h": 40, "color": "text""#.into(),
-            r#""type": "visual", "x": 0, "y": 0, "w": 200, "h": 40, "color": "text", "style": "scope""#.into(),
-            r#""type": "bar", "x": 0, "y": 0, "w": 90, "h": 8, "value": "level", "fill": "text""#.into(),
+            visual.into(),
+            format!(r#"{visual}, "style": "scope""#),
+            r#""type": "bar", "x": 0, "y": 0, "w": 90, "h": 8, "value": "level", "fill": "bg""#
+                .into(),
             r#""type": "image", "x": 0, "y": 0, "w": 8, "h": 8, "image": "bar", "frames": 2"#
                 .into(),
         ] {

@@ -1013,13 +1013,13 @@ fn pan_art(c: &mut Canvas, s: &Scene, start: usize) {
 
 /// Moving text (`scroll`, #165) that is too long for its box slides as Reborn's own titles do, on
 /// the same clock (`titles`). False while it rests: it is drawn cut then.
+/// `b.y` is the middle of its line.
 fn marquee(
     c: &mut Canvas,
     s: &Scene,
     w: &Writer,
     value: &str,
     b: Bx,
-    cy: f32,
     how: Moves,
     tint: u32,
 ) -> bool {
@@ -1036,14 +1036,14 @@ fn marquee(
         until: s.ui.skin_moves_until(s.m),
     });
     let woken = endless.as_ref().map(|_| s.ui.rest.woken.get());
-    let key = (&clean, b.x.to_bits(), cy.to_bits(), woken);
+    let key = (&clean, b.x.to_bits(), b.y.to_bits(), woken);
     let Some(by) = c.slides(key, width, endless) else {
         return false;
     };
     let start = c.draw.len();
     for x in [b.x - by, b.x - by + width + crate::titles::GAP] {
         if x < b.x + b.w {
-            w.draw(c, x.round(), cy + w.mid(), &clean, tint);
+            w.draw(c, x.round(), b.y + w.mid(), &clean, tint);
         }
     }
     c.clip_x(start, b.x, b.x + b.w);
@@ -1267,7 +1267,7 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
                 };
                 // The last line holds all that is left: it slides, or is cut.
                 let last = i + 1 == shown.len();
-                if last && marquee(c, s, &w, l, b, cy, *scroll, color) {
+                if last && marquee(c, s, &w, l, Bx { y: cy, ..b }, *scroll, color) {
                     if row.is_some() && only(Var::Label) {
                         s.label_end.set(Some(b.x + b.w));
                     }
