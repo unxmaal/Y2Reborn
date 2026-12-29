@@ -40,6 +40,7 @@ fn tea() -> (Ui, AppModel) {
     ui.podcasts.shows = vec![Show {
         key: "tea".into(),
         name: "Tea".into(),
+        auto: false,
         episodes: vec![
             loading,
             feed_episode(3, Some("/m/Podcasts/Tea/3.mp3")),
@@ -82,15 +83,16 @@ fn a_feeds_episodes_stand_between_the_files_by_date() {
             "2.mp3|30 min",
             "E1|Download · 30 Dec 2026 · 23 MB · 31 min",
             "mine.mp3|30 min",
+            "Automatic Downloads|Off",
             "Remove Podcast|",
         ]
     );
     let get = Effect::Podcast(PodcastRequest::Get("tea".into(), 1));
     assert_eq!(select(&mut ui, &mut m, "E1"), get);
     ui.podcasts.shows[0].episodes.pop();
-    assert_eq!(rows(&ui, &m).len(), 6, "kept until the view changed");
+    assert_eq!(rows(&ui, &m).len(), 7, "kept until the view changed");
     ui.podcasts.revision += 1;
-    assert_eq!(rows(&ui, &m).len(), 5);
+    assert_eq!(rows(&ui, &m).len(), 6);
 }
 
 #[test]
@@ -199,4 +201,23 @@ fn every_row_that_does_something_has_its_sign() {
             assert_eq!(sign(&row.key).is_some(), own, "{row:?}");
         }
     }
+}
+
+#[test]
+fn a_show_has_a_switch_for_automatic_downloads() {
+    let (mut ui, mut m) = tea();
+    go(&mut m, PODCASTS);
+    select(&mut ui, &mut m, "Tea");
+    let list = rows(&ui, &m);
+    assert_eq!(list[list.len() - 2], "Automatic Downloads|Off");
+    let want = |on| Effect::Podcast(PodcastRequest::ByItself("tea".into(), on));
+    assert_eq!(select(&mut ui, &mut m, "Automatic Downloads"), want(true));
+    ui.podcasts.shows[0].auto = true;
+    ui.podcasts.revision += 1;
+    let list = rows(&ui, &m);
+    assert_eq!(
+        list[list.len() - 2],
+        "Automatic Downloads|Newest 3, on Wi-Fi"
+    );
+    assert_eq!(select(&mut ui, &mut m, "Automatic Downloads"), want(false));
 }

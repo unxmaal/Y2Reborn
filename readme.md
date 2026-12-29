@@ -125,7 +125,12 @@ Shows are added under Music › Podcasts in one of two ways:
 
 A show lists the episodes on the player and those in its feed. Selecting one downloads it over Wi-Fi; selecting it again
 stops the download. Opening Podcasts checks the feeds when Wi-Fi is connected and the last check was an hour ago, and
-**Look for New Episodes** checks at once. Nothing is downloaded and Wi-Fi is not switched on automatically.
+**Look for New Episodes** checks at once. Wi-Fi is never switched on for podcasts.
+
+**Automatic Downloads**, at the end of a show's page, is off at first. When it is on, the show's newest three episodes
+are downloaded without asking, at most three of a show and 1 GB of all shows at a time. It works only while the screen is
+on, Wi-Fi is connected and the battery is not low, and the feeds are checked every three hours at most. An episode that
+was deleted, heard and removed, or stopped does not come back by itself.
 
 Downloads that were finished are deleted after a day; **Heard Downloads** switches that off. Starred episodes and copied
 files stay. A download stops before less than 500 MB are free.

@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- Podcasts: each show has a switch for automatic downloads, off at first. The newest three episodes come while the screen is on and Wi-Fi is connected anyway, up to 1 GB for all shows and never below 500 MB free; not on a low battery, and what was heard or deleted does not come back. (#157)
 - Five more full-screen visualizers: a spectrum of square blocks with falling peaks, in the skin's colours where it has a spectrum of its own, an oscilloscope, a fire, a tunnel and a flight through stars. Select goes through all seven, and each song brings the next one (#153).
 - Star ratings: the player keeps when each one was given, once its clock is set, for a later sync with a music library. Nothing shows it and nothing is sent; an older Reborn reads the same file. (#156)
 - Skins: a long title (a photo album's folder, Last.fm Username, Headphone Level) no longer runs into the icons or the clock beside it; it ends with an ellipsis where the free place does. Mono shows 12:58 PM whole. Measured in all 23 skins with every icon on. (#155)
