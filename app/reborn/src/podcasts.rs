@@ -613,7 +613,11 @@ impl Runtime {
         result: Result<(Option<feed::Feed>, podcasts::Got), Failure>,
         auto: bool,
     ) {
-        self.subs(|s| s.get_mut(key).into_iter().for_each(|f| f.looked = now()));
+        if !matches!(result, Err(Failure::Cancelled)) {
+            self.subs(|s| s.get_mut(key).into_iter().for_each(|f| f.looked = now()));
+        } else if auto {
+            self.podcasts_auto_pause();
+        }
         match result {
             Ok((feed, got)) => {
                 let new = self.subs(|s| {

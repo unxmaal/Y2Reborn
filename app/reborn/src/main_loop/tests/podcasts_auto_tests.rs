@@ -293,6 +293,63 @@ fn a_card_that_goes_keeps_nothing_half() {
     assert_eq!((on_card(), files(&p).len()), (3, 0));
 }
 
+fn slow(host: &str, port: u16) -> Result<Vec<IpAddr>, Failure> {
+    std::thread::sleep(Duration::from_millis(150));
+    names(host, port)
+}
+
+#[test]
+fn a_question_that_was_stopped_is_not_an_answer() {
+    for how in ["sleep", "stop"] {
+        let (mut p, served) = automatic(&format!("auto-question-{how}"));
+        change(|s| s.feeds[0].looked = 7);
+        PODCASTS.with_borrow_mut(|s| s.places.net.look_up = slow);
+        look(&mut p);
+        assert!(p.rt.ui.podcasts.busy.is_some());
+        if how == "sleep" {
+            p.rt.parties.begin(reborn_platform::party::For::Sleep);
+        } else {
+            ask(&mut p, PodcastRequest::Cancel);
+        }
+        settle(&mut p);
+        assert_eq!(served.count("/five?"), 1, "{how}");
+        let looked = PODCASTS.with_borrow(|s| s.subs.as_ref().unwrap().feeds[0].looked);
+        assert_eq!(looked, 7, "{how}");
+        assert!(rests() > Duration::from_secs(600), "{how}: {:?}", rests());
+    }
+}
+
+#[test]
+fn a_show_removed_while_the_card_opens_does_not_end_it_for_others() {
+    let (mut p, served) = automatic("auto-removed");
+    add(&mut p, &served, "tea");
+    switch(&mut p, "tea", true);
+    let card = p.root.join("card");
+    fs::create_dir_all(&card).unwrap();
+    p.rt.model.platform.snapshot.storage.sd = SdCard::Ready(Default::default());
+    p.rt.model.sources.push(Source {
+        id: "card".into(),
+        kind: MediaSource::SdCard("1".into()),
+        root: card.clone(),
+        online: true,
+        mount: "test".into(),
+        mount_id: None,
+    });
+    PODCASTS.with_borrow_mut(|s| {
+        s.places.window = |_| {
+            std::thread::sleep(Duration::from_millis(100));
+            Ok(())
+        };
+    });
+    look(&mut p);
+    assert_eq!(served.count(".mp3"), 0, "the card is not open yet");
+    ask(&mut p, PodcastRequest::Remove("five".into()));
+    a_while(&mut p);
+    let count =
+        |show: &str| fs::read_dir(card.join("Podcasts").join(show)).map_or(0, |d| d.count());
+    assert_eq!((count("five"), count("tea")), (0, 2));
+}
+
 #[test]
 fn an_episode_the_owner_stops_stays_away() {
     for how in ["again", "stop"] {

@@ -106,7 +106,9 @@ impl Runtime {
     }
 
     pub(super) fn podcasts_auto_tick(&mut self) {
-        let (ours, busy, rests) = PODCASTS.with_borrow(|p| {
+        let (ours, busy, rests) = PODCASTS.with_borrow_mut(|p| {
+            // A show that was removed may have left some behind.
+            p.forget_auto();
             let rests = p.scan || p.auto_at.is_some_and(|at| Instant::now() < at);
             (!p.auto.is_empty(), p.busy(), rests)
         });
