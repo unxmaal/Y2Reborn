@@ -1,7 +1,7 @@
 //! The alarm clock in the whole player: the chip, the ringing, its outputs and its answers.
 use super::clocks_tests::{dark, listen, passes, sounds, why, Heard};
 use super::*;
-use reborn_core::alarms::{Alarm, SNOOZE_S, WEEKDAYS};
+use reborn_core::alarms::{Alarm, Sound, SNOOZE_S, WEEKDAYS};
 use reborn_core::platform::{ChargingState, LowBattery};
 use reborn_core::{NormalizedInput as N, PhysicalControl as C};
 use reborn_platform::power::AwakeReason;
@@ -22,7 +22,9 @@ struct Set {
 
 /// Dark and idle in the evening, with an alarm at 7:00.
 fn evening(name: &str) -> Set {
-    let mut p = dark(name);
+    evening_of(dark(name))
+}
+fn evening_of(mut p: Player) -> Set {
     let heard = listen(&mut p);
     let (chip, refused) = (
         Arc::new(Mutex::new(vec![])),
@@ -427,7 +429,7 @@ fn the_motor_pulses_unless_it_is_off() {
     let mut s = evening("alarm-motor");
     s.at(SEVEN);
     let began = s.p.rt.listening.alarm.rings.as_ref().unwrap().began;
-    let mut felt = |s: &mut Set| -> Vec<u64> {
+    let felt = |s: &mut Set| -> Vec<u64> {
         let times = (0..2000).step_by(20);
         let felt = times.filter(|ms| s.p.rt.alarm_felt(began + Duration::from_millis(*ms)));
         felt.collect()
@@ -479,6 +481,106 @@ fn one_that_comes_while_the_last_still_closes_is_not_lost() {
     passes(&mut s.p, "closed", closed);
     s.at(SEVEN + 61);
     assert!(s.rings());
+}
+
+/// The test player's own song as the sound, in the library.
+fn with_song(name: &str) -> (Set, PathBuf) {
+    // Paused, so its output is still the test's own.
+    let mut p = Player::new(name, &[2], 0, RepeatMode::Off, false);
+    p.until(1, 100);
+    p.rt.pause();
+    p.rt.model.screen_off = true;
+    let mut s = evening_of(p);
+    s.p.rt.headless = true;
+    let song = s.p.rt.model.queue[0].clone();
+    s.p.rt.model.library.tracks = vec![song.clone()];
+    let path = song.path.to_string_lossy().into_owned();
+    let sound = Sound::Song {
+        path,
+        title: song.title.clone(),
+    };
+    let alarm = Alarm {
+        sound,
+        ..Alarm::new(7, 0)
+    };
+    s.p.rt.model.alarms.put(Some(0), alarm, EVENING);
+    (s, song.path)
+}
+fn opened(s: &Set) -> usize {
+    s.heard.lock().unwrap().opened.len()
+}
+
+#[test]
+fn the_song_chosen_plays_softly_first_and_ends_with_the_answer() {
+    let (mut s, _) = with_song("alarm-song");
+    s.at(SEVEN);
+    let plays = |p: &Player| p.rt.model.playback == PlaybackState::Playing;
+    passes(&mut s.p, "song", plays);
+    assert!(s.p.rt.sink_volume() < 10, "softly");
+    s.p.run(Duration::from_millis(200));
+    assert!(s.rings() && opened(&s) == 0, "no tone beside it");
+    s.input(N::Press(C::Back));
+    let closed = |p: &Player| p.rt.listening.alarm.rings.is_none();
+    passes(&mut s.p, "closed", closed);
+    assert_ne!(s.p.rt.model.playback, PlaybackState::Playing);
+    assert_eq!(s.p.rt.sink_volume(), s.p.rt.model.settings.volume);
+}
+
+#[test]
+fn after_the_last_song_the_tone_goes_on() {
+    let (mut s, _) = with_song("alarm-song-ends");
+    s.at(SEVEN);
+    let plays = |p: &Player| p.rt.model.playback == PlaybackState::Playing;
+    passes(&mut s.p, "song", plays);
+    s.until_it_sounds();
+    assert!(s.rings() && opened(&s) == 1);
+    assert_eq!(s.p.rt.sink_volume(), s.p.rt.model.settings.volume);
+}
+
+#[test]
+fn music_that_played_makes_way_and_stays_paused() {
+    let mut p = Player::new("alarm-music", &[20], 0, RepeatMode::Off, false);
+    p.until(1, 100);
+    let mut s = evening_of(p);
+    s.at(SEVEN);
+    s.until_it_sounds();
+    assert!(s.rings());
+    assert_eq!(s.p.rt.model.playback, PlaybackState::Paused);
+    s.input(N::Press(C::PlayPause));
+    let closed = |p: &Player| p.rt.listening.alarm.rings.is_none();
+    passes(&mut s.p, "closed", closed);
+    s.p.run(Duration::from_millis(200));
+    assert_eq!(s.p.rt.model.playback, PlaybackState::Paused);
+}
+
+#[test]
+fn a_song_that_cannot_play_is_the_tone_at_once() {
+    type Act = fn(&mut Set, &Path);
+    let cases: [(&str, Act); 4] = [
+        ("gone", |_, path| fs::remove_file(path).unwrap()),
+        ("card-out", |s, _| {
+            s.p.rt.model.library.tracks[0].online = false;
+        }),
+        ("empty-list", |s, _| {
+            let (path, name) = ("/none.m3u8".to_owned(), "None".to_owned());
+            let alarm = Alarm {
+                sound: Sound::Playlist { path, name },
+                ..Alarm::new(7, 0)
+            };
+            s.p.rt.model.alarms.put(Some(0), alarm, EVENING);
+        }),
+        ("damaged", |_, path| fs::write(path, "no music").unwrap()),
+    ];
+    for (what, act) in cases {
+        let (mut s, path) = with_song(&format!("alarm-{what}"));
+        act(&mut s, &path);
+        s.at(SEVEN);
+        let begun = Instant::now();
+        s.until_it_sounds();
+        assert!(begun.elapsed() < Duration::from_secs(4), "{what}");
+        assert!(s.rings());
+        assert_ne!(s.p.rt.model.playback, PlaybackState::Playing, "{what}");
+    }
 }
 
 #[test]

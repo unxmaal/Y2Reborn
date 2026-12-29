@@ -6,7 +6,7 @@ use crate::{
 };
 use reborn_core::alarms::{Alarms, Found};
 use reborn_core::platform::{ChargingState, LowBattery};
-use reborn_core::{AudioOutput, NormalizedInput};
+use reborn_core::{AudioOutput, Effect, NormalizedInput, PlaybackState, ShuffleMode};
 use reborn_observability::Level;
 use reborn_platform::{party::Need, power::AwakeReason, scrobble::boottime_ms};
 use reborn_ui::{alarms::Answer, time_zone, Alert};
@@ -41,6 +41,8 @@ const REOPEN: Duration = Duration::from_secs(2);
 /// How long the alert may wait for its frame before the sound begins anyway.
 const SHOWN: Duration = Duration::from_secs(1);
 const CLOSING: Duration = Duration::from_secs(10);
+/// A song that does not play by then does not play.
+const STARTS: Duration = Duration::from_secs(5);
 const LEAST_VOLUME: u8 = 40;
 const LEAST_ON_SPEAKER: u8 = 70;
 /// Three pulses, then a rest, each second.
@@ -64,6 +66,17 @@ pub(crate) struct Ringing {
     pub(crate) opened: Option<Instant>,
     pulse: u64,
     closed: Option<Instant>,
+    song: Song,
+}
+
+/// The song or playlist chosen for it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Song {
+    Untried,
+    /// Since when, and when it was last heard.
+    Since(Instant, Instant),
+    /// None was chosen, or it does not play: the tone.
+    No,
 }
 
 pub(crate) struct Keeper {
@@ -73,6 +86,8 @@ pub(crate) struct Keeper {
     failed: Option<Instant>,
     zone: String,
     pub(crate) rings: Option<Ringing>,
+    /// The volume of the song an alarm plays, in place of the owner's.
+    pub(crate) level: Option<u8>,
     /// The missed alarm is on the screen.
     telling: bool,
 }
@@ -86,6 +101,7 @@ impl Default for Keeper {
             failed: None,
             zone: String::new(),
             rings: None,
+            level: None,
             telling: false,
         }
     }
@@ -207,6 +223,7 @@ impl Runtime {
             opened: None,
             pulse: 0,
             closed: None,
+            song: Song::Untried,
         });
         self.dirty.mark_render();
     }
@@ -304,7 +321,10 @@ impl Runtime {
         let limit = self.model.settings.wired_volume_limit();
         let volume = match way.speaker {
             true => self.model.settings.volume.max(LEAST_ON_SPEAKER),
-            false => self.sink_volume().max(LEAST_VOLUME).min(limit),
+            false => {
+                let own = self.listening.own_volume(&self.model);
+                own.max(LEAST_VOLUME).min(limit)
+            }
         };
         let shape = Shape {
             length: RINGS,
@@ -322,6 +342,12 @@ impl Runtime {
             rings.tone = None;
         }
         if !self.ui.alarm_rings() {
+            if matches!(rings.song, Song::Since(..)) {
+                return self.end_song();
+            }
+            let Some(rings) = &mut self.listening.alarm.rings else {
+                return;
+            };
             let closed = rings.closed.get_or_insert_with(Instant::now);
             if rings.tone.is_none() || closed.elapsed() >= CLOSING {
                 self.listening.alarm.rings = None;
@@ -357,13 +383,17 @@ impl Runtime {
             // The alert is on the screen first: freeing the sound may take two seconds.
             if !self.dirty.render || began.elapsed() >= SHOWN {
                 rings.freed = true;
-                // Whoever was woken decides what plays next.
-                let _ = match self.listening.sound.taken() {
-                    true => self.release_guest(),
-                    false => self.interrupt_music().0,
-                };
+                if self.listening.sound.taken() {
+                    let _ = self.release_guest();
+                }
             }
             return;
+        }
+        let (alarm, song) = (rings.alarm, rings.song);
+        match song {
+            Song::Untried => return self.start_song(alarm, &way),
+            Song::Since(began, heard) => return self.follow_song(began, heard, &way),
+            Song::No => {}
         }
         match &rings.tone {
             Some((tone, was)) if *was != way => tone.stop(),
@@ -383,6 +413,81 @@ impl Runtime {
                 }
             }
         }
+    }
+
+    fn start_song(&mut self, alarm: usize, way: &Way) {
+        let members = self.ui.alarm_songs(&self.model, alarm);
+        let there = |i: &usize| {
+            let track = self.model.library.tracks.get(*i);
+            track.is_some_and(|t| t.path.exists())
+        };
+        let first = members.iter().copied().find(there);
+        // Played by the player itself, so only where the player plays.
+        let here = self.tone_way().as_ref() == Some(way);
+        let mut song = Song::No;
+        if let Some(selected) = first.filter(|_| here) {
+            self.model.sleep_timer = None;
+            // The start takes its volume from here: never a burst at the owner's.
+            self.listening.alarm.level = Some(1);
+            let play = Effect::PlayCollection {
+                selected,
+                members,
+                shuffle: ShuffleMode::Off,
+                whole: false,
+                source: "Alarm".into(),
+                origin: None,
+            };
+            match self.effect(play) {
+                Ok(()) => song = Song::Since(Instant::now(), Instant::now()),
+                Err(error) => {
+                    self.listening.alarm.level = None;
+                    self.fail("playback", error);
+                }
+            }
+        }
+        if song == Song::No {
+            // Whoever was woken decides what plays next.
+            let _ = self.interrupt_music();
+        }
+        if let Some(rings) = &mut self.listening.alarm.rings {
+            rings.song = song;
+        }
+    }
+
+    fn follow_song(&mut self, began: Instant, heard: Instant, way: &Way) {
+        let ends = match self.model.playback {
+            PlaybackState::Playing => false,
+            PlaybackState::Buffering => heard.elapsed() >= STARTS,
+            _ => true,
+        };
+        if ends || self.tone_way().as_ref() != Some(way) {
+            return self.end_song();
+        }
+        if self.model.playback == PlaybackState::Playing {
+            if let Some(rings) = &mut self.listening.alarm.rings {
+                rings.song = Song::Since(began, Instant::now());
+            }
+        }
+        let (shape, volume) = self.alarm_shape(way);
+        let share = began.elapsed().as_secs_f64() / shape.rise.as_secs_f64();
+        let now = f64::from(volume) * share.min(1.0);
+        let level = (now as u8).max(1);
+        self.listening.alarm.level = Some(level);
+        self.listening.playback.set_volume(level);
+    }
+
+    /// Answered, or it does not play. What still starts must not play later.
+    fn end_song(&mut self) {
+        self.drop_waiting_play();
+        self.pause();
+        let closed = self.close_output();
+        self.tell_guest_error("alarm_close_failed", &closed);
+        self.listening.alarm.level = None;
+        self.listening.playback.set_volume(self.sink_volume());
+        if let Some(rings) = &mut self.listening.alarm.rings {
+            rings.song = Song::No;
+        }
+        self.dirty.mark_render();
     }
 
     /// Whether a pulse of the motor is due.

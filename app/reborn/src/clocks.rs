@@ -146,7 +146,7 @@ impl Runtime {
     }
 
     /// The output the music would use; none with an empty jack and the speaker off.
-    fn tone_way(&self) -> Option<Way> {
+    pub(crate) fn tone_way(&self) -> Option<Way> {
         let output = self.model.output.clone();
         let speaker = self.speaker_route();
         let pcm = match &output {

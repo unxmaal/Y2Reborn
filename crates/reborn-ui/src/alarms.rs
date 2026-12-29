@@ -5,6 +5,7 @@ use reborn_core::{
     clock::{self, Local},
     AlarmField, AppModel, Effect, Modal, NormalizedInput, PhysicalControl, Screen,
 };
+use std::path::Path;
 
 pub const LIST: &str = "alarms";
 const EVERY_DAY: u8 = 127;
@@ -109,6 +110,24 @@ impl Ui {
             }
             WheelClockwise(_) | WheelCounterClockwise(_) => Some(Answer::Nothing),
         }
+    }
+    /// The songs an alarm plays, those that are there now; none for the tone.
+    pub fn alarm_songs(&self, m: &AppModel, alarm: usize) -> Vec<usize> {
+        let tracks = &m.library.tracks;
+        let mut songs = match m.alarms.list().get(alarm).map(|a| &a.sound) {
+            Some(Sound::Song { path, .. }) => {
+                let at = tracks.iter().position(|t| t.path == Path::new(path));
+                at.into_iter().collect()
+            }
+            Some(Sound::Playlist { path, .. }) => {
+                let list = self.playlists.get(Path::new(path));
+                let songs = list.map(|p| self.resolved(tracks, p)).unwrap_or_default();
+                songs.into_iter().flatten().collect()
+            }
+            _ => vec![],
+        };
+        songs.retain(|i| tracks.get(*i).is_some_and(|t| t.online));
+        songs
     }
     pub fn alarm_rings(&self) -> bool {
         matches!(self.alert, Some(Alert::AlarmRings { .. }))
