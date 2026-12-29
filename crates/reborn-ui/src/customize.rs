@@ -77,8 +77,12 @@ pub(crate) fn page(ui: &Ui, m: &AppModel) -> Page {
                 crate::fast_scrolling::summary(m.settings.fast_scroll),
             )
             .with_kind(RowKind::Chevron),
-            row("Wheel Click", "wheel_click", "")
-                .with_kind(RowKind::Toggle(m.settings.wheel_click == WheelClick::On)),
+            row(
+                "Wheel Click",
+                "choose:wheel_click",
+                current(m, "wheel_click"),
+            )
+            .with_kind(RowKind::Chevron),
             row("Haptics", "choose:haptics", current(m, "haptics")).with_kind(RowKind::Chevron),
             row(
                 "Lists Wrap Around",
@@ -225,6 +229,26 @@ fn choices(m: &AppModel, setting: &str) -> Option<(&'static str, Vec<Choice>)> {
                     s.artist_albums == v,
                     Effect::SetArtistAlbums(v),
                 )
+            })
+            .into(),
+        ),
+        "wheel_click" => (
+            "Wheel Click",
+            [
+                (WheelClick::Off, "Off", "The wheel makes no sound."),
+                (
+                    WheelClick::On,
+                    "When Paused",
+                    "A soft tick on each step while no music plays.",
+                ),
+                (
+                    WheelClick::Always,
+                    "Always",
+                    "Also over the music in lists, but not over Bluetooth.",
+                ),
+            ]
+            .map(|(v, name, meaning)| {
+                choice(name, meaning, s.wheel_click == v, Effect::SetWheelClick(v))
             })
             .into(),
         ),

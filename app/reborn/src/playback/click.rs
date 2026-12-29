@@ -1,6 +1,6 @@
-//! The wheel click (#67, #77): a few milliseconds of tick on the wired output while no music plays,
-//! in the paused stream or a sink kept (or opened) for it: the click plays over silence, and the
-//! stream stops again.
+//! The wheel click (#67, #77): a few milliseconds of tick on the wired output. Over music it is
+//! mixed into the next block written. While none plays it sounds over silence, in the paused stream
+//! or a sink kept (or opened) for it, and the stream stops again.
 use crate::volume::{decode, encode};
 use reborn_core::PcmFormat;
 use std::{f64::consts::PI, time::Duration};
@@ -16,6 +16,11 @@ const DECAY_S: f64 = 0.0008;
 pub(super) const LINGER: Duration = Duration::from_secs(1);
 /// A sink opened (or kept) for clicks stays open this long after the last one (#77).
 pub(super) const CLICK_KEEP: Duration = Duration::from_secs(10);
+
+/// While the wheel clicks over music only this much is queued ahead, or a click would be heard as
+/// late as the full queue is long (8,192 frames, 186 ms). In time rather than taken back: music
+/// taken back out of the queue crackled (9.2.5).
+pub(super) const NEAR: Duration = Duration::from_millis(60);
 
 /// The click's samples at `rate`, from -1 to 1.
 fn wave(rate: u32) -> Vec<f64> {

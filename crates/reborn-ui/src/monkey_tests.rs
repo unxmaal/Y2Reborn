@@ -462,6 +462,7 @@ fn carry_out(ui: &mut Ui, m: &mut AppModel, effect: Effect) {
         Effect::SetArtistAlbums(v) => m.settings.artist_albums = v,
         Effect::SetArtistsList(v) => m.settings.artists_list = v,
         Effect::SetPlayingReturn(v) => m.settings.playing_return = v,
+        Effect::AnswerFeel(on) => m.settings.answer_feel(on),
         Effect::SetWrapAround(v) => m.settings.wrap_around = v,
         Effect::SetFastScroll(v) => m.settings.fast_scroll = v,
         Effect::SetButtons(v) => m.settings.buttons = *v,

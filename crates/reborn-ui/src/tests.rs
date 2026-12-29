@@ -1274,6 +1274,51 @@ fn the_service_menu_opens_software_update_and_shows_the_short_version() {
 }
 
 #[test]
+fn the_click_and_the_haptics_are_offered_once_on_home() {
+    use reborn_core::{Haptics, WheelClick};
+    let feel = |m: &AppModel| (m.settings.wheel_click, m.settings.haptics);
+    for (presses, on) in [
+        (vec![Action::Back], false),
+        (vec![Action::Select], false),
+        (vec![Action::WheelClockwise(1), Action::Select], true),
+    ] {
+        let mut ui = radios();
+        let mut m = app(Screen::Albums);
+        assert!(!ui.offer_feel(&m), "only on Home");
+        m.screen = Screen::Home;
+        assert!(ui.offer_feel(&m));
+        assert!(!ui.offer_feel(&m), "it is asked already");
+        assert!(drawn_text(&ui.draw(&m, &m.library.tracks, false)).contains("Turn On"));
+        let effect = presses
+            .into_iter()
+            .map(|p| ui.model_action(&mut m, p))
+            .last();
+        let Some(Effect::AnswerFeel(answer)) = effect else {
+            panic!("{effect:?}");
+        };
+        assert_eq!((answer, m.screen), (on, Screen::Home));
+        m.settings.answer_feel(answer);
+        let expected = if on {
+            (WheelClick::On, Haptics::Light)
+        } else {
+            (WheelClick::Off, Haptics::Off)
+        };
+        assert_eq!(feel(&m), expected);
+        assert!(!ui.offer_feel(&m), "never again");
+    }
+    // Who chose one already is not asked, nor is anybody in the dark or in a menu.
+    let mut m = app(Screen::Home);
+    m.settings.haptics = Haptics::Strong;
+    assert!(!radios().offer_feel(&m));
+    let mut m = app(Screen::Home);
+    m.screen_off = true;
+    assert!(!radios().offer_feel(&m));
+    let mut m = app(Screen::Home);
+    m.navigation.modal = Some(Modal::QuickMenu);
+    assert!(!radios().offer_feel(&m));
+}
+
+#[test]
 fn home_names_the_player_and_about_has_its_version() {
     let ui = radios();
     let version = pages::short_version(reborn_core::VERSION).replace(' ', "");
@@ -2071,12 +2116,17 @@ fn settings_has_eight_places_and_each_setting_has_one_home() {
         ]
     );
     assert_eq!(crate::screens::screen_title(&m), "Buttons & Wheel");
-    // #67, #77: a switch, Off by default.
-    assert_eq!(row(&ui, &m, "wheel_click").kind, RowKind::Toggle(false));
-    assert_eq!(
-        select_key(&mut ui, &mut m, "wheel_click"),
-        Effect::SetWheelClick(reborn_core::WheelClick::On)
-    );
+    // #67, #77: Off by default, while paused or always.
+    assert_eq!(row(&ui, &m, "choose:wheel_click").secondary, "Off");
+    select_key(&mut ui, &mut m, "choose:wheel_click");
+    for (key, choice) in [
+        ("set:wheel_click:1", reborn_core::WheelClick::On),
+        ("set:wheel_click:2", reborn_core::WheelClick::Always),
+    ] {
+        let effect = select_key(&mut ui, &mut m, key);
+        assert_eq!(effect, Effect::SetWheelClick(choice));
+    }
+    ui.model_action(&mut m, Action::Back);
     // #28: Off by default.
     assert_eq!(row(&ui, &m, "choose:haptics").secondary, "Off");
     select_key(&mut ui, &mut m, "choose:haptics");

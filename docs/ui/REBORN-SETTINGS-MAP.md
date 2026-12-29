@@ -59,7 +59,7 @@ Settings                     (a line under the places says what the one in focus
 │  ├ Playback                Gapless Playback · Crossfade ›
 │  └ Output                  Headphone Jack / Bluetooth devices · Speaker · Headphone Level › · DAC Filter ›
 ├ Display & Skin             Brightness card · Screen Off After › · Back to Now Playing › · Skin › · Smooth Scrolling
-├ Buttons & Wheel            Buttons › · Hold Time › · Fast Scrolling › · Wheel Click · Haptics ›
+├ Buttons & Wheel            Buttons › · Hold Time › · Fast Scrolling › · Wheel Click › · Haptics ›
 │                            · Lists Wrap Around ›
 │  ├ Buttons                 Layout › · In Menus › · On Now Playing › · Screen Off › · Save/Discard
 │  │                         (or Delete This Layout) (each layer: the player drawn, a button's page,

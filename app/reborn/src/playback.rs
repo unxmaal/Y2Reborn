@@ -271,6 +271,8 @@ pub struct Playback {
     hold: Arc<AtomicBool>,
     /// A wheel click for the sink thread (#67), and the wired sink it may open (#77).
     click: Arc<AtomicBool>,
+    /// The same over the music that plays.
+    click_over: Arc<AtomicBool>,
     click_spec: Arc<Mutex<Option<SinkSpec>>>,
     upcoming: Arc<Mutex<Option<Upcoming>>>,
     /// Entries the decoder could not open and went past.
@@ -348,6 +350,8 @@ impl Playback {
         let sink_hold = hold.clone();
         let click = Arc::new(AtomicBool::new(false));
         let sink_click = click.clone();
+        let click_over = Arc::new(AtomicBool::new(false));
+        let sink_click_over = click_over.clone();
         let click_spec = Arc::new(Mutex::new(None));
         let sink_click_spec = click_spec.clone();
         let upcoming = Arc::new(Mutex::new(None::<Upcoming>));
@@ -416,6 +420,7 @@ impl Playback {
             sink_balance,
             sink_hold,
             sink_click,
+            sink_click_over,
             sink_click_spec,
             audio_state,
             meter,
@@ -442,6 +447,7 @@ impl Playback {
             balance,
             hold,
             click,
+            click_over,
             click_spec,
             upcoming,
             unopened,
@@ -632,6 +638,10 @@ impl Playback {
         if !self.click.swap(true, Ordering::AcqRel) {
             let _ = self.sink.try_send(SinkCommand::Click);
         }
+    }
+    /// One wheel click over the music that plays, in the next block written.
+    pub(crate) fn click_over_music(&self) {
+        self.click_over.store(true, Ordering::Release);
     }
     /// Left/right balance in dB (negative: the left is louder), live like
     /// the volume.
