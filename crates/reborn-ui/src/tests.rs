@@ -1274,6 +1274,20 @@ fn the_service_menu_opens_software_update_and_shows_the_short_version() {
 }
 
 #[test]
+fn home_names_the_player_and_about_has_its_version() {
+    let ui = radios();
+    let version = pages::short_version(reborn_core::VERSION).replace(' ', "");
+    let shown = |screen| {
+        let m = app(screen);
+        drawn_text(&ui.draw(&m, &m.library.tracks, false)).replace(' ', "")
+    };
+    let home = shown(Screen::Home);
+    assert!(home.contains("Reborn"), "{home}");
+    assert!(!home.contains(&version), "{home}");
+    assert!(shown(Screen::SettingsSystem).contains(&version));
+}
+
+#[test]
 fn storage_offers_the_computer_page_only_while_a_cable_is_in() {
     let ui = radios();
     let mut m = app(Screen::Storage);
