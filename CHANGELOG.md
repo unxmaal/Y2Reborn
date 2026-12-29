@@ -30,6 +30,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 - The wheel's click and the light buzz of the buttons are offered once on Home: at the first start, and once after this update to a player that has neither. Wheel Click has a third choice, Always: it also ticks over the music, in lists and not while the wheel turns the volume. Bluetooth headphones never tick. (#124)
 - A list left alone while music plays gives way to Now Playing after one minute without a button, also while the screen is off, so it wakes there. Back returns to the list at the same row. Settings > Display & Skin > Back to Now Playing has 30 seconds, 1 minute, 5 minutes and Off. A question, the keyboard, a list being changed and any page that is read or set stay. (#126)
 - Home's title is only Reborn. The version is in System > About, as before, and in every error report. (#123)
+- A genre leads to its artists, then to their albums in that genre. All Albums, All Songs and Shuffle All stand above the artists. A genre of one artist opens its albums at once, and an artist with one album in the genre opens that album. (#128)
 
 ## Image T, 28 December 2026
 

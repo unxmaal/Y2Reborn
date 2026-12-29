@@ -830,12 +830,23 @@ impl Ui {
             return effect;
         }
         match m.screen {
-            Screen::Artists => Self::go(m, Screen::Artist, key),
-            Screen::Genres => Self::go(m, Screen::Albums, key),
-            // A genre's albums start with all of its songs.
-            Screen::Albums if key == "all_songs" => {
+            // A genre's albums and its artists start with all of its songs.
+            Screen::Albums | Screen::Artists if key == catalog::ALL_SONGS => {
                 Self::go(m, Screen::Tracks, m.navigation.filter.clone())
             }
+            Screen::Artists if key == catalog::ALL_ALBUMS => {
+                Self::go(m, Screen::Albums, m.navigation.filter.clone())
+            }
+            // In a genre an artist with one album leads to that album.
+            Screen::Artists => match catalog::only_album(tracks, key) {
+                Some(album) => Self::go(m, Screen::Album, album),
+                None => Self::go(m, Screen::Artist, key),
+            },
+            // One artist is no list to choose from.
+            Screen::Genres if catalog::one_artist(m, tracks, key) => {
+                Self::go(m, Screen::Albums, key)
+            }
+            Screen::Genres => Self::go(m, Screen::Artists, key),
             Screen::Albums => Self::go(m, Screen::Album, key),
             Screen::Folders if !key.starts_with("track:") => Self::go(m, Screen::Folders, key),
             // An album, or on a genre's album its whole tracklist (#50).

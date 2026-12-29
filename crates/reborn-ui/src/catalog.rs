@@ -479,17 +479,7 @@ impl Catalog {
                 // A genre's album view opens with all of its songs, then
                 // Shuffle (as on an album page; user request).
                 if m.navigation.filter.starts_with("genre:") && !albums.is_empty() {
-                    let songs = tracks
-                        .iter()
-                        .filter(|t| track_matches(t, &m.navigation.filter))
-                        .count();
-                    self.push(
-                        Item::new("All Songs", "all_songs")
-                            .with_secondary(crate::components::count(songs, "song", "songs")),
-                    );
-                    for item in crate::play_options::header_rows(Screen::Albums) {
-                        self.push(item);
-                    }
+                    self.genre_songs(m, tracks);
                 }
                 // A genre's album opens on that genre's songs (#50).
                 let genre = m.navigation.filter.strip_prefix("genre:");
@@ -545,13 +535,19 @@ impl Catalog {
                 } else {
                     "artist"
                 };
-                for (i, t) in tracks.iter().enumerate().filter(|(_, t)| t.is_music()) {
-                    let names = if album_artists {
-                        vec![crate::album_artist_of(t)]
-                    } else {
-                        t.artists()
-                    };
-                    for artist in names {
+                // Within a genre: its artists, above them its albums and songs.
+                let filter = &m.navigation.filter;
+                let genre = filter.strip_prefix("genre:");
+                let mut all = BTreeSet::new();
+                for (i, t) in tracks
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, t)| t.is_music() && (genre.is_none() || track_matches(t, filter)))
+                {
+                    if genre.is_some() {
+                        all.insert((t.album.as_str(), t.album_artist.as_str()));
+                    }
+                    for artist in listed_artists(m, t) {
                         let entry =
                             artists
                                 .entry(artist)
@@ -565,14 +561,16 @@ impl Catalog {
                 }
                 let mut artists: Vec<_> = artists.into_iter().collect();
                 artists.sort_by_cached_key(|(artist, _)| artist_key(artist));
+                if !all.is_empty() {
+                    let albums = crate::components::count(all.len(), "album", "albums");
+                    self.push(Item::new("All Albums", ALL_ALBUMS).with_secondary(albums));
+                    self.genre_songs(m, tracks);
+                }
+                let within = genre.map_or(String::new(), |g| format!("\u{1f}genre:{g}"));
                 for (artist, (i, albums, _)) in artists {
-                    let mut item =
-                        Item::new(display_or_unknown(artist), format!("{prefix}:{artist}"))
-                            .with_secondary(crate::components::count(
-                                albums.len(),
-                                "album",
-                                "albums",
-                            ));
+                    let key = format!("{prefix}:{artist}{within}");
+                    let mut item = Item::new(display_or_unknown(artist), key)
+                        .with_secondary(crate::components::count(albums.len(), "album", "albums"));
                     item.art = Some(i);
                     self.push(item);
                 }
@@ -641,8 +639,13 @@ impl Catalog {
                     albums.sort_by_cached_key(|((album, artist), (_, _, year))| {
                         (within_artist(order, *year, album), artist_key(artist))
                     });
+                    let genre = crate::artist_genre(&m.navigation.filter);
                     for ((album, artist), (i, t, year)) in albums {
-                        self.push(album_item(album, artist, i, t, year));
+                        let mut item = album_item(album, artist, i, t, year);
+                        if let Some(genre) = genre {
+                            item.key = format!("{}\u{1f}genre:{genre}", item.key);
+                        }
+                        self.push(item);
                     }
                     return;
                 }
@@ -665,6 +668,20 @@ impl Catalog {
     }
 }
 impl Catalog {
+    /// A genre's first rows: all of its songs, then Shuffle.
+    fn genre_songs(&mut self, m: &AppModel, tracks: &[Track]) {
+        let songs = tracks
+            .iter()
+            .filter(|t| track_matches(t, &m.navigation.filter))
+            .count();
+        self.push(
+            Item::new("All Songs", ALL_SONGS)
+                .with_secondary(crate::components::count(songs, "song", "songs")),
+        );
+        for item in crate::play_options::header_rows(Screen::Albums) {
+            self.push(item);
+        }
+    }
     /// Folders' first page: the storages (Internal Storage, SD Card), or
     /// the songs' folders when none is online.
     fn folder_roots(&mut self, m: &AppModel, tracks: &[Track]) {
@@ -727,6 +744,7 @@ impl Catalog {
             Row::Item(item) if crate::play_options::header_choice(&item.key).is_some() => {
                 return None;
             }
+            Row::Item(item) if [ALL_ALBUMS, ALL_SONGS].contains(&item.key.as_str()) => return None,
             Row::Item(item) if by_artist && screen == Screen::Albums => {
                 let t = tracks.get(item.art?)?;
                 crate::initial(shown_artist(&t.album_artist, t), Screen::Artists)
@@ -870,6 +888,40 @@ fn track_item(i: usize, t: &Track) -> Item {
     .with_secondary(crate::names_or_unknown(&t.artist));
     item.art = Some(i);
     item
+}
+
+/// The rows above a genre's artists and albums.
+pub(crate) const ALL_ALBUMS: &str = "all_albums";
+pub(crate) const ALL_SONGS: &str = "all_songs";
+
+/// The artists a song is listed under: each of its own, or its album artist alone (#38, #41).
+fn listed_artists<'a>(m: &AppModel, t: &'a Track) -> Vec<&'a str> {
+    if m.settings.artists_list == reborn_core::ArtistsList::AlbumArtists {
+        vec![crate::album_artist_of(t)]
+    } else {
+        t.artists()
+    }
+}
+/// Whether all songs of the genre `key` are listed under one artist.
+pub(crate) fn one_artist(m: &AppModel, tracks: &[Track], key: &str) -> bool {
+    let mut names = tracks
+        .iter()
+        .filter(|t| track_matches(t, key))
+        .flat_map(|t| listed_artists(m, t));
+    let first = names.next();
+    names.all(|name| Some(name) == first)
+}
+/// The album an artist's row of a genre stands for when the artist has no other in it.
+pub(crate) fn only_album(tracks: &[Track], key: &str) -> Option<String> {
+    let genre = crate::artist_genre(key)?;
+    let mut albums = tracks
+        .iter()
+        .filter(|t| track_matches(t, key))
+        .map(|t| (&t.album_artist, &t.album));
+    let (artist, album) = albums.next()?;
+    albums
+        .all(|other| other == (artist, album))
+        .then(|| format!("album:{artist}\u{1f}{album}\u{1f}genre:{genre}"))
 }
 
 /// The line under an album's or artist's page title: "2019 · 12 songs · 48:10". An album opened from

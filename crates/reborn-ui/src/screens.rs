@@ -867,13 +867,12 @@ pub(crate) fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
     match screen {
         Screen::Home => String::new(),
         Screen::Music => "Music".into(),
-        Screen::Albums => match filter.strip_prefix("genre:") {
-            Some("") => "No Genre".into(),
-            Some(genre) => genre.into(),
+        Screen::Albums | Screen::Artists => match filter.strip_prefix("genre:") {
+            Some(genre) => crate::genre_label(genre).into(),
+            None if screen == Screen::Artists => "Artists".into(),
             None => "Albums".into(),
         },
         Screen::Genres => "Genres".into(),
-        Screen::Artists => "Artists".into(),
         Screen::Tracks => crate::smart_ui::title(m, filter).unwrap_or_else(|| {
             let list = crate::play_options::list_title(filter);
             list.unwrap_or("Songs").into()
