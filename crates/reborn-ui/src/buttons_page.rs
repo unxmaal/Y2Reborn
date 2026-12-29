@@ -412,6 +412,8 @@ impl Ui {
         }
         ButtonContext {
             layout,
+            // Pocket is for turns and presses nobody meant.
+            lights: m.settings.buttons_wake && m.settings.buttons.active != "pocket",
             layer: if now_playing {
                 Layer::NowPlaying
             } else {

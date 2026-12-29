@@ -12,10 +12,10 @@ impl Ui {
     /// Power was held: open the menu where it can show, and start the turn-off clock. Over the
     /// keyboard, a pairing question or a message the ring starts at once, as before.
     ///
-    /// With the buttons locked the hold unlocks them instead; held on, it turns the player off.
+    /// Locked, the hold opens no menu; held on, it turns the player off.
     pub(crate) fn power_held(&mut self, m: &mut AppModel) {
-        if std::mem::take(&mut self.locked) {
-            self.flash("Buttons Unlocked");
+        if self.locked {
+            self.show_lock_page();
             self.power_hold = Some(Instant::now() + QUICK_MENU_HOLD);
             return;
         }
@@ -58,11 +58,6 @@ impl Ui {
             }
             WheelClockwise(_) | WheelCounterClockwise(_) => self.locked,
         }
-    }
-
-    /// A button was pressed while they are locked: how to unlock them.
-    pub fn show_locked(&mut self) {
-        self.flash("Buttons Locked. Hold Power to unlock");
     }
 
     /// A short press of Power closes an open Quick Menu rather than sleeping.
@@ -185,7 +180,7 @@ impl Ui {
             "quick:lock" => {
                 Self::close_modal(m);
                 self.locked = true;
-                self.show_locked();
+                self.show_lock_page();
                 Effect::None
             }
             "quick:buttons" => {
