@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- With Wheel Click on Always, the sound is back at its full reserve one second after the wheel stops, no longer after ten. The reserve is what keeps the music going when the player is held up. (#131)
 - When the player cannot save where it is, because its storage is full or faulty, it says so once and tries again after one minute, then ever more rarely, up to every ten minutes. Before, it wrote everything again every 15 seconds. Switching off no longer waits seven seconds longer in that case. (#127)
 - Playlists has Smart Playlists, lists that fill themselves: My Top Rated, Recently Added, Recently Played, Top 25 Most Played and Never Played. For later ones the player also keeps how often a song was skipped and when it was last played, as far as its clock was set. (#122)
 - Songs can be rated with one to five stars, from Now Playing's menu and from a song's menu. Now Playing, song lists and the skins show them. The player keeps them itself and never writes into a song's file; they stay with a song that was moved or encoded anew, and with a card that is out. (#119)
