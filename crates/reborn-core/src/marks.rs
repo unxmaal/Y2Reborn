@@ -35,6 +35,12 @@ struct Mark {
     /// When it was given, in Unix seconds; none while the clock was not set, or by an older Reborn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     at: Option<i64>,
+    /// Of 100, as the computer gave it, when that is not whole stars.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    exact: Option<u8>,
+    /// The rating last taken from the computer the songs are synced from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mac: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,13 +90,15 @@ pub fn stars_text(stars: u8) -> String {
     "★".repeat(filled) + &"☆".repeat(usize::from(MOST_STARS) - filled)
 }
 
-/// The rating in the file's tags in whole stars, a half one counts as whole; at least one if there
-/// is a rating at all.
-fn tag_stars(track: &Track) -> u8 {
-    match track.tag_rating {
-        None | Some(0) => 0,
-        Some(rating) => (rating.saturating_add(10) / 20).clamp(1, MOST_STARS),
+/// A rating of 100 in whole stars, a half one counts as whole; at least one if there is any.
+fn whole_stars(rating: u8) -> u8 {
+    match rating {
+        0 => 0,
+        _ => (rating.saturating_add(10) / 20).clamp(1, MOST_STARS),
     }
+}
+fn tag_stars(track: &Track) -> u8 {
+    track.tag_rating.map_or(0, whole_stars)
 }
 fn key(track: &Track) -> Cow<'_, str> {
     track.path.to_string_lossy()
@@ -111,6 +119,10 @@ fn name(path: &str) -> Option<&str> {
 }
 
 impl Mark {
+    fn rating(&self) -> u8 {
+        let exact = self.exact.filter(|e| whole_stars(*e) == self.stars);
+        exact.unwrap_or(self.stars.min(MOST_STARS) * 20)
+    }
     fn describe(&mut self, track: &Track) -> bool {
         let before = self.clone();
         self.source = short(&track.source_id);
@@ -248,11 +260,39 @@ impl Marks {
         self.seq += 1;
         let mark = self.songs.entry(key(track).into_owned()).or_default();
         mark.stars = stars;
+        mark.exact = None;
         mark.seq = self.seq;
         mark.at = now;
         mark.describe(track);
         self.given.insert(key(track).into_owned());
         self.changed();
+    }
+
+    /// The listener's own rating of 100, 0 if taken away, and the one last taken from the computer.
+    /// None: they said nothing, whatever the tags have.
+    pub fn rating(&self, track: &Track) -> Option<(u8, Option<u8>)> {
+        let mark = self.songs.get(&*key(track))?;
+        Some((mark.rating(), mark.mac))
+    }
+    /// The computer's rating, unless the own one is no longer `was`. Whether anything changed.
+    pub fn take(&mut self, track: &Track, was: Option<u8>, rating: u8, mac: u8) -> bool {
+        let (own, agreed) = self.rating(track).unzip();
+        let same = own == Some(rating);
+        if own != was || rating.max(mac) > 100 || (same && agreed.flatten() == Some(mac)) {
+            return false;
+        }
+        self.seq += 1;
+        let mark = self.songs.entry(key(track).into_owned()).or_default();
+        mark.stars = whole_stars(rating);
+        mark.exact = (rating % 20 != 0).then_some(rating);
+        mark.mac = Some(mac);
+        mark.seq = self.seq;
+        // The computer does not say when.
+        mark.at = mark.at.filter(|_| same);
+        mark.describe(track);
+        self.given.insert(key(track).into_owned());
+        self.changed();
+        true
     }
 
     /// The library was read again: `tracks` in place of `was`. A song on a card that is out is
