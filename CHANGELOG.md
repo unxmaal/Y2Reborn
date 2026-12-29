@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- Bluetooth: when a car or headphones stop the sound stream while a song plays, the player starts it again within about a second at the same place, once; before, playback ended after three seconds with an error. If that does not work the song pauses and says so, and Play goes on. The log now names a stalled stream and who stopped it (#148).
 - Covers, station logos and skin pictures: the code that scales them read a few bytes beyond its own data. No fault of a player is known to come from it (#146).
 - Bluetooth remote: a car or headphones no longer hear "paused" while the next song loads, after a skip or at the end of a song, and a pause and the play after it no longer look like a new song at 0:00. A pause, a stop or a song that cannot be played is told at once, not up to a quarter of a second later (#145).
 - With a skin, the page of an audiobook or a podcast episode names its title, its author or show, and how long it is or what is left of it; before, most skins showed only its buttons. In Cover Flow a long title no longer cuts off which album you are at: the name is shortened instead (#144)

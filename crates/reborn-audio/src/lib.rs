@@ -154,6 +154,11 @@ pub trait AudioSink {
     fn queued(&self) -> Option<u64> {
         None
     }
+    /// Asked when nothing is taken any more: the far side stopped the stream (true), it runs
+    /// (false), or nobody knows. Only a Bluetooth stream can be stopped from there.
+    fn stopped(&self) -> Option<bool> {
+        None
+    }
     /// Pause in place and resume; the stream stays open. A sink without a
     /// pause of its own simply stops being written to.
     fn pause(&mut self, on: bool) -> Result<(), String> {
