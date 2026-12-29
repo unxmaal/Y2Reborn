@@ -16,8 +16,11 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 - An audiobook keeps its place when the file it was in is replaced by one of another format or removed. Before, the book started over and the place was lost. (#110)
 - The tests of a song change and of a held pause no longer fail because the computer that runs them is busy. Nothing in the player changed. (#116)
 - The test that many songs are queued and cleared in good time counts what each step passes over, no longer the time, so a busy computer does not fail it. Nothing in the player changed. (#117)
+- A title too long for its place moves in Reborn's own look: in the row in focus and on Now Playing it slides through twice and then stays cut as before. It stands still with the screen off and in Battery Saver, and nothing is drawn while it rests. (#120)
 - On Now Playing a press of Select moves through the song: turn the wheel to pick a time, Select goes there, Back leaves it, and after ten seconds without a button it closes by itself. Holding Select opens the options, which a press did before. Stations and videos keep the press for their options, and a button layout of your own stays as it was saved. (#118)
 - A list left alone while music plays gives way to Now Playing after one minute without a button, also while the screen is off, so it wakes there. Back returns to the list at the same row. Settings > Display & Skin > Back to Now Playing has 30 seconds, 1 minute, 5 minutes and Off. A question, the keyboard, a list being changed and any page that is read or set stay. (#PRNUM)
+- Home's title is only Reborn. The version is in System > About, as before, and in every error report. (#123)
+- A drawing that leaves early, as an app's does, no longer keeps what moved on the screen before it: with a skin whose title or picture moves, the player went on drawing for as long as the app was open. (#121)
 
 ## Image T, 28 December 2026
 

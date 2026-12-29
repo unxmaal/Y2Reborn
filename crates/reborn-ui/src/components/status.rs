@@ -34,28 +34,13 @@ pub fn status_bar(c: &mut Canvas, ui: &Ui, m: &AppModel, title: &str, back: bool
     c.mark_moving(Moving::StatusBar { start, end });
 }
 
-/// Home's strip: the player's name and version where other screens have
-/// their name.
+/// Home's strip: the player's name where other screens have theirs. Its version is in System >
+/// About.
 pub fn home_bar(c: &mut Canvas, ui: &Ui, m: &AppModel) {
     let start = c.draw.len();
-    let left = status_cluster(c, ui, m, color::MUTED, true);
-    let x = 16.
-        + c.text(
-            16.,
-            18. + Face::S15.mid_offset(),
-            "Reborn",
-            Face::S15,
-            color::TEXT,
-        );
-    let version = crate::pages::short_version(reborn_core::VERSION);
-    c.text_mid(
-        x + 7.,
-        18.,
-        left - 14. - x - 7.,
-        &version,
-        Face::R13,
-        color::MUTED,
-    );
+    status_cluster(c, ui, m, color::MUTED, true);
+    let baseline = 18. + Face::S15.mid_offset();
+    c.text(16., baseline, "Reborn", Face::S15, color::TEXT);
     let end = c.draw.len();
     c.mark_moving(Moving::StatusBar { start, end });
 }
