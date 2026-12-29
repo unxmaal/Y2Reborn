@@ -49,6 +49,8 @@ pub(crate) struct Listening {
     pub(crate) chapters_asked: HashSet<PathBuf>,
     /// The audiobook shelf as last written to `state/books.json`.
     pub(crate) shelf_written: reborn_core::books::Shelf,
+    /// How many places there were when none more could be forgotten.
+    pub(crate) shelf_tried: usize,
     /// The sleep timer has lowered the playback volume.
     pub(crate) sleep_fading: bool,
     /// The sleep timer's minutes left as last drawn (they change on screen).
@@ -85,6 +87,7 @@ impl Listening {
             chapter_reader: None,
             chapters_asked: HashSet::new(),
             shelf_written: Default::default(),
+            shelf_tried: 0,
             sleep_fading: false,
             sleep_minutes_shown: None,
         }

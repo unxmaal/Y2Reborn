@@ -853,6 +853,40 @@ impl Shelf {
             );
         }
     }
+    /// Forget the finished episodes heard longest ago whose file is `gone` (asked with its storage
+    /// and path), until `most` places are left. A book, a place in the middle and a renamed file
+    /// stay. How many went.
+    pub fn trim(
+        &mut self,
+        most: usize,
+        tracks: &[Track],
+        gone: impl Fn(&str, &Path) -> bool,
+    ) -> usize {
+        let over = self.books.len().saturating_sub(most);
+        if over == 0 {
+            return 0;
+        }
+        let known: std::collections::HashSet<(&str, u64)> = tracks
+            .iter()
+            .map(|t| (t.filename.as_str(), t.size))
+            .collect();
+        let mut old: Vec<(u64, String)> = self
+            .books
+            .iter()
+            .filter(|(_, p)| p.finished && !known.contains(&(p.part_name.as_str(), p.part_size)))
+            .filter(|(key, p)| {
+                let source = key.strip_prefix(EPISODE).and_then(|k| k.split_once('|'));
+                source.is_some_and(|(source, _)| gone(source, &p.part_path))
+            })
+            .map(|(key, p)| (p.heard, key.clone()))
+            .collect();
+        old.sort();
+        old.truncate(over);
+        for (_, key) in &old {
+            self.books.remove(key);
+        }
+        old.len()
+    }
     pub fn forget(&mut self, book: &Book, tracks: &[Track]) {
         if let Some(key) = self.find(book, tracks).map(|(k, _)| k.to_owned()) {
             self.books.remove(&key);
