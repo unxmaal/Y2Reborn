@@ -24,6 +24,7 @@ pub mod lyrics;
 mod names;
 pub mod output_eq;
 pub use output_eq::{EqOutput, OutputEq, MAX_OUTPUT_EQS};
+pub mod marks;
 pub mod platform;
 pub mod play_stats;
 pub mod playlist;
@@ -746,6 +747,8 @@ pub enum Modal {
     SleepTimer,
     /// Playback speed slider for the playing audiobook (0.5×–2× in 0.05× steps).
     BookSpeed,
+    /// A song's stars.
+    Rating,
     Confirm(ConfirmAction),
     /// "Add to Playlist": the playlists, the last used first, and New.
     PlaylistPicker,
@@ -1617,6 +1620,9 @@ pub struct AppModel {
     /// What was played, for Music's Recently Played and Most Played (kept in its own file).
     #[serde(skip)]
     pub play_stats: play_stats::PlayStats,
+    /// The stars given to songs (kept in its own file).
+    #[serde(skip)]
+    pub marks: marks::Marks,
     #[serde(skip)]
     pub screen_off: bool,
     #[serde(skip)]
@@ -1839,6 +1845,8 @@ pub enum Effect {
     PowerOff,
     Reboot,
     Checkpoint,
+    /// Something the player keeps changed: saved with the next checkpoint, 15 s at most.
+    SaveSoon,
 }
 #[derive(Debug, Clone)]
 pub enum PlaybackCommand {

@@ -1890,6 +1890,18 @@
     "y": 153,
     "size": 16,
     "color": "#FF5A7A"
+   },
+   {
+    "type": "text",
+    "if": "rated",
+    "x": 358,
+    "y": 180,
+    "w": 100,
+    "h": 20,
+    "text": "{stars}",
+    "font": "R13",
+    "color": "text",
+    "align": "right"
    }
   ],
   "home": [

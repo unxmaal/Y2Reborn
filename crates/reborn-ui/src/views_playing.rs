@@ -158,6 +158,10 @@ pub fn now_playing(
         }
     }
     status_icons(c, m, 222., info_cy + 33., accent);
+    if !radio && book.is_none() {
+        let stars = crate::ratings::label(m, t);
+        c.text_mid_right(458., info_cy + 33., &stars, Face::R15, accent);
+    }
     // What plays next (Beta 8.33): your queue first, then the source.
     let next = m
         .queue

@@ -225,9 +225,7 @@ fn page(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactive: bo
         } else {
             color::TEXT
         };
-        let tail = song.map_or(0., |(_, t)| {
-            text::width(Face::R11, &components::time(t.duration_ms)) + 16.
-        });
+        let tail = song.map_or(0., |(_, t)| crate::ratings::row_end_width(m, t) + 16.);
         c.text_mid(72., y + 18., 340. - tail, &row.label, face, tint);
         c.text_mid(
             72.,
@@ -238,13 +236,7 @@ fn page(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactive: bo
             if lifted { accent } else { color::MUTED },
         );
         if let Some((_, t)) = song {
-            c.text_mid_right(
-                WIDTH - 40.,
-                y + 26.,
-                &components::time(t.duration_ms),
-                Face::R11,
-                color::DIM,
-            );
+            crate::ratings::row_end(c, m, t, WIDTH - 40., y + 26., color::DIM);
         }
     }
     components::header_list_motion(c, rows_at, first, count - lead, accent);

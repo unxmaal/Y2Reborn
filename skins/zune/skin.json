@@ -1364,6 +1364,18 @@
     "y": 188,
     "size": 16,
     "color": "magenta"
+   },
+   {
+    "type": "text",
+    "if": "rated",
+    "x": 358,
+    "y": 213,
+    "w": 100,
+    "h": 20,
+    "text": "{stars}",
+    "font": "R13",
+    "color": "text",
+    "align": "right"
    }
   ],
   "home": [
