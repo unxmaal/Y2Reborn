@@ -13,7 +13,7 @@ macro_rules! names {
         pub enum $name { $($value),* }
     };
 }
-names!(TextField, "camelCase": Title Artist Album AlbumArtist Genre Kind);
+names!(TextField, "camelCase": Title Artist Album AlbumArtist Genre Composer Kind);
 names!(TextOp, "camelCase": Is IsNot Contains DoesNotContain StartsWith EndsWith);
 names!(NumberField, "camelCase": Year Seconds Size Rating Plays Skips);
 names!(NumberOp, "camelCase": Is IsNot Greater Less);
@@ -347,12 +347,15 @@ impl Facts<'_> {
                 TextField::Album => text(*op, &t.album, want),
                 TextField::AlbumArtist => text(*op, &t.album_artist, want),
                 TextField::Kind => text(*op, &t.codec, want),
-                // A song of several genres is of each.
-                TextField::Genre => {
+                // A song of several genres or composers is of each.
+                TextField::Genre | TextField::Composer => {
                     let not = matches!(op, TextOp::IsNot | TextOp::DoesNotContain);
-                    let genres = t.genres();
-                    let mut each = genres.iter().map(|g| text(*op, g, want));
-                    match (not, genres.is_empty()) {
+                    let names = match field {
+                        TextField::Composer => t.composers(),
+                        _ => t.genres(),
+                    };
+                    let mut each = names.iter().map(|name| text(*op, name, want));
+                    match (not, names.is_empty()) {
                         (_, true) => text(*op, "", want),
                         (true, _) => each.all(|yes| yes),
                         (false, _) => each.any(|yes| yes),

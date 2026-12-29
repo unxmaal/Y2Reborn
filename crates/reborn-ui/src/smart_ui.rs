@@ -90,12 +90,13 @@ enum Field {
     Time(DateField),
 }
 /// What a rule can ask, in the page's order; the last ones only come from a computer.
-const FIELDS: [(Field, &str); 14] = [
+const FIELDS: [(Field, &str); 15] = [
     (Field::Number(NumberField::Rating), "Rating"),
     (Field::Text(TextField::Genre), "Genre"),
     (Field::Text(TextField::Artist), "Artist"),
     (Field::Text(TextField::Album), "Album"),
     (Field::Text(TextField::AlbumArtist), "Album Artist"),
+    (Field::Text(TextField::Composer), "Composer"),
     (Field::Text(TextField::Title), "Title"),
     (Field::Number(NumberField::Year), "Year"),
     (Field::Number(NumberField::Plays), "Plays"),
@@ -106,7 +107,7 @@ const FIELDS: [(Field, &str); 14] = [
     (Field::Text(TextField::Kind), "Format"),
     (Field::Number(NumberField::Size), "Size"),
 ];
-const OFFERED: usize = 13;
+const OFFERED: usize = 14;
 /// More than any field has.
 const OPS: usize = 6;
 
@@ -622,6 +623,7 @@ fn names(tracks: &[Track], field: TextField) -> Vec<String> {
     for t in tracks.iter().filter(|t| t.is_music() && !t.is_radio()) {
         match field {
             TextField::Genre => seen.extend(t.genres()),
+            TextField::Composer => seen.extend(t.composers()),
             TextField::Artist => drop(seen.insert(t.artist.as_str())),
             TextField::AlbumArtist => drop(seen.insert(t.album_artist.as_str())),
             TextField::Album => drop(seen.insert(t.album.as_str())),
