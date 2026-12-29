@@ -20,7 +20,7 @@ const CLOSING: Duration = Duration::from_secs(10);
 
 /// The end of a timer: its alert first, then the output closed, then the tone.
 pub(crate) struct Ring {
-    began: Instant,
+    pub(crate) began: Instant,
     freed: bool,
     /// Ours, interrupted: it goes on once the alert is closed.
     music: Option<Interrupted>,

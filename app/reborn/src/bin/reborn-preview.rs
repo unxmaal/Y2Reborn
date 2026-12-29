@@ -1887,6 +1887,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     );
     case!("30g-timer", at(Screen::DateTime, "timer"));
+    case!("30h-timer-runs", at(Screen::DateTime, "timer"), |ui, _| {
+        ui.clocks.timer = Some(reborn_core::stopwatch::Timer::new(30, 0));
+        ui.clocks.now = 312_000;
+    });
+    case!("30i-clock-page", at(Screen::DateTime, ""), |ui, m| {
+        ui.clocks.timer = Some(reborn_core::stopwatch::Timer::new(30, 0));
+        ui.clocks.now = 312_000;
+        m.navigation.focus = 3;
+    });
+    case!("30j-home-menu", at(Screen::HomeMenu, ""), |_, m| {
+        m.settings.pin_home("timer", true);
+        m.navigation.focus = 14;
+    });
     case!("22b-feel-offered", at(Screen::Home, ""), |ui, m| {
         ui.offer_feel(m);
     });

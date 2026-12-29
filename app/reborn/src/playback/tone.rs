@@ -160,8 +160,10 @@ mod tests {
                 .step_by(CHUNK)
                 .flat_map(|at| chunk(at, 44_100, PcmFormat::S16LE, gain))
                 .collect::<Vec<_>>()
-                .chunks_exact(2)
-                .map(|s| i16::from_le_bytes([s[0], s[1]]).unsigned_abs())
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|s| i16::from_le_bytes(*s).unsigned_abs())
                 .max()
         };
         let full = peak(1.0).unwrap();

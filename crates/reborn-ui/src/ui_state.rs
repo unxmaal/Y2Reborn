@@ -579,6 +579,10 @@ impl Ui {
 
     /// Input for the overlays above every screen. `Some` means consumed.
     pub(crate) fn overlay_action(&mut self, m: &AppModel, action: Action) -> Option<Effect> {
+        if self.timer_rings() {
+            // `timer_takes` closes it: this comes from a press before it.
+            return Some(Effect::None);
+        }
         if let Some(alert) = self.alert.clone() {
             let buttons = match alert {
                 Alert::BluetoothFailed { .. } | Alert::Feel => 2,

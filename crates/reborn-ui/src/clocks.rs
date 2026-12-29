@@ -5,9 +5,12 @@ use reborn_core::{
     stopwatch::{clock_label, Stopwatch, Timer, TIMER_MINUTES},
     AppModel, Effect, NormalizedInput, PhysicalControl, Screen,
 };
+use std::time::{Duration, Instant};
 
 pub const STOPWATCH: &str = "stopwatch";
 pub const TIMER: &str = "timer";
+/// Steps of the wheel closer than this are one turn.
+const SAME_TURN: Duration = Duration::from_millis(400);
 
 #[derive(Clone, Debug, Default)]
 pub struct Clocks {
@@ -17,6 +20,8 @@ pub struct Clocks {
     pub now: u64,
     /// Pressed to close the alert: the rest of that press does nothing.
     swallowed: Vec<PhysicalControl>,
+    /// The last step of the turn that closed it.
+    turned: Option<Instant>,
 }
 
 impl Clocks {
@@ -56,7 +61,8 @@ impl Ui {
             self.dismiss_alert(m);
         }
     }
-    /// Any button closes the alert, also while they are locked, and does nothing else.
+    /// A new press or a turn closes the alert, also while the buttons are locked, and does nothing
+    /// else. What a press from before the alert still sends goes to whoever got that press.
     pub fn timer_takes(&mut self, m: &AppModel, input: NormalizedInput) -> bool {
         use NormalizedInput::*;
         let rings = self.timer_rings();
@@ -76,7 +82,14 @@ impl Ui {
                 swallowed.retain(|b| *b != button);
                 swallowed.len() < before
             }
-            WheelClockwise(_) | WheelCounterClockwise(_) => rings,
+            WheelClockwise(_) | WheelCounterClockwise(_) => {
+                let now = Instant::now();
+                let same = |at: Instant| now.duration_since(at) < SAME_TURN;
+                let taken = rings || self.clocks.turned.is_some_and(same);
+                self.clocks.turned = taken.then_some(now);
+                self.close_timer_alert(m);
+                taken
+            }
         }
     }
 }
@@ -161,7 +174,7 @@ fn timer_page(c: &Clocks) -> Page {
                 .collect(),
         ),
     };
-    page.status = Some("The player stays awake while a timer runs.".into());
+    page.status = Some("The player stays awake while a timer runs. A restart ends it.".into());
     page
 }
 

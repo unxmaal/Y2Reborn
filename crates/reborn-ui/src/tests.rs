@@ -4438,17 +4438,19 @@ fn the_timers_alert_is_over_every_skin_and_page_and_closes_once() {
         draw.contains("Timer Ended") && draw.contains("1 h 30 min"),
         "{draw}"
     );
-    // A press from before the end is let go now: it starts nothing.
+    // A press from before the end is let go now: it starts nothing and closes nothing.
     for action in [
         Action::Select,
+        Action::Back,
+        Action::Home,
         Action::PlayPause,
         Action::NextTrack,
         Action::PreviousTrack,
     ] {
-        ui.show_timer_over("5 min".into());
         assert_eq!(ui.model_action(&mut m, action), Effect::None, "{action:?}");
-        assert!(!ui.timer_rings() && m.navigation.modal == Some(Modal::QuickMenu));
+        assert!(ui.timer_rings() && m.navigation.modal == Some(Modal::QuickMenu));
     }
+    ui.close_timer_alert(&m);
     ui.observe(&m);
     assert_eq!(ui.alert, Some(Alert::BatteryLow), "said after it");
 }
@@ -4477,7 +4479,7 @@ fn the_stopwatch_and_timer_pages_count_and_open_from_home() {
     assert_eq!(m.screen, Screen::Home);
     select_key(&mut ui, &mut m, "timer");
     assert_eq!(crate::screens::screen_title(&m), "Timer");
-    assert!(hint(&ui, &m).contains("stays awake"));
+    assert!(hint(&ui, &m).contains("stays awake") && hint(&ui, &m).contains("restart"));
     let choices = labels(&ui, &m);
     assert_eq!(
         (choices[0].as_str(), choices.last().unwrap().as_str()),
@@ -4486,7 +4488,7 @@ fn the_stopwatch_and_timer_pages_count_and_open_from_home() {
     select_key(&mut ui, &mut m, "timer_set:90");
     ui.clocks.now += 1_500;
     assert_eq!(row(&ui, &m, "timer_stop").secondary, "1:29:59");
-    assert!(hint(&ui, &m).contains("stays awake"));
+    assert!(hint(&ui, &m).contains("stays awake") && hint(&ui, &m).contains("restart"));
     select_key(&mut ui, &mut m, "timer_stop");
     assert!(ui.clocks.timer.is_none());
 }

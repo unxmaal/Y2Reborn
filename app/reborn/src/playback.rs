@@ -326,11 +326,7 @@ pub(crate) fn open_alsa(
 
 impl Playback {
     pub fn spawn(log: Observer, cache: PathBuf) -> Result<Self, String> {
-        Self::with_sink(
-            log,
-            cache,
-            Box::new(|spec, log, id| open_alsa(spec, log, id)),
-        )
+        Self::with_sink(log, cache, Box::new(open_alsa))
     }
     pub(crate) fn with_sink(
         log: Observer,

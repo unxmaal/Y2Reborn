@@ -320,7 +320,6 @@ fn any_button_silences_it_locked_or_not_and_does_nothing_else() {
         assert!(!p.rt.timer_takes(N::Press(C::Previous)));
         end_timer(&mut p);
         assert!(!p.rt.timer_takes(N::Release(C::Previous)) && p.rt.ui.timer_rings());
-        assert!(p.rt.locked_out(N::WheelClockwise(1)) && p.rt.ui.timer_rings());
         p.rt.model.screen_off = true;
         p.rt.ui.notice.clear();
         assert!(press(&mut p, key), "{key:?}");
@@ -333,6 +332,71 @@ fn any_button_silences_it_locked_or_not_and_does_nothing_else() {
         assert!(p.rt.ui.locked && p.rt.model.navigation.modal.is_none());
         assert_eq!(p.rt.locked_out(N::Press(key)), key != C::Power, "as before");
     }
+}
+
+const KEYS: [C; 8] = [
+    C::Select,
+    C::Back,
+    C::Previous,
+    C::Next,
+    C::PlayPause,
+    C::Power,
+    C::VolumeUp,
+    C::VolumeDown,
+];
+
+#[test]
+fn a_press_belongs_to_the_side_of_the_alert_it_began_on() {
+    let mut p = dark("clocks-sides");
+    p.rt.headless = true;
+    let reached = |p: &mut Player, input: N| !p.rt.locked_out(input);
+    for key in KEYS {
+        // Down before the alert, which begins and stays: all of it still arrives.
+        assert!(reached(&mut p, N::Press(key)));
+        end_timer(&mut p);
+        for input in [N::LongPress(key), N::Repeat(key), N::Release(key)] {
+            assert!(reached(&mut p, input) && p.rt.ui.timer_rings(), "{input:?}");
+        }
+        // The press that closes it, and what follows with the alert gone, reach nobody.
+        for input in [
+            N::Press(key),
+            N::LongPress(key),
+            N::Repeat(key),
+            N::Release(key),
+        ] {
+            assert!(
+                !reached(&mut p, input) && !p.rt.ui.timer_rings(),
+                "{input:?}"
+            );
+        }
+        assert!(p.rt.listening.ring.take().is_some());
+        // The next one is an ordinary press again.
+        assert!(reached(&mut p, N::Press(key)) && reached(&mut p, N::Release(key)));
+        // The alert begins and is closed by another button while this one is down.
+        let other = if key == C::Back { C::Next } else { C::Back };
+        assert!(reached(&mut p, N::Press(key)));
+        end_timer(&mut p);
+        assert!(!reached(&mut p, N::Press(other)));
+        assert!(reached(&mut p, N::Repeat(key)) && reached(&mut p, N::Release(key)));
+        assert!(!reached(&mut p, N::Release(other)));
+        p.rt.listening.ring = None;
+        // Given up rather than let go.
+        end_timer(&mut p);
+        assert!(!reached(&mut p, N::Press(key)) && !reached(&mut p, N::Cancel(key)));
+        p.rt.listening.ring = None;
+        assert!(reached(&mut p, N::Press(key)) && reached(&mut p, N::Cancel(key)));
+    }
+}
+
+#[test]
+fn a_turn_closes_it_and_the_rest_of_the_turn_does_nothing() {
+    let mut p = dark("clocks-turn");
+    p.rt.headless = true;
+    end_timer(&mut p);
+    assert!(p.rt.locked_out(N::WheelClockwise(2)) && !p.rt.ui.timer_rings());
+    assert!(p.rt.locked_out(N::WheelClockwise(1)), "the same turn");
+    thread::sleep(Duration::from_millis(450));
+    assert!(!p.rt.locked_out(N::WheelClockwise(1)));
 }
 
 #[test]
@@ -386,7 +450,11 @@ fn an_output_that_refuses_leaves_the_alert_and_the_music_goes_on() {
         p.rt.model.playback == PlaybackState::Paused
     });
     p.run(Duration::from_millis(100));
-    assert!(p.rt.ui.timer_rings());
+    assert!(p.rt.ui.timer_rings() && !went_on(&p));
+    assert_eq!(heard.lock().unwrap().opened.len(), 1, "asked for once");
+    let began = p.rt.listening.ring.as_ref().unwrap().began;
+    let felt = (0..60).filter(|&s| p.rt.timer_felt(began + Duration::from_secs(s)));
+    assert_eq!(felt.count(), 20, "felt all the same");
     press(&mut p, C::Select);
     passes(&mut p, "music", went_on);
 }

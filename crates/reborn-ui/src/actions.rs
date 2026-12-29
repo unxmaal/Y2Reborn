@@ -84,10 +84,9 @@ impl Ui {
         if !m.screen_off {
             self.normalize(m, tracks);
         }
-        // A press from before the timer's end: no music into its tone.
+        // From a press before the timer's end: no music into its tone.
         let transport = [Action::PlayPause, Action::NextTrack, Action::PreviousTrack];
         if self.timer_rings() && transport.contains(&action) {
-            self.close_timer_alert(m);
             return Effect::None;
         }
         // The one-step update owns the screen until it restarts the player

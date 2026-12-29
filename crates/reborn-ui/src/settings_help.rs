@@ -439,7 +439,7 @@ const HELP: &[Help] = &[
     ),
     help(
         "timer",
-        "Rings after 1 minute to 24 hours. The player stays awake until then.",
+        "Rings after 1 minute to 24 hours. The player stays awake until then; a restart ends it.",
         "",
     ),
     help(
