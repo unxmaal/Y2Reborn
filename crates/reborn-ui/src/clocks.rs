@@ -96,7 +96,7 @@ impl Ui {
 
 pub(crate) const OVER_TITLE: &str = "Timer Ended";
 pub(crate) fn over_body(length: &str) -> String {
-    format!("{length} are over. Press any button.")
+    format!("It was set for {length}. Press any button.")
 }
 
 /// Whole seconds left, the one under way counted.
