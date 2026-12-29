@@ -281,6 +281,29 @@ fn back_leaves_the_seek_screen_without_seeking_and_a_station_opens_its_options()
 }
 
 #[test]
+fn a_seek_screen_left_alone_closes_without_seeking() {
+    let mut ui = skinned(classic());
+    let tracks = library(2);
+    let mut m = playing_at_30_s(&tracks);
+    ui.start_scrub(&mut m, &tracks);
+    ui.action(&mut m, &tracks, reborn_core::Action::WheelClockwise(1));
+    ui.age_scrub(std::time::Duration::from_secs(9));
+    ui.observe(&m);
+    assert_eq!(ui.scrub_target(&m), Some(31_000));
+    // The wheel starts the wait again.
+    ui.action(&mut m, &tracks, reborn_core::Action::WheelClockwise(1));
+    ui.age_scrub(std::time::Duration::from_secs(9));
+    assert_eq!(ui.scrub_target(&m), Some(32_000));
+    ui.age_scrub(std::time::Duration::from_secs(2));
+    assert!(ui.observe(&m), "closing it is drawn");
+    assert_eq!(ui.scrub_target(&m), None);
+    assert_eq!(
+        ui.action(&mut m, &tracks, reborn_core::Action::WheelClockwise(1)),
+        Effect::AdjustVolume(2)
+    );
+}
+
+#[test]
 fn storage_usage_gets_a_row_only_in_a_skin_that_draws_it() {
     let tracks = library(1);
     let m = model(Screen::Storage);

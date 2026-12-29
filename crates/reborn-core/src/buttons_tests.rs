@@ -178,8 +178,9 @@ fn a_layout_from_a_newer_reborn_keeps_what_this_one_knows() {
         {"layer":"menus","control":"power","gesture":"press","command":"home"},
         {"layer":"menus","control":"back","gesture":"press","command":"reborn_default"}]}"#;
     let layout: Layout = serde_json::from_str(json).unwrap();
-    // Laid over Reborn Default: the unknown ones leave their buttons as Reborn made them.
-    assert_eq!(layout.bindings.len(), Layout::default().bindings.len());
+    // Laid over Reborn Default: the unknown ones leave their buttons as Reborn made them. Only
+    // Select on Now Playing is not added.
+    assert_eq!(layout.bindings.len(), Layout::default().bindings.len() - 1);
     assert_eq!(
         layout.resolve(Layer::Menus, Control::Select, Gesture::Press),
         Command::PlayPause
@@ -229,4 +230,23 @@ fn commands_with_an_action_become_that_action() {
         );
         assert_eq!(Command::from_key(command.key()), Some(command));
     }
+}
+
+#[test]
+fn select_scrubs_on_now_playing_and_a_layout_saved_before_keeps_its_select() {
+    let select = |l: &Layout, gesture| l.resolve(Layer::NowPlaying, Control::Select, gesture);
+    for (id, .., layout) in built_in() {
+        assert_eq!(select(&layout, Gesture::Press), Command::Scrub, "{id}");
+        assert_eq!(select(&layout, Gesture::Hold), Command::Options, "{id}");
+    }
+    // Saved by a Reborn whose Select opened the options: no row for it on Now Playing.
+    let mut old = Layout::default();
+    old.set(Layer::NowPlaying, Control::Select, Gesture::Press, None);
+    let reload = |l: &Layout| -> Layout {
+        serde_json::from_str(&serde_json::to_string(l).unwrap()).unwrap()
+    };
+    assert_eq!(select(&reload(&old), Gesture::Press), Command::Select);
+    // Saved from now on: what it says.
+    let now = Layout::default();
+    assert_eq!(select(&reload(&now), Gesture::Press), Command::Scrub);
 }
