@@ -531,7 +531,12 @@ pub(crate) fn book_page(
     c.rect(0., 38., WIDTH, components::PAGE_LIST_TOP - 38., color::BG);
     {
         let art = book.art.and_then(|i| tracks.get(i).map(|t| (i, t)));
-        cover_rounded(c, ui, art, 24., 44., 104., 9.);
+        match book.parts.first().and_then(|&i| tracks.get(i)) {
+            Some(t) if art.is_none() && ui.skin_no_cover(None).is_none() => {
+                components::placeholder_of(c, 24., 44., 104., 9., components::art_key(t), Some(t));
+            }
+            _ => cover_rounded(c, ui, art, 24., 44., 104., 9.),
+        }
         c.text_mid(144., 72., 316., &book.title, Face::S25, color::TEXT);
         c.text_mid(144., 98., 310., &book.author, Face::R15, color::TEXT);
         // The author stands above: a new book's line is its length alone.

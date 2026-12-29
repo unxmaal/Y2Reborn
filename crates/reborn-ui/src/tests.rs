@@ -9165,6 +9165,45 @@ fn a_podcast_episode_without_chapters_is_said_once() {
 }
 
 #[test]
+fn an_episode_and_a_book_without_a_cover_show_their_own_sign() {
+    use crate::maskdata as mask;
+    let ui = radios();
+    let mut m = app(Screen::Book);
+    with_book(&mut m);
+    with_podcasts(&mut m);
+    m.library.tracks.iter_mut().for_each(|t| t.artwork = false);
+    let tracks = m.library.tracks.clone();
+    let has = |list: &[reborn_graphics::Quad], sprite: [u16; 4]| {
+        list.iter().filter(|q| q.src == sprite).count()
+    };
+    for book in reborn_core::books::books(&tracks) {
+        let (page, playing) = if book.show.is_some() {
+            (mask::BROADCAST_36, mask::BROADCAST_64)
+        } else {
+            (mask::BOOK_36, mask::BOOK_64)
+        };
+        m.screen = Screen::Book;
+        m.navigation.filter = book.key.clone();
+        let list = ui.draw(&m, &tracks, false);
+        assert_eq!(
+            (has(&list, page), has(&list, mask::NOTE_36)),
+            (1, 0),
+            "{}",
+            book.title
+        );
+        m.replace_queue(vec![tracks[book.parts[0]].clone()], 0)
+            .unwrap();
+        m.screen = Screen::NowPlaying;
+        assert_eq!(
+            has(&ui.draw(&m, &tracks, false), playing),
+            1,
+            "{}",
+            book.title
+        );
+    }
+}
+
+#[test]
 fn podcasts_are_named_as_such_in_search_and_storage_and_are_no_audiobooks_on_home() {
     let ui = radios();
     let mut m = app(Screen::Search);

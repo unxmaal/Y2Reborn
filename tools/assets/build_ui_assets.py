@@ -638,6 +638,7 @@ LARGE_ICONS = (
     + [(f'book_{n}', n, scaled(ic_book, n)) for n in (36, 40, 48, 64)]
     + [('heart_on_48', 48, scaled(ic_heart_on, 48)), ('bolt_40', 40, scaled(ic_bolt, 40)),
        ('warning_36', 36, scaled(ic_warning, 36)), ('info_36', 36, scaled(ic_info, 36))]
+    + [(f'broadcast_{n}', n, scaled(ic_broadcast, n)) for n in (36, 40, 48, 64)]
 )
 ARC_FRAMES = 48
 ARC_SIZE = 96

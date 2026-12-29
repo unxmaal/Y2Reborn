@@ -2,7 +2,7 @@
 // Source rectangles [x, y, w, h] in the mask atlas.
 #![allow(dead_code)]
 
-pub const MASK_SIZE: (usize, usize) = (512, 1600);
+pub const MASK_SIZE: (usize, usize) = (512, 1664);
 pub const ARC_FRAMES: usize = 48;
 pub const ARC_SIZE: f32 = 96.;
 
@@ -84,6 +84,10 @@ pub const HEART_ON_48: [u16; 4] = [273, 1515, 48, 48];
 pub const BOLT_40: [u16; 4] = [322, 1515, 40, 40];
 pub const WARNING_36: [u16; 4] = [363, 1515, 36, 36];
 pub const INFO_36: [u16; 4] = [400, 1515, 36, 36];
+pub const BROADCAST_36: [u16; 4] = [437, 1515, 36, 36];
+pub const BROADCAST_40: [u16; 4] = [0, 1596, 40, 40];
+pub const BROADCAST_48: [u16; 4] = [41, 1596, 48, 48];
+pub const BROADCAST_64: [u16; 4] = [90, 1596, 64, 64];
 
 pub const CORNER_RADII: [u8; 20] = [
     2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32,

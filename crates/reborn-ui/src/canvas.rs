@@ -149,6 +149,12 @@ impl Icon {
                 mask::NOTE_80,
             ],
             Self::Book => &[mask::BOOK_36, mask::BOOK_40, mask::BOOK_48, mask::BOOK_64],
+            Self::Broadcast => &[
+                mask::BROADCAST_36,
+                mask::BROADCAST_40,
+                mask::BROADCAST_48,
+                mask::BROADCAST_64,
+            ],
             Self::HeartOn => &[mask::HEART_ON_48],
             Self::Bolt => &[mask::BOLT_40],
             Self::Warning => &[mask::WARNING_36],
