@@ -29,20 +29,22 @@ fn file(path: &str) -> Option<Download> {
 #[test]
 fn each_feed_once_and_each_with_a_folder_of_its_own() {
     let mut all = Subscriptions::default();
-    all.add("Tea: Talk/../x", "https://a.example/1").unwrap();
+    all.subscribe("Tea: Talk/../x", "https://a.example/1")
+        .unwrap();
     assert!(
-        all.add("Other", "https://a.example/1").is_err(),
+        all.subscribe("Other", "https://a.example/1").is_err(),
         "the same address"
     );
-    assert!(all.add("Other", "file:///x").is_err());
-    all.add("tea talk .. x", "https://a.example/2").unwrap();
-    let last = all.add("...", "https://a.example/3").unwrap();
+    assert!(all.subscribe("Other", "file:///x").is_err());
+    all.subscribe("tea talk .. x", "https://a.example/2")
+        .unwrap();
+    let last = all.subscribe("...", "https://a.example/3").unwrap();
     let folders: Vec<&str> = all.feeds.iter().map(|f| f.folder.as_str()).collect();
     assert_eq!(folders, ["Tea Talk .. x", "tea talk .. x 2", "Podcast"]);
     assert!(all.remove(&last) && !all.remove(&last));
     assert_eq!(all.feeds.len(), 2);
     for n in 0..200 {
-        let _ = all.add("many", &format!("https://b.example/{n}"));
+        let _ = all.subscribe("many", &format!("https://b.example/{n}"));
     }
     assert_eq!(all.feeds.len(), feed::MAX_FEEDS);
     let keys: std::collections::HashSet<_> = all.feeds.iter().map(Subscription::key).collect();
@@ -94,7 +96,9 @@ fn the_file_stays_small_and_no_download_is_forgotten() {
     };
     let mut all = Subscriptions::default();
     for n in 0..60 {
-        let key = all.add("Show", &format!("https://a.example/{n}")).unwrap();
+        let key = all
+            .subscribe("Show", &format!("https://a.example/{n}"))
+            .unwrap();
         let s = all.get_mut(&key).unwrap();
         s.merge(news((0..200).map(long).collect()), "v");
         s.episodes[199].file = file("/old.mp3");
@@ -112,7 +116,7 @@ fn the_file_stays_small_and_no_download_is_forgotten() {
 #[test]
 fn only_a_download_finished_a_day_ago_goes() {
     let mut all = Subscriptions::default();
-    let key = all.add("Tea", "https://a.example/").unwrap();
+    let key = all.subscribe("Tea", "https://a.example/").unwrap();
     let s = all.get_mut(&key).unwrap();
     s.merge(
         news((0..4).map(|n| episode(&n.to_string(), n)).collect()),
@@ -139,7 +143,7 @@ fn only_a_download_finished_a_day_ago_goes() {
 fn news_are_asked_for_once_an_hour() {
     let mut all = Subscriptions::default();
     assert!(!all.due(5000), "no feed");
-    all.add("Tea", "https://a.example/").unwrap();
+    all.subscribe("Tea", "https://a.example/").unwrap();
     all.asked = 10_000;
     let due = [9_999, 10_000, 13_599, 13_600].map(|n| all.due(n));
     assert_eq!(due, [true, false, false, true]);
@@ -163,7 +167,7 @@ fn a_file_name_is_safe_and_its_own() {
 #[test]
 fn an_address_is_not_in_what_is_printed() {
     let mut all = Subscriptions::default();
-    let key = all.add("Tea", "https://a.example/s3cret").unwrap();
+    let key = all.subscribe("Tea", "https://a.example/s3cret").unwrap();
     let s = all.get_mut(&key).unwrap();
     s.merge(news(vec![episode("s3cret", 1)]), "s3cret");
     s.episodes[0].title = "One".into();

@@ -137,7 +137,7 @@ impl Subscriptions {
         self.feeds.iter_mut().find(|f| f.key() == key)
     }
     /// Subscribe to `url`, called `name`; its key, or in the owner's words why not.
-    pub fn add(&mut self, name: &str, url: &str) -> Result<String, &'static str> {
+    pub fn subscribe(&mut self, name: &str, url: &str) -> Result<String, &'static str> {
         if !feed::web_address(url) {
             return Err("This isn't a web address.");
         }

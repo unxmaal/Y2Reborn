@@ -516,7 +516,7 @@ impl Runtime {
         };
         let name = if name.is_empty() { &feed.title } else { name }.to_owned();
         let added: Result<(), &str> = self.subs(|s| {
-            let key = s.add(&name, url)?;
+            let key = s.subscribe(&name, url)?;
             if let Some(show) = s.get_mut(&key) {
                 show.home = got.home;
                 show.merge(feed, &got.etag);
