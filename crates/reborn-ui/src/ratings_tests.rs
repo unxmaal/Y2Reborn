@@ -67,6 +67,23 @@ fn a_song_is_rated_from_its_list_and_the_list_shows_it() {
 }
 
 #[test]
+fn the_picker_opens_on_the_stars_of_the_tags_and_can_take_them_away() {
+    let (mut ui, mut m) = (radios(), app(Screen::NowPlaying));
+    let at = m.queue_position;
+    m.queue[at].tag_rating = Some(80);
+    let song = m.queue[at].clone();
+    assert_eq!(label(&m, &song), "★★★★☆");
+    ui.model_action(&mut m, Action::ContextMenu);
+    choose(&mut ui, &mut m, ROW);
+    assert_eq!(m.navigation.modal_focus, 4);
+    for _ in 0..4 {
+        ui.model_action(&mut m, Action::WheelCounterClockwise(1));
+    }
+    assert_eq!(ui.model_action(&mut m, Action::Select), Effect::SaveSoon);
+    assert_eq!(label(&m, &song), "");
+}
+
+#[test]
 fn a_station_has_no_rating() {
     let (mut ui, mut m) = (radios(), app(Screen::NowPlaying));
     m.queue[m.queue_position].source_id = reborn_core::RADIO_SOURCE.into();

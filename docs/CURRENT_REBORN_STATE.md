@@ -108,6 +108,10 @@ beside its old place with another ending. A file at the same path with another s
 `reborn-ui::ratings` has the Rating row, the picker (`Modal::Rating`) and the stars in lists; skins have `{stars}` and
 `rated`.
 
+A song the listener never rated shows the rating in its tags (`Track::tag_rating`, 0 to 100) in whole stars, a half one
+up (`Marks::stars`), everywhere: lists, skins, My Top Rated and smart playlists. Any choice in the picker is a mark of
+the player's own from then on, also No Rating and also the number the tags have.
+
 ## Smart playlists (this fork, y2r-qnwh.11)
 
 Playlists > Smart Playlists (`playlists_ui::SMART`, a filter of the Playlists screen) has the ready lists of
