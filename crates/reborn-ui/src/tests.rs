@@ -1834,7 +1834,7 @@ fn date_and_time_are_set_by_hand_from_system() {
     assert_eq!(m.screen, Screen::DateTime);
     assert_eq!(
         labels(&ui, &m),
-        ["Time Zone", "Set by Hand", "Stopwatch", "Timer"]
+        ["Time Zone", "Set by Hand", "Alarms", "Stopwatch", "Timer"]
     );
     select_key(&mut ui, &mut m, "clock_by_hand");
     let draw = drawn_text(&ui.draw(&m, &m.library.tracks, false));

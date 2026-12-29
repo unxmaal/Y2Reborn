@@ -31,6 +31,7 @@ pub enum Sound {
         title: String,
     },
     Playlist {
+        path: String,
         name: String,
     },
 }
@@ -258,6 +259,10 @@ impl Alarms {
     pub fn unanswered(&mut self, at: i64) {
         self.stop();
         self.missed = Some(at);
+    }
+    pub fn set_motor(&mut self, on: bool) {
+        self.without_motor = !on;
+        self.unsaved = true;
     }
     pub fn missed(&self) -> Option<i64> {
         self.missed

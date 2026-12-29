@@ -760,6 +760,32 @@ fn band_music(at: f32) -> reborn_ui::Spectrum {
     s
 }
 
+fn alarms(ui: &mut Ui, m: &mut AppModel) {
+    use reborn_core::alarms::{Alarm, Sound, WEEKDAYS, WEEKEND};
+    // Tuesday 29 December 2026, 9:47 PM in New York.
+    let now = 1_798_598_850;
+    ui.clock_fixed = Some(now);
+    m.settings.time_zone = "America/New_York".into();
+    m.smart.clock_is_set(true);
+    let (path, name) = ("Morning.m3u8".to_owned(), "Morning".to_owned());
+    let work = Alarm {
+        days: WEEKDAYS,
+        sound: Sound::Playlist { path, name },
+        ..Alarm::new(7, 0)
+    };
+    let late = Alarm {
+        days: WEEKEND,
+        ..Alarm::new(9, 30)
+    };
+    let nap = Alarm {
+        on: false,
+        ..Alarm::new(14, 15)
+    };
+    for alarm in [work, late, nap] {
+        m.alarms.put(None, alarm, now);
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Each state is drawn once: rasterise every CJK glyph it needs at once.
     reborn_ui::set_glyph_budget(None);
@@ -2124,6 +2150,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     case!("22c-timer-over", at(Screen::NowPlaying, ""), |ui, _| {
         ui.show_timer_over("5 min".into());
     });
+    case!("22d-alarm-rings", at(Screen::NowPlaying, ""), |ui, _| {
+        let time = "7:00 AM".into();
+        ui.alert = Some(reborn_ui::Alert::AlarmRings { time, last: false });
+    });
+    case!("22e-alarm-missed", at(Screen::Home, ""), |ui, _| {
+        let time = "7:00 AM".into();
+        ui.alert = Some(reborn_ui::Alert::AlarmMissed { time });
+    });
+    case!("30k-alarms", at(Screen::DateTime, "alarms"), |ui, m| {
+        alarms(ui, m);
+    });
+    case!("30l-alarm", at(Screen::DateTime, "alarm:0"), |ui, m| {
+        alarms(ui, m);
+        m.navigation.focus = 1;
+    });
+    case!(
+        "30m-alarm-repeat",
+        at(Screen::DateTime, "alarm:0"),
+        |ui, m| {
+            alarms(ui, m);
+            m.navigation.focus = 2;
+            ui.model_action(m, Action::Select);
+        }
+    );
+    case!(
+        "30n-alarm-unsure",
+        at(Screen::DateTime, "alarms"),
+        |ui, m| {
+            alarms(ui, m);
+            ui.clocks.unsure = true;
+        }
+    );
     case!(
         "30f-stopwatch",
         at(Screen::DateTime, "stopwatch"),
