@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- A short look at the lit screen no longer keeps Wi-Fi and Bluetooth on for five minutes: radios that were off because nothing used them go off again soon after the screen does, Wi-Fi after one minute and Bluetooth after three. (#165)
 - Restarting and switching off: when the power service is busy for a moment just as everything is saved, the player waits for it instead of ending at once. Before, that answer could be lost, and the dark screen stayed up to ten seconds longer. (#161)
 - The contribution page is this fork's own: any pull request is welcome, without an issue, approval or size limit first. Issues are open, and their forms point to this fork. (#162)
 - Upstream's 1.0.0-beta.9.3.74 to 9.3.81 are in: Get Skins with its skins, smooth edges in Cover Flow, a slider's step that no longer waits, Play after the queue ran out, a song's own cover before its folder's. Upstream's app drawer and app store are in the code and switched off: this fork starts its apps beside the player, which goes on running. (#158)
