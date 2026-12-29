@@ -186,7 +186,8 @@ has its place in the tree (seven tiles fill the panel, eight with Buttons).
 **Lock** is the Hold switch the Y2 does not have: every button and the wheel do nothing, with the screen on
 or off, until Power is pressed three times within 1.2 s; the same three presses lock, from any page. A lock
 stands in the status bar. One press of Power shows the lock screen for four seconds (then dark again, if it
-was dark), held on it turns the player off, and the hardware's reset stays. A locked press is no activity, so
+was dark), held on it turns the player off, and the hardware's reset stays. On a lit screen a refused press or
+turn shows it too, unless it is up already; in the dark it does nothing. A locked press is no activity, so
 it keeps neither the screen nor the player awake; a lit screen goes dark after its usual time. The lock is not saved: a start unlocks.
 Buttons on headphones and Bluetooth remotes keep working. It is the one row without a place in Settings.
 The Pocket layout is the lighter form: it lasts, only for the dark, and leaves Play/Pause and the volume.
