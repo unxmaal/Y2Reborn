@@ -41,7 +41,7 @@ pub mod smart;
 pub mod sort;
 pub mod whats_new;
 mod zones;
-pub use names::{joined_names, split_artists, split_genres};
+pub use names::{joined_names, split_artists, split_composers, split_genres};
 pub use radio::{RadioRequest, RadioStation};
 use serde::{Deserialize, Serialize};
 pub use sleep::{SleepChoice, SleepItem, SleepTimer, SLEEP_MINUTES};
@@ -488,6 +488,16 @@ pub struct Track {
     /// The book's place in that series as tagged (SERIES-PART or MVIN: "3", "2.5", "3/10").
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub series_part: String,
+    /// The composers as tagged (TCOM, ©wrt, COMPOSER); empty without the tag.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub composer: String,
+    /// Tagged as part of a compilation; once the library is loaded, true for every song of an
+    /// album that has one so tagged or is by Various Artists (`albums`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub compilation: bool,
+    /// The rating in the file's tags, 0 to 100 (20 a star).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag_rating: Option<u8>,
     /// An audiobook part (`books::is_book`), set when the library loads; never
     /// stored, so the rule can change without a rescan.
     #[serde(default)]
@@ -547,6 +557,10 @@ impl Track {
     /// The genres one by one, as the Genres list files the track.
     pub fn genres(&self) -> Vec<&str> {
         split_genres(&self.genre)
+    }
+    /// The composers one by one, as the Composers list files the track; none without the tag.
+    pub fn composers(&self) -> Vec<&str> {
+        split_composers(&self.composer)
     }
     pub fn radio(station: &RadioStation) -> Self {
         Self {
@@ -958,6 +972,10 @@ pub struct Settings {
     /// How Albums and Audiobooks present their covers.
     #[serde(default)]
     pub album_view: AlbumView,
+    /// Select in Cover Flow turns the cover over; off, it opens the album's page. Its own field,
+    /// not a third view: an older Reborn refuses a session with a view it does not know.
+    #[serde(default = "default_true")]
+    pub covers_turn: bool,
     /// How Albums orders them (#56).
     #[serde(default)]
     pub album_order: AlbumOrder,
@@ -970,6 +988,9 @@ pub struct Settings {
     /// Who Artists lists (Beta 8.36).
     #[serde(default)]
     pub artists_list: ArtistsList,
+    /// Artists lists those who are on compilations only. A field of its own, as `covers_turn`.
+    #[serde(default = "default_true")]
+    pub compilation_artists: bool,
     /// Whether lists continue at the other end (Beta 8.18; Menus by default).
     #[serde(default)]
     pub wrap_around: WrapAround,
@@ -1100,7 +1121,7 @@ pub struct Settings {
     pub output_eqs: Vec<OutputEq>,
 }
 
-/// How Albums and Audiobooks show their covers: Customize > Cover Flow.
+/// How Albums and Audiobooks show their covers: Browsing > Cover Flow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum AlbumView {
@@ -1109,20 +1130,6 @@ pub enum AlbumView {
     CoverFlow,
     /// Cover Flow Off: the plain lists (saved as "grid").
     Grid,
-}
-impl AlbumView {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::CoverFlow => "On",
-            Self::Grid => "Off",
-        }
-    }
-    pub fn next(self) -> Self {
-        match self {
-            Self::CoverFlow => Self::Grid,
-            Self::Grid => Self::CoverFlow,
-        }
-    }
 }
 /// How Albums (and Cover Flow) order the albums: Customize > Album Order (#56).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -1402,10 +1409,12 @@ impl Default for Settings {
             repeat: RepeatMode::Off,
             brightness: default_brightness(),
             album_view: AlbumView::CoverFlow,
+            covers_turn: true,
             album_order: AlbumOrder::Title,
             artist_albums: ArtistAlbums::OldestFirst,
             now_playing_wheel: NowPlayingWheel::Volume,
             artists_list: ArtistsList::All,
+            compilation_artists: true,
             wrap_around: WrapAround::Menus,
             playing_return: PlayingReturn::Minute,
             screen_off_buttons: ScreenOffButtons::Buttons,
@@ -1821,11 +1830,13 @@ pub enum Effect {
     SetCrossfade(u32),
     SetBalance(i8),
     SetGapless(bool),
-    SetAlbumView(AlbumView),
+    /// The view, and whether Cover Flow turns its covers over.
+    SetAlbumView(AlbumView, bool),
     SetAlbumOrder(AlbumOrder),
     SetArtistAlbums(ArtistAlbums),
     SetButtons(Box<buttons::ButtonSettings>),
-    SetArtistsList(ArtistsList),
+    /// Who is listed, and whether those on compilations only are.
+    SetArtistsList(ArtistsList, bool),
     SetWrapAround(WrapAround),
     SetPlayingReturn(PlayingReturn),
     /// Fast Scrolling's settings, saved at once (the sliders move them live).

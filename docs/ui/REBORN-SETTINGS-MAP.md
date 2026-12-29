@@ -67,8 +67,8 @@ Settings                     (a line under the places says what the one in focus
 │  └ Fast Scrolling          Letters Start card · Letters Stay card · Letters in Album Views
 ├ Library                    Home Menu › · Browsing › · Scan for Music · Storage › · Wi-Fi Share › · Last.fm ›
 │  ├ Home Menu               the places on Home and their order
-│  └ Browsing                Cover Flow · Sort Albums · Artist's Albums › · Artists List · Audiobook Series
-│                            · FM Radio
+│  └ Browsing                Cover Flow › · Sort Albums · Artist's Albums › · Artists List ›
+│                            · Audiobook Series · FM Radio
 ├ Battery                    Charge · Status · Battery Saver ›
 └ System                     Software Update › · Name · Date & Time › · Error Reports ›
                              · Reset & Maintenance › · About ›

@@ -42,6 +42,15 @@
     ],
     "generator_ffmpeg_version": "9.0.2"
   },
+  "credits_cases": {
+    "files": [
+      "credits.mp3",
+      "credits.flac",
+      "credits.opus",
+      "credits.m4a"
+    ],
+    "generator_ffmpeg_version": "9.0.2"
+  },
   "ffmpeg_required": "9.0.2",
   "files": {
     "aac.aac": {
@@ -127,6 +136,22 @@
     "cover-3s.opus": {
       "bytes": 41212,
       "sha256": "ee1ab9330673250a1724eb2238235b6b1462284828eaabecd18283722c86213b"
+    },
+    "credits.flac": {
+      "bytes": 24304,
+      "sha256": "9b154ee0ed9ebbf7721602da61f738876910182238429f8ac90026d771ff4a4f"
+    },
+    "credits.m4a": {
+      "bytes": 4298,
+      "sha256": "b03eb7f4d6b9c57aefe781380b4d73e6116235e55177ba6cd0b5e6da832ed013"
+    },
+    "credits.mp3": {
+      "bytes": 3579,
+      "sha256": "cfaf9dfeb5c1a1ff235521115fe36f70981a357b334b797962392f6c05e2a8d6"
+    },
+    "credits.opus": {
+      "bytes": 2096,
+      "sha256": "919347478daca1a61ca67c6199f3675b5424f19ca2dc01af4ce2d4c7609fa877"
     },
     "film-h264-offset.mkv": {
       "bytes": 9299,

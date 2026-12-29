@@ -41,7 +41,8 @@ impl Ui {
             );
         }
         // Cover Flow and the album page hand the centre cover to each other.
-        if m.settings.album_view == reborn_core::AlbumView::CoverFlow && !self.motion_fixed {
+        let moves = !cover_turn::turns(m) || (self.ui_motion && m.settings.smooth_scrolling);
+        if cover_flow(m) && moves && !self.motion_fixed {
             let kind = match (before.0, m.screen) {
                 (Screen::Albums, Screen::Album) => Some(flow::TransitionKind::Open),
                 (Screen::Album, Screen::Albums) => Some(flow::TransitionKind::Close),
@@ -815,6 +816,10 @@ impl Ui {
             m.navigation.focus = crate::customize::picker_focus(self, m, key);
             return Effect::None;
         }
+        if let Some((screen, filter)) = crate::shelf(key) {
+            Self::go(m, screen, filter);
+            return Effect::None;
+        }
         if let Some(screen) = route(key) {
             Self::go(m, screen, "");
             if screen == Screen::Balance {
@@ -834,12 +839,24 @@ impl Ui {
             return effect;
         }
         match m.screen {
-            Screen::Artists => Self::go(m, Screen::Artist, key),
-            Screen::Genres => Self::go(m, Screen::Albums, key),
-            // A genre's albums start with all of its songs.
-            Screen::Albums if key == "all_songs" => {
+            // A genre's albums and its artists start with all of its songs.
+            Screen::Albums | Screen::Artists if key == catalog::ALL_SONGS => {
                 Self::go(m, Screen::Tracks, m.navigation.filter.clone())
             }
+            Screen::Artists if key == catalog::ALL_ALBUMS => {
+                Self::go(m, Screen::Albums, m.navigation.filter.clone())
+            }
+            _ if key.starts_with("composer:") => Self::go(m, Screen::Albums, key),
+            // In a genre an artist with one album leads to that album.
+            Screen::Artists => match catalog::only_album(tracks, key) {
+                Some(album) => Self::go(m, Screen::Album, album),
+                None => Self::go(m, Screen::Artist, key),
+            },
+            // One artist is no list to choose from.
+            Screen::Genres if catalog::one_artist(m, tracks, key) => {
+                Self::go(m, Screen::Albums, key)
+            }
+            Screen::Genres => Self::go(m, Screen::Artists, key),
             Screen::Albums => Self::go(m, Screen::Album, key),
             Screen::Folders if !key.starts_with("track:") => Self::go(m, Screen::Folders, key),
             // An album, or on a genre's album its whole tracklist (#50).

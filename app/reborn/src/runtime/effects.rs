@@ -345,8 +345,9 @@ impl Runtime {
                 }
                 Err(e) => self.ui.flash(e),
             },
-            Effect::SetAlbumView(view) => {
+            Effect::SetAlbumView(view, covers_turn) => {
                 self.model.settings.album_view = view;
+                self.model.settings.covers_turn = covers_turn;
                 self.checkpoint();
             }
             Effect::SetAlbumOrder(order) => {
@@ -361,8 +362,9 @@ impl Runtime {
                 self.model.settings.buttons = *buttons;
                 self.checkpoint();
             }
-            Effect::SetArtistsList(list) => {
+            Effect::SetArtistsList(list, compilation_artists) => {
                 self.model.settings.artists_list = list;
+                self.model.settings.compilation_artists = compilation_artists;
                 self.checkpoint();
             }
             Effect::SetWrapAround(wrap) => {

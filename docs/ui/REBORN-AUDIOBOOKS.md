@@ -8,6 +8,10 @@ had the feature; it was assessed, not copied.
 
 - **What is a book:** a folder named `Audiobooks` / `Hörbücher` (any case, anywhere in the path;
   Y2Player's `AUDIOBOOKS` rule), every `.m4b`, and files tagged genre `Audiobook` / `Hörbuch`.
+- **Podcasts:** a file below a folder named `Podcasts` / `Podcast` (any case, not inside an audiobooks
+  folder) is an episode, a book of one file. The folder below it is the show, the same name inside and
+  on the card being one show; a file directly in `Podcasts` belongs to the show its album tag names. A
+  show lists the newest first: by file name when every name begins with a digit, else by the file's date.
 - **Playback speed** 0.75–2.0×, per book, in this feature (Y2Linux FFmpeg gains `atempo`).
 - **Sleep timer** (15/30/45/60 min, end of chapter, fade-out) in this feature; it works for music too.
 - **Home entry** shown automatically once the library holds a book; switched off and on in

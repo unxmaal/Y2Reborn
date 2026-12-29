@@ -641,9 +641,16 @@ impl Ui {
     /// A whole album, artist, genre, folder or the search's songs: its rows
     /// get Play, Shuffle, Play Next, Add to Queue and Add to Playlist.
     pub(crate) fn group_key(key: &str) -> bool {
-        ["album:", "artist:", "albumartist:", "genre:", "folder:"]
-            .iter()
-            .any(|p| key.starts_with(p))
+        [
+            "album:",
+            "artist:",
+            "albumartist:",
+            "genre:",
+            "composer:",
+            "folder:",
+        ]
+        .iter()
+        .any(|p| key.starts_with(p))
             || key == crate::catalog::SEARCH_PLAY_ALL
     }
 
@@ -699,6 +706,7 @@ impl Ui {
             return crate::folder_name(m, folder);
         }
         let name = key.split_once(':').map_or(key, |(_, n)| n);
+        let name = crate::artist_of_filter(key).unwrap_or(name);
         if key.starts_with("genre:") && name.is_empty() {
             return "No Genre".into();
         }
@@ -714,7 +722,7 @@ impl Ui {
             Screen::Album
         } else if key.starts_with("artist:") || key.starts_with("albumartist:") {
             Screen::Artist
-        } else if key.starts_with("genre:") {
+        } else if crate::part_name(key).is_some() {
             Screen::Tracks
         } else if key.starts_with("folder:") {
             Screen::Folders

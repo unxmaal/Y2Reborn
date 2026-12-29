@@ -137,6 +137,12 @@ fn native_screen(
     }
 }
 
+fn shows_covers(m: &AppModel) -> bool {
+    match m.screen {
+        Screen::Albums | Screen::Audiobooks => crate::cover_flow(m),
+        _ => crate::cover_turn::turned(m).is_some(),
+    }
+}
 /// The skin layout names for the current screen, most specific first.
 fn layout_keys(m: &AppModel, page: Option<&Page>, empty: bool) -> &'static [&'static str] {
     let paged = page.is_some_and(|p| p.hero.is_some() || !p.facts.is_empty());
@@ -153,8 +159,8 @@ fn layout_keys(m: &AppModel, page: Option<&Page>, empty: bool) -> &'static [&'st
         Screen::Lyrics | Screen::Visualizer | Screen::WhatsNew => &[],
         Screen::NowPlaying if m.current().is_some() => &["now_playing"],
         Screen::Home => &["home", "list"],
-        // Customize > Cover Flow: albums and audiobooks alike (8.36).
-        Screen::Albums | Screen::Audiobooks if crate::cover_flow(m) && !empty => &["cover_flow"],
+        // Browsing > Cover Flow: albums and audiobooks alike (8.36), and a cover turned over.
+        _ if !empty && shows_covers(m) => &["cover_flow"],
         Screen::Albums => &["albums", "list"],
         Screen::Artists => &["artists", "list"],
         Screen::Genres => &["genres", "list"],
@@ -867,13 +873,14 @@ pub(crate) fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
     match screen {
         Screen::Home => String::new(),
         Screen::Music => "Music".into(),
-        Screen::Albums => match filter.strip_prefix("genre:") {
-            Some("") => "No Genre".into(),
-            Some(genre) => genre.into(),
+        Screen::Albums | Screen::Artists => match crate::part_name(filter) {
+            Some(name) => name.into(),
+            None if filter == crate::COMPOSERS => "Composers".into(),
+            None if filter == crate::COMPILATIONS => "Compilations".into(),
+            None if screen == Screen::Artists => "Artists".into(),
             None => "Albums".into(),
         },
         Screen::Genres => "Genres".into(),
-        Screen::Artists => "Artists".into(),
         Screen::Tracks => crate::smart_ui::title(m, filter).unwrap_or_else(|| {
             let list = crate::play_options::list_title(filter);
             list.unwrap_or("Songs").into()

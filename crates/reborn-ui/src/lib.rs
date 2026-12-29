@@ -9,6 +9,7 @@ mod catalog;
 pub mod charge;
 mod clusters;
 mod components;
+mod cover_turn;
 mod customize;
 mod date_time;
 pub mod diagnostics;
@@ -105,7 +106,9 @@ pub fn focus_target_count(quads: &[Quad]) -> usize {
 }
 
 /// Library size stamp and the artist, album and song counts for it.
-type CountsCache = Option<(LibraryStamp, reborn_core::ArtistsList, [usize; 4])>;
+type CountsCache = Option<(LibraryStamp, ListedArtists, [usize; 6])>;
+/// Which artists are listed: `Settings::artists_list`, `compilation_artists`.
+type ListedArtists = (reborn_core::ArtistsList, bool);
 /// Library identity and its files by kind per source (Storage).
 type KindsCache = Option<(
     LibraryStamp,
@@ -775,6 +778,9 @@ pub struct Ui {
     /// Cover Flow's scroll position and the cover's flight to the album page.
     flow: RefCell<flow::Flow>,
     transition: std::cell::Cell<Option<flow::Transition>>,
+    /// The covers around the one last shown in the middle, and the turned one's songs as drawn.
+    around: RefCell<cover_turn::Around>,
+    turned_card: RefCell<Vec<Quad>>,
     /// Freeze Cover Flow motion at its target (previews and tests).
     pub motion_fixed: bool,
     /// The cover now in the collection-art texture (full resolution).
@@ -859,6 +865,14 @@ const SLIDE_S: f32 = 0.2;
 /// How long the search's keys take to fold away.
 const FOLD_S: f32 = 0.18;
 
+/// The lists of Music that are another list's screen with a filter.
+fn shelf(key: &str) -> Option<(Screen, &str)> {
+    match key {
+        COMPOSERS => Some((Screen::Artists, key)),
+        COMPILATIONS => Some((Screen::Albums, key)),
+        _ => None,
+    }
+}
 fn route(key: &str) -> Option<Screen> {
     Some(match key {
         "music" => Screen::Music,
@@ -1198,6 +1212,13 @@ fn track_matches(track: &Track, filter: &str) -> bool {
     if !track.is_music() {
         return false;
     }
+    let filter = match artist_genre(filter) {
+        Some(genre) if !in_genre(track, genre) => return false,
+        Some(_) => filter
+            .split_once(IN_GENRE)
+            .map_or(filter, |(names, _)| names),
+        None => filter,
+    };
     if let Some(value) = filter.strip_prefix("artist:") {
         // One of its artists (#38); the whole tag still matches, as a page
         // saved before the split restores it.
@@ -1207,15 +1228,18 @@ fn track_matches(track: &Track, filter: &str) -> bool {
     if let Some(value) = filter.strip_prefix("albumartist:") {
         return album_artist_of(track) == value;
     }
-    if let Some(value) = filter.strip_prefix("genre:") {
-        return in_genre(track, value);
+    if part_name(filter).is_some() {
+        return in_part(track, filter);
+    }
+    if filter == COMPILATIONS {
+        return track.compilation;
     }
     if filter.starts_with("album:") {
         return match album_parts(filter) {
-            Some((artist, album, genre)) => {
+            Some((artist, album, part)) => {
                 track.album_artist == artist
                     && track.album == album
-                    && genre.is_none_or(|g| in_genre(track, g))
+                    && part.is_none_or(|p| in_part(track, p))
             }
             None => filter.strip_prefix("album:") == Some(track.album.as_str()),
         };
@@ -1227,6 +1251,26 @@ fn track_matches(track: &Track, filter: &str) -> bool {
             .is_some_and(|parent| parent.starts_with(value));
     }
     true
+}
+/// The Artists screen's composers and the Albums screen's compilations, as filters: an older
+/// Reborn refuses a session on a screen it does not know.
+pub(crate) const COMPOSERS: &str = "composers";
+pub(crate) const COMPILATIONS: &str = "compilations";
+/// What a part of the library, "genre:GENRE" or "composer:NAME", is called.
+pub(crate) fn part_name(filter: &str) -> Option<&str> {
+    filter
+        .strip_prefix("genre:")
+        .map(genre_label)
+        .or_else(|| filter.strip_prefix("composer:"))
+}
+/// Whether the song is in such a part.
+pub(crate) fn in_part(track: &Track, part: &str) -> bool {
+    match part.strip_prefix("composer:") {
+        Some(name) => track.composer.contains(name) && track.composers().contains(&name),
+        None => part
+            .strip_prefix("genre:")
+            .is_some_and(|genre| in_genre(track, genre)),
+    }
 }
 /// One of the song's genres (#40), or its whole tag as before the split.
 fn in_genre(track: &Track, value: &str) -> bool {
@@ -1241,23 +1285,35 @@ pub(crate) fn album_artist_of(track: &Track) -> &str {
         &track.album_artist
     }
 }
-/// An album filter: "album:ARTIST\u{1f}ALBUM", and opened from a genre
-/// "\u{1f}genre:GENRE" after it (only that genre's songs, #50).
+/// An album filter: "album:ARTIST\u{1f}ALBUM", and opened from a genre or a composer that part
+/// ("\u{1f}genre:GENRE") after it (only its songs, #50).
 pub(crate) fn album_parts(filter: &str) -> Option<(&str, &str, Option<&str>)> {
     let mut parts = filter.strip_prefix("album:")?.splitn(3, '\u{1f}');
     let artist = parts.next()?;
     let album = parts.next()?;
-    Some((
-        artist,
-        album,
-        parts.next().and_then(|g| g.strip_prefix("genre:")),
-    ))
+    let part = parts.next().filter(|p| part_name(p).is_some());
+    Some((artist, album, part))
 }
-/// The artist an Artist page shows, from its filter.
+/// The artist an Artist page shows, from its filter ("artist:NAME", opened from a genre
+/// "\u{1f}genre:GENRE" after it, as an album's).
 pub(crate) fn artist_of_filter(filter: &str) -> Option<&str> {
-    filter
+    let name = filter
         .strip_prefix("artist:")
-        .or_else(|| filter.strip_prefix("albumartist:"))
+        .or_else(|| filter.strip_prefix("albumartist:"))?;
+    Some(name.split_once(IN_GENRE).map_or(name, |(name, _)| name))
+}
+/// The genre an artist's page was opened from: it shows that genre's albums only.
+pub(crate) fn artist_genre(filter: &str) -> Option<&str> {
+    artist_of_filter(filter)?;
+    filter.split_once(IN_GENRE).map(|(_, genre)| genre)
+}
+const IN_GENRE: &str = "\u{1f}genre:";
+pub(crate) fn genre_label(genre: &str) -> &str {
+    if genre.is_empty() {
+        "No Genre"
+    } else {
+        genre
+    }
 }
 /// What Up Next calls a collection played from the screen showing it.
 /// The page on screen as the origin of what it plays (#25, #60).
@@ -1277,11 +1333,10 @@ pub(crate) fn source_label(m: &AppModel) -> String {
             .map(|artist| display_or_unknown(artist).to_owned())
             .unwrap_or_else(|| "Artist".into()),
         Screen::Search => format!("Search “{}”", catalog::search_parts(filter).0.trim()),
-        Screen::Tracks => match filter.strip_prefix("genre:") {
-            Some("") => "No Genre".into(),
-            Some(genre) => genre.to_owned(),
-            None => smart_ui::title(m, filter).unwrap_or_else(|| "Songs".into()),
-        },
+        Screen::Tracks => part_name(filter)
+            .map(str::to_owned)
+            .or_else(|| smart_ui::title(m, filter))
+            .unwrap_or_else(|| "Songs".into()),
         _ => screens::screen_title(m),
     }
 }

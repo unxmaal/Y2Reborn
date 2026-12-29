@@ -512,10 +512,10 @@ The screen names `screens` can use. Each falls back as described in
 | `list` | every list without its own layout |
 | `page` | pages with a heading or facts (About, Storage, Song Info…) |
 | `music`, `artists`, `albums`, `genres`, `songs`, `folders`, `album`, `artist`, `queue` | Music and its library screens; `queue` is Up Next |
-| `audiobooks`, `book` | Audiobooks and one book |
+| `audiobooks`, `book` | Audiobooks and one book; also Podcasts, a show and one episode |
 | `playlists`, `playlist`, `search` | Playlists, one playlist, Search |
 | `radio`, `radio_stations`, `radio_categories`, `radio_info` | Radio, a station list, countries or genres, Station Info |
-| `cover_flow` | Albums in Cover Flow (only this name): see [step 5](#step-5-cover-flow-and-square-covers) |
+| `cover_flow` | Albums in Cover Flow (only this name), also while a cover is turned over to its songs, which the native part draws and `{flow_title}` to `{flow_detail}` stay out of: see [step 5](#step-5-cover-flow-and-square-covers) |
 | `equalizer` | the equalizer (only this name) |
 | `settings`, `wifi`, `bluetooth`, `sound`, `balance`, `playback`, `crossfade`, `output`, `headphone_level`, `dac_filter`, `display`, `theme`, `customize`, `home_menu`, `screen_off`, `library`, `computer` | Settings and its pages; `theme` is the Skin picker |
 | `updates`, `time_zone`, `date_time`, `error_reports`, `maintenance`, `about`, `storage`, `battery`, `sleep`, `service`, `diagnostics`, `diagnostic`, `value`, `song_info` | System pages and the service menu |

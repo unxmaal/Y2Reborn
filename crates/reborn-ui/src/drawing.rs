@@ -53,7 +53,13 @@ impl Ui {
                 let moved = screen != here.0
                     || (filter != here.1 && screen != Screen::Search)
                     || (screen == Screen::Search && section(&filter) != section(&here.1));
-                // Cover Flow's cover flight is its own transition.
+                // Cover Flow's cover flight is its own transition; a cover turns in its place.
+                let turns = cover_turn::turns(m)
+                    && matches!(
+                        (screen, m.screen),
+                        (Screen::Albums, Screen::Album) | (Screen::Album, Screen::Albums)
+                    );
+                let moved = moved && !turns;
                 if moved && !m.screen_off && self.transition.get().is_none() && !old.is_empty() {
                     *self.slide.borrow_mut() = Some(Slide {
                         started: now,

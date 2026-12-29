@@ -236,7 +236,7 @@ impl Ui {
         {
             let songs = tracks
                 .iter()
-                .filter(|t| t.is_music() && crate::in_genre(t, genre));
+                .filter(|t| t.is_music() && crate::in_part(t, genre));
             *totals = Some((library, genre.to_owned(), album_totals(songs)));
         }
         totals
@@ -323,12 +323,37 @@ impl Ui {
 
     /// Cover Flow's fractional centre for this frame, advanced in time.
     pub(crate) fn flow_position(&self, m: &AppModel, focus: usize) -> f32 {
-        self.flow.borrow_mut().advance(
-            (m.screen, m.navigation.filter.clone()),
-            focus,
-            self.motion_fixed,
-            Instant::now(),
-        )
+        self.flow_place((m.screen, m.navigation.filter.clone()), focus)
+    }
+    pub(crate) fn flow_place(&self, list: (Screen, String), focus: usize) -> f32 {
+        (self.flow.borrow_mut()).advance(list, focus, self.motion_fixed, Instant::now())
+    }
+
+    /// Lists the covers around a turned one, unless Cover Flow has just drawn them: after a
+    /// restart, or a library read anew.
+    pub(crate) fn keep_around(&self, m: &AppModel, tracks: &[Track], place: &NavigationFrame) {
+        let key = (library_stamp(tracks), place.filter.clone(), place.focus);
+        if self.around.borrow().key.as_ref() == Some(&key) {
+            return;
+        }
+        let mut view = AppModel {
+            screen: Screen::Albums,
+            settings: m.settings.clone(),
+            sources: m.sources.clone(),
+            ..Default::default()
+        };
+        (view.navigation.filter, view.navigation.focus) = (place.filter.clone(), place.focus);
+        let count = self.row_count(&view, tracks);
+        let focus = place.focus.min(count.saturating_sub(1));
+        let first = focus.saturating_sub(views_coverflow::SIDE);
+        let shown = (count - first).min(focus - first + views_coverflow::SIDE + 1);
+        let rows = self.visible_rows(&view, tracks, first, shown);
+        *self.around.borrow_mut() = cover_turn::Around {
+            key: Some(key),
+            count,
+            first,
+            rows,
+        };
     }
 
     /// The running cover flight and its eased 0..1 progress.
@@ -648,9 +673,9 @@ impl Ui {
 
     /// Artists, albums and songs in the library, recounted only when it or
     /// Customize > Artists changes.
-    pub(crate) fn library_counts(&self, m: &AppModel, tracks: &[Track]) -> [usize; 4] {
+    pub(crate) fn library_counts(&self, m: &AppModel, tracks: &[Track]) -> [usize; 6] {
         let stamp = crate::library_stamp(tracks);
-        let list = m.settings.artists_list;
+        let list = crate::catalog::who_is_listed(m);
         if let Some((seen, seen_list, counts)) = *self.counts.borrow() {
             if seen == stamp && seen_list == list {
                 return counts;
@@ -659,18 +684,29 @@ impl Ui {
         let mut artists = std::collections::BTreeSet::new();
         let mut albums = std::collections::BTreeSet::new();
         let mut genres = std::collections::BTreeSet::new();
+        let mut composers = std::collections::BTreeSet::new();
+        let mut compilations = std::collections::BTreeSet::new();
         let mut songs = 0;
         for t in tracks.iter().filter(|t| t.is_music()) {
-            if list == reborn_core::ArtistsList::AlbumArtists {
-                artists.insert(album_artist_of(t));
-            } else {
-                artists.extend(t.artists());
+            if !(t.compilation && crate::catalog::hides_guests(m)) {
+                artists.extend(crate::catalog::listed_artists(m, t));
+            }
+            composers.extend(t.composers());
+            if t.compilation {
+                compilations.insert((t.album.as_str(), t.album_artist.as_str()));
             }
             albums.insert((t.album.as_str(), t.album_artist.as_str()));
             genres.extend(t.genres());
             songs += 1;
         }
-        let counts = [artists.len(), albums.len(), songs, genres.len()];
+        let counts = [
+            artists.len(),
+            albums.len(),
+            songs,
+            genres.len(),
+            composers.len(),
+            compilations.len(),
+        ];
         *self.counts.borrow_mut() = Some((stamp, list, counts));
         counts
     }

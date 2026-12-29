@@ -350,10 +350,11 @@ const HELP: &[Help] = &[
         "",
     ),
     help(
-        "album_view",
+        "choose:album_view",
         "Albums and audiobooks as covers sliding past, or as a list.",
-        "Cover Flow shows albums as covers you turn through with the wheel. Off, Albums is a \
-         list with small covers, which is quicker in a large library.",
+        "Cover Flow shows albums as covers you turn through with the wheel. Select turns one \
+         over to its songs, or opens its page. Off, Albums is a list with small covers, which is \
+         quicker in a large library.",
     ),
     help(
         "album_order",
@@ -366,10 +367,11 @@ const HELP: &[Help] = &[
         "",
     ),
     help(
-        "artists_list",
+        "choose:artists_list",
         "Everyone who sings on a song, or only each album's artist.",
-        "All Artists lists everyone named on a song, guests included. Album Artists lists only \
-         the artist each album belongs to, which keeps a large library shorter.",
+        "All Artists lists everyone named on a song, guests included; Without Compilations \
+         leaves out those who are on compilations only. Album Artists lists only the artist each \
+         album belongs to, which keeps a large library shorter.",
     ),
     help(
         "audiobook_series",
@@ -552,15 +554,15 @@ fn default_label(key: &str) -> Option<String> {
         "letters_stay" => d.fast_scroll.stay_label(),
         "letters_album_views" => on_off(d.fast_scroll.album_views),
         "battery_saver" => d.battery_saver.label().to_owned(),
-        "album_view" => on_off(d.album_view == reborn_core::AlbumView::CoverFlow),
         "audiobook_series" => on_off(d.audiobook_series),
         "fm_radio" => on_off(d.fm_radio),
         "album_order"
-        | "artists_list"
+        | "choose:artists_list"
         | "choose:haptics"
         | "choose:wheel_click"
         | "choose:wrap_around"
         | "choose:playing_return"
+        | "choose:album_view"
         | "choose:artist_albums" => crate::customize::default_name(key)?.to_owned(),
         _ => return None,
     })
@@ -653,17 +655,19 @@ pub(crate) fn restore(m: &AppModel, key: &str) -> Option<Effect> {
             differs(s.artist_albums == d.artist_albums)?;
             Effect::SetArtistAlbums(d.artist_albums)
         }
-        "album_view" => {
-            differs(s.album_view == d.album_view)?;
-            Effect::SetAlbumView(d.album_view)
+        "choose:album_view" => {
+            differs((s.album_view, s.covers_turn) == (d.album_view, d.covers_turn))?;
+            Effect::SetAlbumView(d.album_view, d.covers_turn)
         }
         "album_order" => {
             differs(s.album_order == d.album_order)?;
             Effect::SetAlbumOrder(d.album_order)
         }
-        "artists_list" => {
-            differs(s.artists_list == d.artists_list)?;
-            Effect::SetArtistsList(d.artists_list)
+        "choose:artists_list" => {
+            differs(
+                (s.artists_list, s.compilation_artists) == (d.artists_list, d.compilation_artists),
+            )?;
+            Effect::SetArtistsList(d.artists_list, d.compilation_artists)
         }
         "audiobook_series" => {
             differs(s.audiobook_series == d.audiobook_series)?;

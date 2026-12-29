@@ -81,6 +81,7 @@ pub(crate) fn home_rows(s: &Settings, shelves: (bool, bool)) -> Vec<Item> {
 fn home_menu(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
     let carried = ui.home_moving.map(|c| c.to);
     let (has_books, has_videos) = ui.home_shelves(tracks);
+    let [.., composers, compilations] = ui.library_counts(m, tracks);
     let rows = ui
         .home_menu_places(m)
         .into_iter()
@@ -100,6 +101,8 @@ fn home_menu(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
                 _ if carried == Some(place) => "Moving",
                 "audiobooks" if !has_books => "No books yet",
                 "videos" if !has_videos => "No videos yet",
+                crate::COMPOSERS if composers == 0 => "None in the tags",
+                crate::COMPILATIONS if compilations == 0 => "None yet",
                 _ => "",
             };
             row(label, &row_key, note).with_kind(RowKind::Toggle(on))
@@ -111,7 +114,7 @@ fn home_menu(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
 
 /// Music: the library's lists, each with how much it holds.
 fn music(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Vec<Item> {
-    let [artists, albums, songs, genres] = ui.library_counts(m, tracks);
+    let [artists, albums, songs, genres, composers, compilations] = ui.library_counts(m, tracks);
     let episodes = ui.episode_count(tracks);
     let counted = |n: usize, one: &str, many: &str| {
         if n == 0 {
@@ -125,9 +128,18 @@ fn music(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Vec<Item> {
         row("Albums", "albums", counted(albums, "album", "albums")),
         row("Songs", "tracks", counted(songs, "song", "songs")),
         row("Genres", "genres", counted(genres, "genre", "genres")),
-        row("Folders", "folders", ""),
     ]
     .into_iter()
+    // Only where the library has any.
+    .chain((composers > 0).then(|| {
+        let count = counted(composers, "composer", "composers");
+        row("Composers", crate::COMPOSERS, count)
+    }))
+    .chain((compilations > 0).then(|| {
+        let count = counted(compilations, "album", "albums");
+        row("Compilations", crate::COMPILATIONS, count)
+    }))
+    .chain([row("Folders", "folders", "")])
     .chain((episodes > 0).then(|| {
         let counted = counted(episodes, "episode", "episodes");
         row("Podcasts", crate::views_books::PODCASTS, counted)

@@ -776,6 +776,64 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             m.navigation.focus = 1;
         }
     );
+    // y2r-qnwh.5: a genre's artists, its albums and songs above them.
+    case!(
+        "08f-genre-artists",
+        at(Screen::Artists, "genre:Jazz"),
+        move |ui, m| {
+            ui.accent = teal;
+            m.navigation.focus = 3;
+        }
+    );
+    // y2r-qnwh.8, .9: composers and compilations.
+    fn credited(m: &mut AppModel) {
+        for (i, t) in m.library.tracks.iter_mut().enumerate() {
+            t.composer = [
+                "Bach, Johann Sebastian",
+                "Clara Schumann",
+                "Erik Satie",
+                "Philip Glass",
+            ][i / 3 % 4]
+                .into();
+            t.compilation = i / 3 % 3 == 1;
+        }
+    }
+    case!("08h-music-credits", at(Screen::Music, ""), move |_, m| {
+        credited(m);
+        m.navigation.focus = 4;
+    });
+    case!(
+        "08i-composers",
+        at(Screen::Artists, "composers"),
+        move |_, m| {
+            credited(m);
+            m.navigation.focus = 1;
+        }
+    );
+    case!(
+        "08j-composer",
+        at(Screen::Albums, "composer:Clara Schumann"),
+        move |_, m| {
+            credited(m);
+            m.settings.album_view = reborn_core::AlbumView::Grid;
+            m.navigation.focus = 2;
+        }
+    );
+    case!(
+        "08k-compilations",
+        at(Screen::Albums, "compilations"),
+        move |_, m| {
+            credited(m);
+            m.settings.album_view = reborn_core::AlbumView::Grid;
+        }
+    );
+    // y2r-qnwh.6: a cover turned over to its songs.
+    case!("08g-cover-turned", at(Screen::Albums, ""), move |ui, m| {
+        ui.accent = orange;
+        m.navigation.focus = 5;
+        ui.model_action(m, Action::Select);
+        m.navigation.focus = 3;
+    });
     // 8.36 (#50): an album opened from a genre, its other songs a row away.
     case!(
         "09b-album-from-genre",
@@ -2566,6 +2624,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ui.draw(m, &m.library.tracks, false);
             wait(70);
         });
+        // A cover turning over: its face going, its songs coming.
+        for (name, ms) in [("m1b-turn-face", 25), ("m1c-turn-back", 85)] {
+            case!(name, at(Screen::Albums, ""), move |ui, m| {
+                ui.motion_fixed = false;
+                ui.ui_motion = true;
+                m.navigation.focus = 5;
+                settle(ui, m);
+                ui.model_action(m, Action::Select);
+                wait(ms);
+            });
+        }
         case!("m2-slide-back", at(Screen::Home, ""), |ui, m| {
             ui.ui_motion = true;
             m.navigation.focus = 1;

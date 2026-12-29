@@ -64,10 +64,14 @@ struct RawMetadata {
     info_runs: u32,
     series: [c_char; 512],
     series_part: [c_char; 64],
+    composer: [c_char; 512],
+    compilation: [c_char; 8],
+    rating: [c_char; 32],
+    rating_scale: u32,
 }
 // Pinned with RbMetadata in native/media.c (a _Static_assert there).
 const _: () = assert!(std::mem::size_of::<RawMetadata>() == RB_METADATA_SIZE);
-const RB_METADATA_SIZE: usize = 4912;
+const RB_METADATA_SIZE: usize = 5464;
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct RawEqBand {
@@ -604,6 +608,11 @@ pub struct Metadata {
     /// An audiobook's series tag and its place in it (Y2Linux #144).
     pub series: String,
     pub series_part: String,
+    pub composer: String,
+    /// Marked as part of a compilation (TCMP, cpil, COMPILATION).
+    pub compilation: bool,
+    /// 0 to 100, 20 a star (rating.rs); an MP3's POPM is `id3_rating`'s.
+    pub tag_rating: Option<u8>,
 }
 
 impl Metadata {
@@ -660,6 +669,19 @@ impl Metadata {
             info_runs: meta.info_runs,
             series: text(&meta.series),
             series_part: text(&meta.series_part),
+            composer: text(&meta.composer),
+            compilation: !matches!(
+                text(&meta.compilation).trim().to_ascii_lowercase().as_str(),
+                "" | "0" | "false" | "no"
+            ),
+            tag_rating: crate::rating::from_text(
+                &text(&meta.rating),
+                match meta.rating_scale {
+                    2 => crate::rating::Scale::Fraction,
+                    3 => crate::rating::Scale::Mp4,
+                    _ => crate::rating::Scale::Plain,
+                },
+            ),
         }
     }
 }
@@ -2491,6 +2513,24 @@ mod metadata_tests {
             ("Fixture Group", "")
         );
         assert_eq!(inspect("m4a-aac.m4a").series, "", "no tag, no series");
+    }
+    #[test]
+    fn composer_compilation_and_rating_are_read_in_every_format() {
+        for (name, rating) in [
+            ("credits.mp3", None), // its POPM is read by `id3_rating`
+            ("credits.flac", Some(60)),
+            ("credits.opus", Some(50)),
+            ("credits.m4a", None), // marked explicit, not rated
+        ] {
+            let m = inspect(name);
+            assert_eq!(m.composer, "Bach, Johann Sebastian;Busoni", "{name}");
+            assert!(m.compilation, "{name}");
+            assert_eq!(m.tag_rating, rating, "{name}");
+        }
+        assert_eq!(crate::id3_rating(&path("credits.mp3")), Some(80));
+        assert_eq!(crate::id3_rating(&path("credits.flac")), None);
+        let m = inspect("m4a-aac.m4a");
+        assert!(m.composer.is_empty() && !m.compilation && m.tag_rating.is_none());
     }
     #[test]
     fn wav_aiff_and_existing_mp4_vorbis_tags_use_the_same_mapping() {

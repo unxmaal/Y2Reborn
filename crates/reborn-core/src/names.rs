@@ -83,6 +83,18 @@ pub fn split_genres(tag: &str) -> Vec<&str> {
     names
 }
 
+/// The composers in a composer tag, joined by ";" or, in ID3v2.3, "/". A comma stays: it stands
+/// in "Bach, Johann Sebastian". None for an empty tag.
+pub fn split_composers(tag: &str) -> Vec<&str> {
+    let mut names: Vec<&str> = Vec::new();
+    for name in tag.split([';', '/']).map(str::trim) {
+        if !name.is_empty() && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
 /// A tag of names joined by ";" as people read it (#40):
 /// "Lauryn Hill;Mary J. Blige" shows as "Lauryn Hill, Mary J. Blige".
 pub fn joined_names(tag: &str) -> std::borrow::Cow<'_, str> {
@@ -99,7 +111,7 @@ pub fn joined_names(tag: &str) -> std::borrow::Cow<'_, str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{joined_names, split_artists, split_genres};
+    use super::{joined_names, split_artists, split_composers, split_genres};
 
     #[test]
     fn joined_genres_split_and_joined_names_read_with_commas() {
@@ -134,6 +146,20 @@ mod tests {
             joined_names("Kelis"),
             std::borrow::Cow::Borrowed("Kelis")
         ));
+    }
+
+    #[test]
+    fn composers_split_at_semicolons_and_slashes_only() {
+        assert_eq!(
+            split_composers("Bach, Johann Sebastian; Busoni"),
+            ["Bach, Johann Sebastian", "Busoni"]
+        );
+        assert_eq!(
+            split_composers("Lennon/McCartney/ Lennon"),
+            ["Lennon", "McCartney"]
+        );
+        assert_eq!(split_composers("Rodgers & Hart"), ["Rodgers & Hart"]);
+        assert!(split_composers("").is_empty() && split_composers(" ; /").is_empty());
     }
 
     #[test]
