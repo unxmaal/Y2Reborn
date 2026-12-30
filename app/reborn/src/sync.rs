@@ -120,8 +120,15 @@ fn ago(seconds: u64) -> String {
     format!("{n} {unit} ago")
 }
 
+/// The end of a power off's wait that is left to a program killed in it.
+const REAP: Duration = Duration::from_millis(200);
+
 /// Keeps the player awake, with Wi-Fi, while a sync runs.
-struct Awake;
+#[derive(Default)]
+struct Awake {
+    /// A power off waits for the program until then: init unmounts before it ends processes.
+    off: Option<Instant>,
+}
 impl Party for Awake {
     fn need(&self, _: Instant) -> Option<Need> {
         SYNC.with_borrow(Sync::busy).then(|| Need {
@@ -132,7 +139,8 @@ impl Party for Awake {
     fn audible(&self, _: Instant) -> bool {
         false
     }
-    fn begin(&mut self, _: For, _: Instant) {
+    fn begin(&mut self, what: For, deadline: Instant) {
+        self.off = (what == For::PowerOff).then_some(deadline);
         SYNC.with_borrow_mut(|s| {
             if s.busy() {
                 s.cancel();
@@ -140,7 +148,21 @@ impl Party for Awake {
         });
     }
     fn poll(&mut self) -> Answer {
-        Answer::Ready
+        let Some(deadline) = self.off else {
+            return Answer::Ready;
+        };
+        SYNC.with_borrow_mut(|s| {
+            let Some(run) = s.run.as_mut() else {
+                return Answer::Ready;
+            };
+            if run.exited() {
+                return Answer::Ready;
+            }
+            if Instant::now() + REAP >= deadline {
+                run.stop_now();
+            }
+            Answer::Pending
+        })
     }
     fn resume(&mut self) {}
 }
@@ -220,7 +242,7 @@ impl Runtime {
         });
         if matches!(view, SyncView::Working(_)) {
             if !SYNC.with_borrow_mut(|s| std::mem::replace(&mut s.party, true)) {
-                self.parties.add(Box::new(Awake));
+                self.parties.add(Box::new(Awake::default()));
             }
             self.sync_log("sync_started", json!({}));
         }
@@ -471,6 +493,16 @@ impl Runtime {
             scanning: changed,
             stars_failed: self.model.settings.sync_stars && stars.is_none(),
         })
+    }
+
+    /// The log's last word on a sync that the power off ended.
+    pub(crate) fn sync_cut_off(&self) {
+        if let Some(mut run) = SYNC.with_borrow_mut(|s| s.run.take()) {
+            match run.poll() {
+                Some(Said::Ended(Outcome::Done(_))) => self.sync_log("sync_done", json!({})),
+                _ => self.sync_log("sync_failed", json!({"why": "cancelled"})),
+            }
+        }
     }
 
     fn sync_log(&self, event: &str, fields: serde_json::Value) {

@@ -847,6 +847,7 @@ fn shut_down(
     }
     // After the save; refusals do not count here.
     let _ = rt.parties.settle(what, deadline);
+    rt.sync_cut_off();
     if let Some((g, last, closing, plan)) = farewell.as_mut() {
         for frame in plan.close_frame..plan.frames {
             let started = Instant::now();
