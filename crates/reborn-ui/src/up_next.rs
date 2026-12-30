@@ -1,7 +1,7 @@
 //! Up Next (Beta 8.33): the history above the song playing (the list opens
 //! on the song playing, the history is a scroll up), then your queue, then
 //! the rest of what plays, each part under a heading. Rows are made one at a
-//! time from the queue (it holds up to 5 000 songs).
+//! time from the queue (it holds up to 20 000 songs).
 use crate::play_options;
 use crate::{display_or_unknown, track_title, Effect, Item, Selection, Ui};
 use reborn_core::{Action, AppModel, QueueEntryId, Screen, Track};

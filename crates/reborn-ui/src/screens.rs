@@ -538,6 +538,11 @@ fn skinned_overlays(
                 false,
                 true,
             ),
+            Alert::AlarmRings { .. } | Alert::AlarmMissed { .. } => {
+                let (title, body, button) = crate::alarms::alert_copy(alert).unwrap_or_default();
+                let rows = vec![Item::new(button, "")];
+                (title.into(), body.into(), rows, 0, false, true)
+            }
             Alert::Feel => (
                 crate::FEEL_TITLE.into(),
                 crate::FEEL_BODY.into(),
@@ -761,6 +766,10 @@ fn overlays(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track]) {
                 0,
                 false,
             ),
+            Alert::AlarmRings { .. } | Alert::AlarmMissed { .. } => {
+                let (title, body, button) = crate::alarms::alert_copy(alert).unwrap_or_default();
+                components::dialog(c, title, body, &[ok(button)], 0, false)
+            }
             Alert::Feel => components::dialog(
                 c,
                 crate::FEEL_TITLE,
@@ -1056,7 +1065,9 @@ pub(crate) fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
             crate::time_zone::title(m).unwrap_or("Time Zone").into()
         }
         Screen::TimeZone => "Time Zone".into(),
-        Screen::DateTime => crate::clocks::title(filter).into(),
+        Screen::DateTime => crate::alarms::title(filter)
+            .unwrap_or_else(|| crate::clocks::title(filter))
+            .into(),
         Screen::HomeMenu => "Home Menu".into(),
         Screen::SettingsLibrary if filter == crate::SHARE => "Wi-Fi Share".into(),
         Screen::SettingsLibrary if filter == crate::SYNC => "Sync Music".into(),

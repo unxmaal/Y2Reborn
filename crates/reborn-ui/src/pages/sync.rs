@@ -13,6 +13,9 @@ fn size(bytes: u64) -> String {
 fn songs(n: u64) -> String {
     crate::components::count(n as usize, "song", "songs")
 }
+fn photos(n: u64) -> String {
+    crate::components::count(n as usize, "photo", "photos")
+}
 
 /// Why a sync ended early, in a title and a sentence. `why` is the program's word.
 fn failure(why: &str, numbers: [u64; 2]) -> (&'static str, String) {
@@ -86,7 +89,16 @@ pub(super) fn page(ui: &Ui, m: &AppModel) -> Page {
                     "Copying Music…",
                     format!("{done} of {}, {}", songs(*of), size(*bytes)),
                 ),
-                SyncStep::Finishing => ("Finishing…", "Writing the playlists.".to_owned()),
+                SyncStep::Finishing { photos: false } => {
+                    ("Finishing…", "Writing the playlists.".to_owned())
+                }
+                SyncStep::Finishing { photos: true } => (
+                    "Looking for Photos…",
+                    "The music is done. Your computer may need a minute or two.".to_owned(),
+                ),
+                SyncStep::Photos { done, of } => {
+                    ("Copying Photos…", format!("{done} of {}", photos(*of)))
+                }
                 SyncStep::Cancelling => ("Cancelling…", "One moment.".to_owned()),
             };
             let rows = match step {
@@ -112,12 +124,19 @@ pub(super) fn page(ui: &Ui, m: &AppModel) -> Page {
             row("Use This Card", "sync_new_card", ""),
         ]),
         SyncView::Done(done) => {
-            let mut said = vec![match (done.added, done.removed) {
-                (0, 0) => "Everything is up to date.".to_owned(),
-                (added, 0) => format!("{} added.", songs(added)),
-                (0, removed) => format!("{} removed.", songs(removed)),
-                (added, removed) => format!("{} added, {removed} removed.", songs(added)),
-            }];
+            let changes =
+                |(added, removed): (u64, u64), many: fn(u64) -> String| match (added, removed) {
+                    (0, 0) => None,
+                    (added, 0) => Some(format!("{} added.", many(added))),
+                    (0, removed) => Some(format!("{} removed.", many(removed))),
+                    (added, removed) => Some(format!("{} added, {removed} removed.", many(added))),
+                };
+            let mut said = vec![];
+            said.extend(changes((done.added, done.removed), songs));
+            said.extend(changes(done.photos, photos));
+            if said.is_empty() {
+                said.push("Everything is up to date.".into());
+            }
             if done.stale {
                 said.push("The computer's list was old, so nothing was removed.".into());
             }
@@ -130,6 +149,9 @@ pub(super) fn page(ui: &Ui, m: &AppModel) -> Page {
             }
             if done.stars_failed {
                 said.push("The star ratings could not be synced.".into());
+            }
+            if done.photos_failed {
+                said.push("The photos could not be synced.".into());
             }
             Page {
                 status: done.scanning.then(|| "Adding to your library…".to_owned()),

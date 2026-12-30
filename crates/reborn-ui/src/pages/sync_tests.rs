@@ -76,7 +76,7 @@ fn a_finished_sync_says_what_it_left() {
         deferred: 1,
         stale: false,
         scanning: true,
-        stars_failed: false,
+        ..SyncDone::default()
     };
     let said = "1 song added, 2 removed. The song that plays is updated next time. \
                 1 file changed on the card and left alone.";
@@ -85,6 +85,29 @@ fn a_finished_sync_says_what_it_left() {
         shown(SyncView::Done(SyncDone::default())).1,
         "Everything is up to date."
     );
+}
+
+#[test]
+fn photos_have_their_own_words() {
+    let working = |step| shown(SyncView::Working(step));
+    let looking = working(SyncStep::Finishing { photos: true });
+    assert_eq!(looking.0, "Looking for Photos…");
+    assert_eq!(looking.2, ["sync_cancel"]);
+    let (title, body, _) = working(SyncStep::Photos { done: 3, of: 52 });
+    assert_eq!((&*title, &*body), ("Copying Photos…", "3 of 52 photos"));
+    let done = |added, photos, photos_failed| {
+        let done = SyncDone {
+            added,
+            photos,
+            photos_failed,
+            ..SyncDone::default()
+        };
+        shown(SyncView::Done(done)).1
+    };
+    assert_eq!(done(0, (1, 0), false), "1 photo added.");
+    assert_eq!(done(2, (0, 3), false), "2 songs added. 3 photos removed.");
+    let failed = "Everything is up to date. The photos could not be synced.";
+    assert_eq!(done(0, (0, 0), true), failed);
 }
 
 #[test]

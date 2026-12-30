@@ -253,6 +253,7 @@ pub(crate) fn run() -> Result<(), String> {
     }
     model.play_stats = reborn_core::play_stats::PlayStats::load(&root.join(scrobbling::PLAY_STATS));
     model.marks = reborn_core::marks::Marks::load(&root.join(marks::FILE));
+    model.alarms = alarms::load(&root);
     model.smart = reborn_core::smart::SmartLists::load(&root.join(marks::SMART_FILE));
     model.sources = if headless {
         vec![Source {
@@ -1032,6 +1033,9 @@ impl MainLoop {
         rt.background_ticks();
         if rt.timer_felt(Instant::now()) {
             haptic_tick(&mut self.motor, rt.model.settings.haptics, &self.log);
+        }
+        if rt.alarm_felt(Instant::now()) {
+            haptic_tick(&mut self.motor, reborn_core::Haptics::Strong, &self.log);
         }
         // A station's logo (no owner) or the restored song's cover (with its song), shown below.
         let mut logo = None;
@@ -2674,6 +2678,7 @@ impl MainLoop {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    mod alarms_tests;
     mod book_places_tests;
     mod car_tests;
     mod clocks_tests;
@@ -3401,20 +3406,20 @@ pub(crate) mod tests {
         );
     }
 
-    /// Starts one effect in a library of 10,000 songs.
+    /// Starts one effect in a library of 40,000 songs.
     fn long_list(effect: Effect) -> Player {
         let mut p = Player::new("long-list", &[2], 0, RepeatMode::Off, false);
         let one = p.rt.model.library.tracks[0].clone();
-        p.rt.model.library.tracks = vec![one; 10_000];
+        p.rt.model.library.tracks = vec![one; 40_000];
         p.rt.ui.notice.clear();
         p.rt.effect(effect).unwrap();
-        assert_eq!(p.rt.model.queue.len(), 5_000);
+        assert_eq!(p.rt.model.queue.len(), 20_000);
         p
     }
     fn play_long(selected: usize, shuffle: ShuffleMode, whole: bool) -> Effect {
         Effect::PlayCollection {
             selected,
-            members: (0..10_000).collect(),
+            members: (0..40_000).collect(),
             shuffle,
             whole,
             source: String::new(),
@@ -3426,24 +3431,24 @@ pub(crate) mod tests {
     fn more_songs_than_the_queue_holds_play_and_queue_as_many_as_fit_and_say_so() {
         for shuffle in [ShuffleMode::Off, ShuffleMode::Songs] {
             let p = long_list(play_long(0, shuffle, true));
-            assert_eq!(p.rt.ui.notice, "Playing 5000 of 10000 songs");
+            assert_eq!(p.rt.ui.notice, "Playing 20000 of 40000 songs");
         }
         let mut p = long_list(play_long(0, ShuffleMode::Off, true));
-        let all: Vec<usize> = (0..10_000).collect();
+        let all: Vec<usize> = (0..40_000).collect();
         let full = p.rt.queue_songs(all.clone(), true).unwrap_err();
         assert_eq!(friendly_error(&full), "The queue is full.");
         p.rt.play_members(0, vec![0, 1], ShuffleMode::Off, String::new(), None)
             .unwrap();
         p.rt.queue_songs(all.clone(), true).unwrap();
-        assert_eq!(p.rt.model.queue.len(), 5_000);
-        assert_eq!(p.rt.ui.notice, "The first 4998 of 10000 songs play next");
+        assert_eq!(p.rt.model.queue.len(), 20_000);
+        assert_eq!(p.rt.ui.notice, "The first 19998 of 40000 songs play next");
         p.rt.model.queue.clear();
         p.rt.model.queue_entry_ids.clear();
         p.rt.queue_songs(all, false).unwrap();
-        assert_eq!(p.rt.model.queue.len(), 5_000);
+        assert_eq!(p.rt.model.queue.len(), 20_000);
         assert_eq!(
             p.rt.ui.notice,
-            "The first 5000 of 10000 songs added to queue"
+            "The first 20000 of 40000 songs added to queue"
         );
     }
 

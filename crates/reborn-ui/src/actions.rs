@@ -736,7 +736,8 @@ impl Ui {
                 .map_or(Effect::None, |f| Effect::ImportEqProfile(f.path.clone()));
         }
         if m.screen == Screen::DateTime {
-            if let Some(effect) = crate::clocks::select(self, m, key) {
+            let alarm = crate::alarms::select(self, m, key);
+            if let Some(effect) = alarm.or_else(|| crate::clocks::select(self, m, key)) {
                 return effect;
             }
         }

@@ -37,7 +37,7 @@ The picture compares the two, together with the system each belongs to, as of 29
 - [Podcasts, subscribed to or from a folder](#podcasts)
 - [Visualizers](#visualizer)
 - [Photos](#photos)
-- [A stopwatch and a timer](#stopwatch-and-timer)
+- [A stopwatch and a timer](#stopwatch-and-timer), and [alarms](#alarms)
 - [A lock for the buttons](#lock)
 - Lists by composer and by compilation, and covers that turn over in [Cover Flow](#cover-flow)
 - Reborn runs without root rights
@@ -169,6 +169,9 @@ until the page is left. The blocks take the colours of a skin that shows a spect
 Copy pictures into a folder named `Photos` on internal storage or the SD card. Folders in it are albums, and so are those a
 camera made under `DCIM` on the card. Photos then appears on Home.
 
+Settings › Library › Sync Music also brings the photo albums chosen on the computer, when its sync program can do
+that. They go to `Photos/Mac` on the SD card. A later sync removes only pictures it brought itself; all others stay.
+
 In an album the wheel chooses a photo and Select opens it. There the wheel goes to the next one, and Select starts or stops
 the slideshow. Time per Photo in the album's menu sets 5, 10 or 20 seconds. The slideshow keeps the screen on, ends 30 minutes
 after the last button, and does not run while the battery is low or Battery Saver is on.
@@ -181,6 +184,21 @@ cannot be shown; export them as JPEG. The player only reads the pictures.
 Both are under Settings › System › Date & Time, and can be put on Home. The timer runs from 1 minute to 24 hours. At its end
 the music pauses and a tone sounds; any button ends the alert. The player stays awake while a timer runs, unless the battery
 is nearly empty. A restart ends the timer.
+
+### Alarms
+
+Settings › System › Date & Time › Alarms keeps up to five, each with a time, its weekdays or once, and a sound: a tone,
+the song that plays while it is chosen, or a playlist. The page says when the next one rings.
+
+- An alarm rings while the player is on or asleep, not when it is powered off. It needs a clock that is set.
+- With headphones plugged in it rings in the headphones, never on the speaker; the page says so. Otherwise it rings on the
+  speaker, also with the speaker switched off for music. On Bluetooth it changes to the speaker after 30 seconds.
+- It begins softly and rises for 20 seconds, whatever the volume was. The vibration motor joins in; a switch turns that off.
+- Any button lets it ring again 9 minutes later, three times at most. Holding Select ends it. Both work while the player is
+  locked, and it stays locked.
+- Music that plays is paused and stays paused. A playlist as the sound replaces the queue.
+- Nobody answers for 10 minutes, or the battery is nearly empty: the player shows later that the alarm was missed.
+- A song that is gone or cannot be played is replaced by the tone.
 
 ### Lock
 
@@ -228,7 +246,8 @@ the wheel's click and the haptic ticks.
 
 ### Home
 
-Settings › Library › Home Menu sets which entries Home shows and in which order.
+Settings › Library › Home Menu sets which entries Home shows and in which order. On a player paired with a computer, Sync
+Music is one of them, off at first.
 
 ### Last.fm
 

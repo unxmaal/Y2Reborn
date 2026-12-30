@@ -448,6 +448,11 @@ const HELP: &[Help] = &[
         "",
     ),
     help(
+        "alarms",
+        "Up to five times to be woken at, once or on set days, by a tone, a song or a playlist.",
+        "",
+    ),
+    help(
         "stopwatch",
         "Counts up, with laps. It goes on while the player sleeps.",
         "",

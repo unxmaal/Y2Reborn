@@ -6,6 +6,8 @@ use reborn_core::{PlatformTask, SyncRequest};
 use reborn_ui::{SyncStep, SyncView, WifiStatus};
 use std::os::unix::fs::PermissionsExt;
 
+#[path = "sync_photos_tests.rs"]
+mod photos;
 #[path = "sync_stars_tests.rs"]
 mod stars;
 
@@ -24,7 +26,7 @@ fn set(name: &str, p: &mut Player, script: &str) -> Set {
     std::fs::write(
         &program,
         format!(
-            "#!/bin/sh\necho \"$*\" >'{}/args'\n{script}\n",
+            "#!/bin/sh\n[ \"$*\" = --features ] || echo \"$*\" >'{}/args'\n{script}\n",
             folder.display()
         ),
     )
@@ -35,6 +37,7 @@ fn set(name: &str, p: &mut Player, script: &str) -> Set {
             program,
             data: folder.join("data"),
             folder: folder.join("card/Ponticello"),
+            photos: folder.join("card/Photos/Mac"),
             clock: folder.join("clock"),
             window: |_| Ok(()),
         }
@@ -355,7 +358,7 @@ fn the_program_gets_the_songs_heard_and_the_boot_they_count_from() {
 #[test]
 fn the_program_leaves_the_song_that_plays_and_the_next_one_alone() {
     let mut p = Player::new("sync-next", &[60, 60, 60], 0, RepeatMode::Off, false);
-    let script = r#"for n in 1 2 3; do read -r line; echo "$line" >>"${0%/*}/told"; done
+    let script = r#"[ "$*" = --features ] && exit 2; for n in 1 2 3; do read -r line; echo "$line" >>"${0%/*}/told"; done
         echo '{"result":"done"}'"#;
     let set = set("next", &mut p, script);
     let folder = p.rt.model.queue[0].path.parent().unwrap().to_path_buf();
@@ -391,4 +394,28 @@ fn the_program_leaves_the_song_that_plays_and_the_next_one_alone() {
         ]
     );
     follow(&mut p, ended);
+}
+
+/// The computer pairs it over USB while the player runs: Home knows the next time it comes up.
+#[test]
+fn home_knows_a_pairing_made_while_the_player_runs() {
+    let mut p = quiet_player("sync-pairing");
+    let set = set("pairing", &mut p, "");
+    let pairing = set.folder.join("data/pairing.json");
+    std::fs::remove_file(&pairing).unwrap();
+    let home = |p: &mut Player| {
+        for screen in [Screen::Music, Screen::Home] {
+            p.rt.model.screen = screen;
+            p.rt.sync_tick();
+        }
+        p.rt.model.sync_paired
+    };
+    assert!(!home(&mut p));
+    std::fs::write(&pairing, "{}").unwrap();
+    p.rt.sync_tick();
+    assert!(!p.rt.model.sync_paired, "no look at the disk in every pass");
+    assert!(home(&mut p));
+    assert_eq!(p.rt.ui.sync, SyncView::Ready { last: None });
+    std::fs::remove_file(&pairing).unwrap();
+    assert!(!home(&mut p));
 }

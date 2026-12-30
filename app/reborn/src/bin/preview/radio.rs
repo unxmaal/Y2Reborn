@@ -227,9 +227,19 @@ fn sync_cases(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel, 
             at(Screen::SettingsLibrary, ""),
             |ui, m| {
                 ui.sync = SyncView::Ready { last: None };
-                m.navigation.focus = 4;
+                m.navigation.focus = 0;
             },
         ),
+        case("69m-home-menu-sync", at(Screen::HomeMenu, ""), |_, m| {
+            m.sync_paired = true;
+            m.settings.pin_home("sync_music", true);
+            m.navigation.focus = m.settings.home_places().len() - 1;
+        }),
+        case("69n-home-sync", at(Screen::Home, ""), |_, m| {
+            m.sync_paired = true;
+            m.settings.pin_home("sync_music", true);
+            m.navigation.focus = 5;
+        }),
         case("69e-sync-ready", page(), |ui, _| {
             let last = Some("3 hours ago".into());
             ui.sync = SyncView::Ready { last };
@@ -255,8 +265,15 @@ fn sync_cases(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel, 
                 deferred: 1,
                 stale: false,
                 scanning: true,
-                stars_failed: false,
+                photos: (3, 0),
+                ..SyncDone::default()
             });
+        }),
+        case("69o-sync-photos", page(), |ui, _| {
+            ui.sync = SyncView::Working(SyncStep::Photos { done: 3, of: 52 });
+        }),
+        case("69p-sync-looking", page(), |ui, _| {
+            ui.sync = SyncView::Working(SyncStep::Finishing { photos: true });
         }),
         case("69j-sync-no-space", page(), |ui, _| {
             ui.sync = SyncView::Failed {
