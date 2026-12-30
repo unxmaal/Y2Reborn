@@ -178,7 +178,7 @@ fn while_music_plays_a_second_device_is_offered_and_select_takes_it() {
     assert_eq!(t.on(), Some(PODS));
     t.p.rt.model.screen_off = false;
     let text = t.offer().unwrap();
-    assert_eq!(text, "Car is connected. Press Select to hear it there.");
+    assert_eq!(text, "Car connected. Press Select to use it.");
     // The press was on its way.
     t.select();
     assert_eq!(t.on(), Some(PODS));

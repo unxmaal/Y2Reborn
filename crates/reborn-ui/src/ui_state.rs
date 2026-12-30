@@ -81,7 +81,7 @@ impl Ui {
         };
         self.sound_offer = Some(SoundOffer {
             path: path.into(),
-            text: format!("{name} is connected. Press Select to hear it there."),
+            text: format!("{name} connected. Press Select to use it."),
             shown: None,
         });
     }
