@@ -15,6 +15,10 @@ mod idle;
 mod listening;
 mod moment;
 pub(crate) use listening::Listening;
+mod near;
+pub(crate) use near::Near;
+#[cfg(test)]
+pub(crate) use near::{NearDark, NearHeard, NearNo};
 mod network;
 mod notices;
 mod platform;

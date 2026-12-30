@@ -74,9 +74,13 @@ impl Runtime {
         self.mark_wifi(false);
     }
 
+    /// Off, and not by the listener.
+    pub(crate) fn wifi_may_wake(&self) -> bool {
+        self.model.wifi_off_by_itself || self.wifi_alone.own != Own::Nothing
+    }
+
     /// Wi-Fi for a search of an app: it is on, or it went off by itself. The listener's own "off"
     /// stays.
-    #[cfg_attr(not(test), allow(dead_code))] // The search itself comes with near-host.
     pub(crate) fn wifi_wake_for_search(&mut self) -> Result<(), String> {
         let own = self.wifi_alone.own;
         if own == Own::Asked || !self.wifi_state.enabled {
@@ -93,7 +97,6 @@ impl Runtime {
     }
 
     /// The search is over: Wi-Fi that it woke goes off again, unless it found a network.
-    #[cfg_attr(not(test), allow(dead_code))] // The search itself comes with near-host.
     pub(crate) fn wifi_rest_after_search(&mut self) {
         self.wifi_alone.searching = false;
         if self.wifi_alone.own == Own::Woke {

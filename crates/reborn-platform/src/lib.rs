@@ -24,6 +24,7 @@ pub mod power;
 pub mod power_history;
 pub mod radio;
 mod radiod;
+pub use y2p_contract::radiod::Radio;
 pub mod scrobble;
 pub mod sd_window;
 pub mod share;

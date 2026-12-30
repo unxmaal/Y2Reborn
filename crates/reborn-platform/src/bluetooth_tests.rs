@@ -108,6 +108,7 @@ fn daemon_state() -> radiod::Bluetooth {
             volume: Some(64),
             transport: Some("/org/bluez/hci0/dev_12_34_56_78_90_AB/fd0".into()),
             ended: None,
+            heard: None,
         }],
         pcms: vec![radiod::Pcm {
             object: "/org/bluealsa/hci0/dev_12_34_56_78_90_AB/a2dpsrc/sink".into(),
@@ -385,4 +386,102 @@ fn a_stream_the_far_side_stopped_is_told_from_a_running_one_and_an_unknown_one()
     assert_eq!(s.stream_stopped("00:00:00:00:00:00"), None);
     // No radio daemon answers here.
     assert_eq!(super::stream_stopped("12:34:56:78:90:AB"), None);
+}
+
+/// The radio service's strengths, with the ages of now and no name made of the address.
+#[test]
+fn a_strength_becomes_a_sighting_with_its_age() {
+    let mut state = daemon_state();
+    assert!(status_from(&state).strengths.is_none());
+    state.strengths = true;
+    assert_eq!(status_from(&state).heard_at(100), [], "silent so far");
+    state.devices[0].heard = Some(radiod::Heard {
+        dbm: -61,
+        boottime_s: 93,
+    });
+    let told = status_from(&state);
+    let expected = |name: &str, age_s| Heard {
+        address: "12:34:56:78:90:AB".into(),
+        name: name.into(),
+        dbm: -61,
+        age_s,
+    };
+    assert_eq!(told.heard_at(100), [expected("Buds", 7)]);
+    assert_eq!(told.heard_at(90), [expected("Buds", 0)]);
+    state.devices[0].name = "12-34-56-78-90-AB".into();
+    assert_eq!(status_from(&state).heard_at(93), [expected("", 0)]);
+    let line = serde_json::to_string(&told).unwrap();
+    assert!(!line.contains("strengths") && !format!("{:?}", told.heard_at(93)).contains("12:34"));
+}
+
+/// Strangers around an app's search stay out of the lists that pages, status and logs read.
+#[test]
+fn only_the_listeners_search_lists_strangers() {
+    let mut state = daemon_state();
+    let known = state.devices[0].address.clone();
+    let stranger = radiod::Device {
+        path: "/dev_stranger".into(),
+        address: "00:00:00:00:00:09".into(),
+        name: "Stranger".into(),
+        heard: Some(radiod::Heard {
+            dbm: -70,
+            boottime_s: 1,
+        }),
+        paired: false,
+        bonded: false,
+        trusted: false,
+        connected: false,
+        link: Link::Idle,
+        ..state.devices[0].clone()
+    };
+    let (_tx, commands) = sync_channel(1);
+    let (states, _rx) = sync_channel(1);
+    let mut client = Client {
+        log: observer(),
+        socket: "/nonexistent".into(),
+        commands,
+        wake_receiver: UnixStream::pair().unwrap().1,
+        states,
+        ui_wake: None,
+        last: status_from(&state),
+        waiting: Vec::new(),
+        unsent: None,
+    };
+    let mut next = |state: &radiod::Bluetooth| {
+        let state = radiod::State {
+            bluetooth: state.clone(),
+            ..Default::default()
+        };
+        client.message(&serde_json::to_string(&Message::State(Box::new(state))).unwrap());
+        let status = client.unsent.take().unwrap();
+        let listed: Vec<_> = status.devices.iter().map(|d| d.address.clone()).collect();
+        (listed, status)
+    };
+    let only_known = vec![known.clone()];
+    let both = vec![known, stranger.address.clone()];
+    // An app searches: heard, and nowhere else.
+    state.strengths = true;
+    state.devices.push(stranger.clone());
+    let (listed, status) = next(&state);
+    assert_eq!(listed, only_known);
+    assert_eq!(status.heard_at(1).len(), 1);
+    assert!(!serde_json::to_string(&status).unwrap().contains(":09"));
+    // It lingers in BlueZ after the search.
+    state.strengths = false;
+    assert_eq!(next(&state).0, only_known);
+    // The listener searches: it is there, and stays so.
+    state.scan = radiod::Scan::Scanning;
+    assert_eq!(next(&state).0, both);
+    state.scan = radiod::Scan::Idle;
+    assert_eq!(next(&state).0, both);
+    // What was listed before an app's search stays listed.
+    state.strengths = true;
+    assert_eq!(next(&state).0, both);
+    state.devices.pop();
+    assert_eq!(next(&state).0, only_known);
+    // A pairing that the other side began.
+    state.devices.push(stranger);
+    assert_eq!(next(&state).0, only_known);
+    state.devices[1].paired = true;
+    assert_eq!(next(&state).0, both);
 }

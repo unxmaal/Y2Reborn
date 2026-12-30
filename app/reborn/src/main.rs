@@ -436,6 +436,8 @@ struct Runtime {
     /// How long Wi-Fi has had no network, and that its switch-off is still to be said.
     wifi_alone: runtime::WifiAlone,
     wifi_alone_untold: bool,
+    /// A search of the app in front, and the light it holds.
+    near: runtime::Near,
     /// Bluetooth was powered down at runtime while unused (power plan 2026-12, 3c).
     bt_idle_off: bool,
     /// When the radio was asked back after idle, until the daemon says it is wanted again.

@@ -32,6 +32,18 @@ impl Runtime {
         Ok(())
     }
 
+    /// Nobody pressed anything for the time of the display, and nothing holds its light.
+    pub(crate) fn screen_time_is_over(&self) -> bool {
+        use reborn_core::PlatformTask::{UpdateApply, UpdateRollback};
+        let updates = matches!(self.model.platform.busy, Some(UpdateApply | UpdateRollback));
+        let time = self.model.effective_screen_timeout() as u64;
+        !self.model.screen_off
+            && !updates
+            && !self.near_holds_light()
+            && time != 0
+            && self.last_activity.elapsed().as_secs() >= time
+    }
+
     /// `Effect::ScreenSleep`.
     pub(crate) fn on_screen_sleep(&mut self) -> Result<(), String> {
         self.interaction_hints.clear();
@@ -51,6 +63,7 @@ impl Runtime {
         }
         self.model.apply(Event::ScreenSleep);
         self.dark_since = Some(Instant::now());
+        self.near_in_the_dark();
         self.wifi_idle_failed = false;
         self.log.emit(
             Level::Info,
