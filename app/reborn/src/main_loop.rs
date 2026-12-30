@@ -157,7 +157,7 @@ pub(crate) fn run() -> Result<(), String> {
         root.join("logs"),
         root.join("diagnostics"),
     ] {
-        secure_dir(&p)?
+        unsaved::secure_dir(&p)?
     }
     let log = Observer::new(&root.join("logs")).map_err(|e| e.to_string())?;
     let _last_lines = log.last_lines();
@@ -268,7 +268,9 @@ pub(crate) fn run() -> Result<(), String> {
         storage::sources(&model.settings.music_directory)
     };
     startup_phase(&log, process_started, "storage_ready");
-    let db = Database::spawn(root.join("library.db"), log.clone())?;
+    let socket =
+        PathBuf::from(option(&args, "--socket").unwrap_or("/run/reborn/control.sock".into()));
+    let (db, not_saved) = unsaved::library(&root, &socket, &log)?;
     log.emit(
         Level::Info,
         "startup",
@@ -313,8 +315,6 @@ pub(crate) fn run() -> Result<(), String> {
     let playback = playback::Playback::spawn(log.clone(), root.join("cache"))?;
     startup_phase(&log, process_started, "audio_ready");
     // Before the radios: Bluetooth's status wakes the UI's wait through it.
-    let socket =
-        PathBuf::from(option(&args, "--socket").unwrap_or("/run/reborn/control.sock".into()));
     let server = reborn_control::Server::spawn(&socket, log.clone()).map_err(|e| e.to_string())?;
     let wifi = if headless {
         None
@@ -419,6 +419,7 @@ pub(crate) fn run() -> Result<(), String> {
         clock_trusted: None,
         marks_retry: Default::default(),
         session_retry: Default::default(),
+        not_saved,
         lastfm: scrobbling::LastFm::load(&root),
         radio_logos: if headless {
             None
@@ -1415,7 +1416,7 @@ impl MainLoop {
         }
         // Once the start is over and buttons are taken.
         let started = !rt.headless && rt.boot_fade == 0 && self.first_interactive_presented;
-        if started && rt.ui.offer_feel(&rt.model) {
+        if started && (rt.say_not_saved() || rt.ui.offer_feel(&rt.model)) {
             rt.dirty.mark_render();
         }
         // #28: a computer connecting ticks with its message (it lights the
@@ -3981,6 +3982,7 @@ impl Runtime {
             clock_trusted: None,
             marks_retry: Default::default(),
             session_retry: Default::default(),
+            not_saved: None,
             lastfm: scrobbling::LastFm::load(&root),
             radio_logos: None,
             radio_art: None,

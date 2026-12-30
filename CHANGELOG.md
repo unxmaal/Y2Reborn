@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- The player starts and plays also when Internal Storage is full or read-only. Before, it ended with "Couldn't Start". It says once on Home what is wrong and that nothing new is saved; what was saved stays as it was. When there is room again, the place, stars and play history are saved within ten minutes, without a restart. (#172)
 - With the screen off, a playing song no longer keeps the two-second checks going: battery and card are looked at every 10 seconds and the diagnosis is written every 30, as they already were with nothing playing. A card pulled during a song is still noticed at once. (#164)
 - With a long queue, Next no longer writes the whole queue now and then, for example the first time after a restart: a song that was still loading when the place was saved counted as a change of the session. Now only the kilobyte with the place is written. (#170)
 - Playlists of up to 20,000 songs play whole, also shuffled. Before, playing ended after 5,000 songs and Shuffle took only 5,000 of them. A song change now saves one kilobyte with the place in the queue instead of the whole queue, which is written when anything else changes; an older Reborn reads the same session, keeps 5,000 songs around the current one after switching off during a song, and starts at the song of the last whole save after a power cut. (#168)

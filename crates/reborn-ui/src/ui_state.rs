@@ -594,7 +594,7 @@ impl Ui {
         if let Some(alert) = self.alert.clone() {
             let buttons = match alert {
                 Alert::BluetoothFailed { .. } | Alert::Feel => 2,
-                Alert::BatteryLow | Alert::TimerOver { .. } => 1,
+                Alert::BatteryLow | Alert::TimerOver { .. } | Alert::NotSaved { .. } => 1,
                 Alert::AlarmRings { .. } | Alert::AlarmMissed { .. } => 1,
             };
             return Some(match action {
@@ -648,7 +648,17 @@ impl Ui {
     /// The offer of the wheel's click and the haptics: once, on Home with nothing over it, so also
     /// once after an update. Whether it is asked now.
     pub fn offer_feel(&mut self, m: &AppModel) -> bool {
-        let free = m.screen == Screen::Home
+        if !self.home_is_free(m) || !m.settings.feel_to_offer() {
+            return false;
+        }
+        self.alert = Some(Alert::Feel);
+        self.alert_focus = 0;
+        true
+    }
+
+    /// Home is shown with nothing over it.
+    pub(crate) fn home_is_free(&self, m: &AppModel) -> bool {
+        m.screen == Screen::Home
             && !m.screen_off
             && m.navigation.modal.is_none()
             && self.alert.is_none()
@@ -656,13 +666,7 @@ impl Ui {
             && self.keyboard.is_none()
             && self.home_moving.is_none()
             && self.power_hold.is_none()
-            && !self.update_run;
-        if !free || !m.settings.feel_to_offer() {
-            return false;
-        }
-        self.alert = Some(Alert::Feel);
-        self.alert_focus = 0;
-        true
+            && !self.update_run
     }
 
     pub(crate) fn dismiss_alert(&mut self, m: &AppModel) {

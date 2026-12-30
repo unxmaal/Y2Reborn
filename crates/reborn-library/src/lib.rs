@@ -11,6 +11,9 @@ use platform_tests::scan_sources;
 pub mod photo_helper;
 pub mod tag_helper;
 pub mod unplayable;
+pub mod unwritable;
+#[cfg(test)]
+mod unwritable_tests;
 use reborn_core::{MediaSource, Source, Track};
 use reborn_media::{Cancel, MediaFile};
 use reborn_observability::{HealthState, Level, Observer};
@@ -1093,41 +1096,43 @@ fn quarantine_database_with(
     }
     Ok(quarantine)
 }
+/// Opens the library; a damaged one is set aside and begun anew.
+fn open_library(path: &Path, log: &Observer) -> Result<Connection, OpenFailure> {
+    if let Some(p) = path.parent() {
+        fs::create_dir_all(p).map_err(|e| OpenFailure::Setup(e.to_string()))?;
+    }
+    recover_interrupted_quarantines(path).map_err(OpenFailure::Setup)?;
+    let error = match open(path) {
+        Err(error @ OpenFailure::Corrupt(_)) if path.exists() => open_message(error),
+        opened => return opened,
+    };
+    let quarantined = quarantine_database(path).map_err(|quarantine_error| {
+        OpenFailure::Setup(format!(
+            "{error}; database quarantine failed: {quarantine_error}"
+        ))
+    })?;
+    let connection = open(path).map_err(|rebuild| {
+        OpenFailure::Setup(format!(
+            "corrupt database was preserved at {}; clean database creation failed: {}",
+            quarantined.display(),
+            open_message(rebuild)
+        ))
+    })?;
+    log.emit(
+        Level::Warn,
+        "database",
+        "corrupt_quarantined",
+        "Database was quarantined and recreated; media will be rescanned",
+        None,
+        json!({"error":error,"quarantined":quarantined}),
+    );
+    Ok(connection)
+}
 impl Database {
     pub fn spawn(path: PathBuf, log: Observer) -> Result<Self, String> {
-        if let Some(p) = path.parent() {
-            fs::create_dir_all(p).map_err(|e| e.to_string())?;
-        }
-        recover_interrupted_quarantines(&path)?;
-        let mut recovered = None;
-        let mut c = match open(&path) {
-            Ok(connection) => connection,
-            Err(error @ OpenFailure::Corrupt(_)) if path.exists() => {
-                let error_message = open_message(error);
-                let quarantined = quarantine_database(&path).map_err(|quarantine_error| {
-                    format!("{error_message}; database quarantine failed: {quarantine_error}")
-                })?;
-                recovered = Some((error_message, quarantined.clone()));
-                open(&path).map_err(|rebuild| {
-                    format!(
-                        "corrupt database was preserved at {}; clean database creation failed: {}",
-                        quarantined.display(),
-                        open_message(rebuild)
-                    )
-                })?
-            }
-            Err(error) => return Err(open_message(error)),
-        };
-        if let Some((error, quarantined)) = recovered {
-            log.emit(
-                Level::Warn,
-                "database",
-                "corrupt_quarantined",
-                "Database was quarantined and recreated; media will be rescanned",
-                None,
-                json!({"error":error,"quarantined":quarantined}),
-            );
-        }
+        Self::serve(open_library(&path, &log).map_err(open_message)?, log)
+    }
+    fn serve(mut c: Connection, log: Observer) -> Result<Self, String> {
         let (tx, rx) = sync_channel(32);
         thread::Builder::new()
             .name("database".into())

@@ -34,6 +34,7 @@ mod sleep_timer;
 mod spectrum;
 mod sync;
 mod tailnet;
+mod unsaved;
 mod video;
 mod views;
 mod volume;
@@ -381,6 +382,8 @@ struct Runtime {
     clock_trusted: Option<(Instant, bool)>,
     marks_retry: retry::Retry,
     session_retry: retry::Retry,
+    /// To be said: this start cannot save, the storage being read-only (or full).
+    not_saved: Option<bool>,
     /// Last.fm: the app's key, the listener's session, sign-in and sending.
     lastfm: scrobbling::LastFm,
     /// Station logos: downloads (once per logo) and the logo shown as Now
@@ -858,19 +861,6 @@ fn friendly_error(error: &str) -> String {
         return "The queue is full.".into();
     }
     "Couldn't complete that. Please try again.".into()
-}
-fn secure_dir(path: &Path) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-    if let Ok(m) = fs::symlink_metadata(path) {
-        if !m.is_dir() || m.file_type().is_symlink() {
-            return Err(format!(
-                "persistent path is not a real directory: {}",
-                path.display()
-            ));
-        }
-    }
-    fs::create_dir_all(path).map_err(|e| e.to_string())?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())
 }
 fn option(args: &[String], key: &str) -> Option<String> {
     args.iter()
