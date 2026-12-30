@@ -244,6 +244,12 @@ fn sync_cases(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel, 
             let last = Some("3 hours ago".into());
             ui.sync = SyncView::Ready { last };
         }),
+        case("69q-sync-comparing", page(), |ui, _| {
+            ui.sync = SyncView::Working(SyncStep::Comparing {
+                done: 450,
+                of: 14_000,
+            });
+        }),
         case("69f-sync-copying", page(), |ui, _| {
             ui.sync = SyncView::Working(SyncStep::Copying {
                 done: 412,
