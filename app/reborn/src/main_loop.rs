@@ -1382,7 +1382,7 @@ impl MainLoop {
     fn remote_and_shutdown(&mut self, rt: &mut Runtime) -> ControlFlow<()> {
         if let Some(player) = &self.player {
             for request in player.actions.try_iter().take(8) {
-                if let Err(error) = rt.remote_button(request) {
+                if let Err(error) = rt.remote_press(request) {
                     rt.fail("avrcp", error);
                 }
             }
@@ -2016,21 +2016,31 @@ impl MainLoop {
             // The peer's next connection is a new one, even when its reconnect is in this same pass.
             self.auto_output.forget(&address);
             rt.bluetooth_peer_lost("paused");
+            if rt.listening.headphones != Some(true) {
+                self.auto_output.open_to_all();
+            }
         }
         rt.sync_bt_volume();
         self.auto_output.log_output(&self.log, rt);
         if rt.listening.pending_reconfiguration.is_none() {
-            if let Some(address) = self.auto_output.next(&rt.bt_state, &rt.model.output) {
-                let name = rt
-                    .bt_name(&address)
-                    .unwrap_or_else(|| "Bluetooth headphones".into());
+            let stays = rt.audible() || rt.listening.output_by_hand;
+            let (address, offered) = match self.auto_output.next(&rt.bt_state, &rt.model.output) {
+                Some(address) => (Some(address), None),
+                None => match (self.auto_output).newcomer(&rt.bt_state, &rt.model.output, stays) {
+                    Some(Newcomer::Takes(address)) => (Some(address), None),
+                    Some(Newcomer::Offered(address)) => (None, Some(address)),
+                    None => (None, None),
+                },
+            };
+            if let Some(address) = offered {
+                rt.offer_sound(&address);
+            }
+            if let Some(address) = address {
                 // Once per connection when it works; a failure is tried again (`AutoOutput::failed`).
-                let output = AudioOutput::Bluetooth(address.clone());
-                match rt.with_model_action(|runtime| runtime.switch(output)) {
+                match rt.follow_device(&address) {
                     Ok(()) => {
                         // Routed once the start holds (`AutoOutput::settle`): it can still roll back.
                         self.auto_output.started(address);
-                        rt.ui.flash(format!("Audio switched to {name}"));
                         self.log.emit(
                             Level::Info,
                             "audio",
@@ -2717,6 +2727,7 @@ pub(crate) mod tests {
     mod station_tests;
     mod sync_tests;
     mod tailnet_tests;
+    mod two_devices_tests;
     mod wifi_alone_tests;
     mod wifi_switch_tests;
 

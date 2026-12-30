@@ -185,6 +185,16 @@ Both are under Settings › System › Date & Time, and can be put on Home. The 
 the music pauses and a tone sounds; any button ends the alert. The player stays awake while a timer runs, unless the battery
 is nearly empty. A restart ends the timer.
 
+### Two Bluetooth devices
+
+Headphones and a car can be connected at the same time. One of them has the sound; Settings › Bluetooth says which.
+
+- A device that connects while nothing plays gets the sound. While music plays, the music stays where it is, and a notice
+  offers the new device: Select moves the sound there.
+- Play, Next or Previous on a connected device brings the sound to it. This needs the BlueZ of this fork's images.
+- An output chosen by hand stays until that device goes or a button is pressed on the other one.
+- When the device with the sound goes, the music pauses. The other one gets the sound with the next Play.
+
 ### Alarms
 
 Settings › System › Date & Time › Alarms keeps up to five, each with a time, its weekdays or once, and a sound: a tone,

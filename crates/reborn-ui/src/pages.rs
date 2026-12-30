@@ -991,7 +991,7 @@ fn bluetooth(ui: &Ui, m: &AppModel) -> Page {
         rows.push(row(
             &d.name,
             &format!("bt_device:{}", d.path),
-            d.description(),
+            d.description_with(&m.output),
         ));
     }
     let scanning = b.scan.active();

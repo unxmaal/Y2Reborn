@@ -310,6 +310,16 @@ impl BluetoothDeviceView {
             "connect"
         }
     }
+    /// Its state, and whether it is the one that gets the sound.
+    fn description_with(&self, output: &AudioOutput) -> String {
+        let has_it =
+            matches!(output, AudioOutput::Bluetooth(a) if a.eq_ignore_ascii_case(&self.address));
+        match self.description() {
+            text if !self.usable_audio() => text,
+            text if has_it => format!("{text} · Plays here"),
+            text => format!("{text} · No sound"),
+        }
+    }
     /// The device's state in the list: Connected, Paired or Not paired (UI
     /// v4); its codec is on Sound > Output.
     fn description(&self) -> String {
@@ -606,6 +616,7 @@ pub struct Ui {
     pub whats_new: whats_new::View,
     pub notice: String,
     pub notice_until: Option<Instant>,
+    pub sound_offer: Option<ui_state::SoundOffer>,
     pub wifi: WifiView,
     pub bluetooth: BluetoothView,
     pub radio: RadioView,

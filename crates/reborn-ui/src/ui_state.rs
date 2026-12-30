@@ -2,6 +2,16 @@
 use crate::*;
 use reborn_core::home::Shelves;
 
+/// A second Bluetooth device that could have the sound.
+#[derive(Clone, Debug)]
+pub struct SoundOffer {
+    pub path: String,
+    pub text: String,
+    pub shown: Option<Instant>,
+}
+const OFFER_STANDS: Duration = Duration::from_secs(8);
+const OFFER_NOT_YET: Duration = Duration::from_millis(700);
+
 impl Ui {
     /// Borrow the authoritative library for one synchronous semantic action.
     /// Restore it before the caller executes effects; never clone every Track
@@ -61,6 +71,81 @@ impl Ui {
     pub fn flash(&mut self, message: impl Into<String>) {
         self.notice = message.into();
         self.notice_until = Some(Instant::now() + Duration::from_millis(1800));
+    }
+
+    /// A second Bluetooth device could have the sound. Shown when the screen is lit and free.
+    pub fn offer_sound(&mut self, path: &str, name: &str) {
+        let name = match name.trim() {
+            "" => "A Bluetooth device".to_owned(),
+            name => name.chars().take(28).collect(),
+        };
+        self.sound_offer = Some(SoundOffer {
+            path: path.into(),
+            text: format!("{name} is connected. Press Select to hear it there."),
+            shown: None,
+        });
+    }
+    /// The offer comes on screen, or goes when its device or its reason is gone.
+    fn show_sound_offer(&mut self, m: &AppModel) -> bool {
+        let Some(offer) = &self.sound_offer else {
+            return false;
+        };
+        let device = self.bluetooth.devices.iter().find(|d| d.path == offer.path);
+        let open = device.is_some_and(|d| {
+            d.usable_audio()
+                && !matches!(&m.output, AudioOutput::Bluetooth(a) if a.eq_ignore_ascii_case(&d.address))
+        });
+        if !open || (offer.shown.is_some() && self.notice != offer.text) {
+            return self.withdraw_sound_offer();
+        }
+        let free = self.notice.is_empty() && !self.sound_offer_waits(m);
+        if offer.shown.is_some() || m.screen_off || !free {
+            return false;
+        }
+        let now = Instant::now();
+        self.notice.clone_from(&offer.text);
+        self.notice_until = Some(now + OFFER_STANDS);
+        self.sound_offer.as_mut().unwrap().shown = Some(now);
+        true
+    }
+    fn sound_offer_waits(&self, m: &AppModel) -> bool {
+        m.navigation.modal.is_some()
+            || self.keyboard.is_some()
+            || self.pairing.is_some()
+            || self.alert.is_some()
+    }
+    fn withdraw_sound_offer(&mut self) -> bool {
+        let Some(offer) = self.sound_offer.take() else {
+            return false;
+        };
+        let stood = self.notice == offer.text;
+        if stood {
+            self.notice.clear();
+            self.notice_until = None;
+        }
+        stood
+    }
+    /// Select takes the offer on the screen; any other step on the page declines it.
+    pub(crate) fn sound_offer_action(&mut self, m: &AppModel, action: Action) -> Option<Effect> {
+        let offer = self.sound_offer.as_ref()?;
+        let shown = offer.shown?;
+        if self.notice != offer.text || self.sound_offer_waits(m) {
+            return None;
+        }
+        if action == Action::Select {
+            // A press on its way when the words came up was meant for the page.
+            if shown.elapsed() < OFFER_NOT_YET {
+                return None;
+            }
+            let path = offer.path.clone();
+            self.withdraw_sound_offer();
+            return Some(Effect::BluetoothDevice {
+                path,
+                operation: "output".into(),
+            });
+        }
+        self.withdraw_sound_offer();
+        None
     }
 
     pub fn expire_notice(&mut self) -> bool {
@@ -460,6 +545,7 @@ impl Ui {
             self.title_slides.set(false);
         }
         self.skin_rests_unless_playing(m);
+        let offer = self.show_sound_offer(m);
         let before = (
             self.usb_state,
             self.alert.clone(),
@@ -551,6 +637,7 @@ impl Ui {
             || ticked
             || flashed
             || closed_scrub
+            || offer
     }
 
     /// The banner that stays while the battery is critical (Y2Reborn #238): until the critical

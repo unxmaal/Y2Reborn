@@ -56,8 +56,11 @@ impl Runtime {
                 .ok_or("device not found")?
                 .address
                 .clone();
-            self.switch(AudioOutput::Bluetooth(address))?;
+            self.choose_output(AudioOutput::Bluetooth(address))?;
         } else {
+            if operation == "connect" {
+                self.listening.output_by_hand = false;
+            }
             let cmd = match operation.as_str() {
                 "pair" => bluetooth::Command::Pair(path),
                 "connect" => bluetooth::Command::Connect(path),

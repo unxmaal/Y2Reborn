@@ -668,8 +668,8 @@ impl Runtime {
                     Ok(())
                 }
             }
-            PlaybackAction::Wired => self.switch(AudioOutput::Wired),
-            PlaybackAction::Bluetooth(s) => self.switch(AudioOutput::Bluetooth(s)),
+            PlaybackAction::Wired => self.choose_output(AudioOutput::Wired),
+            PlaybackAction::Bluetooth(s) => self.choose_output(AudioOutput::Bluetooth(s)),
             PlaybackAction::Volume(v) => {
                 // No one to ask here: never above the agreed wired level.
                 let limit = if self.wired_sink() {

@@ -162,6 +162,9 @@ impl Ui {
         if m.screen_off {
             return Effect::None;
         }
+        if let Some(effect) = self.sound_offer_action(m, action) {
+            return effect;
+        }
         if let Some(effect) = self.overlay_action(m, action) {
             return effect;
         }

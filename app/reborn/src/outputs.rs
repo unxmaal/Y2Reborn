@@ -31,8 +31,25 @@ pub(crate) struct AutoOutput {
     pub(crate) in_flight: HashSet<String>,
     /// What was last logged per peer: why it is not routed, and what it looked like.
     held: std::collections::HashMap<String, String>,
+    /// Since when each audio peer is connected, and when those that left did.
+    pub(crate) since: std::collections::HashMap<String, Instant>,
+    pub(crate) gone: std::collections::HashMap<String, Instant>,
+    /// Second devices already dealt with (`newcomer`), once per connection.
+    met: HashSet<String>,
+    /// The peer that had the sound when it was lost.
+    before: Option<String>,
     seen: std::collections::HashMap<String, (bool, String)>,
 }
+
+/// A second device connects while another one has the sound.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Newcomer {
+    Takes(String),
+    Offered(String),
+}
+
+/// Peers lost within this time went together (sleep, Bluetooth off): coming back makes neither new.
+const TOGETHER: Duration = Duration::from_secs(10);
 
 /// A peer whose state changed between two snapshots.
 pub(crate) struct PeerChange {
@@ -65,6 +82,58 @@ impl AutoOutput {
         self.failures.retain(|address, _| connected(address));
         self.in_flight.retain(connected);
         self.held.retain(|address, _| connected(address));
+        self.met.retain(connected);
+        let now = Instant::now();
+        for device in status.devices.iter().filter(|d| d.audio) {
+            let address = &device.address;
+            if status.powered && device.connected {
+                self.since.entry(address.clone()).or_insert(now);
+            } else if self.since.remove(address).is_some() {
+                self.gone.insert(address.clone(), now);
+            }
+        }
+    }
+    /// What becomes of a device that connects while `output` works on another one. `stays`: something
+    /// is heard there, or the listener chose it.
+    pub(crate) fn newcomer(
+        &mut self,
+        status: &bluetooth::Status,
+        output: &AudioOutput,
+        stays: bool,
+    ) -> Option<Newcomer> {
+        let AudioOutput::Bluetooth(current) = output else {
+            return None;
+        };
+        let ready = |address: &str| status.playback_rate(address).is_ok();
+        if !status.available || !status.powered || !ready(current) {
+            return None;
+        }
+        let peer = status.devices.iter().find(|d| {
+            d.connected
+                && d.audio
+                && !d.address.eq_ignore_ascii_case(current)
+                && !self.met.contains(&d.address)
+                && ready(&d.address)
+        })?;
+        let peer = peer.address.clone();
+        self.met.insert(peer.clone());
+        if self.since.get(&peer)? <= self.since.get(current)? {
+            return None;
+        }
+        let left_together = match (self.gone.get(&peer), self.gone.get(current)) {
+            (Some(a), Some(b)) => a.max(b).duration_since(*a.min(b)) <= TOGETHER,
+            _ => false,
+        };
+        let had_it = self.before.as_deref() == Some(current.as_str());
+        Some(if stays || (left_together && had_it) {
+            Newcomer::Offered(peer)
+        } else {
+            Newcomer::Takes(peer)
+        })
+    }
+    /// The output was lost: a device that is still connected may have it now.
+    pub(crate) fn open_to_all(&mut self) {
+        self.routed.clear();
     }
     /// The selected peer was lost: its next connection is a new one.
     pub(crate) fn forget(&mut self, address: &str) {
@@ -73,6 +142,7 @@ impl AutoOutput {
             .retain(|a, _| !a.eq_ignore_ascii_case(address));
         self.in_flight.retain(|a| !a.eq_ignore_ascii_case(address));
         self.held.retain(|a, _| !a.eq_ignore_ascii_case(address));
+        self.before = Some(address.into());
     }
     /// A switch to `address` was accepted: it is routed once the output holds it. The failures so
     /// far stay, so rolled-back starts count toward the same few tries as refused ones.
