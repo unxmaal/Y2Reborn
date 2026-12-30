@@ -3,7 +3,7 @@
 use crate::{Settings, Track};
 
 /// The Music lists that can be pinned to Home, in Home's order: (key, label).
-pub const HOME_PINNABLE: [(&str, &str); 9] = [
+pub const HOME_PINNABLE: [(&str, &str); 10] = [
     ("artists", "Artists"),
     ("albums", "Albums"),
     ("tracks", "Songs"),
@@ -13,6 +13,7 @@ pub const HOME_PINNABLE: [(&str, &str); 9] = [
     ("folders", "Folders"),
     ("stopwatch", "Stopwatch"),
     ("timer", "Timer"),
+    ("sync_music", "Sync Music"),
 ];
 /// Home's own places that can be taken off Home, in Home's order: (key,
 /// label). Music stands first, the others after the pinned lists.
@@ -27,7 +28,7 @@ pub const HOME_HIDEABLE: [(&str, &str); 7] = [
 ];
 
 /// Every place Home can show between Now Playing and Settings, in the standard order: (key, label).
-pub const HOME_PLACES: [(&str, &str); 17] = [
+pub const HOME_PLACES: [(&str, &str); 18] = [
     ("music", "Music"),
     ("audiobooks", "Audiobooks"),
     ("videos", "Videos"),
@@ -45,6 +46,7 @@ pub const HOME_PLACES: [(&str, &str); 17] = [
     ("search", "Search"),
     ("stopwatch", "Stopwatch"),
     ("timer", "Timer"),
+    ("sync_music", "Sync Music"),
 ];
 
 /// `known` in `order`'s order first (unknown and repeated names skipped), the rest as they come.
@@ -81,6 +83,8 @@ pub struct Shelves {
     pub photos: bool,
     /// An app, or a folder in Apps.
     pub apps: bool,
+    /// A computer to sync music with.
+    pub sync: bool,
 }
 
 /// The library's part of [`Shelves`].
@@ -114,6 +118,8 @@ impl Settings {
             shelves.photos && self.home_shows(key)
         } else if key == "apps" {
             shelves.apps && self.home_shows(key)
+        } else if key == "sync_music" && !shelves.sync {
+            false
         } else if HOME_PINNABLE.iter().any(|(k, _)| *k == key) {
             self.home_pins.iter().any(|p| p == key)
         } else {
@@ -156,7 +162,8 @@ mod tests {
                 "apps",
                 "search",
                 "stopwatch",
-                "timer"
+                "timer",
+                "sync_music"
             ]
         );
         assert_eq!(moved(&[1, 2, 3, 4], 0, 2), [2, 3, 1, 4]);

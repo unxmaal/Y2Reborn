@@ -276,6 +276,7 @@ impl Runtime {
             }),
             charger.then(|| Need::open(AwakeReason::ChargerHold)),
             self.timer_need(),
+            self.alarm_need(),
         ]
         .into_iter()
         .flatten()
@@ -337,6 +338,7 @@ impl Runtime {
         self.listening.playback.has_pending_start()
             || self.listening.sound.next().is_some()
             || self.ringing()
+            || self.listening.alarm.asking()
             || self.listening.pending_reconfiguration.is_some()
             || self.model.library.scanning
             || self.query.is_some()
@@ -346,6 +348,9 @@ impl Runtime {
     pub(crate) fn sleep_objection(&self) -> Option<&'static str> {
         if self.playback_wanted() {
             return Some("playback_active");
+        }
+        if self.alarm_need().is_some() {
+            return Some("sleep_preparation_busy");
         }
         // Any other need only puts off the automatic sleep.
         (self.working() || self.party_needs(AwakeReason::Busy)).then_some("sleep_preparation_busy")
@@ -365,9 +370,10 @@ impl Runtime {
     }
 
     /// Sleep is off for good and nobody used the player for hours: save and power off (once a run).
-    fn power_off_without_sleep(&mut self, unused_seconds: u64) {
+    pub(crate) fn power_off_without_sleep(&mut self, unused_seconds: u64) {
         let platform = &self.model.platform;
         if self.sleepless_off_asked
+            || self.alarm_keeps_on()
             || !reborn_core::platform::no_sleep_power_off_due(
                 &platform.snapshot.sleep,
                 unused_seconds,
@@ -495,6 +501,7 @@ impl Runtime {
         let now = Instant::now();
         let clock = self.timer_due(now);
         let sleep = self.dark_since.filter(|_| self.timer_need().is_none());
+        let sleep = sleep.filter(|_| self.alarm_need().is_none());
         let sleep = sleep.and_then(|dark| {
             let at = dark::automatic_sleep_at(
                 dark,
@@ -521,7 +528,10 @@ impl Runtime {
             .held_since
             .map(|since| since + self.hold_limit());
         let timer = self.model.sleep_timer.and_then(|timer| timer.until);
-        [sleep, wifi, hold, timer, clock].into_iter().flatten()
+        let alarm = self.alarm_at(now);
+        [sleep, wifi, hold, timer, clock, alarm]
+            .into_iter()
+            .flatten()
     }
 
     /// Present the battery and announce a worsening low-battery level once.
