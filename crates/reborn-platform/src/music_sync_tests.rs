@@ -152,6 +152,35 @@ fn the_ratings_are_counted_in_the_ending() {
     assert_eq!(outcome(&mut sync), Outcome::Done(report));
 }
 
+#[test]
+fn photos_are_told_and_counted_and_words_not_known_are_passed_over() {
+    let mut sync = start(
+        r#"echo '{"event":"photos","done":3,"of":52}'; echo '{"event":"films","done":1}'
+        echo '{"result":"done","photos_added":3,"photos_removed":1,"photos_left":2,"photos_failed":false,"films":9}'"#,
+    );
+    let mut said = vec![];
+    let ended = loop {
+        match sync.poll() {
+            Some(Said::Ended(outcome)) => break outcome,
+            Some(Said::Progress(progress)) => said.push(progress),
+            None => std::thread::sleep(Duration::from_millis(5)),
+        }
+    };
+    let report = Report {
+        photos_added: 3,
+        photos_removed: 1,
+        photos_left: 2,
+        photos_failed: Some(false),
+        ..Report::default()
+    };
+    assert_eq!(ended, Outcome::Done(report));
+    // Only the newest is kept, and the program may end before the first look.
+    assert!(said.is_empty() || said == [Progress::Photos { done: 3, of: 52 }]);
+    let line = br#"{"event":"photos","done":3,"of":52}"#;
+    let photos: Progress = serde_json::from_slice(line).unwrap();
+    assert_eq!(photos, Progress::Photos { done: 3, of: 52 });
+}
+
 /// The answer of a program that is `script`, and whether it was given in time.
 fn asked(name: &str, script: &str) -> Vec<String> {
     use std::os::unix::fs::PermissionsExt;

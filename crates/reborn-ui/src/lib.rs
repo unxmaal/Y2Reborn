@@ -442,8 +442,19 @@ pub const SYNC: &str = "sync";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SyncStep {
     Checking,
-    Copying { done: u64, of: u64, bytes: u64 },
-    Finishing,
+    Copying {
+        done: u64,
+        of: u64,
+        bytes: u64,
+    },
+    /// With photos the computer may be busy for a while before the first comes.
+    Finishing {
+        photos: bool,
+    },
+    Photos {
+        done: u64,
+        of: u64,
+    },
     Cancelling,
 }
 
@@ -458,6 +469,9 @@ pub struct SyncDone {
     pub scanning: bool,
     /// The star ratings were wanted and did not go through.
     pub stars_failed: bool,
+    /// Added and removed.
+    pub photos: (u64, u64),
+    pub photos_failed: bool,
 }
 
 /// Settings → Library → Sync Music; `Hidden` where the sync program is not installed.

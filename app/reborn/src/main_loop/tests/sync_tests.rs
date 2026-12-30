@@ -6,6 +6,8 @@ use reborn_core::{PlatformTask, SyncRequest};
 use reborn_ui::{SyncStep, SyncView, WifiStatus};
 use std::os::unix::fs::PermissionsExt;
 
+#[path = "sync_photos_tests.rs"]
+mod photos;
 #[path = "sync_stars_tests.rs"]
 mod stars;
 
@@ -24,7 +26,7 @@ fn set(name: &str, p: &mut Player, script: &str) -> Set {
     std::fs::write(
         &program,
         format!(
-            "#!/bin/sh\necho \"$*\" >'{}/args'\n{script}\n",
+            "#!/bin/sh\n[ \"$*\" = --features ] || echo \"$*\" >'{}/args'\n{script}\n",
             folder.display()
         ),
     )
@@ -35,6 +37,7 @@ fn set(name: &str, p: &mut Player, script: &str) -> Set {
             program,
             data: folder.join("data"),
             folder: folder.join("card/Ponticello"),
+            photos: folder.join("card/Photos/Mac"),
             clock: folder.join("clock"),
             window: |_| Ok(()),
         }
@@ -355,7 +358,7 @@ fn the_program_gets_the_songs_heard_and_the_boot_they_count_from() {
 #[test]
 fn the_program_leaves_the_song_that_plays_and_the_next_one_alone() {
     let mut p = Player::new("sync-next", &[60, 60, 60], 0, RepeatMode::Off, false);
-    let script = r#"for n in 1 2 3; do read -r line; echo "$line" >>"${0%/*}/told"; done
+    let script = r#"[ "$*" = --features ] && exit 2; for n in 1 2 3; do read -r line; echo "$line" >>"${0%/*}/told"; done
         echo '{"result":"done"}'"#;
     let set = set("next", &mut p, script);
     let folder = p.rt.model.queue[0].path.parent().unwrap().to_path_buf();
