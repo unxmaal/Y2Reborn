@@ -6,8 +6,9 @@ pub(crate) fn copy(read_only: bool) -> (&'static str, &'static str) {
     match read_only {
         true => (
             "Internal Storage Is Locked",
-            "Music plays, but nothing new is saved: no stars, no settings, not your place. Turn the \
-             player off and on again. If this message comes back, copy your files to a computer.",
+            "Music plays, but nothing new is saved: no stars, no settings, not your place. Turn \
+             the player off and on again. If this message comes back, copy your files to a \
+             computer.",
         ),
         false => (
             "Internal Storage Is Full",
