@@ -64,6 +64,13 @@ fn a_running_sync_can_be_cancelled_once() {
     };
     let (_, body, rows) = shown(SyncView::Working(copying));
     assert_eq!((&*body, &*rows[0]), ("3 of 25 songs, 14 MB", "sync_cancel"));
+    let comparing = SyncStep::Comparing {
+        done: 12_450,
+        of: 14_000,
+    };
+    let (title, body, rows) = shown(SyncView::Working(comparing));
+    assert_eq!((&*title, &*rows[0]), ("Comparing Music…", "sync_cancel"));
+    assert_eq!(body, "12\u{a0}450 of 14\u{a0}000 songs on the card");
     assert!(shown(SyncView::Working(SyncStep::Cancelling)).2.is_empty());
 }
 

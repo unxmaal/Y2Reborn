@@ -155,6 +155,11 @@ pub enum AudioOutput {
     Wired,
     Bluetooth(String),
 }
+impl AudioOutput {
+    pub fn is_on(&self, address: &str) -> bool {
+        matches!(self, Self::Bluetooth(on) if on.eq_ignore_ascii_case(address))
+    }
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum PcmFormat {
     #[serde(rename = "S16_LE")]
@@ -1786,6 +1791,9 @@ pub struct AppModel {
     /// A computer to sync music with is known.
     #[serde(skip)]
     pub sync_paired: bool,
+    /// The kernel offers the microphone.
+    #[serde(skip)]
+    pub microphone: bool,
     #[serde(skip)]
     pub screen_off: bool,
     #[serde(skip)]
@@ -1856,6 +1864,19 @@ pub enum PodcastRequest {
     Cancel,
 }
 
+/// What the Voice Memos page asks for; a memo goes by its place in the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemoRequest {
+    Record,
+    /// Holds the recording or the memo that plays, or goes on.
+    Pause,
+    Stop,
+    Play(usize),
+    /// 10 seconds on (1) or back (-1).
+    Skip(i8),
+    Delete(usize),
+}
+
 /// What the Sync Music page asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncRequest {
@@ -1871,6 +1892,7 @@ pub enum SyncRequest {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
     None,
+    Memo(MemoRequest),
     Sync(SyncRequest),
     Podcast(PodcastRequest),
     SetPodcastsDeletePlayed(bool),

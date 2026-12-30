@@ -319,3 +319,70 @@ fn a_peer_is_logged_when_it_changes_not_every_snapshot() {
     s.available = false;
     assert!(auto.changed_peers(&s).is_empty());
 }
+#[test]
+fn a_device_that_comes_second_gets_a_silent_output_and_is_offered_a_sounding_one() {
+    let on_a = AudioOutput::Bluetooth("AA".into());
+    for (stays, expected) in [
+        (false, Newcomer::Takes("BB".into())),
+        (true, Newcomer::Offered("BB".into())),
+    ] {
+        let mut auto = AutoOutput::default();
+        let mut s = status("AA", "/a");
+        auto.observe(&s);
+        assert_eq!(auto.newcomer(&s, &on_a, stays), None, "alone");
+        add(&mut s, "BB", "/b");
+        s.pcms[1].rate = None;
+        auto.observe(&s);
+        assert_eq!(auto.newcomer(&s, &on_a, stays), None, "not ready yet");
+        s.pcms[1].rate = Some(44_100);
+        assert_eq!(auto.newcomer(&s, &on_a, stays), Some(expected));
+        assert_eq!(auto.newcomer(&s, &on_a, false), None, "once");
+        // Its next connection is a new one.
+        s.devices[1].connected = false;
+        auto.observe(&s);
+        s.devices[1].connected = true;
+        auto.observe(&s);
+        assert!(auto.newcomer(&s, &on_a, stays).is_some());
+    }
+}
+#[test]
+fn two_devices_there_from_the_start_or_a_jack_are_no_newcomers() {
+    let mut auto = AutoOutput::default();
+    let mut s = status("AA", "/a");
+    add(&mut s, "BB", "/b");
+    auto.observe(&s);
+    let on_a = AudioOutput::Bluetooth("AA".into());
+    assert_eq!(auto.newcomer(&s, &on_a, false), None);
+    assert_eq!(auto.newcomer(&s, &AudioOutput::Wired, false), None);
+}
+#[test]
+fn after_a_sleep_the_sound_stays_with_the_device_that_had_it() {
+    for (before, apart, taken) in [
+        ("AA", false, false),
+        ("BB", false, true),
+        ("AA", true, true),
+    ] {
+        let mut auto = AutoOutput::default();
+        let mut s = status("AA", "/a");
+        add(&mut s, "BB", "/b");
+        auto.observe(&s);
+        s.devices.iter_mut().for_each(|d| d.connected = false);
+        auto.observe(&s);
+        auto.forget(before);
+        if apart {
+            *auto.gone.get_mut("BB").unwrap() += Duration::from_secs(11);
+        }
+        for back in 0..2 {
+            s.devices[back].connected = true;
+            auto.observe(&s);
+        }
+        let found = auto.newcomer(&s, &AudioOutput::Bluetooth("AA".into()), false);
+        let bb = || "BB".to_string();
+        let expected = if taken {
+            Newcomer::Takes(bb())
+        } else {
+            Newcomer::Offered(bb())
+        };
+        assert_eq!(found, Some(expected), "{before} {apart}");
+    }
+}

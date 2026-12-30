@@ -35,6 +35,7 @@ impl Runtime {
     /// Every pass of the main loop.
     pub(crate) fn clocks_tick(&mut self) {
         self.alarms_tick();
+        self.memos_tick();
         self.clocks_at(boottime_ms());
         self.ring_tick();
     }
@@ -61,6 +62,7 @@ impl Runtime {
             None,
             json!({"minutes": timer.minutes, "lit": lit, "guest": self.listening.sound.taken()}),
         );
+        self.memos_give_way();
         let length = reborn_ui::clocks::length_label(timer.minutes);
         self.ui.show_timer_over(length);
         self.light();

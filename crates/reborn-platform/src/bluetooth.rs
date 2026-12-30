@@ -328,6 +328,22 @@ impl Bluetooth {
         Self::spawn_inner(log, None)
     }
 
+    /// Without a worker, for tests: what it would be asked.
+    #[doc(hidden)]
+    pub fn detached() -> std::io::Result<(Self, Receiver<Command>)> {
+        let (queue, commands) = sync_channel(16);
+        let (_, events) = sync_channel(1);
+        let wake = Arc::new(UnixStream::pair()?.0);
+        let commands_to = CommandSender { queue, wake };
+        Ok((
+            Self {
+                commands: commands_to,
+                events,
+            },
+            commands,
+        ))
+    }
+
     /// As `spawn`, and every published status writes a byte to `wake`: the UI waits seconds while
     /// the screen is dark, and a headset that connected must be known before its own Play button.
     pub fn spawn_notified(log: Observer, wake: UnixStream) -> std::io::Result<Self> {

@@ -216,7 +216,10 @@ pub fn page(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
         page.status = page
             .rows
             .get(m.navigation.focus)
-            .and_then(|r| crate::settings_help::hint(&r.key))
+            .and_then(|r| match r.key.as_str() {
+                "software_update" if updates_need_a_computer(m) => Some(UPDATE_BY_COMPUTER),
+                key => crate::settings_help::hint(key),
+            })
             .map(str::to_owned);
     }
     page
@@ -991,7 +994,7 @@ fn bluetooth(ui: &Ui, m: &AppModel) -> Page {
         rows.push(row(
             &d.name,
             &format!("bt_device:{}", d.path),
-            d.description(),
+            d.description_with(&m.output),
         ));
     }
     let scanning = b.scan.active();
@@ -1893,6 +1896,19 @@ pub(crate) fn loss_question(m: &AppModel) -> (String, String) {
     )
 }
 
+const UPDATE_BY_COMPUTER: &str = "Connect the player to a computer to install new software.";
+
+/// `update_page` shows only the way over a computer.
+fn updates_need_a_computer(m: &AppModel) -> bool {
+    let s = &m.platform.snapshot;
+    s.observed
+        && (!s.enabled("ota")
+            || matches!(
+                s.update.phase,
+                UpdatePhase::Failed(UpdateProblem::NoUpdateSource | UpdateProblem::NeedsComputer)
+            ))
+}
+
 fn update_page(ui: &Ui, m: &AppModel) -> Page {
     let s = &m.platform.snapshot;
     let u = &s.update;
@@ -1934,10 +1950,7 @@ fn update_page(ui: &Ui, m: &AppModel) -> Page {
         .with_rows(vec![Item::new("OK", "update_failure_seen")]);
     }
     if !s.enabled("ota") {
-        return Page::hero(
-            "Updates Are Installed with a Computer",
-            "Connect the player to a computer to install new software.",
-        );
+        return Page::hero("Updates Are Installed with a Computer", UPDATE_BY_COMPUTER);
     }
     // Without Wi-Fi a check or a download waited ~30 s for the server; the way to Wi-Fi
     // takes their place (Y2Reborn #96).
@@ -2048,7 +2061,7 @@ fn update_page(ui: &Ui, m: &AppModel) -> Page {
             }),
             UpdateProblem::NoUpdateSource | UpdateProblem::NeedsComputer => Page::hero(
                 "Updates Are Installed with a Computer",
-                "Connect the player to a computer to install new software.",
+                UPDATE_BY_COMPUTER,
             ),
             UpdateProblem::NotEnoughSpace => Page::hero(
                 "Not Enough Space for the Update",

@@ -234,6 +234,7 @@ impl Runtime {
             self.model.alarms.unanswered(at);
             return self.note("alarm_missed", at, "battery");
         }
+        self.memos_give_way();
         // The timer's end gives way: its tone is closed first.
         self.silence_timer();
         self.note("alarm_rings", at, "due");

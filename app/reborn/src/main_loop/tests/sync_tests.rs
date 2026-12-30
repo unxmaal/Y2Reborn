@@ -152,6 +152,36 @@ fn many_removals_are_asked_about_and_then_confirmed() {
     assert!(matches!(&p.rt.ui.sync, SyncView::Done(done) if done.removed == 40));
 }
 
+/// 14,000 songs without a record take a player many minutes: a count moves, the dark changes nothing.
+#[test]
+fn the_page_counts_a_long_comparison_and_it_can_be_cancelled() {
+    let mut p = quiet_player("sync-comparing");
+    let script = r#"echo '{"event":"checking"}'
+echo '{"event":"comparing","done":50,"of":14000}'
+while [ ! -e "$here/go" ]; do sleep 0.01; done
+echo '{"event":"comparing","done":100,"of":14000}'
+read line; echo '{"result":"failed","why":"cancelled"}'"#;
+    let set = set(
+        "comparing",
+        &mut p,
+        &format!("here=\"${{0%/*}}\"\n{script}"),
+    );
+    ask(&mut p, SyncRequest::Start);
+    follow(&mut p, |view| {
+        format!("{view:?}").contains("done: 50, of: 14000")
+    });
+    p.rt.model.screen_off = true;
+    std::fs::write(set.folder.join("go"), "").unwrap();
+    follow(&mut p, |view| {
+        format!("{view:?}").contains("done: 100, of: 14000")
+    });
+    assert!(holds_wifi(&p));
+    ask(&mut p, SyncRequest::Cancel);
+    follow(&mut p, ended);
+    assert_eq!(why(&p.rt.ui.sync), "cancelled");
+    assert!(!holds_wifi(&p));
+}
+
 #[test]
 fn a_cancelled_sync_lets_the_player_sleep_again() {
     let mut p = quiet_player("sync-cancel");
@@ -168,6 +198,67 @@ fn a_cancelled_sync_lets_the_player_sleep_again() {
     follow(&mut p, ended);
     assert_eq!(why(&p.rt.ui.sync), "cancelled");
     assert!(!holds_wifi(&p));
+}
+
+/// The player goes off while `script` runs as the program; how long that took.
+fn power_off(p: &mut Player, set: &Set) -> Duration {
+    ask(p, SyncRequest::Start);
+    let end = Instant::now() + Duration::from_secs(20);
+    while !set.folder.join("runs").is_file() {
+        assert!(Instant::now() < end, "never started: {:?}", p.rt.ui.sync);
+        p.rt.sync_tick();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let intent = reborn_core::platform::ShutdownIntent {
+        id: "off".into(),
+        restart: false,
+        low_battery: true,
+    };
+    let (log, started) = (p.main.log.clone(), Instant::now());
+    shut_down(&mut p.rt, &log, Some(&intent));
+    started.elapsed()
+}
+fn endings(p: &Player) -> Vec<String> {
+    let events = p.rt.log.events(1000, Some("library"), None, None);
+    let of = |e: &serde_json::Value| {
+        let ended = e["event"] == "sync_failed" || e["event"] == "sync_done";
+        ended.then(|| format!("{} {}", e["event"], e["fields"]["why"]).replace('"', ""))
+    };
+    let events = serde_json::to_value(events).unwrap();
+    events.as_array().unwrap().iter().filter_map(of).collect()
+}
+
+/// y2r-1603: a program that is still there when init unmounts keeps the card and the data in use.
+#[test]
+fn a_power_off_waits_for_the_program_to_leave_the_card() {
+    let mut p = quiet_player("sync-off");
+    let set = set(
+        "off",
+        &mut p,
+        r#"[ "$*" != --features ] || exit; here="${0%/*}"; touch "$here/runs"; cat >/dev/null; sleep 0.6; touch "$here/left"; echo '{"result":"failed","why":"cancelled"}'"#,
+    );
+    let took = power_off(&mut p, &set);
+    assert!(set.folder.join("left").is_file(), "gone off after {took:?}");
+    assert!(took < For::PowerOff.limit(), "{took:?}");
+    assert_eq!(endings(&p), ["sync_failed cancelled"]);
+}
+
+#[test]
+fn a_power_off_ends_a_program_that_does_not_leave_the_card() {
+    let mut p = quiet_player("sync-off-stuck");
+    let set = set(
+        "off-stuck",
+        &mut p,
+        r#"[ "$*" != --features ] || exit; here="${0%/*}"; touch "$here/runs"; while :; do echo >>"$here/beat"; sleep 0.02; done"#,
+    );
+    let took = power_off(&mut p, &set);
+    let beats = || std::fs::metadata(set.folder.join("beat")).map_or(0, |m| m.len());
+    let then = beats();
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(beats(), then, "still there after {took:?}");
+    let limit = For::PowerOff.limit() + Duration::from_secs(1);
+    assert!(took < limit, "{took:?}");
+    assert_eq!(endings(&p), ["sync_failed cancelled"]);
 }
 
 #[test]

@@ -20,6 +20,8 @@ pub(crate) struct Listening {
     pub(crate) playback_hints: reborn_platform::workload::Hints,
     /// The Bluetooth headphones just lost; they usually return (F51).
     pub(crate) lost_peer: Option<LostPeer>,
+    /// The listener chose the output: no device takes it by connecting.
+    pub(crate) output_by_hand: bool,
     /// A jack change still to act on: it waits while an output start is
     /// pending (a reconfiguration takes one change at a time).
     pub(crate) jack_pending: Option<bool>,
@@ -78,6 +80,7 @@ impl Listening {
             click_spec: None,
             playback_hints: reborn_platform::workload::Hints::default(),
             lost_peer: None,
+            output_by_hand: false,
             jack_pending: None,
             headphones: None,
             sound: Default::default(),

@@ -16,6 +16,9 @@ impl Ui {
         if self.launch.is_some() {
             return Effect::None;
         }
+        if let Some(effect) = self.memos_action(m, action) {
+            return effect;
+        }
         if let Some(effect) = self.scrub_action(m, action) {
             return effect;
         }
@@ -161,6 +164,9 @@ impl Ui {
         }
         if m.screen_off {
             return Effect::None;
+        }
+        if let Some(effect) = self.sound_offer_action(m, action) {
+            return effect;
         }
         if let Some(effect) = self.overlay_action(m, action) {
             return effect;

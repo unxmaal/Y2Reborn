@@ -847,6 +847,7 @@ fn shut_down(
     }
     // After the save; refusals do not count here.
     let _ = rt.parties.settle(what, deadline);
+    rt.sync_cut_off();
     if let Some((g, last, closing, plan)) = farewell.as_mut() {
         for frame in plan.close_frame..plan.frames {
             let started = Instant::now();
@@ -1383,7 +1384,7 @@ impl MainLoop {
     fn remote_and_shutdown(&mut self, rt: &mut Runtime) -> ControlFlow<()> {
         if let Some(player) = &self.player {
             for request in player.actions.try_iter().take(8) {
-                if let Err(error) = rt.remote_button(request) {
+                if let Err(error) = rt.remote_press(request) {
                     rt.fail("avrcp", error);
                 }
             }
@@ -1476,6 +1477,9 @@ impl MainLoop {
         // "Starting" for good after headphones went in, test build 157).
         if rt.listening.pending_reconfiguration.is_none() {
             if let Some(plugged) = rt.listening.jack_pending.take() {
+                if !plugged && rt.listening.headphones == Some(true) {
+                    self.auto_output.open_to_all();
+                }
                 if let Err(e) = rt.with_model_action(|runtime| runtime.jack_changed(plugged)) {
                     rt.fail("audio", e);
                 }
@@ -2017,21 +2021,35 @@ impl MainLoop {
             // The peer's next connection is a new one, even when its reconnect is in this same pass.
             self.auto_output.forget(&address);
             rt.bluetooth_peer_lost("paused");
+            if rt.listening.headphones != Some(true) {
+                self.auto_output.open_to_all();
+            }
         }
         rt.sync_bt_volume();
         self.auto_output.log_output(&self.log, rt);
         if rt.listening.pending_reconfiguration.is_none() {
-            if let Some(address) = self.auto_output.next(&rt.bt_state, &rt.model.output) {
-                let name = rt
-                    .bt_name(&address)
-                    .unwrap_or_else(|| "Bluetooth headphones".into());
+            let stays = rt.audible() || rt.listening.output_by_hand;
+            let plugged = rt.listening.headphones == Some(true);
+            let ready = if crate::memos::moving() {
+                self.auto_output.observe(&rt.bt_state); // Decided once the memo is over.
+                None
+            } else {
+                (self.auto_output).decide(&rt.bt_state, &rt.model.output, stays, plugged)
+            };
+            let (address, offered) = match ready {
+                Some(Newcomer::Takes(address)) => (Some(address), None),
+                Some(Newcomer::Offered(address)) => (None, Some(address)),
+                None => (None, None),
+            };
+            if let Some(address) = offered {
+                rt.offer_sound(&address);
+            }
+            if let Some(address) = address {
                 // Once per connection when it works; a failure is tried again (`AutoOutput::failed`).
-                let output = AudioOutput::Bluetooth(address.clone());
-                match rt.with_model_action(|runtime| runtime.switch(output)) {
+                match rt.follow_device(&address) {
                     Ok(()) => {
                         // Routed once the start holds (`AutoOutput::settle`): it can still roll back.
                         self.auto_output.started(address);
-                        rt.ui.flash(format!("Audio switched to {name}"));
                         self.log.emit(
                             Level::Info,
                             "audio",
@@ -2591,7 +2609,7 @@ impl MainLoop {
             Duration::ZERO
         } else if crate::photos::coming() {
             interval.min(Duration::from_millis(30))
-        } else if rt.sleep_fade_near() {
+        } else if rt.sleep_fade_near() || !rt.model.screen_off && crate::memos::moving() {
             interval.min(Duration::from_millis(50))
         } else {
             interval.min(rt.power_sleep_wait())
@@ -2703,6 +2721,7 @@ pub(crate) mod tests {
     mod live_tests;
     mod lock_tests;
     mod marks_tests;
+    mod memos_tests;
     mod music_owner_tests;
     mod notices_tests;
     mod party_tests;
@@ -2718,6 +2737,7 @@ pub(crate) mod tests {
     mod station_tests;
     mod sync_tests;
     mod tailnet_tests;
+    mod two_devices_tests;
     mod wifi_alone_tests;
     mod wifi_switch_tests;
 

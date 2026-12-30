@@ -682,6 +682,9 @@ impl Runtime {
             PlaybackState::Playing | PlaybackState::Buffering
         );
         let wired = matches!(self.model.output, AudioOutput::Wired);
+        if wired && !plugged {
+            self.listening.output_by_hand = false;
+        }
         self.log.emit(
             Level::Info,
             "audio",
@@ -717,6 +720,12 @@ impl Runtime {
         // opens anew anyway (`resume_in_place`).
         self.follow_output_eq();
         self.dirty.mark_both();
+        Ok(())
+    }
+    /// The listener's own choice of the output.
+    pub(crate) fn choose_output(&mut self, out: AudioOutput) -> Result<(), String> {
+        self.switch(out)?;
+        self.listening.output_by_hand = true;
         Ok(())
     }
     pub(crate) fn switch(&mut self, out: AudioOutput) -> Result<(), String> {
