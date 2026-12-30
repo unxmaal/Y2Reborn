@@ -646,13 +646,31 @@ impl Ui {
                 self.flash("Connect the charger or charge to half first");
                 return Effect::None;
             }
+            let u = &m.platform.snapshot.update;
+            let again = m.settings.failed_before(u).is_some();
+            if key == "update_now" && (again || !u.loses.is_empty()) {
+                let task = match (u.loses.is_empty(), u.offered_sequence) {
+                    (true, offered) => PlatformTask::UpdateStage(offered),
+                    (false, Some(offered)) => PlatformTask::UpdateStageAccepted(offered),
+                    // A yes belongs to one release, and which one it is is still being read.
+                    (false, None) => {
+                        self.flash("Reading the new version. Try again in a moment.");
+                        return Effect::None;
+                    }
+                };
+                Self::open_modal(m, Modal::Confirm(ConfirmAction::Platform(task)));
+                return Effect::None;
+            }
             self.update_run = true;
             return Effect::Platform(if key == "update_now" {
                 // The release this page showed, and no other (Y2Reborn #192).
-                PlatformTask::UpdateStage(m.platform.snapshot.update.offered_sequence)
+                PlatformTask::UpdateStage(u.offered_sequence)
             } else {
                 PlatformTask::UpdateApply
             });
+        }
+        if key == "update_failure_seen" {
+            return Effect::UpdateFailureSeen;
         }
         if let Some(name) = key.strip_prefix("task:") {
             return Effect::Platform(platform_task(name));

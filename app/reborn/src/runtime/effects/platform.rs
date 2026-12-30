@@ -92,10 +92,7 @@ impl Runtime {
             self.queue_platform(task);
             return Ok(());
         }
-        if matches!(
-            task,
-            reborn_core::PlatformTask::UpdateStage(_) | reborn_core::PlatformTask::UpdateApply
-        ) {
+        if task.is_update_stage() || task == reborn_core::PlatformTask::UpdateApply {
             self.log.emit(
                 Level::Info,
                 "update",

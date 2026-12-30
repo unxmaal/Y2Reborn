@@ -179,6 +179,10 @@ fn tasks() -> Vec<PlatformTask> {
         UpdateCheck,
         UpdateStage(None),
         UpdateStage(Some(7)),
+        UpdateStageAccepted(7),
+        UpdateDaily(DailyCheck::On),
+        UpdateDaily(DailyCheck::Yes),
+        UpdateDaily(DailyCheck::Off),
         UpdateApply,
         UpdateCancel,
         UpdateRollback,
@@ -234,6 +238,22 @@ fn expected(task: PlatformTask) -> Vec<(Value, &'static str)> {
         UpdateStage(Some(_)) => one(
             json!({"op": "update_stage", "sequence": 7}),
             "update stage --sequence 7",
+        ),
+        UpdateStageAccepted(_) => one(
+            json!({"op": "update_stage", "sequence": 7, "accept_loss": true}),
+            "update stage --sequence 7 --accept-loss",
+        ),
+        UpdateDaily(DailyCheck::On) => one(
+            json!({"op": "update_daily", "set": "on"}),
+            "update daily-on",
+        ),
+        UpdateDaily(DailyCheck::Yes) => one(
+            json!({"op": "update_daily", "set": "yes"}),
+            "update daily-yes",
+        ),
+        UpdateDaily(DailyCheck::Off) => one(
+            json!({"op": "update_daily", "set": "off"}),
+            "update daily-off",
         ),
         UpdateApply => one(op("update_apply"), "update apply"),
         UpdateCancel => one(op("update_cancel"), "update cancel"),

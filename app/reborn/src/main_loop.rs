@@ -1315,6 +1315,7 @@ impl MainLoop {
         // Settings. With Update Notifications on, every screen observes while online (#97).
         let update_watch = update_watch_due(
             &rt.model.settings,
+            rt.model.platform.snapshot.update.daily_on,
             rt.ui.online(),
             self.platform_refresh.elapsed(),
         );
