@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod accent;
+pub mod alarms;
 mod app_drawer;
 mod apps_page;
 pub mod art;
@@ -63,7 +64,7 @@ pub mod photos;
 mod storage_use;
 mod text;
 pub mod theme;
-mod time_zone;
+pub mod time_zone;
 mod titles;
 mod ui_state;
 mod up_next;
@@ -853,7 +854,17 @@ pub enum Alert {
     /// The wheel's click and the haptics, offered once on Home.
     Feel,
     /// The timer ended after this long.
-    TimerOver { length: String },
+    TimerOver {
+        length: String,
+    },
+    /// An alarm rings; `last`: no more snoozing.
+    AlarmRings {
+        time: String,
+        last: bool,
+    },
+    AlarmMissed {
+        time: String,
+    },
 }
 
 pub(crate) const FEEL_TITLE: &str = "Feel the Buttons?";
@@ -903,7 +914,7 @@ fn shelf(key: &str) -> Option<(Screen, &str)> {
     match key {
         COMPOSERS => Some((Screen::Artists, key)),
         COMPILATIONS => Some((Screen::Albums, key)),
-        clocks::STOPWATCH | clocks::TIMER => Some((Screen::DateTime, key)),
+        clocks::STOPWATCH | clocks::TIMER | alarms::LIST => Some((Screen::DateTime, key)),
         _ => None,
     }
 }

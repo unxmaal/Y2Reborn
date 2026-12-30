@@ -128,6 +128,27 @@ impl Rule {
         let guess = local - i64::from(self.offset_at(local - i64::from(self.standard)));
         local - i64::from(self.offset_at(guess))
     }
+
+    /// The first moment that shows this local time; for one that is skipped, the end of the gap.
+    pub fn first_at(&self, t: &Local) -> i64 {
+        const DAY: i64 = 86_400;
+        let local = t.seconds();
+        let offset = |at: i64| i64::from(self.offset_at(at));
+        let (before, after) = (offset(local - DAY), offset(local + DAY));
+        let shown = [local - before, local - after];
+        let shown = shown.into_iter().filter(|at| at + offset(*at) == local);
+        shown.min().unwrap_or_else(|| {
+            let (mut early, mut late) = (local - DAY, local + DAY);
+            while late - early > 1 {
+                let middle = early + (late - early) / 2;
+                match offset(middle) == before {
+                    true => early = middle,
+                    false => late = middle,
+                }
+            }
+            late
+        })
+    }
 }
 
 impl Local {

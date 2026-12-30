@@ -34,6 +34,7 @@ pub(crate) struct Ring {
 impl Runtime {
     /// Every pass of the main loop.
     pub(crate) fn clocks_tick(&mut self) {
+        self.alarms_tick();
         self.clocks_at(boottime_ms());
         self.ring_tick();
     }
@@ -46,7 +47,7 @@ impl Runtime {
             self.dirty.mark_render();
         }
         // A sleep under way is finished first; the end is found after it.
-        if self.sleep_prepared || self.listening.ring.is_some() {
+        if self.sleep_prepared || self.ringing() {
             return;
         }
         let Some(timer) = self.ui.clocks.ended() else {
@@ -74,7 +75,7 @@ impl Runtime {
         self.dirty.mark_render();
     }
 
-    fn light(&mut self) {
+    pub(crate) fn light(&mut self) {
         if self.model.screen_off {
             if let Err(error) = self.effect(reborn_core::Effect::ScreenWake) {
                 self.fail("ui", error);
@@ -145,7 +146,7 @@ impl Runtime {
     }
 
     /// The output the music would use; none with an empty jack and the speaker off.
-    fn tone_way(&self) -> Option<Way> {
+    pub(crate) fn tone_way(&self) -> Option<Way> {
         let output = self.model.output.clone();
         let speaker = self.speaker_route();
         let pcm = match &output {
@@ -162,6 +163,9 @@ impl Runtime {
 
     /// A button while the timer rings: it closes the alert, lights the screen and does no more.
     pub(crate) fn timer_takes(&mut self, input: NormalizedInput) -> bool {
+        if self.alarm_takes(input) {
+            return true;
+        }
         let rings = self.ui.timer_rings();
         let taken = self.ui.timer_takes(&self.model, input);
         if rings && !self.ui.timer_rings() {
@@ -172,6 +176,10 @@ impl Runtime {
 
     /// As a button does, for headphones and the control socket. True: it rang.
     pub(crate) fn silence_timer(&mut self) -> bool {
+        if self.ui.alarm_rings() {
+            self.snooze_alarm();
+            return true;
+        }
         let rings = self.ui.timer_rings();
         if rings {
             self.ui.close_timer_alert(&self.model);
@@ -190,6 +198,10 @@ impl Runtime {
 
     /// The timer rings, or its tone still holds the output.
     pub(crate) fn ringing(&self) -> bool {
+        self.listening.alarm.rings.is_some() || self.timer_sounds()
+    }
+
+    fn timer_sounds(&self) -> bool {
         self.listening.ring.as_ref().is_some_and(|ring| {
             !self.ui.timer_rings()
                 || !ring.freed

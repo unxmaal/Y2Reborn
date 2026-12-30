@@ -74,7 +74,7 @@ Settings                     (a line under the places says what the one in focus
 └ System                     Software Update › · Name · Date & Time › · Error Reports ›
                              · Reset & Maintenance › · About ›
    (Name: the player's Bluetooth name, typed on the keyboard, #217; shown only when the platform tells it)
-   (Date & Time: Time Zone › · Set by Hand › · Stopwatch › · Timer ›)
+   (Date & Time: Time Zone › · Set by Hand › · Stopwatch › · Timer › · Alarms ›)
    (About › Version, tapped seven times: the service menu — Sleep, Storage, Diagnostics, Restart, Power Off)
 ```
 

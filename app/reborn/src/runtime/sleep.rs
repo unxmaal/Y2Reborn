@@ -122,6 +122,7 @@ impl Runtime {
         self.input_resume = true;
         self.sleep_prepared = false;
         self.sleep_prepared_since = None;
+        self.listening.alarm.woke();
         self.parties.resume();
         self.scanner.resume();
         self.background.update(

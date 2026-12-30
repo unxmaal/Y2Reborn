@@ -45,11 +45,11 @@ fn draft(ui: &Ui, m: &AppModel) -> Local {
     ui.date_draft.unwrap_or_else(|| current(ui, m))
 }
 
-fn twelve_hour(m: &AppModel) -> bool {
+pub(crate) fn twelve_hour(m: &AppModel) -> bool {
     clock::twelve_hour(&m.settings.time_zone)
 }
 
-fn hour_label(hour: u8, twelve: bool) -> String {
+pub(crate) fn hour_label(hour: u8, twelve: bool) -> String {
     if twelve {
         let h = match hour % 12 {
             0 => 12,
