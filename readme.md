@@ -169,6 +169,9 @@ until the page is left. The blocks take the colours of a skin that shows a spect
 Copy pictures into a folder named `Photos` on internal storage or the SD card. Folders in it are albums, and so are those a
 camera made under `DCIM` on the card. Photos then appears on Home.
 
+Settings › Library › Sync Music also brings the photo albums chosen on the computer, when its sync program can do
+that. They go to `Photos/Mac` on the SD card. A later sync removes only pictures it brought itself; all others stay.
+
 In an album the wheel chooses a photo and Select opens it. There the wheel goes to the next one, and Select starts or stops
 the slideshow. Time per Photo in the album's menu sets 5, 10 or 20 seconds. The slideshow keeps the screen on, ends 30 minutes
 after the last button, and does not run while the battery is low or Battery Saver is on.
