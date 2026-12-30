@@ -226,18 +226,15 @@ fn a_card_is_opened_for_it_and_a_refused_one_keeps_nothing() {
     assert!(OPENED.load(Ordering::SeqCst) > before);
     assert_eq!(list(&card.join(FOLDER)).len(), 1);
     assert_eq!(p.rt.ui.memos.list[0].detail, "Card");
-    ask(&mut p, Ask::Delete(0));
-    passes(&mut p, "deleted", |_| list(&card.join(FOLDER)).is_empty());
-    // The card goes and comes while the list is shown.
-    std::fs::create_dir_all(card.join(FOLDER)).unwrap();
-    std::fs::write(card.join(FOLDER).join("Old.wav"), [0; 2044]).unwrap();
+    // It goes and comes while the list is shown.
     p.rt.model.sources[0].online = false;
     passes(&mut p, "without the card", |p| {
-        p.rt.ui.memos.place == "Internal Storage"
+        p.rt.ui.memos.list.is_empty()
     });
     p.rt.model.sources[0].online = true;
     passes(&mut p, "with it", |p| p.rt.ui.memos.list.len() == 1);
-    std::fs::remove_file(card.join(FOLDER).join("Old.wav")).unwrap();
+    ask(&mut p, Ask::Delete(0));
+    passes(&mut p, "deleted", |_| list(&card.join(FOLDER)).is_empty());
     MEMOS.with_borrow_mut(|s| s.places.window = refuses);
     ask(&mut p, Ask::Record);
     passes(&mut p, "refused", |_| !recording());

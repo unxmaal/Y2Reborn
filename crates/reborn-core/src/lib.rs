@@ -1733,6 +1733,7 @@ pub struct AppModel {
     #[serde(skip)]
     pub sync_paired: bool,
     /// The kernel offers the microphone.
+    #[serde(skip)]
     pub microphone: bool,
     #[serde(skip)]
     pub screen_off: bool,
