@@ -1,7 +1,9 @@
 //! Where the player is in the saved session, in `place.json` beside it (y2r-by0b). A song change
 //! moves the place alone; the session, megabytes with a long queue, is written when anything else
 //! changed. A Reborn that does not know the file goes back to the song the session was saved with.
-use crate::{queue::HistoryEntry, session_stamp, AppModel, QueueEntryId, SessionStamp};
+use crate::{
+    queue::HistoryEntry, session_stamp, AppModel, PlaybackState, QueueEntryId, SessionStamp,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -62,9 +64,15 @@ impl AppModel {
             std::mem::take(&mut self.position_ms),
             std::mem::take(&mut self.history),
         );
+        // Each song loads before it plays; a session opens paused either way.
+        let playback = self.playback;
+        if playback == PlaybackState::Buffering {
+            self.playback = PlaybackState::Playing;
+        }
         let mut digest = Digest(DefaultHasher::new());
         let told = serde_json::to_writer(&mut digest, self);
         (self.queue_position, self.position_ms, self.history) = place;
+        self.playback = playback;
         told?;
         Ok(digest.0.finish())
     }
