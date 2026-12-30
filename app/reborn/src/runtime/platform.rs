@@ -35,6 +35,13 @@ impl Runtime {
         self.checkpoint();
     }
 
+    fn note_update(&mut self) {
+        let update = &self.model.platform.snapshot.update;
+        if self.model.settings.note_update(update) {
+            self.checkpoint();
+        }
+    }
+
     /// "Software update available" once per version, and only when the listener turned Update
     /// Notifications on (Y2Reborn #97); the version is kept, so a restart does not say it again.
     fn announce_update(&mut self) {
@@ -59,11 +66,7 @@ impl Runtime {
         if self.model.platform.busy.is_none() {
             if let Some(task) = self.queued_platform.take() {
                 if let Err(error) = self.effect(Effect::Platform(task)) {
-                    if matches!(
-                        task,
-                        reborn_core::PlatformTask::UpdateStage(_)
-                            | reborn_core::PlatformTask::UpdateApply
-                    ) {
+                    if task.is_update_stage() || task == reborn_core::PlatformTask::UpdateApply {
                         self.ui.update_run = false;
                     }
                     self.ui.flash(error);
@@ -108,6 +111,7 @@ impl Runtime {
         let mut refresh = false;
         // The one-step update installs right after its download (Beta 7.1).
         let mut install_next = false;
+        let mut said_again = false;
         let mut restart_after_setup = false;
         let p = &mut self.model.platform;
         match reply {
@@ -222,6 +226,7 @@ impl Runtime {
                 if p.busy == Some(reborn_core::PlatformTask::Refresh) {
                     p.busy = None;
                 }
+                self.note_update();
                 self.announce_update();
             }
             client::Reply::Reports(task, result) => {
@@ -264,6 +269,7 @@ impl Runtime {
                     task,
                     reborn_core::PlatformTask::UpdateCheck
                         | reborn_core::PlatformTask::UpdateStage(_)
+                        | reborn_core::PlatformTask::UpdateStageAccepted(_)
                         | reborn_core::PlatformTask::UpdateApply
                 ) {
                     self.log.emit(
@@ -299,7 +305,7 @@ impl Runtime {
                         p.failure = None;
                         p.result = Some(result);
                         match task {
-                            UpdateStage(_) => {
+                            UpdateStage(_) | UpdateStageAccepted(_) => {
                                 // Ready at once, wherever the owner is; the
                                 // refresh that follows confirms the journal.
                                 let release = p.result.as_ref().and_then(|r| {
@@ -312,6 +318,9 @@ impl Runtime {
                                 u.phase = reborn_core::platform::UpdatePhase::ReadyToInstall;
                                 u.queued_version = release;
                                 u.offered_sequence = None;
+                                u.went_back = None;
+                                u.restored = None;
+                                said_again = self.model.settings.note_update(u);
                                 u.can_install = true;
                                 u.can_cancel = true;
                                 u.can_download = false;
@@ -328,7 +337,6 @@ impl Runtime {
                             UpdateCheck => {
                                 // The check's own answer, at once: no wait for
                                 // the status refresh behind it (Beta 7.1).
-                                use reborn_core::platform::UpdatePhase;
                                 let fact = |label: &str| {
                                     p.result.as_ref().and_then(|r| {
                                         r.facts
@@ -338,14 +346,8 @@ impl Runtime {
                                     })
                                 };
                                 let (state, release) = (fact("State"), fact("Release"));
-                                let u = &mut p.snapshot.update;
-                                if state.as_deref() == Some("UpToDate") {
-                                    u.phase = UpdatePhase::UpToDate;
-                                    u.can_download = false;
-                                } else if let Some(version) = release {
-                                    u.phase = UpdatePhase::Available { version };
-                                    u.can_download = true;
-                                }
+                                let up_to_date = state.as_deref() == Some("UpToDate");
+                                p.snapshot.update.checked(up_to_date, release);
                             }
                             UpdateCancel => {}
                             UpdateSource(from) => {
@@ -353,6 +355,13 @@ impl Runtime {
                                 u.phase = reborn_core::platform::UpdatePhase::Unknown;
                                 u.can_download = false;
                                 u.sources.iter_mut().for_each(|s| s.chosen = s.from == from);
+                            }
+                            // Shown at once; the refresh that follows reads the platform's own.
+                            UpdateDaily(set) => {
+                                use reborn_core::platform::DailyCheck;
+                                let u = &mut p.snapshot.update;
+                                u.daily_on = set != DailyCheck::Off;
+                                u.daily_agreed |= set == DailyCheck::Yes;
                             }
                             Export => self.ui.flash("Player data exported"),
                             LdacQuality(_) | LdacAbr(_) | SbcAbr(_) | AacQuality(_) | AacAbr(_) => {
@@ -414,7 +423,7 @@ impl Runtime {
                     }
                     Err(error) => {
                         // The update page presents its own journaled reason.
-                        if matches!(task, UpdateStage(_) | UpdateApply) {
+                        if task.is_update_stage() || task == UpdateApply {
                             self.ui.update_run = false;
                             self.ui.update_restarting = false;
                         }
@@ -423,7 +432,10 @@ impl Runtime {
                         } else if task.is_update_stage()
                             && (error == client::UPDATE_CANCELLED
                                 || error == client::UPDATE_RELEASE_CHANGED
-                                || error == client::UPDATE_RELEASE_WITHDRAWN)
+                                || error == client::UPDATE_RELEASE_WITHDRAWN
+                                || error == client::UPDATE_LACKS_PARTS
+                                || error == client::UPDATE_OTHER_KEY
+                                || error == client::UPDATE_NO_INDEX)
                         {
                             // A newer release, or the shown one withdrawn: the refresh below offers
                             // the release on offer for the owner to approve again (Y2Reborn #192).
@@ -466,6 +478,10 @@ impl Runtime {
             if let Err(error) = self.effect(Effect::Reboot) {
                 self.ui.flash(error);
             }
+        }
+        // On the card before the restart: this image reads it again if the new one goes back.
+        if said_again {
+            self.checkpoint();
         }
         if install_next {
             if let Err(error) =

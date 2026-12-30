@@ -1229,17 +1229,30 @@ fn time_left(seconds: u64) -> String {
     }
 }
 
-fn update(c: &mut Canvas, ui: &Ui, m: &AppModel, page: &Page, focus: usize, interactive: bool) {
-    let accent = ui.accent();
-    let phase = &m.platform.snapshot.update.phase;
-    let (tint, icon) = match phase {
+/// The colour and sign of the Software Update card.
+pub(crate) fn update_tone(m: &AppModel) -> (u32, Icon) {
+    let checking = m.platform.busy == Some(reborn_core::PlatformTask::UpdateCheck);
+    if checking || !m.platform.snapshot.observed {
+        return (color::MUTED, Icon::Info);
+    }
+    let update = &m.platform.snapshot.update;
+    let failed = crate::pages::unseen_failure(m).or(m.settings.failed_before(update));
+    match &update.phase {
+        _ if failed.is_some() => (color::WARNING, Icon::Warning),
+        _ if crate::pages::unseen_restored(m).is_some() => (color::MUTED, Icon::Info),
         UpdatePhase::UpToDate => (color::SUCCESS, Icon::Check),
         UpdatePhase::Available { .. } | UpdatePhase::ReadyToInstall | UpdatePhase::Downloading => {
             (0x6EA0FFFF, Icon::Download)
         }
         UpdatePhase::Failed(_) => (color::WARNING, Icon::Warning),
         _ => (color::MUTED, Icon::Info),
-    };
+    }
+}
+
+fn update(c: &mut Canvas, ui: &Ui, m: &AppModel, page: &Page, focus: usize, interactive: bool) {
+    let accent = ui.accent();
+    let phase = &m.platform.snapshot.update.phase;
+    let (tint, icon) = update_tone(m);
     let downloading = *phase == UpdatePhase::Downloading
         || m.platform
             .busy

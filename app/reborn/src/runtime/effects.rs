@@ -192,6 +192,12 @@ impl Runtime {
                 self.checkpoint();
             }
             Effect::SetUpdateNotices(on) => self.set_update_notices(on),
+            Effect::UpdateFailureSeen => {
+                let restored = self.model.platform.snapshot.update.restored.as_ref();
+                self.model.settings.update_restored_seen = restored.map(|r| r.sequence);
+                self.model.settings.update_failure_seen = true;
+                self.checkpoint();
+            }
             Effect::FetchWhatsNew => self.fetch_whats_new(),
             Effect::SetWhatsNewAfterUpdate(on) => self.set_whats_new_after_update(on),
             Effect::SetLastFmScrobble(on) => {

@@ -8,11 +8,12 @@
 //! display is off.
 use reborn_core::{
     platform::{
-        BluetoothQuality, DiagnosticSection, DownloadLive, Fact, HealthLevel, InternalSetup,
-        LdacQuality, OperationResult, PlatformInfo, PlatformSnapshot, RadioFirmware,
-        ReportDestination, ReportLast, ReportLive, ReportState, ReportStep, SdCard, SetupWait,
-        SleepPhase, SleepProblem, SleepState, StorageState, UpdateFrom, UpdatePhase, UpdateProblem,
-        UpdateSource, UpdateState, UsbTransfer, VolumeSpace, VolumeState, WakeReason,
+        BluetoothQuality, DailyCheck, DiagnosticSection, DownloadLive, Fact, FailedUpdate,
+        HealthLevel, InternalSetup, LdacQuality, OperationResult, PlatformInfo, PlatformSnapshot,
+        PrivatePart, RadioFirmware, ReportDestination, ReportLast, ReportLive, ReportState,
+        ReportStep, SdCard, SetupWait, SleepPhase, SleepProblem, SleepState, StorageState,
+        UpdateFrom, UpdatePhase, UpdateProblem, UpdateSource, UpdateState, UsbTransfer,
+        VolumeSpace, VolumeState, WakeReason,
     },
     PlatformTask,
 };
@@ -454,15 +455,23 @@ fn execute(platform: &Platform, task: PlatformTask) -> Reply {
                     .map_err(|e| update_check_error(&e)),
             )
         }
-        UpdateStage(sequence) => {
+        UpdateStage(_) | UpdateStageAccepted(_) => {
+            let (sequence, accept_loss) = match task {
+                UpdateStageAccepted(sequence) => (Some(sequence), true),
+                UpdateStage(sequence) => (sequence, false),
+                _ => (None, false),
+            };
             // A Cancel left over from an earlier download must not stop this one.
             platform.cancelled.store(false, Ordering::SeqCst);
             // Only the release the page offered: another one is offered again, not downloaded.
             return Reply::Operation(
                 task,
-                call(Request::UpdateStage { sequence })
-                    .map(|v| operation(&v))
-                    .map_err(|e| update_stage_error(&e)),
+                call(Request::UpdateStage {
+                    sequence,
+                    accept_loss,
+                })
+                .map(|v| operation(&v))
+                .map_err(|e| update_stage_error(&e)),
             );
         }
         UpdateApply | UpdateRollback => {
@@ -482,6 +491,13 @@ fn execute(platform: &Platform, task: PlatformTask) -> Reply {
             from: match from {
                 UpdateFrom::Fork => request::UpdateFrom::Fork,
                 UpdateFrom::Upstream => request::UpdateFrom::Upstream,
+            },
+        }),
+        UpdateDaily(set) => call(Request::UpdateDaily {
+            set: match set {
+                DailyCheck::On => request::UpdateDaily::On,
+                DailyCheck::Yes => request::UpdateDaily::Yes,
+                DailyCheck::Off => request::UpdateDaily::Off,
             },
         }),
         Export => call(Request::ExportState),
@@ -848,6 +864,12 @@ pub fn update_check_error(error: &str) -> String {
         "No internet connection yet. Try again in a moment."
     } else if e.contains("update_in_progress") {
         "An update check is already running. Try again in a moment."
+    } else if e.contains("update_source_other_key") {
+        UPDATE_OTHER_KEY
+    } else if e.contains("update_release_index_missing") {
+        UPDATE_NO_INDEX
+    } else if e.contains("index replay") {
+        "The update server sent an older list than before. Nothing was changed."
     } else if e.contains("update_already_pending") {
         "An update is already waiting to be installed."
     } else if e.contains("timeout") || e.contains("timed out") {
@@ -880,6 +902,17 @@ pub const UPDATE_RELEASE_CHANGED: &str = "A newer version came out. Nothing was 
 pub const UPDATE_RELEASE_WITHDRAWN: &str =
     "That version was withdrawn. Nothing was downloaded; the page shows the current one.";
 
+/// The release lacks private parts of this image and nobody was asked: the page names them now.
+pub const UPDATE_LACKS_PARTS: &str =
+    "That version lacks something this one has. Nothing was downloaded; look at it again.";
+/// Signed, but not by the source that was chosen.
+pub const UPDATE_OTHER_KEY: &str =
+    "That version isn't signed by the chosen update source. Nothing was changed.";
+
+/// The source has a signed release list and does not serve it.
+pub const UPDATE_NO_INDEX: &str =
+    "The update server doesn't show its list of versions. Nothing was changed.";
+
 /// A failed `update stage` in the owner's words: a Cancel and a release that changed since the
 /// check are not failures (both used to read "Couldn't complete that").
 pub fn update_stage_error(error: &str) -> String {
@@ -889,6 +922,12 @@ pub fn update_stage_error(error: &str) -> String {
         UPDATE_RELEASE_CHANGED.into()
     } else if error.contains("update_release_withdrawn") {
         UPDATE_RELEASE_WITHDRAWN.into()
+    } else if error.contains("update_loses_private_parts") {
+        UPDATE_LACKS_PARTS.into()
+    } else if error.contains("update_source_other_key") {
+        UPDATE_OTHER_KEY.into()
+    } else if error.contains("update_release_index_missing") {
+        UPDATE_NO_INDEX.into()
     } else if error.contains("update_release_index_mismatch") {
         "The update server sent an unexpected version. Nothing was downloaded.".into()
     } else {
@@ -917,6 +956,8 @@ pub fn friendly_error(error: &str) -> String {
         .any(|w| e.contains(w))
     {
         "Connect to Wi-Fi to check for updates."
+    } else if e.contains("update_daily_needs_yes") {
+        "Turn the daily check on once more and confirm it."
     } else if e.contains("update_in_progress") {
         // Y2Linux 8.44: a check or download already holds the update (the daily check, say).
         "An update check is already running. Try again in a moment."
@@ -958,7 +999,17 @@ pub fn update_problem(error: &str) -> UpdateProblem {
         UpdateProblem::NeedsNetwork
     } else if e.contains("space") || e.contains("reserve") {
         UpdateProblem::NotEnoughSpace
-    } else if e.contains("signature") || e.contains("hash") || e.contains("manifest") {
+    } else if [
+        "signature",
+        "hash",
+        "manifest",
+        "other_key",
+        "replay",
+        "index_missing",
+    ]
+    .iter()
+    .any(|w| e.contains(w))
+    {
         UpdateProblem::VerificationFailed
     } else if e.contains("charger") || e.contains("battery") {
         UpdateProblem::NeedsCharge
@@ -1275,7 +1326,10 @@ pub fn update(status: &Value, ota_enabled: bool) -> UpdateState {
             _ => UpdatePhase::Unknown,
         },
     };
+    let daily = u.records.as_ref().and_then(|r| r.daily_check.clone());
+    let daily = daily.unwrap_or_default();
     let bytes = |n: Option<i64>| n.and_then(|n| u64::try_from(n).ok());
+    let (went_back, restored) = way_back(&u.journal);
     UpdateState {
         can_check: ota_enabled && terminal,
         can_download: ota_enabled && terminal && matches!(phase, UpdatePhase::Available { .. }),
@@ -1296,7 +1350,42 @@ pub fn update(status: &Value, ota_enabled: bool) -> UpdateState {
         space_needed_mb: bytes(download.and_then(|d| d.needed_bytes))
             .map(|b| b.div_ceil(1_000_000)),
         sources: update_sources(&u),
+        daily_on: daily.on,
+        daily_agreed: daily.agreed,
+        went_back,
+        restored,
+        loses: download.map_or_else(Vec::new, |d| d.loses.iter().map(lost).collect()),
         phase,
+    }
+}
+
+/// The release the player went back from: one that failed, or one nobody gave a reason for (a core
+/// before that word). By the owner's choice it is no news.
+fn way_back(
+    journal: &y2p_contract::update::CoreJournal,
+) -> (Option<FailedUpdate>, Option<FailedUpdate>) {
+    if journal.state.as_deref() != Some("RolledBack") || journal.by_owner() {
+        return (None, None);
+    }
+    let back = journal.sequence.map(|sequence| FailedUpdate {
+        sequence,
+        version: journal.release_version.clone(),
+    });
+    match journal.by.as_deref() {
+        Some("health") => (back, None),
+        _ => (None, back),
+    }
+}
+
+fn lost(part: &y2p_contract::update::PrivatePart) -> PrivatePart {
+    use y2p_contract::update::PrivatePart as Part;
+    match part {
+        Part::Launcher => PrivatePart::Launcher,
+        Part::Aptx => PrivatePart::Aptx,
+        Part::Lastfm => PrivatePart::LastFm,
+        Part::Reports => PrivatePart::Reports,
+        Part::Sync => PrivatePart::Sync,
+        Part::Other => PrivatePart::Other,
     }
 }
 
@@ -2896,6 +2985,114 @@ mod feature_completion_tests {
 #[cfg(test)]
 mod update_source_tests {
     use super::*;
+
+    #[test]
+    fn a_release_that_went_back_is_named_until_the_next_one() {
+        let read = |state: &str, download: serde_json::Value| {
+            let update = serde_json::json!({"state": state, "sequence": 23103,
+                "release_version": "1.1.0", "previous_sequence": 23102,
+                "failure": "owner/health requested restore", "by": "health",
+                "download": download});
+            super::update(&serde_json::json!({"system": {"update": update}}), true)
+        };
+        let none = serde_json::Value::Null;
+        let failed = reborn_core::platform::FailedUpdate {
+            sequence: 23103,
+            version: Some("1.1.0".into()),
+        };
+        assert_eq!(
+            read("RolledBack", none.clone()).went_back,
+            Some(failed.clone())
+        );
+        // A check afterwards does not take it away.
+        let offer = serde_json::json!({"state": "Checked", "sequence": 23103,
+            "release_version": "1.1.0"});
+        let u = read("RolledBack", offer);
+        assert_eq!(
+            (u.went_back, u.offered_sequence),
+            (Some(failed), Some(23103))
+        );
+        for state in ["Idle", "Queued", "PendingHealth", "Acknowledged", "Failed"] {
+            assert_eq!(read(state, none.clone()).went_back, None, "{state}");
+        }
+    }
+
+    /// Restore Previous System ends in the same state as a failed update; `by` tells them apart.
+    #[test]
+    fn a_way_back_the_owner_chose_is_not_a_failed_update() {
+        for (by, failed, unknown) in [
+            (json!("health"), true, false),
+            (json!("owner"), false, false),
+            (json!(null), false, true),
+            (json!("another"), false, true),
+            (json!(5), false, true),
+        ] {
+            let update = json!({"state": "RolledBack", "sequence": 23103, "by": by,
+                "release_version": "1.1.0", "failure": "interrupted update"});
+            let u = super::update(&json!({"system": {"update": update}}), true);
+            assert_eq!(
+                (u.went_back.is_some(), u.restored.is_some()),
+                (failed, unknown),
+                "{by}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_daily_check_and_what_a_version_lacks_are_read() {
+        let read = |more: Value| {
+            let mut u = json!({"schema": 1, "state": "Idle"});
+            u.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            let u = update(&json!({"system": {"update": u}}), true);
+            (u.daily_on, u.daily_agreed, u.loses)
+        };
+        assert_eq!(read(json!({})), (false, false, vec![]));
+        assert_eq!(
+            read(json!({"daily_check": {"on": false, "agreed": true}})),
+            (false, true, vec![])
+        );
+        let checked = |loses: Value| {
+            json!({"daily_check": {"on": true, "agreed": true},
+                   "download": {"schema": 1, "state": "Checked", "loses": loses}})
+        };
+        assert_eq!(
+            read(checked(json!([
+                "launcher", "aptx", "lastfm", "reports", "sync", "new"
+            ])))
+            .2,
+            [
+                PrivatePart::Launcher,
+                PrivatePart::Aptx,
+                PrivatePart::LastFm,
+                PrivatePart::Reports,
+                PrivatePart::Sync,
+                PrivatePart::Other
+            ]
+        );
+        assert_eq!(read(checked(json!([]))), (true, true, vec![]));
+    }
+
+    #[test]
+    fn a_refused_update_says_why() {
+        let no_index = "update_release_index_missing";
+        assert_eq!(update_problem(no_index), UpdateProblem::VerificationFailed);
+        assert_eq!(update_check_error(no_index), UPDATE_NO_INDEX);
+        assert_eq!(update_stage_error(no_index), UPDATE_NO_INDEX);
+        let other_key = "update_source_other_key";
+        assert_eq!(update_problem(other_key), UpdateProblem::VerificationFailed);
+        for error in [other_key, "update_loses_private_parts"] {
+            let said = update_stage_error(error);
+            assert!(said.contains("Nothing was"), "{said}");
+        }
+        assert!(update_check_error(other_key).contains("source"));
+        // The server was reached; what it said is older than what this player saw.
+        let replay = "release index replay refused";
+        assert!(update_check_error(replay).contains("older"));
+        assert_eq!(update_problem(replay), UpdateProblem::VerificationFailed);
+        assert!(friendly_error("update_daily_needs_yes").contains("confirm"));
+    }
 
     #[test]
     fn only_sources_that_can_be_asked_for_are_shown() {

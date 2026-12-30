@@ -261,14 +261,15 @@ pub(crate) fn update_notice(
     }
 }
 
-/// Whether a screen without platform state observes now for the update notice: notifications on,
-/// Wi-Fi up and `UPDATE_WATCH` since the last observation.
+/// Whether a screen without platform state observes now for the update notice: notifications and
+/// the platform's daily check on, Wi-Fi up and `UPDATE_WATCH` since the last observation.
 pub(crate) fn update_watch_due(
     settings: &reborn_core::Settings,
+    daily_check: bool,
     online: bool,
     since_refresh: std::time::Duration,
 ) -> bool {
-    settings.update_notifications && online && since_refresh >= UPDATE_WATCH
+    settings.update_notifications && daily_check && online && since_refresh >= UPDATE_WATCH
 }
 
 /// The one-step update's screen is up, but no update task runs or waits.
@@ -278,11 +279,10 @@ fn update_screen_waits(
     busy: Option<reborn_core::PlatformTask>,
     queued: Option<reborn_core::PlatformTask>,
 ) -> bool {
-    use reborn_core::PlatformTask::{UpdateApply, UpdateStage};
-    update_run
-        && !restarting
-        && !matches!(busy, Some(UpdateStage(_) | UpdateApply))
-        && !matches!(queued, Some(UpdateStage(_) | UpdateApply))
+    let updates = |task: reborn_core::PlatformTask| {
+        task.is_update_stage() || task == reborn_core::PlatformTask::UpdateApply
+    };
+    update_run && !restarting && !busy.is_some_and(updates) && !queued.is_some_and(updates)
 }
 
 struct Runtime {

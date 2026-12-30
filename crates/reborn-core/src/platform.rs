@@ -535,6 +535,61 @@ pub struct UpdateState {
     pub space_needed_mb: Option<u64>,
     /// Whose releases updates can come from (empty when the image names only one place).
     pub sources: Vec<UpdateSource>,
+    /// The platform looks for a release once a day by itself.
+    pub daily_on: bool,
+    /// The owner said yes to that once.
+    pub daily_agreed: bool,
+    /// What this image has and the release on offer has not.
+    pub loses: Vec<PrivatePart>,
+    /// The last installed release did not start properly and the player went back from it.
+    pub went_back: Option<FailedUpdate>,
+    /// The player went back from this release, and the system does not say whether by choice.
+    pub restored: Option<FailedUpdate>,
+}
+
+impl UpdateState {
+    /// A check's own answer, before the refresh that reads the rest: number, size and what the
+    /// release lacks are still those of the offer before, so nothing can be chosen yet.
+    pub fn checked(&mut self, up_to_date: bool, release: Option<String>) {
+        if up_to_date {
+            self.phase = UpdatePhase::UpToDate;
+        } else if let Some(version) = release {
+            self.phase = UpdatePhase::Available { version };
+        } else {
+            return;
+        }
+        self.can_download = false;
+        self.offered_sequence = None;
+        self.download_bytes = None;
+        self.loses.clear();
+    }
+}
+
+/// A release that was installed and did not work.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FailedUpdate {
+    pub sequence: i64,
+    #[serde(default)]
+    pub version: Option<String>,
+}
+
+/// The switch of the daily check; `Yes` turns it on and is the owner's agreement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DailyCheck {
+    On,
+    Yes,
+    Off,
+}
+
+/// A part that only some images hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrivatePart {
+    Launcher,
+    Aptx,
+    LastFm,
+    Reports,
+    Sync,
+    Other,
 }
 
 /// Whose releases the updates are.
