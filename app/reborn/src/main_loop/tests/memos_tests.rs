@@ -349,9 +349,11 @@ fn a_memo_that_plays_stays_the_same_when_the_list_is_read_again() {
     let oldest = p.rt.ui.memos.list.len() - 1;
     ask(&mut p, Ask::Play(oldest));
     passes(&mut p, "three", |p| p.rt.ui.memos.list.len() == 3);
-    passes(&mut p, "playing", |p| {
-        matches!(p.rt.ui.memos.state, View::Playing { ms, .. } if ms > 0)
-    });
+    passes(
+        &mut p,
+        "playing",
+        |p| matches!(p.rt.ui.memos.state, View::Playing { ms, .. } if ms > 0),
+    );
     let View::Playing { memo, .. } = p.rt.ui.memos.state else {
         panic!("it ended")
     };
