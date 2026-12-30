@@ -392,3 +392,27 @@ fn the_program_leaves_the_song_that_plays_and_the_next_one_alone() {
     );
     follow(&mut p, ended);
 }
+
+/// The computer pairs it over USB while the player runs: Home knows the next time it comes up.
+#[test]
+fn home_knows_a_pairing_made_while_the_player_runs() {
+    let mut p = quiet_player("sync-pairing");
+    let set = set("pairing", &mut p, "");
+    let pairing = set.folder.join("data/pairing.json");
+    std::fs::remove_file(&pairing).unwrap();
+    let home = |p: &mut Player| {
+        for screen in [Screen::Music, Screen::Home] {
+            p.rt.model.screen = screen;
+            p.rt.sync_tick();
+        }
+        p.rt.model.sync_paired
+    };
+    assert!(!home(&mut p));
+    std::fs::write(&pairing, "{}").unwrap();
+    p.rt.sync_tick();
+    assert!(!p.rt.model.sync_paired, "no look at the disk in every pass");
+    assert!(home(&mut p));
+    assert_eq!(p.rt.ui.sync, SyncView::Ready { last: None });
+    std::fs::remove_file(&pairing).unwrap();
+    assert!(!home(&mut p));
+}

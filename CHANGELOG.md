@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- Sync Music is easier to find: it is the first row of Settings > Library, and a paired player offers it under Home Menu, off at first. (#167)
 - An alarm with a song over an open app that makes sound rings with the tone, as before, and no longer shows a message about paused music under the alarm. (#166)
 - There are alarms, up to five, under Settings > System > Date & Time: a time, weekdays or once, and a tone, a song or a playlist. The clock chip wakes a sleeping player for them; a player that is powered off stays off. With a plug in the jack an alarm rings in the headphones, never on the speaker, otherwise on the speaker; it rises for 20 seconds, the vibration motor joins in, any button puts it off for 9 minutes and Select held ends it, also while the player is locked. An alarm nobody answered, or that an empty battery prevented, is named afterwards. On a system without the request for the clock chip the player stays awake for an alarm within 8 hours and says that a later one may not ring. (#163)
 - Restarting and switching off: when the power service is busy for a moment just as everything is saved, the player waits for it instead of ending at once. Before, that answer could be lost, and the dark screen stayed up to ten seconds longer. (#161)
