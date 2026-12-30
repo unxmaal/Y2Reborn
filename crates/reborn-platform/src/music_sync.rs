@@ -203,7 +203,14 @@ impl MusicSync {
         Said::Ended(outcome.unwrap_or(Outcome::Failed(otherwise)))
     }
 
-    fn exited(&mut self) -> bool {
+    /// Asked to end already, and out of time. It is gone once `exited` says so.
+    pub fn stop_now(&mut self) {
+        if let Some(child) = &mut self.child {
+            let _ = child.kill();
+        }
+    }
+
+    pub fn exited(&mut self) -> bool {
         match self.child.as_mut().map(Child::try_wait) {
             Some(Ok(None)) => false,
             _ => {
