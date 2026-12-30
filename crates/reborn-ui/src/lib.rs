@@ -49,6 +49,7 @@ mod actions;
 mod context_menus;
 mod drawing;
 mod navigation;
+mod not_saved;
 mod rows;
 mod screens;
 mod scrub;
@@ -867,6 +868,10 @@ pub enum Alert {
     BatteryLow,
     /// The wheel's click and the haptics, offered once on Home.
     Feel,
+    /// This start found Internal Storage full or read-only.
+    NotSaved {
+        read_only: bool,
+    },
     /// The timer ended after this long.
     TimerOver {
         length: String,
