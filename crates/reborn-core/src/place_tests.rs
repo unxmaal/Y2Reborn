@@ -330,3 +330,22 @@ fn switched_off_while_playing_an_older_reborn_finds_the_current_song() {
     m.checkpoint(&folder.session()).unwrap();
     assert_eq!(older().queue_position, 3, "a clean stop");
 }
+
+/// y2r-zr01: a song that is still being loaded is no other session than one that plays.
+#[test]
+fn a_song_change_saved_while_it_loads_writes_only_the_place() {
+    use crate::PlaybackState::{Buffering, Playing};
+    let folder = Folder::new("loads");
+    let inode = || fs::metadata(folder.session()).unwrap().ino();
+    let mut m = playing(40);
+    m.playback = Playing;
+    m.checkpoint(&folder.session()).unwrap();
+    let written = inode();
+    for state in [Buffering, Playing, Buffering, Playing] {
+        next(&mut m);
+        m.playback = state;
+        m.checkpoint(&folder.session()).unwrap();
+        assert_eq!(inode(), written, "{state:?}");
+        assert_eq!(m.playback, state);
+    }
+}
