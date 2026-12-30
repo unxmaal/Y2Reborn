@@ -825,6 +825,23 @@ fn it_rings_over_an_app_in_the_dark() {
     over_an_app("alarm-app-dark", true, true);
 }
 
+/// The player cannot play the song there: the tone, and no word about music under the alarm.
+#[test]
+fn a_song_over_an_app_that_makes_sound_is_the_tone_without_a_message() {
+    let (mut s, _) = with_song("alarm-song-app");
+    let guest = super::guest_tests::Stand::default();
+    let entered = s.p.rt.listening.sound.enter(Box::new(guest.clone()));
+    entered.unwrap();
+    s.p.pass();
+    assert_eq!(guest.see().admitted, [Ok(())]);
+    guest.see().sounding = true;
+    s.p.rt.ui.notice.clear();
+    s.at(SEVEN);
+    s.until_it_sounds();
+    assert!(s.rings() && guest.see().released == 1);
+    assert_eq!(s.p.rt.ui.notice, "");
+}
+
 #[test]
 fn an_app_that_opens_while_it_rings_gets_the_output_after_it() {
     let mut s = evening("alarm-late-app");
