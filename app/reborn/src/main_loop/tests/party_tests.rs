@@ -378,6 +378,46 @@ fn a_partys_need_for_wifi_stops_the_idle_tick_and_brings_the_radio_back() {
     p.rt.headless = true;
 }
 
+/// y2r-r5b: a look at the screen brings Wi-Fi back; unused, it does not stay as long again.
+#[test]
+fn after_a_glance_an_unused_wifi_goes_off_sooner_and_a_used_one_does_not() {
+    let (mut p, guests) = dark_player("party-glance", &[Answer::Ready]);
+    let ago = |s| Instant::now().checked_sub(Duration::from_secs(s));
+    p.rt.headless = false;
+    p.rt.wifi_state.enabled = true;
+    p.rt.model.platform.battery.charging = reborn_core::platform::ChargingState::OnBattery;
+    let glance = |p: &mut Player, lit: u64, screen: Screen| {
+        (p.rt.wifi_glance, p.rt.wifi_idle_off) = (true, false);
+        (p.rt.dark_since, p.rt.woke_at) = (None, ago(lit));
+        p.rt.model.screen = screen;
+        p.rt.wifi_idle_tick();
+        p.rt.dark_since = ago(61);
+        p.rt.wifi_idle_switch(Instant::now())
+    };
+    assert_eq!(glance(&mut p, 5, Screen::NowPlaying), Some(false), "off");
+    assert!(p.rt.dark_timers().any(|at| at <= Instant::now()), "awaited");
+    assert_eq!(glance(&mut p, 5, Screen::Wifi), None, "its page was open");
+    assert_eq!(glance(&mut p, 90, Screen::NowPlaying), None, "a long look");
+    guests[0].seen.lock().unwrap().need = Some(Need {
+        keep_wifi: true,
+        ..Need::open(AwakeReason::Busy)
+    });
+    glance(&mut p, 5, Screen::NowPlaying);
+    guests[0].seen.lock().unwrap().need = None;
+    assert_eq!(p.rt.wifi_idle_switch(Instant::now()), None, "used");
+    p.rt.dark_since = ago(reborn_core::platform::WIFI_IDLE_OFF_SECS);
+    assert_eq!(p.rt.wifi_idle_switch(Instant::now()), Some(false));
+    p.rt.headless = true;
+    // The wake itself says whether it brought Wi-Fi back.
+    for off in [false, true] {
+        (p.rt.wifi_glance, p.rt.wifi_idle_off) = (false, off);
+        p.rt.model.screen_off = true;
+        p.rt.effect(Effect::ScreenWake).unwrap();
+        assert_eq!(p.rt.wifi_glance, off);
+        assert!(!p.rt.wifi_idle_off);
+    }
+}
+
 /// How long the loop waits in the dark once its lists are made.
 fn dark_wait(p: &mut Player) -> Duration {
     for _ in 0..500 {
@@ -499,6 +539,61 @@ fn power_over_a_party_that_still_buffers_leaves_the_screen() {
     guests[0].seen.lock().unwrap().need = need(AwakeReason::Playing, None);
     let asked = p.rt.on_platform(reborn_core::PlatformTask::SleepRequest);
     assert!(asked.is_ok() && !p.rt.model.screen_off);
+}
+
+/// y2r-r5b: a short visit to a page that is there for the network is no glance.
+#[test]
+fn a_short_visit_to_a_store_or_to_sync_music_keeps_wifi_as_long_as_before() {
+    let (mut p, _) = dark_player("party-glance-pages", &[Answer::Ready]);
+    let mut visit = |screen, filter: &str| {
+        p.rt.wifi_glance = true;
+        p.rt.dark_since = None;
+        p.rt.woke_at = Instant::now().checked_sub(Duration::from_secs(5));
+        p.rt.model.screen = screen;
+        p.rt.model.navigation.filter = filter.into();
+        p.rt.wifi_idle_tick();
+        p.rt.wifi_glance
+    };
+    let mut glances = vec![];
+    for (screen, filter) in [
+        (Screen::Theme, "skins:store"),
+        (Screen::SettingsSystem, "apps:store"),
+        (Screen::SettingsLibrary, reborn_ui::SYNC),
+    ] {
+        if visit(screen, filter) {
+            glances.push(filter);
+        }
+        assert!(visit(screen, ""), "the page before {filter} asks nothing");
+    }
+    assert!(glances.is_empty(), "{glances:?}");
+}
+
+/// y2r-r5b: a session over Tailscale keeps the usual wait after a glance; it is looked for once.
+#[test]
+fn a_player_reached_from_afar_keeps_wifi_after_a_glance_as_long_as_before() {
+    thread_local!(static LOOKED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
+    let (mut p, _) = dark_player("party-glance-afar", &[Answer::Ready]);
+    let ago = |s| Instant::now().checked_sub(Duration::from_secs(s));
+    p.rt.reached_from_afar = || {
+        LOOKED.set(LOOKED.get() + 1);
+        true
+    };
+    p.rt.headless = false;
+    p.rt.wifi_state.enabled = true;
+    p.rt.model.platform.battery.charging = reborn_core::platform::ChargingState::OnBattery;
+    p.rt.wifi_glance = true;
+    p.rt.dark_since = ago(30);
+    p.rt.wifi_idle_tick();
+    assert_eq!(LOOKED.get(), 0, "not before the wait is over");
+    p.rt.dark_since = ago(61);
+    for _ in 0..3 {
+        p.rt.wifi_idle_tick();
+    }
+    assert!(!p.rt.wifi_glance && !p.rt.wifi_idle_off && !p.rt.wifi_idle_failed);
+    assert_eq!(LOOKED.get(), 1);
+    p.rt.dark_since = ago(reborn_core::platform::WIFI_IDLE_OFF_SECS);
+    assert_eq!(p.rt.wifi_idle_switch(Instant::now()), Some(false));
+    p.rt.headless = true;
 }
 
 #[test]
