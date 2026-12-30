@@ -378,7 +378,7 @@ fn a_partys_need_for_wifi_stops_the_idle_tick_and_brings_the_radio_back() {
     p.rt.headless = true;
 }
 
-/// y2r-r5b: a look at the screen brings the radios back; unused, they do not stay as long again.
+/// y2r-r5b: a look at the screen brings Wi-Fi back; unused, it does not stay as long again.
 #[test]
 fn after_a_glance_an_unused_wifi_goes_off_sooner_and_a_used_one_does_not() {
     let (mut p, guests) = dark_player("party-glance", &[Answer::Ready]);
@@ -408,14 +408,13 @@ fn after_a_glance_an_unused_wifi_goes_off_sooner_and_a_used_one_does_not() {
     p.rt.dark_since = ago(reborn_core::platform::WIFI_IDLE_OFF_SECS);
     assert_eq!(p.rt.wifi_idle_switch(Instant::now()), Some(false));
     p.rt.headless = true;
-    // The wake itself says which radio it brought back.
+    // The wake itself says whether it brought Wi-Fi back.
     for off in [false, true] {
-        (p.rt.wifi_glance, p.rt.bt_glance) = (false, false);
-        (p.rt.wifi_idle_off, p.rt.bt_idle_off) = (off, off);
+        (p.rt.wifi_glance, p.rt.wifi_idle_off) = (false, off);
         p.rt.model.screen_off = true;
         p.rt.effect(Effect::ScreenWake).unwrap();
-        assert_eq!((p.rt.wifi_glance, p.rt.bt_glance), (off, off));
-        assert!(!p.rt.wifi_idle_off && !p.rt.bt_idle_off);
+        assert_eq!(p.rt.wifi_glance, off);
+        assert!(!p.rt.wifi_idle_off);
     }
 }
 

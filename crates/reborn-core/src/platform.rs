@@ -89,8 +89,6 @@ pub const WIFI_GLANCE_OFF_SECS: u64 = 60;
 pub const GLANCE_SECS: u64 = 60;
 /// Seconds the screen must stay dark before an unused Bluetooth radio is powered down at runtime.
 pub const BLUETOOTH_IDLE_OFF_SECS: u64 = 600;
-/// After a glance with which no headphones came back.
-pub const BLUETOOTH_GLANCE_OFF_SECS: u64 = 180;
 
 /// A powered Bluetooth radio with nothing connected keeps paging its headphones and holds the
 /// connectivity clocks and power domain, which refuse deep idle (Y2Linux power plan 2026-12, 3c).
@@ -99,17 +97,12 @@ pub const BLUETOOTH_GLANCE_OFF_SECS: u64 = 180;
 /// switch is untouched and the next screen wake powers it up again.
 pub fn bluetooth_idle_power_down(
     dark_secs: u64,
-    glance: bool,
     powered: bool,
     in_use: bool,
     on_battery: bool,
     busy: bool,
 ) -> bool {
-    let after = match glance {
-        true => BLUETOOTH_GLANCE_OFF_SECS,
-        false => BLUETOOTH_IDLE_OFF_SECS,
-    };
-    powered && !in_use && on_battery && !busy && dark_secs >= after
+    powered && !in_use && on_battery && !busy && dark_secs >= BLUETOOTH_IDLE_OFF_SECS
 }
 
 /// Recently paused stays in runtime idle; a dark, untouched player eventually
@@ -809,36 +802,18 @@ mod tests {
     #[test]
     fn an_unused_bluetooth_radio_powers_down_after_ten_dark_minutes_on_battery() {
         let long = BLUETOOTH_IDLE_OFF_SECS;
-        assert!(bluetooth_idle_power_down(
-            long, false, true, false, true, false
-        ));
+        assert!(bluetooth_idle_power_down(long, true, false, true, false));
         assert!(!bluetooth_idle_power_down(
             long - 1,
-            false,
             true,
             false,
             true,
             false
         ));
-        assert!(!bluetooth_idle_power_down(
-            long, false, false, false, true, false
-        ));
-        assert!(!bluetooth_idle_power_down(
-            long, false, true, true, true, false
-        ));
-        assert!(!bluetooth_idle_power_down(
-            long, false, true, false, false, false
-        ));
-        assert!(!bluetooth_idle_power_down(
-            long, false, true, false, true, true
-        ));
-        let soon = BLUETOOTH_GLANCE_OFF_SECS;
-        assert!(bluetooth_idle_power_down(
-            soon, true, true, false, true, false
-        ));
-        assert!(!bluetooth_idle_power_down(
-            soon, true, true, true, true, false
-        ));
+        assert!(!bluetooth_idle_power_down(long, false, false, true, false));
+        assert!(!bluetooth_idle_power_down(long, true, true, true, false));
+        assert!(!bluetooth_idle_power_down(long, true, false, false, false));
+        assert!(!bluetooth_idle_power_down(long, true, false, true, true));
     }
 
     #[test]

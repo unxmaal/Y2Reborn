@@ -113,13 +113,6 @@ impl Runtime {
     /// jack or the speaker (power plan 2026-12, 3c); the saved switch is untouched and a screen
     /// wake powers it up again.
     pub(crate) fn bluetooth_idle_tick(&mut self) {
-        let its_page = self.dark_since.is_none()
-            && matches!(
-                self.model.screen,
-                Screen::Bluetooth | Screen::Pairing | Screen::Output
-            );
-        self.bt_glance &=
-            !its_page && !self.looked_long() && !self.bt_state.devices.iter().any(|d| d.connected);
         let Some(since) = self.dark_since else {
             return;
         };
@@ -138,7 +131,6 @@ impl Runtime {
             self.model.platform.battery.charging == reborn_core::platform::ChargingState::OnBattery;
         if !reborn_core::platform::bluetooth_idle_power_down(
             since.elapsed().as_secs(),
-            self.bt_glance,
             state.powered,
             in_use,
             on_battery,
