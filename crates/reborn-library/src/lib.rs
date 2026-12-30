@@ -2425,7 +2425,8 @@ fn scan_with(
                     }
                     let path = entry.path();
                     if file_type.is_dir() {
-                        if system_folder(&entry.file_name()) {
+                        let memos = || path == pinned_root.join(reborn_platform::memos::FOLDER);
+                        if system_folder(&entry.file_name()) || memos() {
                             continue;
                         }
                         if walk.note_odd_name(folder, &path, &mut stats) {
