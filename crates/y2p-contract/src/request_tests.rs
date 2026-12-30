@@ -299,6 +299,12 @@ fn list() -> Vec<(Request, Value, Option<&'static str>, u64)> {
             10,
         ),
         (
+            RtcAlarm { seconds: 604800 },
+            json!({"op": "rtc_alarm", "seconds": 604800}),
+            Some("rtc-alarm 604800"),
+            10,
+        ),
+        (
             Awake {
                 reason: AwakeReason::ScreenOn,
                 output: output("wired"),
@@ -468,7 +474,7 @@ fn no_text_reaches_a_command_line() {
         standard high --aac-quality --sbc-abr --aac-abr --ldac-abr on off sleep request \
         internal-media setup --confirm-shown media repair write --holder reborn --seconds \
         --release usb-sd-disk bench-storage --volume /data --size-mib --operations bench-library \
-        --tracks time-set source --source fork upstream tailnet --minutes login logout";
+        --tracks time-set source --source fork upstream tailnet --minutes login logout rtc-alarm";
     for (request, _, _, _) in list() {
         for word in request.command().unwrap_or_default() {
             let known = WORDS.split_whitespace().any(|w| w == word);
@@ -498,6 +504,8 @@ fn no_text_reaches_a_command_line() {
         json!({"op": "time_set", "epoch": 5.0}),
         json!({"op": "time_set", "epoch": u64::MAX}),
         json!({"op": "time_set", "epoch": null}),
+        json!({"op": "rtc_alarm"}),
+        json!({"op": "rtc_alarm", "seconds": "60"}),
         json!({"op": "update_stage", "sequence": "--url"}),
         json!({"op": "update_stage", "sequence": [1]}),
         json!({"op": "update_source", "from": "--url"}),

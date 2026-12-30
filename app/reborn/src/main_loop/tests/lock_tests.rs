@@ -4,12 +4,12 @@ use super::*;
 use reborn_core::{Action, NormalizedInput as N, PhysicalControl as C};
 use reborn_platform::input::{ActionRouter, InputEvent, POWER_TAPS};
 
-struct Keys {
+pub(super) struct Keys {
     router: ActionRouter,
     now: u64,
 }
 impl Keys {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             router: ActionRouter::default(),
             now: 1_000_000_000,
@@ -34,7 +34,7 @@ impl Keys {
         }
         actions
     }
-    fn tap(&mut self, p: &mut Player, ms: u64, key: C) -> Vec<Action> {
+    pub(super) fn tap(&mut self, p: &mut Player, ms: u64, key: C) -> Vec<Action> {
         let mut actions = self.send(p, ms, N::Press(key));
         actions.extend(self.send(p, 60, N::Release(key)));
         actions

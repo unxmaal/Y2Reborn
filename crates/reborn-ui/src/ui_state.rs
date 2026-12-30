@@ -595,6 +595,7 @@ impl Ui {
             let buttons = match alert {
                 Alert::BluetoothFailed { .. } | Alert::Feel => 2,
                 Alert::BatteryLow | Alert::TimerOver { .. } => 1,
+                Alert::AlarmRings { .. } | Alert::AlarmMissed { .. } => 1,
             };
             return Some(match action {
                 Action::WheelClockwise(_) | Action::NavigateDown => {

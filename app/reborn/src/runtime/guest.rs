@@ -21,7 +21,11 @@ impl Runtime {
     /// sleep is prepared.
     pub(crate) fn sound_due(&self) -> bool {
         match self.listening.sound.next() {
-            Some(Step::Admit) => !self.sleep_prepared && self.listening.ring.is_none(),
+            Some(Step::Admit) => {
+                !self.sleep_prepared
+                    && self.listening.ring.is_none()
+                    && self.listening.alarm.rings.is_none()
+            }
             Some(Step::End) => true,
             None => false,
         }
@@ -98,7 +102,7 @@ impl Runtime {
         }
     }
     /// Close what a pause holds and what is kept open for clicks.
-    fn close_output(&mut self) -> Result<(), String> {
+    pub(crate) fn close_output(&mut self) -> Result<(), String> {
         self.abandon_pending_reconfiguration();
         self.listening.held_since = None;
         self.listening.seek_until = None;
@@ -106,7 +110,7 @@ impl Runtime {
         self.listening.active_transport_generation = None;
         self.listening.playback.stop_and_wait(self.model.generation)
     }
-    fn tell_guest_error(&self, event: &'static str, result: &Result<(), String>) {
+    pub(crate) fn tell_guest_error(&self, event: &'static str, result: &Result<(), String>) {
         if let Err(error) = result {
             self.log
                 .emit(Level::Warn, "audio", event, error, None, json!({}));

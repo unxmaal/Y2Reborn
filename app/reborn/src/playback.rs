@@ -668,7 +668,18 @@ impl Playback {
     /// The timer's tone, at the volume and balance of the music.
     pub(crate) fn tone(&self, open: tone::Open, way: tone::Way) -> tone::Tone {
         let (volume, balance) = (self.volume.clone(), self.balance.clone());
-        tone::Tone::start(open, way, volume, balance, self.observer.clone())
+        let shape = tone::Shape::TIMER;
+        tone::Tone::start(open, way, shape, volume, balance, self.observer.clone())
+    }
+    pub(crate) fn shaped_tone(
+        &self,
+        open: tone::Open,
+        way: tone::Way,
+        shape: tone::Shape,
+        volume: Arc<AtomicU8>,
+    ) -> tone::Tone {
+        let balance = self.balance.clone();
+        tone::Tone::start(open, way, shape, volume, balance, self.observer.clone())
     }
     /// Left/right balance in dB (negative: the left is louder), live like
     /// the volume.

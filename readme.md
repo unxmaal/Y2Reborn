@@ -37,7 +37,7 @@ The picture compares the two, together with the system each belongs to, as of 29
 - [Podcasts, subscribed to or from a folder](#podcasts)
 - [Visualizers](#visualizer)
 - [Photos](#photos)
-- [A stopwatch and a timer](#stopwatch-and-timer)
+- [A stopwatch and a timer](#stopwatch-and-timer), and [alarms](#alarms)
 - [A lock for the buttons](#lock)
 - Lists by composer and by compilation, and covers that turn over in [Cover Flow](#cover-flow)
 - Reborn runs without root rights
@@ -181,6 +181,21 @@ cannot be shown; export them as JPEG. The player only reads the pictures.
 Both are under Settings › System › Date & Time, and can be put on Home. The timer runs from 1 minute to 24 hours. At its end
 the music pauses and a tone sounds; any button ends the alert. The player stays awake while a timer runs, unless the battery
 is nearly empty. A restart ends the timer.
+
+### Alarms
+
+Settings › System › Date & Time › Alarms keeps up to five, each with a time, its weekdays or once, and a sound: a tone,
+the song that plays while it is chosen, or a playlist. The page says when the next one rings.
+
+- An alarm rings while the player is on or asleep, not when it is powered off. It needs a clock that is set.
+- With headphones plugged in it rings in the headphones, never on the speaker; the page says so. Otherwise it rings on the
+  speaker, also with the speaker switched off for music. On Bluetooth it changes to the speaker after 30 seconds.
+- It begins softly and rises for 20 seconds, whatever the volume was. The vibration motor joins in; a switch turns that off.
+- Any button lets it ring again 9 minutes later, three times at most. Holding Select ends it. Both work while the player is
+  locked, and it stays locked.
+- Music that plays is paused and stays paused. A playlist as the sound replaces the queue.
+- Nobody answers for 10 minutes, or the battery is nearly empty: the player shows later that the alarm was missed.
+- A song that is gone or cannot be played is replaced by the tone.
 
 ### Lock
 

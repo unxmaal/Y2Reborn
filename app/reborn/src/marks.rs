@@ -21,7 +21,8 @@ impl Runtime {
     }
     pub(crate) fn write_marks_at(&mut self, now: Instant) {
         let (marks, smart) = (self.model.marks.unsaved(), self.model.smart.unsaved());
-        if !(marks || smart) || self.marks_retry.waits(now) {
+        let alarms = self.model.alarms.unsaved();
+        if !(marks || smart || alarms) || self.marks_retry.waits(now) {
             return;
         }
         let mut failed = None;
@@ -32,6 +33,10 @@ impl Runtime {
         if smart {
             let saved = self.model.smart.save(&self.root.join(SMART_FILE));
             failed = saved.err().map(|e| ("smart playlists", e)).or(failed);
+        }
+        if alarms {
+            let saved = self.model.alarms.save(&self.root.join(alarms::FILE));
+            failed = saved.err().map(|e| ("alarms", e)).or(failed);
         }
         let Some((what, e)) = failed else {
             self.marks_retry = Retry::default();
