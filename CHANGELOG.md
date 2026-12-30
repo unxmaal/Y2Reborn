@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- Sync Music counts the songs while it compares those on the card with the computer's, which can take many minutes with a full card and no record of it. Before, the page said only "Checking". It needs a newer sync program; with the present one the page stays as it was. (#178)
 - The line under Software Update on the System page says to connect a computer where updates need one. Before, it promised an update over Wi-Fi that the page behind it did not have. (#179)
 - Voice memos on Internal Storage are readable by the player alone, set for each file and its folder. (#181)
 - Voice Memos: record, pause, list, play and delete with the player's own microphone, on an image with its driver. Recordings are WAV files in the folder "Voice Memos" on the card or in Internal Storage. A recording goes on with the screen off; any button then shows it first. It is saved before the battery runs low, the storage fills up or the player switches off, and after 4 hours in the dark. (#177)
