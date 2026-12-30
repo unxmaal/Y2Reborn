@@ -110,6 +110,35 @@ fn a_song_in_the_dark_lets_the_reports_and_the_battery_rest() {
     p.rt.headless = true;
 }
 
+/// y2r-r5b, y2r-tub: the battery is looked at seldom while a song plays in the dark; Wi-Fi's wait
+/// after a glance ends on time all the same, and the usual one is not cut short.
+#[test]
+fn a_song_in_the_dark_does_not_lengthen_the_wait_after_a_glance() {
+    let mut p = dark("clocks-song-glance");
+    let ago = |s| Instant::now().checked_sub(Duration::from_secs(s));
+    p.rt.model.playback = PlaybackState::Playing;
+    p.rt.wifi_state.enabled = true;
+    let mut tried_off = |glance, dark_secs| {
+        p.rt.wifi_glance = glance;
+        (p.rt.wifi_idle_off, p.rt.wifi_idle_failed) = (false, false);
+        p.rt.dark_since = ago(dark_secs);
+        // Just looked at the battery: the next look is ten seconds away.
+        p.main.observed = Instant::now();
+        p.main.periodic = ago(3).unwrap();
+        assert!(p.rt.audible() && p.rt.dark_at_rest());
+        p.main.periodic(&mut p.rt);
+        assert!(!p.main.observation_due(p.rt.dark_at_rest()));
+        p.main.ui_and_jack(&mut p.rt);
+        p.rt.wifi_idle_off || p.rt.wifi_idle_failed
+    };
+    assert!(!tried_off(true, 55), "not before the minute");
+    assert!(tried_off(true, 61), "a glance");
+    assert!(!tried_off(false, 61), "a long look");
+    assert!(tried_off(false, 301), "the usual wait");
+    p.rt.model.playback = PlaybackState::Stopped;
+    p.rt.headless = true;
+}
+
 /// What the tone's stand-in output saw.
 #[derive(Default)]
 pub(super) struct Heard {

@@ -8,8 +8,15 @@ impl Runtime {
     /// Block Wi-Fi at runtime once the player has been dark and idle on battery
     /// long enough. The saved preference is untouched; wake restores the radio.
     pub(crate) fn wifi_idle_tick(&mut self) {
-        match self.wifi_idle_switch(Instant::now()) {
+        let now = Instant::now();
+        self.wifi_glance &=
+            !self.looked_long() && !self.wifi_wanted(now) && !self.on_a_network_page();
+        match self.wifi_idle_switch(now) {
             Some(true) => self.wifi_idle_restore(),
+            // Somebody may be looking at the player from afar: the wait is the usual one.
+            Some(false) if self.wifi_glance && (self.reached_from_afar)() => {
+                self.wifi_glance = false;
+            }
             Some(false) => self.wifi_idle_power_down(),
             None => {}
         }
@@ -34,12 +41,41 @@ impl Runtime {
             self.model.platform.battery.charging == reborn_core::platform::ChargingState::OnBattery;
         reborn_core::platform::wifi_idle_power_down(
             since.elapsed().as_secs(),
+            self.wifi_glance,
             self.wifi_state.enabled,
             wanted || headphones,
             on_battery,
             busy,
         )
         .then_some(false)
+    }
+
+    fn on_a_network_page(&self) -> bool {
+        use Screen as S;
+        let sync = self.model.screen == S::SettingsLibrary
+            && self.model.navigation.filter == reborn_ui::SYNC;
+        let its_own = sync
+            || self.ui.on_store_page(&self.model)
+            || self.ui.on_app_store_page(&self.model)
+            || matches!(
+                self.model.screen,
+                S::Wifi
+                    | S::Update
+                    | S::PcTransfer
+                    | S::LastFm
+                    | S::Radio
+                    | S::RadioStations
+                    | S::RadioCategories
+                    | S::RadioInfo
+                    | S::Audiobooks
+            );
+        self.dark_since.is_none() && its_own
+    }
+
+    /// The screen has been lit for longer than a glance takes.
+    fn looked_long(&self) -> bool {
+        let long = Duration::from_secs(reborn_core::platform::GLANCE_SECS);
+        self.dark_since.is_none() && self.woke_at.is_none_or(|at| at.elapsed() >= long)
     }
 
     fn wifi_idle_power_down(&mut self) {
@@ -521,7 +557,9 @@ impl Runtime {
                     && self.model.platform.battery.charging
                         == reborn_core::platform::ChargingState::OnBattery
             })
-            .map(|dark| dark + Duration::from_secs(reborn_core::platform::WIFI_IDLE_OFF_SECS))
+            .map(|dark| {
+                dark + Duration::from_secs(reborn_core::platform::wifi_idle_after(self.wifi_glance))
+            })
             .and_then(|at| self.parties.put_off(at, now, |need| need.keep_wifi));
         let hold = self
             .listening
