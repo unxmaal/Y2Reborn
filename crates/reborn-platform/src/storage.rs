@@ -658,6 +658,11 @@ pub fn sd_lent() -> bool {
         .is_some_and(|disk| disk.on_computer())
 }
 
+/// In the player and not lent.
+pub fn sd_here() -> bool {
+    sd_present() && !sd_lent()
+}
+
 /// This boot's USB receipt (none before the platform wrote one this boot).
 fn usb_receipt_of(boot: &str) -> Option<Receipt> {
     fs::read_to_string("/run/y2/usb-transfer.json")

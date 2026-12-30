@@ -630,3 +630,50 @@ fn at_power_off_queue_and_place_are_on_disk_before_the_answer() {
         assert_eq!(back.history, p.rt.model.history);
     }
 }
+
+/// y2r-zr01: whatever moves in the model while the next song starts, only the place is written.
+#[test]
+fn next_while_playing_never_writes_the_whole_session() {
+    use std::os::unix::fs::MetadataExt;
+    let mut p = Player::new("next-place", &[4, 4, 4, 4], 0, RepeatMode::Off, false);
+    let session = p.root.join("state/session.json");
+    let first = p.playing();
+    // The first change also notes the output's equalizer, once.
+    p.rt.remote_button(avrcp::RemoteAction::Next).unwrap();
+    p.until(first + 1, 100);
+    p.rt.checkpoint();
+    let (text, written) = (
+        fs::read(&session).unwrap(),
+        fs::metadata(&session).unwrap().ino(),
+    );
+    let mut seen = vec![];
+    for song in 2..=3 {
+        p.rt.remote_button(avrcp::RemoteAction::Next).unwrap();
+        while p.rt.model.position_ms < 200 || p.playing() == first + song - 1 {
+            p.pass();
+            p.rt.checkpoint();
+            seen.push(p.rt.model.playback);
+            thread::sleep(Duration::from_millis(5));
+        }
+        let now = fs::read(&session).unwrap();
+        let parts = |t: &[u8]| -> Vec<String> {
+            String::from_utf8_lossy(t)
+                .split(',')
+                .map(str::to_owned)
+                .collect()
+        };
+        let moved: Vec<_> = std::iter::zip(parts(&text), parts(&now))
+            .filter(|(before, after)| before != after)
+            .collect();
+        assert!(now == text, "{moved:?}");
+        assert_eq!(fs::metadata(&session).unwrap().ino(), written);
+        assert_eq!(
+            AppModel::restore(&session).unwrap().queue_position,
+            song as usize
+        );
+    }
+    assert!(
+        seen.contains(&PlaybackState::Buffering),
+        "saved while loading"
+    );
+}
