@@ -1732,6 +1732,8 @@ pub struct AppModel {
     /// A computer to sync music with is known.
     #[serde(skip)]
     pub sync_paired: bool,
+    /// The kernel offers the microphone.
+    pub microphone: bool,
     #[serde(skip)]
     pub screen_off: bool,
     #[serde(skip)]

@@ -40,7 +40,7 @@ impl Default for Places {
 }
 
 /// Where memos go: the card if there is one, else the internal storage.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct Place {
     folder: PathBuf,
     card: bool,
@@ -84,6 +84,8 @@ pub(crate) struct Memos {
     list: Vec<(Memo, bool)>,
     looks: Option<Receiver<Found>>,
     look_again: bool,
+    /// Where the last look went.
+    seen: Vec<Place>,
     /// To be deleted by the next look.
     gone: Vec<(PathBuf, bool)>,
     running: Option<Running>,
@@ -412,6 +414,7 @@ impl Runtime {
             }
             let ask = s.places.window;
             let gone = std::mem::take(&mut s.gone);
+            s.seen.clone_from(&places);
             let (tell, looks) = channel();
             let thread = thread::Builder::new().name("voice-memos".into());
             let begun = thread.spawn(move || {
@@ -514,8 +517,8 @@ impl Runtime {
         if look_for_it {
             MEMOS.with_borrow_mut(|s| s.device = memos::device(&s.places.pcm));
             let any = MEMOS.with_borrow(|s| s.device.is_some());
-            if any != self.ui.memos.any {
-                self.ui.memos.any = any;
+            if any != self.model.microphone {
+                self.model.microphone = any;
                 self.dirty.mark_render();
             }
         }
@@ -526,6 +529,13 @@ impl Runtime {
         }
         self.memo_recording_tick(here);
         self.memo_playing_tick(here);
+        // A card came or went while the list is shown.
+        if here && self.ui.memos.state == View::List {
+            let places = self.memo_places();
+            if MEMOS.with_borrow(|s| s.looks.is_none() && s.seen != places) {
+                self.memo_look(None);
+            }
+        }
         let looks = MEMOS.with_borrow_mut(|s| {
             let found = match s.looks.as_ref()?.try_recv() {
                 Err(TryRecvError::Empty) => return None,

@@ -127,7 +127,7 @@ fn previous_and_next_move_in_a_memo() {
 
 #[test]
 fn home_shows_it_only_with_a_microphone_and_it_can_be_hidden() {
-    let mut ui = Ui::default();
+    let ui = Ui::default();
     let mut m = AppModel::default();
     let shown = |ui: &Ui, m: &AppModel| {
         let shelves = ui.home_shelves(m, &[]);
@@ -138,7 +138,7 @@ fn home_shows_it_only_with_a_microphone_and_it_can_be_hidden() {
         places.iter().any(|(key, _)| *key == "voice_memos")
     };
     assert!(!shown(&ui, &m) && !offered(&ui, &m));
-    ui.memos.any = true;
+    m.microphone = true;
     assert!(shown(&ui, &m) && offered(&ui, &m));
     m.settings.show_on_home("voice_memos", false);
     assert!(!shown(&ui, &m));

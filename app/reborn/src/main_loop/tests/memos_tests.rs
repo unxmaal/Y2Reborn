@@ -42,7 +42,7 @@ fn player(name: &str, script: &str) -> (Player, PathBuf) {
     p.rt.model.screen = Screen::VoiceMemos;
     MEMOS.with_borrow_mut(|s| s.places.source = made_up_here(&program));
     p.pass();
-    passes(&mut p, "the page", |p| p.rt.ui.memos.any);
+    passes(&mut p, "the page", |p| p.rt.model.microphone);
     (p, inside.join(FOLDER))
 }
 thread_local! {
@@ -228,6 +228,16 @@ fn a_card_is_opened_for_it_and_a_refused_one_keeps_nothing() {
     assert_eq!(p.rt.ui.memos.list[0].detail, "Card");
     ask(&mut p, Ask::Delete(0));
     passes(&mut p, "deleted", |_| list(&card.join(FOLDER)).is_empty());
+    // The card goes and comes while the list is shown.
+    std::fs::create_dir_all(card.join(FOLDER)).unwrap();
+    std::fs::write(card.join(FOLDER).join("Old.wav"), [0; 2044]).unwrap();
+    p.rt.model.sources[0].online = false;
+    passes(&mut p, "without the card", |p| {
+        p.rt.ui.memos.place == "Internal Storage"
+    });
+    p.rt.model.sources[0].online = true;
+    passes(&mut p, "with it", |p| p.rt.ui.memos.list.len() == 1);
+    std::fs::remove_file(card.join(FOLDER).join("Old.wav")).unwrap();
     MEMOS.with_borrow_mut(|s| s.places.window = refuses);
     ask(&mut p, Ask::Record);
     passes(&mut p, "refused", |_| !recording());

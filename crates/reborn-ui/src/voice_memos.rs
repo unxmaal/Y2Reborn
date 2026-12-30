@@ -42,8 +42,6 @@ pub enum State {
 
 #[derive(Clone, Debug, Default)]
 pub struct Memos {
-    /// The player has a microphone.
-    pub any: bool,
     pub list: Vec<Memo>,
     pub state: State,
     /// The row, or the button under the picture.

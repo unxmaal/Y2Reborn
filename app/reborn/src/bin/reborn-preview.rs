@@ -3099,15 +3099,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             };
             ui.memos = reborn_ui::voice_memos::Memos {
                 list: vec![
-                    memo("Today, 09:12", "Card", 134),
-                    memo("Yesterday, 18:40", "Card", 2_915),
-                    memo("December 27, 11:03", "Card", 48),
-                    memo("December 24, 20:15", "Internal Storage", 611),
+                    memo("Today, 9:12 AM", "Card", 134),
+                    memo("Yesterday, 6:40 PM", "Card", 2_915),
+                    memo(
+                        "Sun, Dec 27, 11:03 PM",
+                        "Ended after 4 hours in the dark",
+                        14_520,
+                    ),
+                    memo("Thu, Dec 24, 8:15 PM", "Internal Storage", 611),
                 ],
                 state: state.clone(),
                 room: 2_460,
                 place: "the card".into(),
-                any: true,
                 focus: 0,
             };
         }
@@ -3147,6 +3150,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "79d-memos-playing",
         at(Screen::VoiceMemos, ""),
         memo_page(play)
+    );
+    let under_lock = memo_page(recording(false));
+    case!(
+        "79f-memos-locked",
+        at(Screen::VoiceMemos, ""),
+        move |ui, m| {
+            under_lock(ui, m);
+            ui.locked = true;
+            ui.show_lock_page();
+        }
     );
     case!(
         "79e-memos-delete",
