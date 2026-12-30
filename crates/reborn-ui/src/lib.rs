@@ -443,6 +443,11 @@ pub const SYNC: &str = "sync";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SyncStep {
     Checking,
+    /// Songs already on the card, with the computer's.
+    Comparing {
+        done: u64,
+        of: u64,
+    },
     Copying {
         done: u64,
         of: u64,

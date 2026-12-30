@@ -375,6 +375,7 @@ impl Runtime {
         }
         self.sync_show(SyncView::Working(match progress {
             Progress::Checking => SyncStep::Checking,
+            Progress::Comparing { done, of } => SyncStep::Comparing { done, of },
             Progress::Planned { downloads, .. } => SyncStep::Copying {
                 done: 0,
                 of: downloads,
