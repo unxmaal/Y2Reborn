@@ -3205,8 +3205,12 @@ fn bluetooth_device_states_and_select_actions() {
     let mut m = app(Screen::Bluetooth);
     m.output = AudioOutput::Bluetooth("AA".into());
     let rows = ui.rows(&m, &m.library.tracks);
-    // State only; the codec is on Sound > Output (UI v4).
-    assert_eq!(rows[1].secondary, "Connected");
+    // The state and who has the sound; the codec is on Sound > Output (UI v4).
+    assert_eq!(rows[1].secondary, "Connected · Plays here");
+    m.output = AudioOutput::Bluetooth("BB".into());
+    let elsewhere = ui.rows(&m, &m.library.tracks);
+    assert_eq!(elsewhere[1].secondary, "Connected · No sound");
+    m.output = AudioOutput::Bluetooth("AA".into());
     // A Connect waiting for the automatic reconnect is not shown as idle.
     assert_eq!(rows[2].secondary, "Connecting…");
     assert_eq!(rows[3].secondary, "Not paired");
