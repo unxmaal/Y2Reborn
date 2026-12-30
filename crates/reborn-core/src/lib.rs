@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+pub mod alarms;
 pub mod albums;
 pub mod apps;
 pub mod skin_store;
@@ -783,6 +784,8 @@ pub enum Modal {
     EqBand(usize),
     /// One field of Settings > Display > Date & Time.
     DateField(DateField),
+    /// One field of an alarm.
+    Alarm(AlarmField),
     /// The sleep timer's lengths (Beta 8.36, #29).
     SleepTimer,
     /// Playback speed slider for the playing audiobook (0.5×–2× in 0.05× steps).
@@ -794,6 +797,14 @@ pub enum Modal {
     PlaylistPicker,
     /// Held Power: brightness, the radios, the sleep timer, Restart and Power Off (Y2Linux #85).
     QuickMenu,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlarmField {
+    Hour,
+    Minute,
+    Days,
+    Sound,
 }
 
 /// The fields of the date and time set by hand, in the order shown.
@@ -1713,6 +1724,9 @@ pub struct AppModel {
     /// The stars given to songs (kept in its own file).
     #[serde(skip)]
     pub marks: marks::Marks,
+    /// The alarms (kept in their own file).
+    #[serde(skip)]
+    pub alarms: alarms::Alarms,
     /// The listener's own smart playlists (kept in their own file).
     #[serde(skip)]
     pub smart: smart::SmartLists,

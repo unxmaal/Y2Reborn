@@ -54,6 +54,7 @@ impl Ui {
             }
             Some(Modal::BookSpeed) => Effect::None,
             Some(Modal::Rating) => self.rate(m, &key),
+            Some(Modal::Alarm(field)) => crate::alarms::choose(self, m, field, &key),
             Some(Modal::DateField(field)) => {
                 Self::close_modal(m);
                 if let Some(n) = key.strip_prefix("date_value:").and_then(|s| s.parse().ok()) {

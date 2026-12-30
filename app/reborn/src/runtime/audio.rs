@@ -378,6 +378,11 @@ impl Listening {
 
     /// The software level: full for headphones that hold the volume.
     pub(crate) fn sink_volume(&self, model: &AppModel) -> u8 {
+        self.alarm.level.unwrap_or_else(|| self.own_volume(model))
+    }
+
+    /// The owner's.
+    pub(crate) fn own_volume(&self, model: &AppModel) -> u8 {
         if self.bt_volume.device.is_some() {
             100
         } else {
