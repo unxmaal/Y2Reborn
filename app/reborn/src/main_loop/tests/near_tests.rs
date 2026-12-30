@@ -370,13 +370,20 @@ fn a_scan_that_fails_and_one_that_never_answers_end_as_failed() {
     let mut t = near("near-failed");
     t.search(Radio::Wifi);
     t.after(S);
-    t.scanned(1, Err("Wi-Fi scan failed; try again".into()));
-    t.after(S);
-    assert_eq!(t.ended(), Some(NearNo::Failed));
-    // The old failure is not the next search's.
-    t.search(Radio::Wifi);
+    // One may fail while Wi-Fi starts anew: the next is asked, and its answer counts.
+    let failed = || Err("Wi-Fi scan failed; try again".into());
+    t.scanned(1, failed());
     t.after(S);
     assert_eq!(t.ended(), None);
+    assert!(t.heard().is_none(), "nothing new to tell");
+    t.after(S * 4);
+    assert_eq!(t.scans(), [Some(()), Some(())]);
+    for run in 2..8 {
+        t.p.rt.near.asked_at(t.now);
+        t.scanned(run, failed());
+        t.after(S * 5);
+    }
+    assert_eq!(t.ended(), Some(NearNo::Failed));
     for radio in [Radio::Wifi, Radio::Bluetooth] {
         let mut t = near(&format!("near-silent-{radio:?}"));
         t.search(radio);

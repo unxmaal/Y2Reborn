@@ -322,11 +322,8 @@ impl Runtime {
             return Some(NearNo::Hidden);
         }
         let failed = match search.radio {
-            Radio::Wifi => {
-                let last = self.wifi_state.heard.as_ref();
-                since(search.answered) >= BEGINS
-                    || last.is_some_and(|h| h.run > self.near.wifi_run && h.found.is_err())
-            }
+            // One scan may fail while Wi-Fi starts anew.
+            Radio::Wifi => since(search.answered) >= BEGINS,
             // The radio service ended it: for something that is over by now.
             Radio::Bluetooth if search.runs && self.bt_state.strengths.is_none() => {
                 return Some(NearNo::Connecting);
@@ -353,8 +350,9 @@ impl Runtime {
                     return;
                 };
                 self.near.wifi_run = new.run;
-                search.answered = now;
-                search.news = new.found.is_ok();
+                if new.found.is_ok() {
+                    (search.answered, search.news) = (now, true);
+                }
             }
             Radio::Bluetooth => {
                 let Some(strengths) = &self.bt_state.strengths else {
