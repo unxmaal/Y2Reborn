@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- Voice Memos: record, pause, list, play and delete with the player's own microphone, on an image with its driver. Recordings are WAV files in the folder "Voice Memos" on the card or in Internal Storage. A recording goes on with the screen off; any button then shows it first. It is saved before the battery runs low, the storage fills up or the player switches off, and after 4 hours in the dark. (#177)
 - The player starts and plays also when Internal Storage is full or read-only. Before, it ended with "Couldn't Start". It says once on Home what is wrong and that nothing new is saved; what was saved stays as it was. When there is room again, the place, stars and play history are saved within ten minutes, without a restart. (#172)
 - A short look at the lit screen no longer keeps an unused Wi-Fi on for five minutes: if it was off because nothing used it, it goes off again one minute after the screen does. A page that uses the network, Tailscale until it is switched off, or a session through it keeps the five minutes. (#165)
 - With the screen off, a playing song no longer keeps the two-second checks going: battery and card are looked at every 10 seconds and the diagnosis is written every 30, as they already were with nothing playing. A card pulled during a song is still noticed at once. (#164)
