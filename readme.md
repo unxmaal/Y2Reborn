@@ -243,7 +243,8 @@ the wheel's click and the haptic ticks.
 
 ### Home
 
-Settings › Library › Home Menu sets which entries Home shows and in which order.
+Settings › Library › Home Menu sets which entries Home shows and in which order. On a player paired with a computer, Sync
+Music is one of them, off at first.
 
 ### Last.fm
 

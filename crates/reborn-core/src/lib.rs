@@ -1729,6 +1729,9 @@ pub struct AppModel {
     /// The listener's own smart playlists (kept in their own file).
     #[serde(skip)]
     pub smart: smart::SmartLists,
+    /// A computer to sync music with is known.
+    #[serde(skip)]
+    pub sync_paired: bool,
     #[serde(skip)]
     pub screen_off: bool,
     #[serde(skip)]

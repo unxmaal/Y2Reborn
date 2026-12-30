@@ -49,10 +49,11 @@ fn carry_input(carry: Carry, action: Action, count: usize) -> CarryInput {
     }
 }
 
-/// Home's places; Apps only on a player that offers them.
+/// Home's places; Apps only on a player that offers them, Sync Music only on a paired one.
 fn places_here(m: &AppModel) -> Vec<(&'static str, &'static str)> {
     let mut places = m.settings.home_places();
     places.retain(|(key, _)| *key != "apps" || m.platform.snapshot.apps.is_some());
+    places.retain(|(key, _)| *key != "sync_music" || m.sync_paired);
     places
 }
 

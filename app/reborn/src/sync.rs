@@ -38,6 +38,9 @@ impl Default for Places {
     }
 }
 impl Places {
+    fn pairing(&self) -> PathBuf {
+        self.data.join("pairing.json")
+    }
     fn stamp(&self) -> PathBuf {
         self.data.join("last-sync")
     }
@@ -65,6 +68,8 @@ pub(crate) struct Sync {
     card_gone: bool,
     party: bool,
     page: bool,
+    /// Home or its menu, where a paired player may show Sync Music.
+    home: bool,
     scanning: bool,
     /// Whether the program can exchange star ratings, once it says so.
     knows_stars: Option<Receiver<bool>>,
@@ -169,7 +174,7 @@ impl Runtime {
         let card = self.sync_card();
         let view = SYNC.with_borrow_mut(|s| {
             let places = &s.places;
-            if !places.data.join("pairing.json").is_file() {
+            if !places.pairing().is_file() {
                 return failed("not_paired");
             }
             if !online {
@@ -287,6 +292,21 @@ impl Runtime {
         });
     }
 
+    /// Paired from the computer, at any time: looked at when Home comes up.
+    fn sync_look_for_pairing(&mut self) {
+        let (paired, last) = SYNC.with_borrow(|s| {
+            let paired = s.places.program.is_file() && s.places.pairing().is_file();
+            (paired, s.places.last())
+        });
+        if paired != self.model.sync_paired {
+            self.model.sync_paired = paired;
+            self.dirty.mark_render();
+        }
+        if paired && self.ui.sync == SyncView::Hidden {
+            self.sync_show(SyncView::Ready { last });
+        }
+    }
+
     pub(crate) fn sync_tick(&mut self) {
         if SYNC.with_borrow(Sync::busy) {
             if !self.sync_card() {
@@ -317,6 +337,10 @@ impl Runtime {
                     SyncView::Hidden
                 }
             }));
+        }
+        let home = matches!(self.model.screen, Screen::Home | Screen::HomeMenu);
+        if home != SYNC.with_borrow_mut(|s| std::mem::replace(&mut s.home, home)) && home {
+            self.sync_look_for_pairing();
         }
         self.take_stars();
         let scanned = !self.model.library.scanning;
@@ -428,10 +452,7 @@ fn launch(
     removals: bool,
     stars: Option<&(PathBuf, PathBuf)>,
 ) -> std::io::Result<MusicSync> {
-    let (pairing, state) = (
-        places.data.join("pairing.json"),
-        places.data.join("state.db"),
-    );
+    let (pairing, state) = (places.pairing(), places.data.join("state.db"));
     let paths = [&places.program, &pairing, &places.folder, &state].map(|p| p.to_string_lossy());
     let [program, pairing, folder, state] = &paths;
     let mut args = vec![

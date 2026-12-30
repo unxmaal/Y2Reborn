@@ -43,7 +43,7 @@ pub(super) fn page(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
             _ => "From your computer",
         };
         let sync = row("Sync Music", "sync_music", state).with_kind(RowKind::Chevron);
-        page.rows.insert(4, sync);
+        page.rows.insert(0, sync);
     }
     page
 }
