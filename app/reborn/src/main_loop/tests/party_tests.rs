@@ -500,3 +500,38 @@ fn power_over_a_party_that_still_buffers_leaves_the_screen() {
     let asked = p.rt.on_platform(reborn_core::PlatformTask::SleepRequest);
     assert!(asked.is_ok() && !p.rt.model.screen_off);
 }
+
+#[test]
+fn at_power_off_queue_and_place_are_on_disk_before_the_answer() {
+    let intent = reborn_core::platform::ShutdownIntent {
+        id: "off".into(),
+        restart: false,
+        low_battery: false,
+    };
+    for queue_changed in [false, true] {
+        let mut p = Player::new("power-place", &[2, 2, 2], 0, RepeatMode::Off, false);
+        let session = p.root.join("state/session.json");
+        p.rt.pause();
+        p.rt.checkpoint();
+        let written = fs::metadata(&session).unwrap().modified().unwrap();
+        let first = p.rt.model.queue[0].clone();
+        p.rt.model.note_played(&first);
+        (p.rt.model.queue_position, p.rt.model.position_ms) = (1, 1_234);
+        if queue_changed {
+            p.rt.model.queue_last(vec![first]).unwrap();
+        }
+        let log = p.main.log.clone();
+        assert!(shut_down(&mut p.rt, &log, Some(&intent)).is_none());
+        assert!(!p.rt.dirty.persistence, "the answer says Ready");
+        let now = fs::metadata(&session).unwrap().modified().unwrap();
+        assert_eq!(
+            now == written,
+            !queue_changed,
+            "the whole session only for the queue"
+        );
+        let back = AppModel::restore(&session).unwrap();
+        assert_eq!((back.queue_position, back.position_ms), (1, 1_234));
+        assert_eq!(back.queue_entry_ids, p.rt.model.queue_entry_ids);
+        assert_eq!(back.history, p.rt.model.history);
+    }
+}
