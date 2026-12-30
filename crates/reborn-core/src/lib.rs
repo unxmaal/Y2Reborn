@@ -1802,6 +1802,19 @@ pub enum PodcastRequest {
     Cancel,
 }
 
+/// What the Voice Memos page asks for; a memo goes by its place in the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemoRequest {
+    Record,
+    /// Holds the recording or the memo that plays, or goes on.
+    Pause,
+    Stop,
+    Play(usize),
+    /// 10 seconds on (1) or back (-1).
+    Skip(i8),
+    Delete(usize),
+}
+
 /// What the Sync Music page asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncRequest {
@@ -1817,6 +1830,7 @@ pub enum SyncRequest {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
     None,
+    Memo(MemoRequest),
     Sync(SyncRequest),
     Podcast(PodcastRequest),
     SetPodcastsDeletePlayed(bool),

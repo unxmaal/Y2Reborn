@@ -6,7 +6,7 @@ use crate::{
     theme::{color, HEIGHT, WIDTH},
     Ui,
 };
-use reborn_core::AppModel;
+use reborn_core::{Action, AppModel, Effect, MemoRequest, Screen};
 
 const ROW_H: f32 = 48.;
 const ROWS: usize = 6;
@@ -42,22 +42,124 @@ pub enum State {
 
 #[derive(Clone, Debug, Default)]
 pub struct Memos {
+    /// The player has a microphone.
+    pub any: bool,
     pub list: Vec<Memo>,
     pub state: State,
+    /// The row, or the button under the picture.
+    pub focus: usize,
     /// Minutes that still fit, and where.
     pub room: u64,
     pub place: String,
 }
 
+impl Memos {
+    pub fn recording(&self) -> bool {
+        matches!(self.state, State::Recording { .. })
+    }
+    /// The list changed under the focus or the question.
+    pub fn settle(&mut self) {
+        match self.state {
+            State::List => self.focus = self.focus.min(self.list.len()),
+            State::Delete { memo } if memo >= self.list.len() => {
+                (self.state, self.focus) = (State::List, 0);
+            }
+            _ => {}
+        }
+    }
+    fn turn(&mut self, by: i32) {
+        let last = match self.state {
+            State::List => self.list.len(),
+            _ => 1,
+        };
+        self.focus = self.focus.saturating_add_signed(by as isize).min(last);
+    }
+    fn ask(&mut self, memo: usize) {
+        (self.state, self.focus) = (State::Delete { memo }, 0);
+    }
+}
+
+impl Ui {
+    /// Everything but Power and the volume is the page's own; a recording ends only by its
+    /// buttons, by Back or by Home.
+    pub(crate) fn memos_action(&mut self, m: &AppModel, action: Action) -> Option<Effect> {
+        let covered = self.locked || self.alert.is_some() || self.timer_rings();
+        if m.screen != Screen::VoiceMemos
+            || m.screen_off
+            || covered
+            || m.navigation.modal.is_some()
+            || m.platform.shutting_down.is_some()
+        {
+            return None;
+        }
+        let v = &mut self.memos;
+        match action {
+            Action::WheelClockwise(n) => v.turn(i32::from(n.max(1))),
+            Action::WheelCounterClockwise(n) => v.turn(-i32::from(n.max(1))),
+            Action::NavigateDown | Action::NavigateRight => v.turn(1),
+            Action::NavigateUp | Action::NavigateLeft => v.turn(-1),
+            _ => return self.memos_button(action),
+        }
+        Some(Effect::None)
+    }
+
+    fn memos_button(&mut self, action: Action) -> Option<Effect> {
+        use MemoRequest::*;
+        let v = &mut self.memos;
+        let (first, ask) = (v.focus == 0, |request| Some(Effect::Memo(request)));
+        match (&v.state, action) {
+            (State::List, Action::Select) => match v.focus {
+                0 => ask(Record),
+                n => ask(Play(n - 1)),
+            },
+            (State::List, Action::ContextMenu) if v.focus > 0 => {
+                v.ask(v.focus - 1);
+                Some(Effect::None)
+            }
+            (State::List, _) => None,
+            (State::Recording { .. }, Action::Select) => ask(if first { Pause } else { Stop }),
+            (State::Playing { .. }, Action::Select) if first => ask(Pause),
+            (State::Playing { memo, .. }, Action::Select) => {
+                v.ask(*memo);
+                ask(Stop)
+            }
+            (State::Recording { .. } | State::Playing { .. }, Action::PlayPause) => ask(Pause),
+            (State::Recording { .. } | State::Playing { .. }, Action::Back) => ask(Stop),
+            (State::Playing { .. }, Action::NextTrack | Action::SeekForward) => ask(Skip(1)),
+            (State::Playing { .. }, Action::PreviousTrack | Action::SeekBackward) => ask(Skip(-1)),
+            (State::Delete { memo }, Action::Select | Action::Back) => {
+                let memo = *memo;
+                let gone = !first && action == Action::Select;
+                (v.state, v.focus) = (State::List, if gone { memo } else { memo + 1 });
+                match gone {
+                    true => ask(Delete(memo)),
+                    false => Some(Effect::None),
+                }
+            }
+            (
+                _,
+                Action::Home
+                | Action::VolumeUp
+                | Action::VolumeDown
+                | Action::ScreenWake
+                | Action::ScreenSleep
+                | Action::PowerShort
+                | Action::PowerTriple(_)
+                | Action::PowerHold
+                | Action::PowerHoldCancel,
+            ) => None,
+            _ => Some(Effect::None),
+        }
+    }
+}
+
 pub(crate) fn draw(c: &mut Canvas, ui: &Ui, m: &AppModel) {
     let v = &ui.memos;
     components::status_bar(c, ui, m, "Voice Memos", true);
-    let focus = m.navigation.focus;
+    let focus = v.focus;
     match &v.state {
         State::List => list(c, v, focus, true, ui.accent()),
-        State::Recording { ms, levels, paused } => {
-            recording(c, v, *ms, levels, *paused, focus)
-        }
+        State::Recording { ms, levels, paused } => recording(c, v, *ms, levels, *paused, focus),
         State::Playing {
             memo,
             ms,
@@ -152,7 +254,11 @@ fn recording(c: &mut Canvas, v: &Memos, ms: u64, levels: &[f32], paused: bool, f
     c.text_mid_center(WIDTH / 2. + 8., 66., word, Face::S15, color::TEXT);
     let time = components::time(ms);
     c.text_mid_center(WIDTH / 2., 108., &time, Face::L44, color::TEXT);
-    let ink = if paused { color::DIM } else { components::LIVE_RED };
+    let ink = if paused {
+        color::DIM
+    } else {
+        components::LIVE_RED
+    };
     c.rect(30., 191., WIDTH - 60., 1., color::GLASS);
     bars(c, levels, 191., 0, ink, ink);
     c.text_mid_center(WIDTH / 2., 254., &says, Face::R13, color::MUTED);
@@ -180,11 +286,30 @@ fn playing(
     c.text_mid_center(mid, 98., &memo.detail, Face::R13, color::MUTED);
     let done = (components::progress(ms, memo.ms) * BARS as f32) as usize;
     bars(c, levels, 170., done, accent, color::TRACK);
-    components::slider(c, 30., 234., WIDTH - 60., components::progress(ms, memo.ms), accent, true);
-    c.text_mid(30., 254., 100., &components::time(ms), Face::R13, color::MUTED);
+    components::slider(
+        c,
+        30.,
+        234.,
+        WIDTH - 60.,
+        components::progress(ms, memo.ms),
+        accent,
+        true,
+    );
+    c.text_mid(
+        30.,
+        254.,
+        100.,
+        &components::time(ms),
+        Face::R13,
+        color::MUTED,
+    );
     let left = format!("-{}", components::time(memo.ms.saturating_sub(ms)));
     c.text_mid_right(WIDTH - 30., 254., &left, Face::R13, color::MUTED);
     buttons(c, [if paused { "Play" } else { "Pause" }, "Delete…"], focus);
     let hint = "Turn to choose. Previous and Next move 10 seconds.";
     c.text_mid_center(mid, 336., hint, Face::R11, color::DIM);
 }
+
+#[cfg(test)]
+#[path = "voice_memos_tests.rs"]
+mod tests;

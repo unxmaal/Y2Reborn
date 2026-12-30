@@ -3646,6 +3646,27 @@ mod scan_safety_tests {
     }
 
     #[test]
+    fn voice_memos_are_not_music_but_a_folder_of_that_name_deeper_is() {
+        let root = root("voice-memos");
+        let media = root.join("media");
+        let tone = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fixtures/tone.flac");
+        for folder in ["Voice Memos", "Album/Voice Memos"] {
+            fs::create_dir_all(media.join(folder)).unwrap();
+            fs::copy(&tone, media.join(folder).join("1.flac")).unwrap();
+        }
+        let (db, log) = database(&root);
+        let scanner = Scanner::spawn(db.clone(), log).unwrap();
+        let source = source("internal", &media);
+        db.sources(vec![source.clone()]).unwrap();
+        scanner.scan(vec![source]).unwrap();
+        let wait = Duration::from_secs(30);
+        let stats = scanner.results.recv_timeout(wait).unwrap().unwrap();
+        assert_eq!(stats.rescanned, 1);
+        drop(scanner);
+        db.stop();
+    }
+
+    #[test]
     fn a_file_that_failed_long_before_the_card_left_stays_known_as_broken() {
         let root = root("card-broken");
         let (db, _log) = database(&root);

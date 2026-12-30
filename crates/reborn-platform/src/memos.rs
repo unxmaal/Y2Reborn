@@ -29,10 +29,12 @@ const LEVEL: usize = RATE as usize / 10;
 const LEVELS: usize = 64;
 /// So often the microphone may give nothing at all.
 const TRIES: u32 = 3;
+/// The kernel's list of sound devices.
+pub const PCM: &str = "/proc/asound/pcm";
 const CAPTURE: &str = "Y2 Microphone";
 const ARECORD: &str = "/usr/bin/arecord";
 
-/// `hw:0,3` out of /proc/asound/pcm; none on a system without the microphone's driver.
+/// `hw:0,3` out of `PCM`; none on a system without the microphone's driver.
 pub fn device(pcm: &Path) -> Option<String> {
     let list = fs::read_to_string(pcm).ok()?;
     list.lines().find_map(|line| {
@@ -93,6 +95,7 @@ struct Shared {
     child: Mutex<Option<Child>>,
     levels: Mutex<VecDeque<f32>>,
     end: Mutex<Option<End>>,
+    path: Mutex<Option<PathBuf>>,
 }
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -109,7 +112,6 @@ impl Shared {
 
 /// One recording under way, on a thread of its own. Dropped, it stops and saves.
 pub struct Recorder {
-    pub path: PathBuf,
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
 }
@@ -117,27 +119,29 @@ pub struct Recorder {
 impl Recorder {
     /// `name` is the file's, without its ending; a second one of that name gets a number.
     pub fn start(source: Source, folder: &Path, name: &str) -> io::Result<Self> {
-        fs::create_dir_all(folder)?;
-        let (mut file, path) = create(folder, name)?;
-        file.write_all(&header(0))?;
-        file.sync_all()?;
-        // The entry itself has to outlive a power cut.
-        let _ = File::open(folder).and_then(|folder| folder.sync_all());
         let shared = Arc::new(Shared::default());
-        let (inner, place) = (shared.clone(), folder.to_owned());
+        let (inner, place, name) = (shared.clone(), folder.to_owned(), name.to_owned());
         let thread = std::thread::Builder::new()
             .name("voice-memo".into())
             .spawn(move || {
+                let Ok((mut file, path)) = begin(&place, &name) else {
+                    *lock(&inner.end) = Some(End::Storage);
+                    return;
+                };
+                *lock(&inner.path) = Some(path);
                 let end = record(&inner, &source, &mut file, &place);
                 inner.silence();
                 let saved = save(&mut file, inner.samples.load(Ordering::Relaxed) * 2);
                 *lock(&inner.end) = Some(if saved.is_err() { End::Storage } else { end });
             })?;
         Ok(Self {
-            path,
             shared,
             thread: Some(thread),
         })
+    }
+    /// None until the file is made, or if it could not be.
+    pub fn path(&self) -> Option<PathBuf> {
+        lock(&self.shared.path).clone()
     }
     pub fn ms(&self) -> u64 {
         self.shared.samples.load(Ordering::Relaxed) * 1000 / u64::from(RATE)
@@ -173,6 +177,16 @@ impl Drop for Recorder {
             let _ = thread.join();
         }
     }
+}
+
+fn begin(folder: &Path, name: &str) -> io::Result<(File, PathBuf)> {
+    fs::create_dir_all(folder)?;
+    let (mut file, path) = create(folder, name)?;
+    file.write_all(&header(0))?;
+    file.sync_all()?;
+    // The entry itself has to outlive a power cut.
+    let _ = File::open(folder).and_then(|folder| folder.sync_all());
+    Ok((file, path))
 }
 
 fn create(folder: &Path, name: &str) -> io::Result<(File, PathBuf)> {

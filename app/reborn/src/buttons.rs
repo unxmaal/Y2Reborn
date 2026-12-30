@@ -13,6 +13,9 @@ impl Runtime {
         if self.timer_takes(input) {
             return true;
         }
+        if self.memo_takes(input) {
+            return true;
+        }
         let taken = self.ui.lock_takes(input);
         if taken && !self.model.screen_off && self.ui.lock_says(input) {
             self.dirty.mark_render();
@@ -28,7 +31,7 @@ impl Runtime {
     }
     fn power_may_sleep(&self) -> bool {
         use reborn_core::PlaybackState::{Buffering, Playing};
-        !matches!(self.model.playback, Playing | Buffering)
+        !matches!(self.model.playback, Playing | Buffering) && !crate::memos::moving()
     }
     /// How long until a sleep asked for by Power is due.
     pub(crate) fn power_sleep_wait(&self) -> std::time::Duration {

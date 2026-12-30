@@ -108,14 +108,17 @@ fn a_recording_becomes_a_wav_a_computer_reads() {
     wait(|| memo.ms() == 3000);
     let levels = memo.levels();
     assert_eq!(levels.len(), 30);
-    assert!(levels[5..].iter().all(|l| (0.5..1.).contains(l)), "{levels:?}");
+    assert!(
+        levels[5..].iter().all(|l| (0.5..1.).contains(l)),
+        "{levels:?}"
+    );
     assert_eq!(memo.end(), None);
     let asked = Instant::now();
     memo.stop();
     wait(|| memo.end().is_some());
     assert!(asked.elapsed() < Duration::from_secs(5));
     assert_eq!(memo.end(), Some(End::Asked));
-    let bytes = fs::read(&memo.path).unwrap();
+    let bytes = fs::read(memo.path().unwrap()).unwrap();
     assert_eq!(bytes.len(), 44 + 96_000);
     assert_eq!(&bytes[..44], &header(96_000));
     assert_eq!(&bytes[4..8], &96_036u32.to_le_bytes());
@@ -127,7 +130,8 @@ fn a_recording_becomes_a_wav_a_computer_reads() {
     assert!(!torn(&found));
     // A second one in the same second keeps the first.
     let again = Recorder::start(source, &folder, "2026-12-30 14.03.22").unwrap();
-    assert!(again.path.ends_with("2026-12-30 14.03.22 2.wav"));
+    wait(|| again.path().is_some());
+    assert!(again.path().unwrap().ends_with("2026-12-30 14.03.22 2.wav"));
     drop(again);
     assert_eq!(list(&folder).len(), 2);
 }
@@ -232,7 +236,7 @@ fn every_five_seconds_the_file_is_readable_as_it_is() {
     let folder = dir.0.join(FOLDER);
     let memo = Recorder::start(source(&dir, "exec cat /dev/zero"), &folder, "a").unwrap();
     wait(|| memo.ms() > 12_000);
-    let bytes = fs::read(&memo.path).unwrap();
+    let bytes = fs::read(memo.path().unwrap()).unwrap();
     let told = u64::from(u32::from_le_bytes(bytes[40..44].try_into().unwrap()));
     assert!(told >= SAVED_EVERY && told % 2 == 0);
 }

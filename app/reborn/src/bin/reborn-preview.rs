@@ -3107,6 +3107,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 state: state.clone(),
                 room: 2_460,
                 place: "the card".into(),
+                any: true,
+                focus: 0,
             };
         }
     };
@@ -3115,18 +3117,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         (0..n).map(|i| talk(i as f32).abs()).collect()
     };
     use reborn_ui::voice_memos::State as MemoState;
-    let on = |focus: usize| {
-        let mut m = at(Screen::VoiceMemos, "");
-        m.navigation.focus = focus;
-        m
+    let recording = |paused| MemoState::Recording {
+        ms: 83_000,
+        levels: heard(56),
+        paused,
     };
-    let recording = |paused| MemoState::Recording { ms: 83_000, levels: heard(56), paused };
-    case!("79a-memos", on(0), memo_page(MemoState::List));
-    case!("79b-memos-recording", on(0), memo_page(recording(false)));
-    case!("79c-memos-paused", on(0), memo_page(recording(true)));
-    let play = MemoState::Playing { memo: 0, ms: 52_000, levels: heard(56), paused: false };
-    case!("79d-memos-playing", on(0), memo_page(play));
-    case!("79e-memos-delete", on(0), memo_page(MemoState::Delete { memo: 0 }));
+    case!(
+        "79a-memos",
+        at(Screen::VoiceMemos, ""),
+        memo_page(MemoState::List)
+    );
+    case!(
+        "79b-memos-recording",
+        at(Screen::VoiceMemos, ""),
+        memo_page(recording(false))
+    );
+    case!(
+        "79c-memos-paused",
+        at(Screen::VoiceMemos, ""),
+        memo_page(recording(true))
+    );
+    let play = MemoState::Playing {
+        memo: 0,
+        ms: 52_000,
+        levels: heard(56),
+        paused: false,
+    };
+    case!(
+        "79d-memos-playing",
+        at(Screen::VoiceMemos, ""),
+        memo_page(play)
+    );
+    case!(
+        "79e-memos-delete",
+        at(Screen::VoiceMemos, ""),
+        memo_page(MemoState::Delete { memo: 0 })
+    );
     case!("78-whats-new", at(Screen::WhatsNew, ""), |ui, _| {
         let body = concat!(
             "**Y2Linux 1.0 Beta 9.3.33**: lyrics, Recently Added, ",

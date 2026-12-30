@@ -699,6 +699,7 @@ fn skinned_overlays(
                 } else {
                     crate::lock_page::padlock(c, color::ACCENT);
                 }
+                crate::lock_page::recording(c, ui, 316.);
                 skin::remap(c, at, &skin.palette, ui.cover_accent());
             }
             None => {
