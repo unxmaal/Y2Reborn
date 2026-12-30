@@ -152,6 +152,28 @@ fn many_removals_are_asked_about_and_then_confirmed() {
     assert!(matches!(&p.rt.ui.sync, SyncView::Done(done) if done.removed == 40));
 }
 
+/// 14,000 songs without a record take a player many minutes: a count moves, the dark changes nothing.
+#[test]
+fn the_page_counts_a_long_comparison_and_it_can_be_cancelled() {
+    let mut p = quiet_player("sync-comparing");
+    let script = r#"echo '{"event":"checking"}'
+echo '{"event":"comparing","done":50,"of":14000}'
+while [ ! -e "$here/go" ]; do sleep 0.01; done
+echo '{"event":"comparing","done":100,"of":14000}'
+read line; echo '{"result":"failed","why":"cancelled"}'"#;
+    let set = set("comparing", &mut p, &format!("here=\"${{0%/*}}\"\n{script}"));
+    ask(&mut p, SyncRequest::Start);
+    follow(&mut p, |view| format!("{view:?}").contains("done: 50, of: 14000"));
+    p.rt.model.screen_off = true;
+    std::fs::write(set.folder.join("go"), "").unwrap();
+    follow(&mut p, |view| format!("{view:?}").contains("done: 100, of: 14000"));
+    assert!(holds_wifi(&p));
+    ask(&mut p, SyncRequest::Cancel);
+    follow(&mut p, ended);
+    assert_eq!(why(&p.rt.ui.sync), "cancelled");
+    assert!(!holds_wifi(&p));
+}
+
 #[test]
 fn a_cancelled_sync_lets_the_player_sleep_again() {
     let mut p = quiet_player("sync-cancel");
