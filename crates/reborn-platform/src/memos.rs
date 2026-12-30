@@ -6,6 +6,7 @@ use crate::native::free_bytes;
 use std::collections::VecDeque;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -186,6 +187,8 @@ impl Drop for Recorder {
 
 fn begin(folder: &Path, name: &str) -> io::Result<(File, PathBuf)> {
     fs::create_dir_all(folder)?;
+    // Nobody else's to read, also if it was there before. FAT and exFAT have no modes and may refuse.
+    let _ = fs::set_permissions(folder, fs::Permissions::from_mode(0o700));
     let (mut file, path) = create(folder, name)?;
     file.write_all(&header(0))?;
     file.sync_all()?;
@@ -200,7 +203,8 @@ fn create(folder: &Path, name: &str) -> io::Result<(File, PathBuf)> {
             1 => format!("{name}.wav"),
             n => format!("{name} {n}.wav"),
         });
-        match OpenOptions::new().write(true).create_new(true).open(&path) {
+        let mut new = OpenOptions::new();
+        match new.write(true).create_new(true).mode(0o600).open(&path) {
             Ok(file) => return Ok((file, path)),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
