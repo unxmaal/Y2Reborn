@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- When the player switches Wi-Fi off by itself for want of a network, it remembers that this was not the listener, also across a restart. Nothing shows it yet: it is there so that an app that looks for a network may wake Wi-Fi for that time, and never when the listener switched it off. (#173)
 - A short look at the lit screen no longer keeps an unused Wi-Fi on for five minutes: if it was off because nothing used it, it goes off again one minute after the screen does. A page that uses the network, Tailscale until it is switched off, or a session through it keeps the five minutes. (#165)
 - With the screen off, a playing song no longer keeps the two-second checks going: battery and card are looked at every 10 seconds and the diagnosis is written every 30, as they already were with nothing playing. A card pulled during a song is still noticed at once. (#164)
 - With a long queue, Next no longer writes the whole queue now and then, for example the first time after a restart: a song that was still loading when the place was saved counted as a change of the session. Now only the kilobyte with the place is written. (#170)

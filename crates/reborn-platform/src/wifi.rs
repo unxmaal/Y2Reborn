@@ -131,6 +131,8 @@ pub enum JoinOutcome {
 }
 pub enum Command {
     Power(bool),
+    /// On for a search of an app, or off after it: the listener's choice stays as it is saved.
+    Wake(bool),
     Scan,
     /// `hidden`: a network that is not broadcast, found by probing for its name.
     Connect {
@@ -1380,7 +1382,8 @@ fn run(log: Observer, rx: Receiver<Command>, et: SyncSender<Status>, paths: Path
         }
         let result = match command {
             Command::Stop | Command::Refresh => Ok(()),
-            Command::Power(on) => {
+            Command::Power(on) | Command::Wake(on) => {
+                let chosen = matches!(command, Command::Power(_));
                 if !on || scan.is_none() {
                     scan = None;
                     current.scan = RadioScan::Idle;
@@ -1391,9 +1394,9 @@ fn run(log: Observer, rx: Receiver<Command>, et: SyncSender<Status>, paths: Path
                     "radio_power",
                     "Wi-Fi radio requested",
                     Some(id),
-                    json!({"enabled":on}),
+                    json!({"enabled":on,"for_a_search":!chosen}),
                 );
-                paths.radio(on, true)
+                paths.radio(on, chosen)
             }
             Command::Scan if duplicate_scan => Ok(()),
             Command::Scan => {
@@ -2383,6 +2386,29 @@ mod tests {
         assert!(scans
             .iter()
             .all(|e| e.correlation_id == scans[0].correlation_id));
+    }
+    #[test]
+    fn a_searchs_wake_leaves_the_listeners_choice_as_saved() {
+        let fake = Supplicant::new(HEADER.into());
+        let log = Observer::new(&fake.root.join("logs")).unwrap();
+        let (tx, rx) = sync_channel(8);
+        let (et, er) = sync_channel(2);
+        let paths = fake.paths.clone();
+        let worker = thread::spawn(move || run(log, rx, et, paths));
+        let saved = || fs::read_to_string(&fake.paths.preference).unwrap();
+        for (command, on, choice) in [
+            (Command::Power(false), false, "0\n"),
+            (Command::Wake(true), true, "0\n"),
+            (Command::Wake(false), false, "0\n"),
+            (Command::Power(true), true, "1\n"),
+            (Command::Wake(false), false, "1\n"),
+        ] {
+            tx.send(command).unwrap();
+            wait_for(&er, |s| s.enabled == on);
+            assert_eq!((fake.paths.power(), &*saved()), (Some(on), choice));
+        }
+        tx.send(Command::Stop).unwrap();
+        worker.join().unwrap();
     }
     #[test]
     fn empty_scan_completes_and_scan_timeout_is_bounded() {

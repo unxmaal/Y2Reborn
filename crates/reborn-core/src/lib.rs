@@ -1745,6 +1745,10 @@ pub struct AppModel {
     /// The audiobook being listened to, while the queue is its parts.
     #[serde(default)]
     pub book: Option<books::Listening>,
+    /// Wi-Fi is off because the player switched it off for want of a network. Without the mark, as
+    /// in an older session, it is the listener who did.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wifi_off_by_itself: bool,
     /// The running sleep timer (a restart ends it).
     #[serde(skip)]
     pub sleep_timer: Option<SleepTimer>,
