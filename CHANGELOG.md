@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- Software Update names an update that did not work and went back, and asks before it is tried again. It also asks before a version that lacks something yours has. Updates over Wi-Fi remain switched off, there is no release of this fork yet. (#171)
 - Playlists of up to 20,000 songs play whole, also shuffled. Before, playing ended after 5,000 songs and Shuffle took only 5,000 of them. A song change now saves one kilobyte with the place in the queue instead of the whole queue, which is written when anything else changes; an older Reborn reads the same session, keeps 5,000 songs around the current one after switching off during a song, and starts at the song of the last whole save after a power cut. (#168)
 - Sync Music also brings photo albums chosen on the computer, into Photos/Mac on the SD card, after the music. The page shows how far it is, and Photos shows them without a restart. A problem with the photos leaves the music synced; pictures already there and all others are left alone. It needs a sync program that knows photos. (#169)
 - Sync Music is easier to find: it is the first row of Settings > Library, and a paired player offers it under Home Menu, off at first. (#167)
