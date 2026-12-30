@@ -82,6 +82,33 @@ fn photos_that_fail_leave_the_sync_done() {
     assert!(done.photos_failed && done.added == 1);
 }
 
+/// The page while the computer makes the photos, and while they come.
+#[test]
+fn the_page_follows_the_photos() {
+    let steps = r#"echo '{"event":"finishing"}'
+while [ ! -e "$here/go" ]; do sleep 0.01; done
+echo '{"event":"photos","done":3,"of":52}'
+while [ ! -e "$here/end" ]; do sleep 0.01; done"#;
+    let (mut p, set) = player("steps", &program(steps, r#"{"result":"done"}"#));
+    ask(&mut p, SyncRequest::Start);
+    let looking = SyncView::Working(SyncStep::Finishing { photos: true });
+    follow(&mut p, |view| *view == looking);
+    std::fs::write(set.folder.join("go"), "").unwrap();
+    let copying = SyncView::Working(SyncStep::Photos { done: 3, of: 52 });
+    follow(&mut p, |view| *view == copying);
+    std::fs::write(set.folder.join("end"), "").unwrap();
+    follow(&mut p, ended);
+}
+
+#[test]
+fn a_program_that_knows_stars_only_is_not_asked_for_photos() {
+    let script = program("", r#"{"result":"done"}"#).replace(r#","photos""#, "");
+    let (mut p, set) = player("stars-only", &script);
+    ask(&mut p, SyncRequest::Start);
+    follow(&mut p, ended);
+    assert!(!calls(&set)[1].contains("--photos"));
+}
+
 /// What lies there from before stays, name and content.
 #[test]
 fn pictures_already_there_are_left_to_the_program() {
