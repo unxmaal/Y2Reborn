@@ -691,6 +691,215 @@ fn update_sources() -> Vec<reborn_core::platform::UpdateSource> {
     .to_vec()
 }
 
+/// The pages and questions of Software Update that no other case shows: name, Wi-Fi, state.
+#[allow(clippy::type_complexity)]
+fn update_pages() -> Vec<(&'static str, bool, Box<dyn Fn(&mut AppModel)>)> {
+    use reborn_core::platform::{FailedUpdate, PrivatePart, UpdatePhase, UpdateProblem};
+    use reborn_core::PlatformTask::UpdateStageAccepted;
+    use reborn_core::PlatformTask::{self, UpdateCancel, UpdateCheck, UpdateStage};
+    type Set = Box<dyn Fn(&mut AppModel)>;
+    fn phase(phase: UpdatePhase) -> Set {
+        Box::new(move |m| {
+            let u = &mut m.platform.snapshot.update;
+            u.phase = phase.clone();
+            u.can_check = true;
+            u.sources = update_sources();
+        })
+    }
+    fn offer(m: &mut AppModel, failed: bool) {
+        phase(UpdatePhase::Available {
+            version: "1.0.0-beta.9.3.43".into(),
+        })(m);
+        let u = &mut m.platform.snapshot.update;
+        u.can_download = true;
+        u.offered_sequence = Some(23104);
+        u.download_bytes = Some(58_700_000);
+        if failed {
+            m.settings.update_failure_seen = true;
+            m.settings.update_failures = vec![FailedUpdate {
+                sequence: 23104,
+                version: Some("1.0.0-beta.9.3.43".into()),
+            }];
+        }
+    }
+    fn ask(m: &mut AppModel, task: PlatformTask) {
+        m.navigation.modal = Some(reborn_core::Modal::Confirm(
+            reborn_core::ConfirmAction::Platform(task),
+        ));
+    }
+    fn failed(problem: UpdateProblem) -> Set {
+        phase(UpdatePhase::Failed(problem))
+    }
+    vec![
+        (
+            "33-update-a1-not-read-yet",
+            true,
+            Box::new(|m| m.platform.snapshot.observed = false),
+        ),
+        (
+            "33-update-a2-by-computer",
+            true,
+            Box::new(|m| {
+                m.platform.snapshot.enabled.retain(|c| c != "ota");
+            }),
+        ),
+        (
+            "33-update-a3-not-checked",
+            true,
+            phase(UpdatePhase::Unknown),
+        ),
+        ("33-update-a4-no-wifi", false, phase(UpdatePhase::Unknown)),
+        (
+            "33-update-a5-checking",
+            true,
+            Box::new(|m| m.platform.busy = Some(UpdateCheck)),
+        ),
+        (
+            "33-update-a6-up-to-date",
+            true,
+            phase(UpdatePhase::UpToDate),
+        ),
+        (
+            "33-update-b1-available",
+            true,
+            Box::new(|m| offer(m, false)),
+        ),
+        (
+            "33-update-b2-available-no-wifi",
+            false,
+            Box::new(|m| offer(m, false)),
+        ),
+        (
+            "33-update-b3-downloading",
+            true,
+            Box::new(|m| {
+                m.platform.busy = Some(UpdateStage(None));
+            }),
+        ),
+        (
+            "33-update-b4-ready",
+            true,
+            Box::new(|m| {
+                phase(UpdatePhase::ReadyToInstall)(m);
+                let u = &mut m.platform.snapshot.update;
+                u.queued_version = Some("1.0.0-beta.9.3.43".into());
+                (u.can_check, u.can_install, u.can_cancel) = (false, true, true);
+            }),
+        ),
+        (
+            "33-update-b5-cancel-question",
+            true,
+            Box::new(|m| {
+                phase(UpdatePhase::ReadyToInstall)(m);
+                m.platform.snapshot.update.can_cancel = true;
+                ask(m, UpdateCancel);
+            }),
+        ),
+        (
+            "33-update-b6-finishing",
+            true,
+            phase(UpdatePhase::Installing),
+        ),
+        (
+            "33-update-b7-restoring",
+            true,
+            phase(UpdatePhase::Restoring),
+        ),
+        (
+            "33-update-c1-went-back",
+            true,
+            Box::new(|m| {
+                phase(UpdatePhase::Unknown)(m);
+                m.platform.snapshot.update.went_back = Some(FailedUpdate {
+                    sequence: 23104,
+                    version: Some("1.0.0-beta.9.3.43".into()),
+                });
+            }),
+        ),
+        (
+            "33-update-c1b-restored",
+            true,
+            Box::new(|m| {
+                phase(UpdatePhase::Unknown)(m);
+                m.platform.snapshot.update.restored = Some(FailedUpdate {
+                    sequence: 23104,
+                    version: Some("1.0.0-beta.9.3.43".into()),
+                });
+            }),
+        ),
+        (
+            "33-update-c2-failed-before",
+            true,
+            Box::new(|m| offer(m, true)),
+        ),
+        (
+            "33-update-c3-again-question",
+            true,
+            Box::new(|m| {
+                offer(m, true);
+                ask(m, UpdateStage(Some(23104)));
+            }),
+        ),
+        (
+            "33-update-c4-again-and-loss-question",
+            true,
+            Box::new(|m| {
+                offer(m, true);
+                m.platform.snapshot.update.loses = vec![PrivatePart::Launcher];
+                ask(m, UpdateStageAccepted(23104));
+            }),
+        ),
+        (
+            "33-update-d1-no-server",
+            true,
+            failed(UpdateProblem::NeedsNetwork),
+        ),
+        (
+            "33-update-d2-no-server-no-wifi",
+            false,
+            failed(UpdateProblem::NeedsNetwork),
+        ),
+        (
+            "33-update-d3-no-space",
+            true,
+            Box::new(|m| {
+                failed(UpdateProblem::NotEnoughSpace)(m);
+                m.platform.snapshot.update.space_needed_mb = Some(212);
+            }),
+        ),
+        (
+            "33-update-d4-charger",
+            true,
+            failed(UpdateProblem::NeedsCharge),
+        ),
+        (
+            "33-update-d5-not-verified",
+            true,
+            failed(UpdateProblem::VerificationFailed),
+        ),
+        (
+            "33-update-d6-not-finished",
+            true,
+            failed(UpdateProblem::Other),
+        ),
+        (
+            "33-update-d7-needs-computer",
+            true,
+            failed(UpdateProblem::NeedsComputer),
+        ),
+        (
+            "33-update-e1-every-day-on",
+            true,
+            Box::new(|m| {
+                phase(UpdatePhase::UpToDate)(m);
+                let u = &mut m.platform.snapshot.update;
+                (u.daily_on, u.daily_agreed) = (true, true);
+                m.navigation.focus = 2;
+            }),
+        ),
+    ]
+}
+
 /// The published skin store as the player shows it, with Classic installed and out of date.
 fn store() -> SkinStore {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../site/skins/store/catalog.signed");
@@ -1962,6 +2171,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             m.navigation.focus = 1;
         }
     );
+    for (name, online, set) in update_pages() {
+        case!(name, at(Screen::Update, "software"), move |ui, m| {
+            if !online {
+                ui.wifi.status = reborn_ui::WifiStatus::Disconnected;
+            }
+            set(m);
+        });
+    }
     case!(
         "33-update-source-question",
         at(Screen::Update, "software"),
@@ -1971,6 +2188,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 reborn_core::ConfirmAction::Platform(reborn_core::PlatformTask::UpdateSource(
                     reborn_core::platform::UpdateFrom::Upstream,
                 )),
+            ));
+        }
+    );
+    case!(
+        "33-update-daily-question",
+        at(Screen::Update, "software"),
+        |_, m| {
+            m.platform.snapshot.update.sources = update_sources();
+            m.navigation.modal = Some(reborn_core::Modal::Confirm(
+                reborn_core::ConfirmAction::Platform(reborn_core::PlatformTask::UpdateDaily(
+                    reborn_core::platform::DailyCheck::Yes,
+                )),
+            ));
+        }
+    );
+    case!(
+        "33-update-loss-question",
+        at(Screen::Update, "software"),
+        |_, m| {
+            use reborn_core::platform::PrivatePart::*;
+            let u = &mut m.platform.snapshot.update;
+            u.phase = reborn_core::platform::UpdatePhase::Available {
+                version: "1.1.0".into(),
+            };
+            u.can_download = true;
+            u.loses = vec![Launcher, Aptx, LastFm, Reports, Sync];
+            m.navigation.modal = Some(reborn_core::Modal::Confirm(
+                reborn_core::ConfirmAction::Platform(
+                    reborn_core::PlatformTask::UpdateStageAccepted(23104),
+                ),
             ));
         }
     );
@@ -3089,6 +3336,83 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     );
     // Y2Linux #128: Software Update → What's New, with a real release text.
+    // 79: Voice Memos, made-up memos and levels.
+    let memo_page = |state: reborn_ui::voice_memos::State| {
+        move |ui: &mut Ui, _: &mut AppModel| {
+            let memo = |name: &str, detail: &str, s: u64| reborn_ui::voice_memos::Memo {
+                name: name.into(),
+                detail: detail.into(),
+                ms: s * 1000,
+            };
+            ui.memos = reborn_ui::voice_memos::Memos {
+                list: vec![
+                    memo("Today, 9:12 AM", "Card", 134),
+                    memo("Yesterday, 6:40 PM", "Card", 2_915),
+                    memo(
+                        "Sun, Dec 27, 11:03 PM",
+                        "Ended after 4 hours in the dark",
+                        14_520,
+                    ),
+                    memo("Thu, Dec 24, 8:15 PM", "Internal Storage", 611),
+                ],
+                state: state.clone(),
+                room: 2_460,
+                place: "the card".into(),
+                focus: 0,
+            };
+        }
+    };
+    let heard = |n: usize| -> Vec<f32> {
+        let talk = |i: f32| (i * 0.31).sin().max(0.05) * (0.55 + 0.45 * (i * 1.9).sin());
+        (0..n).map(|i| talk(i as f32).abs()).collect()
+    };
+    use reborn_ui::voice_memos::State as MemoState;
+    let recording = |paused| MemoState::Recording {
+        ms: 83_000,
+        levels: heard(56),
+        paused,
+    };
+    case!(
+        "79a-memos",
+        at(Screen::VoiceMemos, ""),
+        memo_page(MemoState::List)
+    );
+    case!(
+        "79b-memos-recording",
+        at(Screen::VoiceMemos, ""),
+        memo_page(recording(false))
+    );
+    case!(
+        "79c-memos-paused",
+        at(Screen::VoiceMemos, ""),
+        memo_page(recording(true))
+    );
+    let play = MemoState::Playing {
+        memo: 0,
+        ms: 52_000,
+        levels: heard(56),
+        paused: false,
+    };
+    case!(
+        "79d-memos-playing",
+        at(Screen::VoiceMemos, ""),
+        memo_page(play)
+    );
+    let under_lock = memo_page(recording(false));
+    case!(
+        "79f-memos-locked",
+        at(Screen::VoiceMemos, ""),
+        move |ui, m| {
+            under_lock(ui, m);
+            ui.locked = true;
+            ui.show_lock_page();
+        }
+    );
+    case!(
+        "79e-memos-delete",
+        at(Screen::VoiceMemos, ""),
+        memo_page(MemoState::Delete { memo: 0 })
+    );
     case!("78-whats-new", at(Screen::WhatsNew, ""), |ui, _| {
         let body = concat!(
             "**Y2Linux 1.0 Beta 9.3.33**: lyrics, Recently Added, ",

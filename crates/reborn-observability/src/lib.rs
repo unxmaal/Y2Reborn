@@ -51,6 +51,7 @@ pub const SUBSYSTEMS: &[&str] = &[
     "apps",
     "skins",
     "photos",
+    "memos",
 ];
 pub const METRICS: &[&str] = &[
     "reborn_uptime_seconds",

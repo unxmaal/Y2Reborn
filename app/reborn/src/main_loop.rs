@@ -1316,6 +1316,7 @@ impl MainLoop {
         // Settings. With Update Notifications on, every screen observes while online (#97).
         let update_watch = update_watch_due(
             &rt.model.settings,
+            rt.model.platform.snapshot.update.daily_on,
             rt.ui.online(),
             self.platform_refresh.elapsed(),
         );
@@ -2586,7 +2587,7 @@ impl MainLoop {
             Duration::ZERO
         } else if crate::photos::coming() {
             interval.min(Duration::from_millis(30))
-        } else if rt.sleep_fade_near() {
+        } else if rt.sleep_fade_near() || !rt.model.screen_off && crate::memos::moving() {
             interval.min(Duration::from_millis(50))
         } else {
             interval.min(rt.power_sleep_wait())
@@ -2698,6 +2699,7 @@ pub(crate) mod tests {
     mod live_tests;
     mod lock_tests;
     mod marks_tests;
+    mod memos_tests;
     mod music_owner_tests;
     mod near_tests;
     mod notices_tests;
