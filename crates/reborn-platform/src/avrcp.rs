@@ -412,7 +412,8 @@ impl Player {
                             if let Ok(objects) = objects {
                                 if let Some((path, _)) = objects
                                     .iter()
-                                    .find(|(_, i)| i.contains_key("org.bluez.Media1"))
+                                    .filter(|(_, i)| i.contains_key("org.bluez.Media1"))
+                                    .min_by_key(|(path, _)| path.to_string())
                                 {
                                     let told = shared.lock().map(|v| v.clone()).unwrap_or_default();
                                     let result: Result<(), _> = c
