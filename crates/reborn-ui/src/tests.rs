@@ -3349,7 +3349,9 @@ fn full_system_update_wording_and_versions() {
     assert!(page.hero.unwrap().body.contains("281 MB"));
     m.platform.snapshot.update.phase = UpdatePhase::Restoring;
     let page = pages::page(&ui, &m, &m.library.tracks);
-    assert!(page.hero.unwrap().title.contains("Previous"));
+    let hero = page.hero.unwrap();
+    assert!(hero.title.contains("Previous"));
+    assert!(hero.body.contains("restarts by itself"));
     m.platform.snapshot.update.phase = UpdatePhase::Failed(UpdateProblem::NeedsCharge);
     let page = pages::page(&ui, &m, &m.library.tracks);
     assert!(page.hero.unwrap().title.contains("Charger"));

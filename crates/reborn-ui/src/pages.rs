@@ -2030,7 +2030,7 @@ fn update_page(ui: &Ui, m: &AppModel) -> Page {
         ),
         UpdatePhase::Restoring => Page::hero(
             "Restoring the Previous Version",
-            "The update didn't start properly. Turn the player off, then press Power.",
+            "The update didn't start properly. The player restarts by itself once nothing plays.",
         ),
         UpdatePhase::Checking | UpdatePhase::Downloading => {
             Page::hero("Working…", "This takes a moment.")
