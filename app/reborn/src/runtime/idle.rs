@@ -48,8 +48,12 @@ impl Runtime {
 
     fn on_a_network_page(&self) -> bool {
         use Screen as S;
-        self.dark_since.is_none()
-            && matches!(
+        let sync = self.model.screen == S::SettingsLibrary
+            && self.model.navigation.filter == reborn_ui::SYNC;
+        let its_own = sync
+            || self.ui.on_store_page(&self.model)
+            || self.ui.on_app_store_page(&self.model)
+            || matches!(
                 self.model.screen,
                 S::Wifi
                     | S::Update
@@ -60,7 +64,8 @@ impl Runtime {
                     | S::RadioCategories
                     | S::RadioInfo
                     | S::Audiobooks
-            )
+            );
+        self.dark_since.is_none() && its_own
     }
 
     /// The screen has been lit for longer than a glance takes.
