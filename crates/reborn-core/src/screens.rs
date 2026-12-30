@@ -24,6 +24,8 @@ pub enum Screen {
     Visualizer,
     /// Settings → System → Software Update → What's New (Y2Linux #128).
     WhatsNew,
+    /// The built-in microphone (y2r-qnwh.27).
+    VoiceMemos,
     Queue,
     TrackInfo,
     Settings,

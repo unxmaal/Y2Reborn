@@ -81,6 +81,7 @@ fn native_screen(
         Screen::Lyrics => crate::lyrics::draw(c, ui, m),
         Screen::Visualizer => crate::visualizer::draw(c, ui, m, has_art),
         Screen::WhatsNew => crate::whats_new::draw(c, ui),
+        Screen::VoiceMemos => crate::voice_memos::draw(c, ui, m),
         Screen::NowPlaying if m.current().is_some_and(Track::is_video) => {
             if let Some(film) = m.current() {
                 crate::views_videos::now_playing(c, ui, m, film);
@@ -160,7 +161,7 @@ fn layout_keys(m: &AppModel, page: Option<&Page>, empty: bool) -> &'static [&'st
         };
     }
     match m.screen {
-        Screen::Lyrics | Screen::Visualizer | Screen::WhatsNew => &[],
+        Screen::Lyrics | Screen::Visualizer | Screen::WhatsNew | Screen::VoiceMemos => &[],
         Screen::NowPlaying if m.current().is_some() => &["now_playing"],
         Screen::Home => &["home", "list"],
         // Browsing > Cover Flow: albums and audiobooks alike (8.36), and a cover turned over.
@@ -1029,6 +1030,7 @@ pub(crate) fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
         Screen::Lyrics => "Lyrics".into(),
         Screen::Visualizer => "Visualizer".into(),
         Screen::WhatsNew => "What's New".into(),
+        Screen::VoiceMemos => "Voice Memos".into(),
         Screen::Queue => "Up Next".into(),
         Screen::TrackInfo => "Song Info".into(),
         Screen::Settings => "Settings".into(),
