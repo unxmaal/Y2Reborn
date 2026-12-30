@@ -111,6 +111,7 @@ impl Runtime {
         let mut refresh = false;
         // The one-step update installs right after its download (Beta 7.1).
         let mut install_next = false;
+        let mut said_again = false;
         let mut restart_after_setup = false;
         let p = &mut self.model.platform;
         match reply {
@@ -318,7 +319,7 @@ impl Runtime {
                                 u.queued_version = release;
                                 u.offered_sequence = None;
                                 u.went_back = None;
-                                self.model.settings.note_update(u);
+                                said_again = self.model.settings.note_update(u);
                                 u.can_install = true;
                                 u.can_cancel = true;
                                 u.can_download = false;
@@ -482,6 +483,10 @@ impl Runtime {
             if let Err(error) = self.effect(Effect::Reboot) {
                 self.ui.flash(error);
             }
+        }
+        // On the card before the restart: this image reads it again if the new one goes back.
+        if said_again {
+            self.checkpoint();
         }
         if install_next {
             if let Err(error) =
