@@ -47,7 +47,7 @@ impl Runtime {
         let path = press.device.as_ref()?;
         let mut devices = self.bt_state.devices.iter();
         let from = devices.find(|d| &d.path == path && d.connected && d.audio)?;
-        let here = matches!(&self.model.output, AudioOutput::Bluetooth(a) if a.eq_ignore_ascii_case(&from.address));
+        let here = self.model.output.is_on(&from.address);
         (!here && self.bt_state.playback_rate(&from.address).is_ok()).then(|| from.address.clone())
     }
 

@@ -87,25 +87,22 @@ impl Ui {
     }
     /// The offer comes on screen, or goes when its device or its reason is gone.
     fn show_sound_offer(&mut self, m: &AppModel) -> bool {
-        let Some(offer) = &self.sound_offer else {
+        let waits = self.sound_offer_waits(m);
+        let Some(offer) = &mut self.sound_offer else {
             return false;
         };
         let device = self.bluetooth.devices.iter().find(|d| d.path == offer.path);
-        let open = device.is_some_and(|d| {
-            d.usable_audio()
-                && !matches!(&m.output, AudioOutput::Bluetooth(a) if a.eq_ignore_ascii_case(&d.address))
-        });
+        let open = device.is_some_and(|d| d.usable_audio() && !m.output.is_on(&d.address));
         if !open || (offer.shown.is_some() && self.notice != offer.text) {
             return self.withdraw_sound_offer();
         }
-        let free = self.notice.is_empty() && !self.sound_offer_waits(m);
-        if offer.shown.is_some() || m.screen_off || !free {
+        if offer.shown.is_some() || m.screen_off || !self.notice.is_empty() || waits {
             return false;
         }
         let now = Instant::now();
         self.notice.clone_from(&offer.text);
         self.notice_until = Some(now + OFFER_STANDS);
-        self.sound_offer.as_mut().unwrap().shown = Some(now);
+        offer.shown = Some(now);
         true
     }
     fn sound_offer_waits(&self, m: &AppModel) -> bool {
