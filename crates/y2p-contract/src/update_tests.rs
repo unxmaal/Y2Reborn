@@ -23,6 +23,10 @@ fn reborn_reads_back_what_update_status_prints() {
                 chosen: true,
                 one_way: false,
             }],
+            daily_check: Some(DailyCheck {
+                on: false,
+                agreed: true,
+            }),
             full_system: true,
             physical_qualification: false,
         }),
@@ -37,6 +41,9 @@ fn reborn_reads_back_what_update_status_prints() {
     assert_eq!(download.download_bytes, Some(57));
     let records = read.records.unwrap();
     assert!(records.sources[0].chosen && records.sources[0].id == "own");
+    assert!(records
+        .daily_check
+        .is_some_and(|daily| daily.agreed && !daily.on));
 }
 
 #[test]
@@ -85,4 +92,20 @@ fn the_live_record_keeps_its_order() {
         serde_json::from_str::<DownloadProgress>(&text).unwrap(),
         progress
     );
+}
+
+#[test]
+fn an_older_reader_takes_an_unknown_part_and_a_journal_without_a_name() {
+    let read = |text: &str| serde_json::from_str::<Download>(text).unwrap();
+    let new = r#"{"schema": 1, "state": "Checked", "loses": ["sync", "later"]}"#;
+    assert_eq!(read(new).loses, [PrivatePart::Sync, PrivatePart::Other]);
+    for (journal, owner) in [
+        (r#"{"state": "RolledBack"}"#, false),
+        (r#"{"state": "RolledBack", "by": 5}"#, false),
+        (r#"{"state": "RolledBack", "by": "health"}"#, false),
+        (r#"{"state": "RolledBack", "by": "owner"}"#, true),
+    ] {
+        let read: CoreJournal = serde_json::from_str(journal).unwrap();
+        assert_eq!(read.by_owner(), owner, "{journal}");
+    }
 }
