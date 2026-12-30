@@ -161,12 +161,20 @@ echo '{"event":"comparing","done":50,"of":14000}'
 while [ ! -e "$here/go" ]; do sleep 0.01; done
 echo '{"event":"comparing","done":100,"of":14000}'
 read line; echo '{"result":"failed","why":"cancelled"}'"#;
-    let set = set("comparing", &mut p, &format!("here=\"${{0%/*}}\"\n{script}"));
+    let set = set(
+        "comparing",
+        &mut p,
+        &format!("here=\"${{0%/*}}\"\n{script}"),
+    );
     ask(&mut p, SyncRequest::Start);
-    follow(&mut p, |view| format!("{view:?}").contains("done: 50, of: 14000"));
+    follow(&mut p, |view| {
+        format!("{view:?}").contains("done: 50, of: 14000")
+    });
     p.rt.model.screen_off = true;
     std::fs::write(set.folder.join("go"), "").unwrap();
-    follow(&mut p, |view| format!("{view:?}").contains("done: 100, of: 14000"));
+    follow(&mut p, |view| {
+        format!("{view:?}").contains("done: 100, of: 14000")
+    });
     assert!(holds_wifi(&p));
     ask(&mut p, SyncRequest::Cancel);
     follow(&mut p, ended);
