@@ -538,6 +538,7 @@ impl Runtime {
         let clock = self.timer_due(now);
         let sleep = self.dark_since.filter(|_| self.timer_need().is_none());
         let sleep = sleep.filter(|_| self.alarm_need().is_none());
+        let sleep = sleep.filter(|_| !crate::memos::recording());
         let sleep = sleep.and_then(|dark| {
             let at = dark::automatic_sleep_at(
                 dark,

@@ -17,18 +17,19 @@ pub const HOME_PINNABLE: [(&str, &str); 10] = [
 ];
 /// Home's own places that can be taken off Home, in Home's order: (key,
 /// label). Music stands first, the others after the pinned lists.
-pub const HOME_HIDEABLE: [(&str, &str); 7] = [
+pub const HOME_HIDEABLE: [(&str, &str); 8] = [
     ("music", "Music"),
     ("videos", "Videos"),
     ("photos", "Photos"),
     ("playlists", "Playlists"),
     ("radio", "Radio"),
+    ("voice_memos", "Voice Memos"),
     ("apps", "Apps"),
     ("search", "Search"),
 ];
 
 /// Every place Home can show between Now Playing and Settings, in the standard order: (key, label).
-pub const HOME_PLACES: [(&str, &str); 18] = [
+pub const HOME_PLACES: [(&str, &str); 19] = [
     ("music", "Music"),
     ("audiobooks", "Audiobooks"),
     ("videos", "Videos"),
@@ -42,6 +43,7 @@ pub const HOME_PLACES: [(&str, &str); 18] = [
     ("folders", "Folders"),
     ("playlists", "Playlists"),
     ("radio", "Radio"),
+    ("voice_memos", "Voice Memos"),
     ("apps", "Apps"),
     ("search", "Search"),
     ("stopwatch", "Stopwatch"),
@@ -85,6 +87,8 @@ pub struct Shelves {
     pub apps: bool,
     /// A computer to sync music with.
     pub sync: bool,
+    /// A microphone.
+    pub memos: bool,
 }
 
 /// The library's part of [`Shelves`].
@@ -118,6 +122,8 @@ impl Settings {
             shelves.photos && self.home_shows(key)
         } else if key == "apps" {
             shelves.apps && self.home_shows(key)
+        } else if key == "voice_memos" {
+            shelves.memos && self.home_shows(key)
         } else if key == "sync_music" && !shelves.sync {
             false
         } else if HOME_PINNABLE.iter().any(|(k, _)| *k == key) {
@@ -159,6 +165,7 @@ mod tests {
                 "compilations",
                 "folders",
                 "playlists",
+                "voice_memos",
                 "apps",
                 "search",
                 "stopwatch",
