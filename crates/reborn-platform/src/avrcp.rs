@@ -53,6 +53,13 @@ impl RemoteAction {
     }
 }
 
+/// A press, and the BlueZ path of the device it came from when BlueZ says so (our patch does).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Press {
+    pub action: RemoteAction,
+    pub device: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct View {
     status: String,
@@ -234,7 +241,7 @@ fn ask_again(owner: &Result<String, dbus::Error>, registered: &str) -> bool {
 }
 
 pub struct Player {
-    pub actions: Receiver<RemoteAction>,
+    pub actions: Receiver<Press>,
     view: Arc<Mutex<View>>,
     stop: Arc<AtomicBool>,
     wake: UnixStream,
@@ -329,7 +336,8 @@ impl Player {
                                 _ => None,
                             };
                             if let Some(action) = action {
-                                if commands.try_send(action).is_ok() {
+                                let device = msg.read1::<Path>().ok().map(|p| p.to_string());
+                                if commands.try_send(Press { action, device }).is_ok() {
                                     notify();
                                     response = Some(msg.method_return());
                                 }
@@ -404,7 +412,8 @@ impl Player {
                             if let Ok(objects) = objects {
                                 if let Some((path, _)) = objects
                                     .iter()
-                                    .find(|(_, i)| i.contains_key("org.bluez.Media1"))
+                                    .filter(|(_, i)| i.contains_key("org.bluez.Media1"))
+                                    .min_by_key(|(path, _)| path.to_string())
                                 {
                                     let told = shared.lock().map(|v| v.clone()).unwrap_or_default();
                                     let result: Result<(), _> = c
@@ -801,7 +810,12 @@ mod tests {
                             .map(|(p,)| p["PlaybackStatus"].0.as_str().unwrap().to_owned())
                             .map_err(|e| e.to_string())
                     } else {
-                        let value: Result<(), _> = proxy.method_call(IFACE, method, ());
+                        let value: Result<(), _> = match method.split_once(' ') {
+                            Some((method, device)) => {
+                                proxy.method_call(IFACE, method, (Path::new(device).unwrap(),))
+                            }
+                            None => proxy.method_call(IFACE, method, ()),
+                        };
                         value.map(|()| "ok".into()).map_err(|e| e.to_string())
                     };
                     results.try_send(response).unwrap();
@@ -831,16 +845,26 @@ mod tests {
         };
         player.publish(&model);
         let owner = registration.recv_timeout(Duration::from_secs(5)).unwrap();
-        requests.send((owner.clone(), "Pause".into())).unwrap();
-        assert!(answers
-            .recv_timeout(Duration::from_secs(3))
-            .unwrap()
-            .is_ok());
-        assert_eq!(
-            player.actions.recv_timeout(Duration::from_secs(1)).unwrap(),
-            RemoteAction::Pause
-        );
-        wake_rx.recv_timeout(Duration::from_millis(100)).unwrap();
+        // BlueZ as it comes, and with our patch.
+        for (sent, action, device) in [
+            ("Pause", RemoteAction::Pause, None),
+            (
+                "Next /org/bluez/hci0/dev_2",
+                RemoteAction::Next,
+                Some("/org/bluez/hci0/dev_2".to_string()),
+            ),
+        ] {
+            requests.send((owner.clone(), sent.into())).unwrap();
+            assert!(answers
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap()
+                .is_ok());
+            assert_eq!(
+                player.actions.recv_timeout(Duration::from_secs(1)).unwrap(),
+                Press { action, device }
+            );
+            wake_rx.recv_timeout(Duration::from_millis(100)).unwrap();
+        }
         requests.send((owner.clone(), "GetAll".into())).unwrap();
         assert_eq!(
             answers

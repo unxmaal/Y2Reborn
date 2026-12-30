@@ -301,7 +301,7 @@ impl Runtime {
                 .commands
                 .try_send(bluetooth::Command::Name(name))
                 .map_err(|_| "Bluetooth busy")?,
-            Effect::Output(o) => self.switch(o)?,
+            Effect::Output(o) => self.choose_output(o)?,
             Effect::ConfirmPairing(ok) => self
                 .bluetooth
                 .as_ref()

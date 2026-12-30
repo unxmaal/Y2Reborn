@@ -155,6 +155,11 @@ pub enum AudioOutput {
     Wired,
     Bluetooth(String),
 }
+impl AudioOutput {
+    pub fn is_on(&self, address: &str) -> bool {
+        matches!(self, Self::Bluetooth(on) if on.eq_ignore_ascii_case(address))
+    }
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum PcmFormat {
     #[serde(rename = "S16_LE")]
