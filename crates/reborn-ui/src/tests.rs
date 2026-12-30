@@ -1834,7 +1834,7 @@ fn date_and_time_are_set_by_hand_from_system() {
     assert_eq!(m.screen, Screen::DateTime);
     assert_eq!(
         labels(&ui, &m),
-        ["Time Zone", "Set by Hand", "Stopwatch", "Timer"]
+        ["Time Zone", "Set by Hand", "Alarms", "Stopwatch", "Timer"]
     );
     select_key(&mut ui, &mut m, "clock_by_hand");
     let draw = drawn_text(&ui.draw(&m, &m.library.tracks, false));
@@ -11596,4 +11596,38 @@ fn a_moment_is_marked_from_now_playings_options_and_from_a_button_in_the_dark() 
     let command = reborn_core::buttons::Command::MarkMoment;
     assert!(command.in_the_dark() && !command.repeats());
     assert_eq!(ui.run_command(&mut m, &[], command), Effect::MarkMoment);
+}
+
+/// Off at first, and there at all only once a computer is known.
+#[test]
+fn sync_music_can_stand_on_home_once_paired() {
+    let (mut ui, mut m) = (Ui::default(), app(Screen::HomeMenu));
+    let has = |ui: &Ui, m: &AppModel, key: &str| ui.rows(m, &[]).iter().any(|r| r.key == key);
+    assert!(!has(&ui, &m, "home_pin:sync_music"));
+    m.sync_paired = true;
+    ui.sync = crate::SyncView::Ready { last: None };
+    assert!(has(&ui, &m, "home_pin:sync_music"));
+    m.screen = Screen::Home;
+    assert!(!has(&ui, &m, "sync_music"), "off at first");
+    m.screen = Screen::HomeMenu;
+    let on = Effect::SetHomePin("sync_music".into(), true);
+    assert_eq!(select_key(&mut ui, &mut m, "home_pin:sync_music"), on);
+    m.settings.pin_home("sync_music", true);
+    m.screen = Screen::Home;
+    select_key(&mut ui, &mut m, "sync_music");
+    assert_eq!(m.screen, Screen::SettingsLibrary);
+    assert!(has(&ui, &m, "sync_start"));
+    ui.model_action(&mut m, Action::Back);
+    assert_eq!(m.screen, Screen::Home);
+    m.sync_paired = false;
+    assert!(!has(&ui, &m, "sync_music"));
+}
+
+#[test]
+fn library_begins_with_sync_music_where_the_player_has_it() {
+    let (mut ui, m) = (Ui::default(), app(Screen::SettingsLibrary));
+    let first = |ui: &Ui| ui.rows(&m, &[])[0].key.clone();
+    assert_eq!(first(&ui), "home_menu");
+    ui.sync = crate::SyncView::Ready { last: None };
+    assert_eq!(first(&ui), "sync_music");
 }

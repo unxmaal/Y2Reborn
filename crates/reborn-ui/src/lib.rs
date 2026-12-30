@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod accent;
+pub mod alarms;
 mod app_drawer;
 mod apps_page;
 pub mod art;
@@ -63,7 +64,7 @@ pub mod photos;
 mod storage_use;
 mod text;
 pub mod theme;
-mod time_zone;
+pub mod time_zone;
 mod titles;
 mod ui_state;
 mod up_next;
@@ -441,8 +442,19 @@ pub const SYNC: &str = "sync";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SyncStep {
     Checking,
-    Copying { done: u64, of: u64, bytes: u64 },
-    Finishing,
+    Copying {
+        done: u64,
+        of: u64,
+        bytes: u64,
+    },
+    /// With photos the computer may be busy for a while before the first comes.
+    Finishing {
+        photos: bool,
+    },
+    Photos {
+        done: u64,
+        of: u64,
+    },
     Cancelling,
 }
 
@@ -457,6 +469,9 @@ pub struct SyncDone {
     pub scanning: bool,
     /// The star ratings were wanted and did not go through.
     pub stars_failed: bool,
+    /// Added and removed.
+    pub photos: (u64, u64),
+    pub photos_failed: bool,
 }
 
 /// Settings → Library → Sync Music; `Hidden` where the sync program is not installed.
@@ -853,7 +868,17 @@ pub enum Alert {
     /// The wheel's click and the haptics, offered once on Home.
     Feel,
     /// The timer ended after this long.
-    TimerOver { length: String },
+    TimerOver {
+        length: String,
+    },
+    /// An alarm rings; `last`: no more snoozing.
+    AlarmRings {
+        time: String,
+        last: bool,
+    },
+    AlarmMissed {
+        time: String,
+    },
 }
 
 pub(crate) const FEEL_TITLE: &str = "Feel the Buttons?";
@@ -903,7 +928,7 @@ fn shelf(key: &str) -> Option<(Screen, &str)> {
     match key {
         COMPOSERS => Some((Screen::Artists, key)),
         COMPILATIONS => Some((Screen::Albums, key)),
-        clocks::STOPWATCH | clocks::TIMER => Some((Screen::DateTime, key)),
+        clocks::STOPWATCH | clocks::TIMER | alarms::LIST => Some((Screen::DateTime, key)),
         _ => None,
     }
 }

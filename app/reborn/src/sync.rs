@@ -4,7 +4,9 @@ use crate::*;
 use reborn_core::platform::SdCard;
 use reborn_core::SyncRequest;
 use reborn_platform::listens;
-use reborn_platform::music_sync::{self, Failure, MusicSync, Outcome, Progress, Report, Said};
+use reborn_platform::music_sync::{
+    self, Failure, Knows, MusicSync, Outcome, Progress, Report, Said,
+};
 use reborn_platform::party::{Answer, For, Need, Party};
 use reborn_platform::power::AwakeReason;
 use reborn_platform::scrobble::boottime_ms;
@@ -12,7 +14,7 @@ use reborn_platform::sd_window::{Ask, SdWindow};
 use reborn_platform::stars::{read_soon, Came};
 use reborn_ui::{SyncDone, SyncStep, SyncView};
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 #[path = "sync_stars.rs"]
@@ -23,6 +25,8 @@ pub(crate) struct Places {
     /// Pairing, record of the songs, time of the last sync: never on the card.
     pub data: PathBuf,
     pub folder: PathBuf,
+    /// The program's own folder among the photos; what is beside it is not touched.
+    pub photos: PathBuf,
     pub clock: PathBuf,
     pub window: Ask,
 }
@@ -32,12 +36,24 @@ impl Default for Places {
             program: "/usr/bin/ponticello-pull".into(),
             data: "/data/ponticello".into(),
             folder: "/media/sd/Ponticello".into(),
+            photos: "/media/sd/Photos/Mac".into(),
             clock: music_sync::CLOCK.into(),
             window: client::sd_write_window,
         }
     }
 }
 impl Places {
+    fn pairing(&self) -> PathBuf {
+        self.data.join("pairing.json")
+    }
+    /// Its folder, made where it is missing. None: the music is synced without photos.
+    fn photos(&self) -> Option<&Path> {
+        // Never the card's own folder: a card that is gone must stay missing.
+        for folder in [self.photos.parent()?, &self.photos] {
+            let _ = std::fs::create_dir(folder);
+        }
+        self.photos.is_dir().then_some(&self.photos)
+    }
     fn stamp(&self) -> PathBuf {
         self.data.join("last-sync")
     }
@@ -65,10 +81,12 @@ pub(crate) struct Sync {
     card_gone: bool,
     party: bool,
     page: bool,
+    /// Home or its menu, where a paired player may show Sync Music.
+    home: bool,
     scanning: bool,
-    /// Whether the program can exchange star ratings, once it says so.
-    knows_stars: Option<Receiver<bool>>,
-    with_stars: bool,
+    /// What the program can do beside music, once it says so.
+    asks: Option<Receiver<Knows>>,
+    knows: Knows,
     /// Where the answer of this run comes to, if it exchanges them.
     stars_to: Option<PathBuf>,
     /// Taken in once the songs that came are in the library.
@@ -169,7 +187,7 @@ impl Runtime {
         let card = self.sync_card();
         let view = SYNC.with_borrow_mut(|s| {
             let places = &s.places;
-            if !places.data.join("pairing.json").is_file() {
+            if !places.pairing().is_file() {
                 return failed("not_paired");
             }
             if !online {
@@ -188,9 +206,8 @@ impl Runtime {
             let Ok(window) = SdWindow::open(places.window) else {
                 return failed("stopped");
             };
-            s.knows_stars = (self.model.settings.sync_stars)
-                .then(|| music_sync::knows_stars(&places.program.to_string_lossy()));
-            s.with_stars = false;
+            s.asks = Some(music_sync::knows(&places.program.to_string_lossy()));
+            s.knows = Knows::default();
             s.stars_to = None;
             s.stars_came = None;
             s.window = Some(window);
@@ -217,12 +234,12 @@ impl Runtime {
     fn sync_open(&mut self) {
         let failed = SYNC.with_borrow_mut(|s| {
             // First, as the card's answer comes only once.
-            if let Some(told) = s.knows_stars.as_ref().map(Receiver::try_recv) {
+            if let Some(told) = s.asks.as_ref().map(Receiver::try_recv) {
                 if told == Err(TryRecvError::Empty) && !s.cancelled {
                     return None;
                 }
-                s.with_stars = told == Ok(true);
-                s.knows_stars = None;
+                s.knows = told.unwrap_or_default();
+                s.asks = None;
             }
             let answer = s.window.as_ref().map(SdWindow::answer)?;
             if s.cancelled {
@@ -236,9 +253,11 @@ impl Runtime {
                 Ok(()) if std::fs::create_dir(&places.folder).is_ok() => {}
                 Ok(()) => return Some("storage"),
             }
-            let stars = (s.with_stars.then(|| self.stars_for(places))).flatten();
+            let stars = s.knows.stars && self.model.settings.sync_stars;
+            let stars = stars.then(|| self.stars_for(places)).flatten();
+            let photos = s.knows.photos.then(|| places.photos()).flatten();
             let removals = request == SyncRequest::StartWithRemovals;
-            match launch(places, removals, stars.as_ref()) {
+            match launch(places, removals, stars.as_ref(), photos) {
                 Ok(run) => {
                     s.stars_to = stars.map(|(_, answer)| answer);
                     s.run = Some(run);
@@ -287,6 +306,21 @@ impl Runtime {
         });
     }
 
+    /// Paired from the computer, at any time: looked at when Home comes up.
+    fn sync_look_for_pairing(&mut self) {
+        let (paired, last) = SYNC.with_borrow(|s| {
+            let paired = s.places.program.is_file() && s.places.pairing().is_file();
+            (paired, s.places.last())
+        });
+        if paired != self.model.sync_paired {
+            self.model.sync_paired = paired;
+            self.dirty.mark_render();
+        }
+        if paired && self.ui.sync == SyncView::Hidden {
+            self.sync_show(SyncView::Ready { last });
+        }
+    }
+
     pub(crate) fn sync_tick(&mut self) {
         if SYNC.with_borrow(Sync::busy) {
             if !self.sync_card() {
@@ -318,6 +352,10 @@ impl Runtime {
                 }
             }));
         }
+        let home = matches!(self.model.screen, Screen::Home | Screen::HomeMenu);
+        if home != SYNC.with_borrow_mut(|s| std::mem::replace(&mut s.home, home)) && home {
+            self.sync_look_for_pairing();
+        }
         self.take_stars();
         let scanned = !self.model.library.scanning;
         if scanned && SYNC.with_borrow_mut(|s| std::mem::take(&mut s.scanning)) {
@@ -343,7 +381,10 @@ impl Runtime {
                 bytes: 0,
             },
             Progress::Downloading { done, of, bytes } => SyncStep::Copying { done, of, bytes },
-            Progress::Finishing => SyncStep::Finishing,
+            Progress::Finishing => SyncStep::Finishing {
+                photos: SYNC.with_borrow(|s| s.knows.photos),
+            },
+            Progress::Photos { done, of } => SyncStep::Photos { done, of },
         }));
     }
 
@@ -352,8 +393,16 @@ impl Runtime {
             s.run = None;
             s.asked = None;
             s.window = None;
-            s.knows_stars = None;
+            s.asks = None;
         });
+        let photos = match &outcome {
+            Outcome::Done(report) => report.photos_added + report.photos_removed > 0,
+            // It may have come as far as the photos.
+            Outcome::Failed(_) => SYNC.with_borrow(|s| s.knows.photos),
+        };
+        if photos {
+            self.photos_changed();
+        }
         let view = match outcome {
             Outcome::Done(report) => {
                 self.sync_log(
@@ -365,7 +414,11 @@ impl Runtime {
                         "stars_given": report.stars_given,
                         "stars_written": report.stars_written,
                         "stars_waiting": report.stars_waiting,
-                        "stars_failed": report.stars_failed}),
+                        "stars_failed": report.stars_failed,
+                        "photos_added": report.photos_added,
+                        "photos_removed": report.photos_removed,
+                        "photos_left": report.photos_left,
+                        "photos_failed": report.photos_failed}),
                 );
                 self.sync_done(&report)
             }
@@ -407,6 +460,8 @@ impl Runtime {
             })
         });
         SyncView::Done(SyncDone {
+            photos: (report.photos_added, report.photos_removed),
+            photos_failed: report.photos_failed == Some(true),
             added: report.added,
             removed: report.removed,
             kept: report.kept.len() as u64,
@@ -427,11 +482,9 @@ fn launch(
     places: &Places,
     removals: bool,
     stars: Option<&(PathBuf, PathBuf)>,
+    photos: Option<&Path>,
 ) -> std::io::Result<MusicSync> {
-    let (pairing, state) = (
-        places.data.join("pairing.json"),
-        places.data.join("state.db"),
-    );
+    let (pairing, state) = (places.pairing(), places.data.join("state.db"));
     let paths = [&places.program, &pairing, &places.folder, &state].map(|p| p.to_string_lossy());
     let [program, pairing, folder, state] = &paths;
     let mut args = vec![
@@ -461,6 +514,10 @@ fn launch(
     let stars = stars.map(|(own, came)| (own.to_string_lossy(), came.to_string_lossy()));
     if let Some((own, came)) = &stars {
         args.extend(["--stars", own, "--stars-out", came]);
+    }
+    let photos = photos.map(Path::to_string_lossy);
+    if let Some(photos) = &photos {
+        args.extend(["--photos", photos]);
     }
     MusicSync::start(program, &args)
 }

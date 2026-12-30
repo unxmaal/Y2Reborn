@@ -18,8 +18,11 @@ pub struct Clocks {
     pub timer: Option<Timer>,
     /// Milliseconds of the clock that goes on during sleep.
     pub now: u64,
+    /// The clock chip could not be set for the next alarm.
+    pub unsure: bool,
+    pub plugged: bool,
     /// Pressed to close the alert: the rest of that press does nothing.
-    swallowed: Vec<PhysicalControl>,
+    pub(crate) swallowed: Vec<PhysicalControl>,
     /// The last step of the turn that closed it.
     turned: Option<Instant>,
 }
@@ -49,7 +52,7 @@ impl Clocks {
 impl Ui {
     /// The timer's alert is up, from before the sound is freed until it is closed.
     pub fn timer_rings(&self) -> bool {
-        matches!(self.alert, Some(Alert::TimerOver { .. }))
+        matches!(self.alert, Some(Alert::TimerOver { .. })) || self.alarm_rings()
     }
     /// Over whatever the screen shows, an app too; no page changes.
     pub fn show_timer_over(&mut self, length: String) {

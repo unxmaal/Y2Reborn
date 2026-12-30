@@ -66,7 +66,7 @@ Settings                     (a line under the places says what the one in focus
 │  │                         (or Delete This Layout) (each layer: the player drawn, a button's page,
 │  │                         its command picker)
 │  └ Fast Scrolling          Letters Start card · Letters Stay card · Letters in Album Views
-├ Library                    Home Menu › · Browsing › · Scan for Music · Storage › · Wi-Fi Share › · Last.fm ›
+├ Library                    Sync Music › (with the sync program) · Home Menu › · Browsing › · Scan for Music · Storage › · Wi-Fi Share › · Last.fm ›
 │  ├ Home Menu               the places on Home and their order
 │  └ Browsing                Cover Flow › · Sort Albums · Artist's Albums › · Artists List ›
 │                            · Audiobook Series · FM Radio
@@ -74,7 +74,7 @@ Settings                     (a line under the places says what the one in focus
 └ System                     Software Update › · Name · Date & Time › · Error Reports ›
                              · Reset & Maintenance › · About ›
    (Name: the player's Bluetooth name, typed on the keyboard, #217; shown only when the platform tells it)
-   (Date & Time: Time Zone › · Set by Hand › · Stopwatch › · Timer ›)
+   (Date & Time: Time Zone › · Set by Hand › · Stopwatch › · Timer › · Alarms ›)
    (About › Version, tapped seven times: the service menu — Sleep, Storage, Diagnostics, Restart, Power Off)
 ```
 

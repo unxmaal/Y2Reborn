@@ -306,6 +306,9 @@ fn page_of(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
         }
         Screen::Customize => crate::customize::page(ui, m),
         Screen::TimeZone => Page::rows(crate::time_zone::rows(ui, m)),
+        Screen::DateTime if crate::alarms::is_page(&m.navigation.filter) => {
+            crate::alarms::page(ui, m, &m.navigation.filter)
+        }
         Screen::DateTime if crate::clocks::is_clock(&m.navigation.filter) => {
             crate::clocks::page(ui, &m.navigation.filter)
         }
@@ -326,6 +329,7 @@ fn page_of(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
                 )
                 .with_kind(RowKind::Chevron),
             );
+            rows.push(crate::alarms::entry(ui, m));
             rows.extend(crate::clocks::entries(ui));
             let mut page = Page::rows(rows);
             page.status = Some(crate::date_time::hint(m).into());

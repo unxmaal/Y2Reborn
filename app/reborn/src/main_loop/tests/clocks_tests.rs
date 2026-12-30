@@ -7,7 +7,7 @@ use reborn_core::stopwatch::Timer;
 use reborn_core::{NormalizedInput as N, PhysicalControl as C};
 use reborn_platform::{power::AwakeReason, scrobble::boottime_ms};
 
-fn dark(name: &str) -> Player {
+pub(super) fn dark(name: &str) -> Player {
     let mut p = Player::new(name, &[2], 0, RepeatMode::Off, false);
     p.rt.play_control(PlaybackAction::Stop).unwrap();
     let generation = p.rt.model.generation;
@@ -21,7 +21,7 @@ fn dark(name: &str) -> Player {
     p
 }
 
-fn why(p: &Player) -> Option<AwakeReason> {
+pub(super) fn why(p: &Player) -> Option<AwakeReason> {
     p.rt.awake_need(Instant::now()).map(|need| need.why)
 }
 
@@ -76,11 +76,11 @@ fn a_nearly_empty_battery_goes_before_the_timer() {
 
 /// What the tone's stand-in output saw.
 #[derive(Default)]
-struct Heard {
-    opened: Vec<Way>,
-    written: u64,
-    closed: usize,
-    refuse: bool,
+pub(super) struct Heard {
+    pub(super) opened: Vec<Way>,
+    pub(super) written: u64,
+    pub(super) closed: usize,
+    pub(super) refuse: bool,
 }
 struct Out(Arc<Mutex<Heard>>);
 impl reborn_audio::AudioSink for Out {
@@ -116,7 +116,7 @@ impl Drop for Out {
         self.0.lock().unwrap().closed += 1;
     }
 }
-fn listen(p: &mut Player) -> Arc<Mutex<Heard>> {
+pub(super) fn listen(p: &mut Player) -> Arc<Mutex<Heard>> {
     let heard = Arc::new(Mutex::new(Heard::default()));
     let seen = heard.clone();
     p.rt.listening.headphones = Some(true);
@@ -136,7 +136,7 @@ fn end_timer(p: &mut Player) {
     assert!(p.rt.ui.timer_rings());
 }
 /// Passes with their frames drawn, until `done`.
-fn passes(p: &mut Player, what: &str, done: impl Fn(&Player) -> bool) {
+pub(super) fn passes(p: &mut Player, what: &str, done: impl Fn(&Player) -> bool) {
     let limit = Instant::now() + Duration::from_secs(8);
     while !done(p) {
         let state = (
@@ -150,7 +150,7 @@ fn passes(p: &mut Player, what: &str, done: impl Fn(&Player) -> bool) {
         thread::sleep(Duration::from_millis(5));
     }
 }
-fn sounds(heard: &Arc<Mutex<Heard>>) -> impl Fn(&Player) -> bool {
+pub(super) fn sounds(heard: &Arc<Mutex<Heard>>) -> impl Fn(&Player) -> bool {
     let heard = heard.clone();
     move |_| heard.lock().unwrap().written > 2_000
 }

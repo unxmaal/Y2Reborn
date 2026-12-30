@@ -167,6 +167,9 @@ impl SmartLists {
         let now = now.ok().filter(|_| self.clock_set)?;
         i64::try_from(now.as_secs()).ok()
     }
+    pub fn clock_set(&self) -> bool {
+        self.clock_set
+    }
     pub fn clock_is_set(&mut self, set: bool) {
         if self.clock_set != set {
             self.clock_set = set;

@@ -195,6 +195,13 @@ pub fn clock_trusted(status: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// The clock shows a possible time, also one set by hand or long ago (`clock_sane`). None: not said.
+pub fn clock_sane(status: &Path) -> Option<bool> {
+    let bytes = fs::read(status).ok()?;
+    let status = serde_json::from_slice::<serde_json::Value>(&bytes).ok()?;
+    status.get("clock_sane")?.as_bool()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -320,7 +327,9 @@ mod tests {
         let root = dir("clock");
         let p = root.join("time-status.json");
         assert!(!clock_trusted(&p));
+        assert_eq!(clock_sane(&p), None);
         fs::write(&p, r#"{"clock_sane":true,"tls_ready":false}"#).unwrap();
+        assert_eq!(clock_sane(&p), Some(true), "set by hand");
         assert!(!clock_trusted(&p));
         fs::write(&p, r#"{"clock_sane":true,"tls_ready":true}"#).unwrap();
         assert!(clock_trusted(&p));

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod alarms;
 mod artwork;
 mod background;
 mod books;

@@ -527,6 +527,7 @@ impl Ui {
             Some(Modal::BookSpeed) => vec![],
             Some(Modal::Rating) => ratings::picker(),
             Some(Modal::DateField(field)) => date_time::picker(self, m, field).0,
+            Some(Modal::Alarm(field)) => crate::alarms::picker(self, m, field).0,
             Some(Modal::SleepTimer) => {
                 use reborn_core::SleepChoice;
                 let set = m.sleep_timer.map(|t| t.choice);
@@ -637,6 +638,7 @@ impl Ui {
                 );
             }
             Some(Modal::DateField(field)) => return date_time::picker_copy(field),
+            Some(Modal::Alarm(field)) => return crate::alarms::picker_copy(field),
             Some(Modal::QuickMenu) => return self.quick_menu_copy(m),
             Some(Modal::Rating) => return self.rating_title(),
             Some(Modal::SleepTimer) => (
@@ -655,6 +657,11 @@ impl Ui {
             }
             Some(Modal::Confirm(ConfirmAction::Platform(PlatformTask::UpdateStageAccepted(_)))) => {
                 return pages::loss_question(m)
+            }
+            Some(Modal::Confirm(ConfirmAction::PowerOff))
+                if crate::alarms::next_label(self, m).is_some() =>
+            {
+                ("Power Off?", crate::alarms::LOST)
             }
             Some(Modal::Confirm(action)) => confirm_copy(action),
             Some(Modal::PlaylistPicker) => ("Add to Playlist", "Songs are added at the end."),
