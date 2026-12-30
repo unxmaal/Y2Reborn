@@ -85,6 +85,10 @@ pub(super) fn page(ui: &Ui, m: &AppModel) -> Page {
         SyncView::Working(step) => {
             let (title, body) = match step {
                 SyncStep::Checking => ("Checking…", "Comparing with your computer.".to_owned()),
+                SyncStep::Comparing { done, of } => ("Comparing Music…", {
+                    let done = crate::screens::count_label(*done as usize);
+                    format!("{done} of {} on the card", songs(*of))
+                }),
                 SyncStep::Copying { done, of, bytes } => (
                     "Copying Music…",
                     format!("{done} of {}, {}", songs(*of), size(*bytes)),
