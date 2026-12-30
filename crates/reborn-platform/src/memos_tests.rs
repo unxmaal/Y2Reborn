@@ -353,3 +353,18 @@ fn a_memo_is_read_back_and_drawn() {
     assert_eq!(outline(&path, 4).unwrap(), [0.; 4]);
     assert!(room(&dir.0.join("not/there")).is_some());
 }
+#[test]
+fn a_memo_is_its_owners_whatever_the_umask() {
+    let dir = dir("modes");
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    // SAFETY: umask only swaps a number, and this is what tests run with anyway.
+    unsafe { libc::umask(0o022) };
+    let [fresh, open] = ["fresh", "open"].map(|name| dir.0.join(name));
+    fs::create_dir(&open).unwrap();
+    fs::set_permissions(&open, fs::Permissions::from_mode(0o777)).unwrap();
+    for folder in [fresh, open] {
+        let (_file, path) = begin(&folder, "a").unwrap();
+        assert_eq!(mode(&folder), 0o700, "{folder:?}");
+        assert_eq!(mode(&path), 0o600, "{path:?}");
+    }
+}
