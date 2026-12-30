@@ -133,8 +133,8 @@ impl Runtime {
             Some(NearNo::Connecting)
         } else if state.enabled || self.wifi_may_wake() {
             None
-        } else if wifi::chosen_on() {
-            // Just back from a rest or a sleep.
+        } else if self.bt_state.wifi_wanted {
+            // Just back from a rest or a sleep, or the platform starts it anew.
             Some(NearNo::Connecting)
         } else {
             Some(NearNo::RadioOff)

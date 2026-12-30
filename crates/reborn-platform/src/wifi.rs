@@ -1378,11 +1378,6 @@ fn association_transition(previous: &mut Option<bool>, state: &str) -> (bool, bo
     (connects, disconnects)
 }
 
-/// The listener's own choice, also while Wi-Fi rests or comes back.
-pub fn chosen_on() -> bool {
-    fs::read_to_string(Paths::default().preference).is_ok_and(|s| s.trim() == "1")
-}
-
 /// The radio is off and nobody asked for anything for a while: only a switch outside this worker
 /// could change that, and those send `Refresh`.
 fn poll_interval(state: &str, since_command: Duration) -> Duration {

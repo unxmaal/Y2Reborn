@@ -140,8 +140,13 @@ fn a_search_is_refused_for_each_reason_and_asks_nothing_of_a_radio() {
             rt.model.platform.busy = Some(reborn_core::PlatformTask::UpdateApply)
         }),
     ];
-    let wifi: [(NearNo, Set); 4] = [
+    let wifi: [(NearNo, Set); 5] = [
         (NearNo::RadioOff, |rt| rt.wifi_state.enabled = false),
+        // The platform's own restart, or back from a rest: still chosen.
+        (NearNo::Connecting, |rt| {
+            rt.wifi_state.enabled = false;
+            rt.bt_state.wifi_wanted = true;
+        }),
         (NearNo::Failed, |rt| rt.wifi_state.available = false),
         (NearNo::Connecting, |rt| {
             rt.wifi_state.scan = reborn_core::RadioScan::Scanning

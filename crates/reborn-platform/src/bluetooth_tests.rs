@@ -415,6 +415,30 @@ fn a_strength_becomes_a_sighting_with_its_age() {
 }
 
 /// Strangers around an app's search stay out of the lists that pages, status and logs read.
+/// A client that only hears.
+fn told_client(last: Status) -> Client {
+    Client {
+        log: observer(),
+        socket: "/nonexistent".into(),
+        commands: sync_channel(1).1,
+        wake_receiver: UnixStream::pair().unwrap().1,
+        states: sync_channel(1).0,
+        ui_wake: None,
+        last,
+        waiting: Vec::new(),
+        unsent: None,
+    }
+}
+#[test]
+fn the_choice_for_wifi_comes_along() {
+    let mut client = told_client(Status::default());
+    for wanted in [true, false] {
+        let mut state = radiod::State::default();
+        state.wifi.wanted = wanted;
+        client.message(&serde_json::to_string(&Message::State(Box::new(state))).unwrap());
+        assert_eq!(client.unsent.take().unwrap().wifi_wanted, wanted);
+    }
+}
 #[test]
 fn only_the_listeners_search_lists_strangers() {
     let mut state = daemon_state();
@@ -434,19 +458,7 @@ fn only_the_listeners_search_lists_strangers() {
         link: Link::Idle,
         ..state.devices[0].clone()
     };
-    let (_tx, commands) = sync_channel(1);
-    let (states, _rx) = sync_channel(1);
-    let mut client = Client {
-        log: observer(),
-        socket: "/nonexistent".into(),
-        commands,
-        wake_receiver: UnixStream::pair().unwrap().1,
-        states,
-        ui_wake: None,
-        last: status_from(&state),
-        waiting: Vec::new(),
-        unsent: None,
-    };
+    let mut client = told_client(status_from(&state));
     let mut next = |state: &radiod::Bluetooth| {
         let state = radiod::State {
             bluetooth: state.clone(),

@@ -60,6 +60,9 @@ pub struct Status {
     /// radio down).
     #[serde(default)]
     pub wanted: bool,
+    /// The same for Wi-Fi: it stays while Wi-Fi rests or starts anew. The player may not read the file.
+    #[serde(default)]
+    pub wifi_wanted: bool,
     pub discovering: bool,
     pub bluealsa: bool,
     pub pcms: Vec<BluetoothPcm>,
@@ -581,6 +584,7 @@ impl Client {
             Ok(Message::State(state)) => {
                 let mut status = status_from(&state.bluetooth);
                 status.set_strangers_aside(&self.last);
+                status.wifi_wanted = state.wifi.wanted;
                 let health = match state.bluetooth.service {
                     radiod::Service::Failed => HealthState::Failed,
                     radiod::Service::Recovering | radiod::Service::Starting => {
@@ -752,6 +756,7 @@ fn status_from(state: &radiod::Bluetooth) -> Status {
         available: state.available,
         powered: state.powered,
         wanted: state.wanted,
+        wifi_wanted: false, // from the same message, beside `bluetooth`
         discovering: state.discovering,
         bluealsa: state.bluealsa,
         pcms: state.pcms.iter().map(pcm_from).collect(),
