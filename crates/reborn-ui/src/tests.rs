@@ -10978,6 +10978,60 @@ fn without_wifi_the_update_page_leads_to_wifi_instead_of_waiting() {
 }
 
 #[test]
+fn the_line_under_system_says_how_the_page_behind_software_update_installs() {
+    let mut ui = radios();
+    let source = |m: &mut AppModel, daily: bool| {
+        m.platform.snapshot.enabled = vec!["ota".into()];
+        m.platform.snapshot.update.daily_on = daily;
+        m.platform.snapshot.update.daily_agreed = daily;
+    };
+    let failed = |m: &mut AppModel, problem: UpdateProblem| {
+        source(m, true);
+        m.platform.snapshot.update.phase = UpdatePhase::Failed(problem);
+    };
+    type Case<'a> = (&'a str, bool, &'a dyn Fn(&mut AppModel));
+    let cases: [Case; 7] = [
+        ("no source", true, &|m| m.platform.snapshot.enabled.clear()),
+        ("the daily check off", false, &|m| source(m, false)),
+        ("the daily check on", false, &|m| source(m, true)),
+        ("the source is gone", true, &|m| {
+            failed(m, UpdateProblem::NoUpdateSource)
+        }),
+        ("a release for a computer", true, &|m| {
+            failed(m, UpdateProblem::NeedsComputer)
+        }),
+        ("no network", false, &|m| {
+            failed(m, UpdateProblem::NeedsNetwork)
+        }),
+        ("not looked yet", false, &|m| {
+            m.platform.snapshot.enabled.clear();
+            m.platform.snapshot.observed = false;
+        }),
+    ];
+    for (name, computer, set) in cases {
+        let mut m = app(Screen::Settings);
+        set(&mut m);
+        select_key(&mut ui, &mut m, "update");
+        assert_eq!(
+            ui.rows(&m, &[])[m.navigation.focus].key,
+            "software_update",
+            "{name}"
+        );
+        let line = hint(&ui, &m);
+        assert_eq!(line.contains("computer"), computer, "{name}: {line}");
+        assert_eq!(line.contains("Wi-Fi"), !computer, "{name}: {line}");
+        select_key(&mut ui, &mut m, "software_update");
+        let page = pages::page(&ui, &m, &[]);
+        let title = page.hero.map(|h| h.title).unwrap_or_default();
+        assert_eq!(
+            title == "Updates Are Installed with a Computer",
+            computer,
+            "{name}: {title}"
+        );
+    }
+}
+
+#[test]
 fn update_notifications_are_a_toggle_on_software_update_and_start_off() {
     // Y2Reborn #97: opt in, so the player never nags unasked.
     let mut ui = radios();
