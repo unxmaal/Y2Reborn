@@ -2591,7 +2591,7 @@ impl MainLoop {
             Duration::ZERO
         } else if crate::photos::coming() {
             interval.min(Duration::from_millis(30))
-        } else if rt.sleep_fade_near() {
+        } else if rt.sleep_fade_near() || !rt.model.screen_off && crate::memos::moving() {
             interval.min(Duration::from_millis(50))
         } else {
             interval.min(rt.power_sleep_wait())
@@ -2703,6 +2703,7 @@ pub(crate) mod tests {
     mod live_tests;
     mod lock_tests;
     mod marks_tests;
+    mod memos_tests;
     mod music_owner_tests;
     mod notices_tests;
     mod party_tests;

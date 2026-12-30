@@ -104,7 +104,18 @@ pub(crate) fn draw(c: &mut Canvas, ui: &Ui, m: &AppModel) {
     let x = WIDTH / 2.;
     c.text_mid_center(x, 252., TITLE, Face::S28, color::TEXT);
     c.text_mid_center(x, 292., HOW, Face::R17, color::MUTED);
+    recording(c, ui, 326.);
 }
+
+/// A recording goes on under the lock: said on the page of every skin.
+pub(crate) fn recording(c: &mut Canvas, ui: &Ui, y: f32) {
+    if ui.memos.recording() {
+        let half = crate::text::width(Face::S15, RECORDING) / 2.;
+        c.disc(WIDTH / 2. - half - 4., y, 6., components::LIVE_RED);
+        c.text_mid_center(WIDTH / 2. + 8., y, RECORDING, Face::S15, color::TEXT);
+    }
+}
+pub(crate) const RECORDING: &str = "Recording";
 
 /// The shackle, its opening, the body and the keyhole.
 pub(crate) fn padlock(c: &mut Canvas, body: u32) {

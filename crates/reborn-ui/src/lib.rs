@@ -87,6 +87,7 @@ mod visual;
 mod visual_patterns;
 mod visualizer;
 pub use visualizer::visualizer_names;
+pub mod voice_memos;
 pub mod whats_new;
 
 use reborn_core::{
@@ -604,6 +605,7 @@ pub struct Ui {
     /// Reborn Light: Reborn's own look in light colours (Y2Linux #112, `light`).
     pub light: bool,
     pub whats_new: whats_new::View,
+    pub memos: voice_memos::Memos,
     pub notice: String,
     pub notice_until: Option<Instant>,
     pub wifi: WifiView,
@@ -976,6 +978,7 @@ fn route(key: &str) -> Option<Screen> {
         "maintenance" => Screen::Maintenance,
         "diagnostics" => Screen::Diagnostics,
         "radio" => Screen::Radio,
+        "voice_memos" => Screen::VoiceMemos,
         "lastfm" => Screen::LastFm,
         "error_reports" => Screen::ErrorReports,
         _ => return None,
