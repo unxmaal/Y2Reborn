@@ -1,7 +1,10 @@
 //! Headphones in a pocket and a car: which of two Bluetooth devices gets the sound.
+use super::clocks_tests::{listen, passes, sounds};
+use super::memos_tests as memos;
 use super::*;
+use crate::memos::{moving, recording};
 use avrcp::{Press, RemoteAction};
-use reborn_core::{Action, AudioOutput, BluetoothPcm, Effect};
+use reborn_core::{Action, AudioOutput, BluetoothPcm, Effect, MemoRequest, Screen};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 
 const PODS: &str = "00:00:00:00:00:01";
@@ -24,6 +27,9 @@ impl Two {
         p.until(1, 200);
         p.rt.pause();
         p.rt.listening.headphones = Some(false);
+        Self::with(p)
+    }
+    fn with(mut p: Player) -> Self {
         let (mut service, commands) = bluetooth::Bluetooth::detached().unwrap();
         let (states, events) = sync_channel(4);
         service.events = events;
@@ -104,6 +110,11 @@ impl Two {
         self.p.rt.effect(Effect::TogglePlayback).unwrap();
         self.pass();
         assert!(self.p.rt.music_active());
+    }
+    fn plug(&mut self, plugged: bool) {
+        self.p.rt.listening.jack_pending = Some(plugged);
+        self.p.main.ui_and_jack(&mut self.p.rt);
+        self.pass();
     }
     fn select(&mut self) {
         let effect = (self.p.rt.ui).action(&mut self.p.rt.model, &[], Action::Select);
@@ -242,4 +253,106 @@ fn when_the_output_goes_a_plug_in_the_jack_comes_first() {
     t.p.rt.listening.headphones = Some(true);
     t.leaves(CAR);
     assert_eq!(t.on(), None);
+}
+
+/// AirPods wake in a pocket while music plays through the plug.
+#[test]
+fn music_in_plugged_headphones_stays_there_and_the_device_is_offered() {
+    let mut t = Two::new("two-plug");
+    t.plug(true);
+    t.plays();
+    t.connects(PODS, "Pods");
+    assert!(t.on().is_none() && t.p.rt.music_active());
+    assert_eq!(
+        t.offer().unwrap(),
+        "Pods connected. Press Select to use it."
+    );
+    // Declined, then paused: still in the ears.
+    t.p.rt.ui.sound_offer = None;
+    t.p.rt.pause();
+    t.pass();
+    assert_eq!(t.on(), None);
+    // The plug goes: as when any other output goes.
+    t.plays();
+    t.plug(false);
+    assert_eq!((t.on(), t.p.rt.music_active()), (Some(PODS), false));
+    assert_eq!(t.p.rt.ui.notice, "Paused. Sound now goes to Pods");
+}
+
+#[test]
+fn a_silent_plug_or_the_speaker_gives_way_a_plug_chosen_by_hand_does_not() {
+    for (name, plug, plays, by_hand, goes) in [
+        ("silent", true, false, false, true),
+        ("speaker", false, true, false, true),
+        ("chosen", true, false, true, false),
+        ("chosen-speaker", false, false, true, true),
+    ] {
+        let mut t = Two::new(&format!("two-plug-{name}"));
+        t.plug(plug);
+        if by_hand {
+            t.p.rt.effect(Effect::Output(AudioOutput::Wired)).unwrap();
+        }
+        if plays {
+            t.plays();
+        }
+        t.connects(PODS, "Pods");
+        assert_eq!(t.on().is_some(), goes, "{name}");
+        assert_eq!(t.p.rt.music_active(), plays, "{name}");
+    }
+}
+
+/// The choice ends with the plug.
+#[test]
+fn another_plug_is_not_the_one_that_was_chosen() {
+    let mut t = Two::new("two-plug-again");
+    t.plug(true);
+    t.p.rt.effect(Effect::Output(AudioOutput::Wired)).unwrap();
+    t.plug(false);
+    t.plug(true);
+    t.connects(PODS, "Pods");
+    assert_eq!(t.on(), Some(PODS));
+}
+
+#[test]
+fn a_recording_knows_nothing_of_a_device_that_connects_or_presses() {
+    let (p, _) = memos::player("two-devices", memos::NOISE);
+    let mut t = Two::with(p);
+    t.p.rt.listening.headphones = Some(false);
+    memos::ask(&mut t.p, MemoRequest::Record);
+    passes(&mut t.p, "recording", memos::heard(500));
+    t.connects(PODS, "Pods");
+    t.connects(CAR, "Car");
+    for action in [RemoteAction::Next, RemoteAction::Play, RemoteAction::Pause] {
+        t.press(action, Some(CAR));
+    }
+    assert!(recording() && t.on().is_none() && !t.p.rt.music_active());
+    assert!(t.p.rt.ui.sound_offer.is_none(), "Select would end it");
+    passes(&mut t.p, "goes on", memos::heard(1_500));
+    memos::ask(&mut t.p, MemoRequest::Stop);
+    passes(&mut t.p, "saved", memos::done);
+    t.pass();
+    assert!(t.on().is_some() && !t.p.rt.music_active());
+}
+
+#[test]
+fn a_memo_that_plays_is_heard_to_its_end_where_it_began() {
+    let (mut p, _) = memos::player("two-devices-play", memos::NOISE);
+    let out = listen(&mut p);
+    let mut t = Two::with(p);
+    memos::ask(&mut t.p, MemoRequest::Record);
+    passes(&mut t.p, "recording", memos::heard(20_000));
+    memos::ask(&mut t.p, MemoRequest::Stop);
+    passes(&mut t.p, "saved", memos::done);
+    memos::ask(&mut t.p, MemoRequest::Play(0));
+    passes(&mut t.p, "sound", sounds(&out));
+    t.connects(CAR, "Car");
+    t.press(RemoteAction::Next, Some(CAR));
+    assert!(moving() && t.on().is_none() && t.p.rt.ui.sound_offer.is_none());
+    // Held from the car, and still no other output.
+    t.press(RemoteAction::Toggle, Some(CAR));
+    assert!(moving() && t.on().is_none() && !t.p.rt.music_active());
+    t.p.rt.model.screen = Screen::Home;
+    passes(&mut t.p, "left", |_| !moving());
+    t.pass();
+    assert!(t.on() == Some(CAR) && !t.p.rt.music_active());
 }

@@ -682,6 +682,9 @@ impl Runtime {
             PlaybackState::Playing | PlaybackState::Buffering
         );
         let wired = matches!(self.model.output, AudioOutput::Wired);
+        if wired && !plugged {
+            self.listening.output_by_hand = false;
+        }
         self.log.emit(
             Level::Info,
             "audio",

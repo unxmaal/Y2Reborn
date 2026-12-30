@@ -41,7 +41,7 @@ impl Runtime {
     /// Someone who presses Play, Next or Previous wants to hear it there: that device, when it is not
     /// the output. Headphones taken out of the ears send Pause, which moves nothing.
     fn pressed_elsewhere(&self, press: &avrcp::Press) -> Option<String> {
-        if press.action == avrcp::RemoteAction::Pause || self.takes_no_remote() {
+        if press.action == avrcp::RemoteAction::Pause || self.takes_no_remote() || memos::moving() {
             return None;
         }
         let path = press.device.as_ref()?;
@@ -54,7 +54,8 @@ impl Runtime {
     /// The sound moves to a device that connected.
     pub(crate) fn follow_device(&mut self, address: &str) -> Result<(), String> {
         let output = AudioOutput::Bluetooth(address.into());
-        let after_loss = (self.listening.lost_peer.as_ref()).is_some_and(|lost| !lost.is(&output));
+        let after_loss = (self.listening.lost_peer.as_ref()).is_some_and(|lost| !lost.is(&output))
+            || self.ui.notice == HEADPHONES_LOST;
         self.with_model_action(|rt| rt.switch(output))?;
         self.output_follows(address, after_loss);
         Ok(())

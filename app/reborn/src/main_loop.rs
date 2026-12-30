@@ -1476,6 +1476,9 @@ impl MainLoop {
         // "Starting" for good after headphones went in, test build 157).
         if rt.listening.pending_reconfiguration.is_none() {
             if let Some(plugged) = rt.listening.jack_pending.take() {
+                if !plugged && rt.listening.headphones == Some(true) {
+                    self.auto_output.open_to_all();
+                }
                 if let Err(e) = rt.with_model_action(|runtime| runtime.jack_changed(plugged)) {
                     rt.fail("audio", e);
                 }
@@ -2025,13 +2028,17 @@ impl MainLoop {
         self.auto_output.log_output(&self.log, rt);
         if rt.listening.pending_reconfiguration.is_none() {
             let stays = rt.audible() || rt.listening.output_by_hand;
-            let (address, offered) = match self.auto_output.next(&rt.bt_state, &rt.model.output) {
-                Some(address) => (Some(address), None),
-                None => match (self.auto_output).newcomer(&rt.bt_state, &rt.model.output, stays) {
-                    Some(Newcomer::Takes(address)) => (Some(address), None),
-                    Some(Newcomer::Offered(address)) => (None, Some(address)),
-                    None => (None, None),
-                },
+            let plugged = rt.listening.headphones == Some(true);
+            let ready = if crate::memos::moving() {
+                self.auto_output.observe(&rt.bt_state); // Decided once the memo is over.
+                None
+            } else {
+                (self.auto_output).decide(&rt.bt_state, &rt.model.output, stays, plugged)
+            };
+            let (address, offered) = match ready {
+                Some(Newcomer::Takes(address)) => (Some(address), None),
+                Some(Newcomer::Offered(address)) => (None, Some(address)),
+                None => (None, None),
             };
             if let Some(address) = offered {
                 rt.offer_sound(&address);

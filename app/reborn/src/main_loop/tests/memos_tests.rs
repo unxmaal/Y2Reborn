@@ -21,7 +21,7 @@ fn opens(open: bool) -> Result<(), String> {
 fn refuses(_: bool) -> Result<(), String> {
     Err("damaged".into())
 }
-fn player(name: &str, script: &str) -> (Player, PathBuf) {
+pub(super) fn player(name: &str, script: &str) -> (Player, PathBuf) {
     let mut p = Player::new(&format!("memos-{name}"), &[30], 0, RepeatMode::Off, false);
     let root = p.rt.root.join("memos");
     std::fs::create_dir_all(&root).unwrap();
@@ -56,16 +56,16 @@ fn made_up_here(program: &Path) -> fn(String) -> Mic {
         least_room: 0,
     }
 }
-fn ask(p: &mut Player, request: Ask) {
+pub(super) fn ask(p: &mut Player, request: Ask) {
     p.rt.effect(Effect::Memo(request)).unwrap();
 }
-fn heard(ms: u64) -> impl Fn(&Player) -> bool {
+pub(super) fn heard(ms: u64) -> impl Fn(&Player) -> bool {
     move |p| matches!(p.rt.ui.memos.state, View::Recording { ms: now, .. } if now >= ms)
 }
-fn done(p: &Player) -> bool {
+pub(super) fn done(p: &Player) -> bool {
     !recording() && p.rt.ui.memos.state == View::List && !p.rt.ui.memos.list.is_empty()
 }
-const NOISE: &str = "exec cat /dev/zero";
+pub(super) const NOISE: &str = "exec cat /dev/zero";
 
 #[test]
 fn a_recording_pauses_the_music_goes_on_in_the_dark_and_is_saved() {

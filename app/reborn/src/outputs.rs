@@ -131,6 +131,25 @@ impl AutoOutput {
             Newcomer::Takes(peer)
         })
     }
+    /// What becomes of a device that is ready for the sound. `stays`: something is heard, or the
+    /// listener chose the output; `plugged`: headphones are in the jack.
+    pub(crate) fn decide(
+        &mut self,
+        status: &bluetooth::Status,
+        output: &AudioOutput,
+        stays: bool,
+        plugged: bool,
+    ) -> Option<Newcomer> {
+        let Some(address) = self.next(status, output) else {
+            return self.newcomer(status, output, stays);
+        };
+        if !(stays && plugged && matches!(output, AudioOutput::Wired)) {
+            return Some(Newcomer::Takes(address));
+        }
+        // In the listener's ears: asked once per connection.
+        self.routed.insert(address.clone());
+        Some(Newcomer::Offered(address))
+    }
     /// The output was lost: a device that is still connected may have it now.
     pub(crate) fn open_to_all(&mut self) {
         self.routed.clear();
