@@ -16,6 +16,9 @@ impl Ui {
         if self.launch.is_some() {
             return Effect::None;
         }
+        if let Some(effect) = self.memos_action(m, action) {
+            return effect;
+        }
         if let Some(effect) = self.scrub_action(m, action) {
             return effect;
         }

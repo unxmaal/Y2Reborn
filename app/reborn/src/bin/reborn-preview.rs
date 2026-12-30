@@ -3336,6 +3336,83 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     );
     // Y2Linux #128: Software Update → What's New, with a real release text.
+    // 79: Voice Memos, made-up memos and levels.
+    let memo_page = |state: reborn_ui::voice_memos::State| {
+        move |ui: &mut Ui, _: &mut AppModel| {
+            let memo = |name: &str, detail: &str, s: u64| reborn_ui::voice_memos::Memo {
+                name: name.into(),
+                detail: detail.into(),
+                ms: s * 1000,
+            };
+            ui.memos = reborn_ui::voice_memos::Memos {
+                list: vec![
+                    memo("Today, 9:12 AM", "Card", 134),
+                    memo("Yesterday, 6:40 PM", "Card", 2_915),
+                    memo(
+                        "Sun, Dec 27, 11:03 PM",
+                        "Ended after 4 hours in the dark",
+                        14_520,
+                    ),
+                    memo("Thu, Dec 24, 8:15 PM", "Internal Storage", 611),
+                ],
+                state: state.clone(),
+                room: 2_460,
+                place: "the card".into(),
+                focus: 0,
+            };
+        }
+    };
+    let heard = |n: usize| -> Vec<f32> {
+        let talk = |i: f32| (i * 0.31).sin().max(0.05) * (0.55 + 0.45 * (i * 1.9).sin());
+        (0..n).map(|i| talk(i as f32).abs()).collect()
+    };
+    use reborn_ui::voice_memos::State as MemoState;
+    let recording = |paused| MemoState::Recording {
+        ms: 83_000,
+        levels: heard(56),
+        paused,
+    };
+    case!(
+        "79a-memos",
+        at(Screen::VoiceMemos, ""),
+        memo_page(MemoState::List)
+    );
+    case!(
+        "79b-memos-recording",
+        at(Screen::VoiceMemos, ""),
+        memo_page(recording(false))
+    );
+    case!(
+        "79c-memos-paused",
+        at(Screen::VoiceMemos, ""),
+        memo_page(recording(true))
+    );
+    let play = MemoState::Playing {
+        memo: 0,
+        ms: 52_000,
+        levels: heard(56),
+        paused: false,
+    };
+    case!(
+        "79d-memos-playing",
+        at(Screen::VoiceMemos, ""),
+        memo_page(play)
+    );
+    let under_lock = memo_page(recording(false));
+    case!(
+        "79f-memos-locked",
+        at(Screen::VoiceMemos, ""),
+        move |ui, m| {
+            under_lock(ui, m);
+            ui.locked = true;
+            ui.show_lock_page();
+        }
+    );
+    case!(
+        "79e-memos-delete",
+        at(Screen::VoiceMemos, ""),
+        memo_page(MemoState::Delete { memo: 0 })
+    );
     case!("78-whats-new", at(Screen::WhatsNew, ""), |ui, _| {
         let body = concat!(
             "**Y2Linux 1.0 Beta 9.3.33**: lyrics, Recently Added, ",

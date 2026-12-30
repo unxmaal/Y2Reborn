@@ -832,6 +832,7 @@ impl Ui {
             photos: self.photos.any,
             apps,
             sync: m.sync_paired,
+            memos: m.microphone,
             ..library
         }
     }
