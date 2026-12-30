@@ -1827,6 +1827,12 @@ pub(crate) fn unseen_failure(m: &AppModel) -> Option<&reborn_core::platform::Fai
     failed.filter(|_| !m.settings.update_failure_seen)
 }
 
+/// The way back nobody gave a reason for, until the owner chose OK under it.
+pub(crate) fn unseen_restored(m: &AppModel) -> Option<&reborn_core::platform::FailedUpdate> {
+    let restored = m.platform.snapshot.update.restored.as_ref();
+    restored.filter(|r| m.settings.update_restored_seen != Some(r.sequence))
+}
+
 /// "1.1.0 (23103)": what the page and the computer's tools call a release.
 fn release_name(failed: &reborn_core::platform::FailedUpdate) -> String {
     match &failed.version {
@@ -1859,15 +1865,18 @@ pub(crate) fn loss_question(m: &AppModel) -> (String, String) {
             PrivatePart::Aptx => "aptX",
             PrivatePart::LastFm => "Last.fm",
             PrivatePart::Reports => "error reports",
+            PrivatePart::Sync => "Sync Music",
             PrivatePart::Other => "something this version doesn't know",
         })
         .collect();
     let last = names.pop().unwrap_or_default();
     let and = if names.is_empty() { "" } else { " and " };
-    let apps = if loses.contains(&PrivatePart::Launcher) {
-        " Your apps stay on the player, but can't be opened."
-    } else {
-        ""
+    let lost = |part| loses.contains(&part);
+    let apps = match (lost(PrivatePart::Launcher), lost(PrivatePart::Sync)) {
+        (true, false) => " Your apps stay on the player, but can't be opened.",
+        (false, true) => " Synced music stays on the player.",
+        (true, true) => " Apps can't be opened. Apps and synced music stay.",
+        (false, false) => "",
     };
     let failed = m.settings.failed_before(&m.platform.snapshot.update);
     let title = if failed.is_some() {
@@ -1914,6 +1923,13 @@ fn update_page(ui: &Ui, m: &AppModel) -> Page {
                 "The previous version was restored. Failed: {}.",
                 release_name(failed)
             ),
+        )
+        .with_rows(vec![Item::new("OK", "update_failure_seen")]);
+    }
+    if let Some(restored) = unseen_restored(m) {
+        return Page::hero(
+            "Previous Version Restored",
+            format!("It runs again instead of {}.", release_name(restored)),
         )
         .with_rows(vec![Item::new("OK", "update_failure_seen")]);
     }

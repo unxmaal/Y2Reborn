@@ -817,6 +817,17 @@ fn update_pages() -> Vec<(&'static str, bool, Box<dyn Fn(&mut AppModel)>)> {
             }),
         ),
         (
+            "33-update-c1b-restored",
+            true,
+            Box::new(|m| {
+                phase(UpdatePhase::Unknown)(m);
+                m.platform.snapshot.update.restored = Some(FailedUpdate {
+                    sequence: 23104,
+                    version: Some("1.0.0-beta.9.3.43".into()),
+                });
+            }),
+        ),
+        (
             "33-update-c2-failed-before",
             true,
             Box::new(|m| offer(m, true)),
@@ -835,7 +846,7 @@ fn update_pages() -> Vec<(&'static str, bool, Box<dyn Fn(&mut AppModel)>)> {
             Box::new(|m| {
                 offer(m, true);
                 m.platform.snapshot.update.loses = vec![PrivatePart::Launcher];
-                ask(m, UpdateStageAccepted(Some(23104)));
+                ask(m, UpdateStageAccepted(23104));
             }),
         ),
         (
@@ -2202,10 +2213,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 version: "1.1.0".into(),
             };
             u.can_download = true;
-            u.loses = vec![Launcher, Aptx, LastFm, Reports];
+            u.loses = vec![Launcher, Aptx, LastFm, Reports, Sync];
             m.navigation.modal = Some(reborn_core::Modal::Confirm(
                 reborn_core::ConfirmAction::Platform(
-                    reborn_core::PlatformTask::UpdateStageAccepted(None),
+                    reborn_core::PlatformTask::UpdateStageAccepted(23104),
                 ),
             ));
         }

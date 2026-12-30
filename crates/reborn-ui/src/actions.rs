@@ -646,10 +646,14 @@ impl Ui {
             let u = &m.platform.snapshot.update;
             let again = m.settings.failed_before(u).is_some();
             if key == "update_now" && (again || !u.loses.is_empty()) {
-                let task = if u.loses.is_empty() {
-                    PlatformTask::UpdateStage(u.offered_sequence)
-                } else {
-                    PlatformTask::UpdateStageAccepted(u.offered_sequence)
+                let task = match (u.loses.is_empty(), u.offered_sequence) {
+                    (true, offered) => PlatformTask::UpdateStage(offered),
+                    (false, Some(offered)) => PlatformTask::UpdateStageAccepted(offered),
+                    // A yes belongs to one release, and which one it is is still being read.
+                    (false, None) => {
+                        self.flash("Reading the new version. Try again in a moment.");
+                        return Effect::None;
+                    }
                 };
                 Self::open_modal(m, Modal::Confirm(ConfirmAction::Platform(task)));
                 return Effect::None;

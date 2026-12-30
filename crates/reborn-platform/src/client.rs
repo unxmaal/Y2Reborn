@@ -455,7 +455,12 @@ fn execute(platform: &Platform, task: PlatformTask) -> Reply {
                     .map_err(|e| update_check_error(&e)),
             )
         }
-        UpdateStage(sequence) | UpdateStageAccepted(sequence) => {
+        UpdateStage(_) | UpdateStageAccepted(_) => {
+            let (sequence, accept_loss) = match task {
+                UpdateStageAccepted(sequence) => (Some(sequence), true),
+                UpdateStage(sequence) => (sequence, false),
+                _ => (None, false),
+            };
             // A Cancel left over from an earlier download must not stop this one.
             platform.cancelled.store(false, Ordering::SeqCst);
             // Only the release the page offered: another one is offered again, not downloaded.
@@ -463,7 +468,7 @@ fn execute(platform: &Platform, task: PlatformTask) -> Reply {
                 task,
                 call(Request::UpdateStage {
                     sequence,
-                    accept_loss: matches!(task, UpdateStageAccepted(_)),
+                    accept_loss,
                 })
                 .map(|v| operation(&v))
                 .map_err(|e| update_stage_error(&e)),
@@ -861,6 +866,8 @@ pub fn update_check_error(error: &str) -> String {
         "An update check is already running. Try again in a moment."
     } else if e.contains("update_source_other_key") {
         UPDATE_OTHER_KEY
+    } else if e.contains("update_release_index_missing") {
+        UPDATE_NO_INDEX
     } else if e.contains("index replay") {
         "The update server sent an older list than before. Nothing was changed."
     } else if e.contains("update_already_pending") {
@@ -902,6 +909,10 @@ pub const UPDATE_LACKS_PARTS: &str =
 pub const UPDATE_OTHER_KEY: &str =
     "That version isn't signed by the chosen update source. Nothing was changed.";
 
+/// The source has a signed release list and does not serve it.
+pub const UPDATE_NO_INDEX: &str =
+    "The update server doesn't show its list of versions. Nothing was changed.";
+
 /// A failed `update stage` in the owner's words: a Cancel and a release that changed since the
 /// check are not failures (both used to read "Couldn't complete that").
 pub fn update_stage_error(error: &str) -> String {
@@ -915,6 +926,8 @@ pub fn update_stage_error(error: &str) -> String {
         UPDATE_LACKS_PARTS.into()
     } else if error.contains("update_source_other_key") {
         UPDATE_OTHER_KEY.into()
+    } else if error.contains("update_release_index_missing") {
+        UPDATE_NO_INDEX.into()
     } else if error.contains("update_release_index_mismatch") {
         "The update server sent an unexpected version. Nothing was downloaded.".into()
     } else {
@@ -986,9 +999,16 @@ pub fn update_problem(error: &str) -> UpdateProblem {
         UpdateProblem::NeedsNetwork
     } else if e.contains("space") || e.contains("reserve") {
         UpdateProblem::NotEnoughSpace
-    } else if ["signature", "hash", "manifest", "other_key", "replay"]
-        .iter()
-        .any(|w| e.contains(w))
+    } else if [
+        "signature",
+        "hash",
+        "manifest",
+        "other_key",
+        "replay",
+        "index_missing",
+    ]
+    .iter()
+    .any(|w| e.contains(w))
     {
         UpdateProblem::VerificationFailed
     } else if e.contains("charger") || e.contains("battery") {
@@ -1309,6 +1329,17 @@ pub fn update(status: &Value, ota_enabled: bool) -> UpdateState {
     let daily = u.records.as_ref().and_then(|r| r.daily_check.clone());
     let daily = daily.unwrap_or_default();
     let bytes = |n: Option<i64>| n.and_then(|n| u64::try_from(n).ok());
+    // By the owner's choice it is no news, and from a core before that word nobody knows.
+    let back = u.journal.sequence.filter(|_| state == "RolledBack");
+    let back = back.filter(|_| !u.journal.by_owner());
+    let back = back.map(|sequence| FailedUpdate {
+        sequence,
+        version: u.journal.release_version.clone(),
+    });
+    let (went_back, restored) = match u.journal.by.as_deref() {
+        Some("health") => (back, None),
+        _ => (None, back),
+    };
     UpdateState {
         can_check: ota_enabled && terminal,
         can_download: ota_enabled && terminal && matches!(phase, UpdatePhase::Available { .. }),
@@ -1331,14 +1362,8 @@ pub fn update(status: &Value, ota_enabled: bool) -> UpdateState {
         sources: update_sources(&u),
         daily_on: daily.on,
         daily_agreed: daily.agreed,
-        went_back: u
-            .journal
-            .sequence
-            .filter(|_| state == "RolledBack")
-            .map(|sequence| FailedUpdate {
-                sequence,
-                version: u.journal.release_version.clone(),
-            }),
+        went_back,
+        restored,
         loses: download.map_or_else(Vec::new, |d| d.loses.iter().map(lost).collect()),
         phase,
     }
@@ -1351,6 +1376,7 @@ fn lost(part: &y2p_contract::update::PrivatePart) -> PrivatePart {
         Part::Aptx => PrivatePart::Aptx,
         Part::Lastfm => PrivatePart::LastFm,
         Part::Reports => PrivatePart::Reports,
+        Part::Sync => PrivatePart::Sync,
         Part::Other => PrivatePart::Other,
     }
 }
@@ -2957,7 +2983,7 @@ mod update_source_tests {
         let read = |state: &str, download: serde_json::Value| {
             let update = serde_json::json!({"state": state, "sequence": 23103,
                 "release_version": "1.1.0", "previous_sequence": 23102,
-                "failure": "new system did not confirm health", "download": download});
+                "failure": "owner/health requested restore", "by": "health", "download": download});
             super::update(&serde_json::json!({"system": {"update": update}}), true)
         };
         let none = serde_json::Value::Null;
@@ -2982,6 +3008,27 @@ mod update_source_tests {
         }
     }
 
+    /// Restore Previous System ends in the same state as a failed update; only `by` tells them apart.
+    #[test]
+    fn a_way_back_the_owner_chose_is_not_a_failed_update() {
+        for (by, failed, unknown) in [
+            (json!("health"), true, false),
+            (json!("owner"), false, false),
+            (json!(null), false, true),
+            (json!("another"), false, true),
+            (json!(5), false, true),
+        ] {
+            let update = json!({"state": "RolledBack", "sequence": 23103, "by": by,
+                "release_version": "1.1.0", "failure": "interrupted update"});
+            let u = super::update(&json!({"system": {"update": update}}), true);
+            assert_eq!(
+                (u.went_back.is_some(), u.restored.is_some()),
+                (failed, unknown),
+                "{by}"
+            );
+        }
+    }
+
     #[test]
     fn the_daily_check_and_what_a_version_lacks_are_read() {
         let read = |more: Value| {
@@ -3003,7 +3050,7 @@ mod update_source_tests {
         };
         assert_eq!(
             read(checked(json!([
-                "launcher", "aptx", "lastfm", "reports", "new"
+                "launcher", "aptx", "lastfm", "reports", "sync", "new"
             ])))
             .2,
             [
@@ -3011,6 +3058,7 @@ mod update_source_tests {
                 PrivatePart::Aptx,
                 PrivatePart::LastFm,
                 PrivatePart::Reports,
+                PrivatePart::Sync,
                 PrivatePart::Other
             ]
         );
@@ -3019,6 +3067,10 @@ mod update_source_tests {
 
     #[test]
     fn a_refused_update_says_why() {
+        let no_index = "update_release_index_missing";
+        assert_eq!(update_problem(no_index), UpdateProblem::VerificationFailed);
+        assert_eq!(update_check_error(no_index), UPDATE_NO_INDEX);
+        assert_eq!(update_stage_error(no_index), UPDATE_NO_INDEX);
         let other_key = "update_source_other_key";
         assert_eq!(update_problem(other_key), UpdateProblem::VerificationFailed);
         for error in [other_key, "update_loses_private_parts"] {

@@ -193,6 +193,8 @@ impl Runtime {
             }
             Effect::SetUpdateNotices(on) => self.set_update_notices(on),
             Effect::UpdateFailureSeen => {
+                let restored = self.model.platform.snapshot.update.restored.as_ref();
+                self.model.settings.update_restored_seen = restored.map(|r| r.sequence);
                 self.model.settings.update_failure_seen = true;
                 self.checkpoint();
             }

@@ -319,6 +319,7 @@ impl Runtime {
                                 u.queued_version = release;
                                 u.offered_sequence = None;
                                 u.went_back = None;
+                                u.restored = None;
                                 said_again = self.model.settings.note_update(u);
                                 u.can_install = true;
                                 u.can_cancel = true;
@@ -336,7 +337,6 @@ impl Runtime {
                             UpdateCheck => {
                                 // The check's own answer, at once: no wait for
                                 // the status refresh behind it (Beta 7.1).
-                                use reborn_core::platform::UpdatePhase;
                                 let fact = |label: &str| {
                                     p.result.as_ref().and_then(|r| {
                                         r.facts
@@ -346,14 +346,8 @@ impl Runtime {
                                     })
                                 };
                                 let (state, release) = (fact("State"), fact("Release"));
-                                let u = &mut p.snapshot.update;
-                                if state.as_deref() == Some("UpToDate") {
-                                    u.phase = UpdatePhase::UpToDate;
-                                    u.can_download = false;
-                                } else if let Some(version) = release {
-                                    u.phase = UpdatePhase::Available { version };
-                                    u.can_download = true;
-                                }
+                                let up_to_date = state.as_deref() == Some("UpToDate");
+                                p.snapshot.update.checked(up_to_date, release);
                             }
                             UpdateCancel => {}
                             UpdateSource(from) => {
@@ -440,7 +434,8 @@ impl Runtime {
                                 || error == client::UPDATE_RELEASE_CHANGED
                                 || error == client::UPDATE_RELEASE_WITHDRAWN
                                 || error == client::UPDATE_LACKS_PARTS
-                                || error == client::UPDATE_OTHER_KEY)
+                                || error == client::UPDATE_OTHER_KEY
+                                || error == client::UPDATE_NO_INDEX)
                         {
                             // A newer release, or the shown one withdrawn: the refresh below offers
                             // the release on offer for the owner to approve again (Y2Reborn #192).

@@ -11499,6 +11499,69 @@ fn an_update_that_went_back_is_said_once_and_asked_about_again() {
     );
 }
 
+/// Right after a check number and losses are still being read: no question about the offer before.
+#[test]
+fn a_loss_is_not_asked_about_before_the_number_is_there() {
+    use reborn_core::platform::PrivatePart;
+    let mut ui = radios();
+    let mut m = software_update();
+    m.platform.battery.percent = Some(80);
+    let u = &mut m.platform.snapshot.update;
+    u.phase = UpdatePhase::Available {
+        version: "1.1.2".into(),
+    };
+    u.can_download = true;
+    u.offered_sequence = Some(23102);
+    u.download_bytes = Some(5);
+    u.loses = vec![PrivatePart::Launcher];
+    let before = u.clone();
+    u.checked(false, Some("1.1.3".into()));
+    assert_eq!((u.offered_sequence, u.can_download), (None, false));
+    assert!(u.loses.is_empty() && u.download_bytes.is_none());
+    // An answer that names nothing changes nothing.
+    let mut same = before.clone();
+    same.checked(false, None);
+    assert_eq!(same, before);
+    let page = pages::page(&ui, &m, &[]);
+    let now = page.rows.iter().find(|r| r.key == "update_now").unwrap();
+    assert!(!now.enabled, "Update Now waits for the number");
+    // Losses without a number: no question and no download either.
+    let u = &mut m.platform.snapshot.update;
+    u.can_download = true;
+    u.loses = vec![PrivatePart::Launcher];
+    assert_eq!(select_key(&mut ui, &mut m, "update_now"), Effect::None);
+    assert!(m.navigation.modal.is_none() && !ui.update_run);
+}
+
+/// An older system does not say who went back: only that, in no warning colour, and once.
+#[test]
+fn a_way_back_without_a_reason_is_said_neutrally() {
+    use reborn_core::platform::FailedUpdate;
+    let ui = radios();
+    let mut m = software_update();
+    let restored = FailedUpdate {
+        sequence: 23103,
+        version: Some("1.1.2".into()),
+    };
+    m.platform.snapshot.update.restored = Some(restored);
+    let title = |ui: &Ui, m: &AppModel| pages::page(ui, m, &[]).hero.expect("a hero").title;
+    assert_eq!(title(&ui, &m), "Previous Version Restored");
+    assert_ne!(
+        views_settings::update_tone(&m).0,
+        crate::theme::color::WARNING
+    );
+    assert_ne!(pages::update_summary(&m), "Last update failed");
+    let update = m.platform.snapshot.update.clone();
+    assert!(!m.settings.note_update(&update) && m.settings.update_failures.is_empty());
+    m.settings.update_restored_seen = Some(23103);
+    assert_ne!(title(&ui, &m), "Previous Version Restored");
+    // Another try is on its way.
+    m.platform.snapshot.update.phase = UpdatePhase::ReadyToInstall;
+    let update = m.platform.snapshot.update.clone();
+    assert!(m.settings.note_update(&update));
+    assert_eq!(m.settings.update_restored_seen, None);
+}
+
 /// A version without private parts of this one: Update Now names them and goes on only after a yes.
 #[test]
 fn update_now_names_what_the_version_lacks() {
@@ -11516,9 +11579,17 @@ fn update_now_names_what_the_version_lacks() {
         (vec![Launcher], vec!["the app launcher.", "opened"], "aptX"),
         (vec![Aptx], vec!["aptX."], "opened"),
         (
-            vec![Launcher, Aptx, LastFm, Reports],
-            vec!["the app launcher, aptX, Last.fm and error reports."],
+            vec![Launcher, Aptx, LastFm, Reports, Sync],
+            vec![
+                "the app launcher, aptX, Last.fm, error reports and Sync Music.",
+                "synced music stay",
+            ],
             "something",
+        ),
+        (
+            vec![Sync],
+            vec!["without Sync Music.", "Synced music stays"],
+            "opened",
         ),
         (
             vec![Other],
@@ -11541,7 +11612,7 @@ fn update_now_names_what_the_version_lacks() {
     }
     let _ = select_key(&mut ui, &mut m, "update_now");
     ui.model_action(&mut m, Action::WheelClockwise(1));
-    let yes = PlatformTask::UpdateStageAccepted(Some(19900));
+    let yes = PlatformTask::UpdateStageAccepted(19900);
     assert!(yes.is_update_stage() && confirm_is_danger(reborn_core::ConfirmAction::Platform(yes)));
     assert_eq!(
         ui.model_action(&mut m, Action::Select),

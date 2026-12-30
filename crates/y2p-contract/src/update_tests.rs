@@ -93,3 +93,19 @@ fn the_live_record_keeps_its_order() {
         progress
     );
 }
+
+#[test]
+fn an_older_reader_takes_an_unknown_part_and_a_journal_without_a_name() {
+    let read = |text: &str| serde_json::from_str::<Download>(text).unwrap();
+    let new = r#"{"schema": 1, "state": "Checked", "loses": ["sync", "later"]}"#;
+    assert_eq!(read(new).loses, [PrivatePart::Sync, PrivatePart::Other]);
+    for (journal, owner) in [
+        (r#"{"state": "RolledBack"}"#, false),
+        (r#"{"state": "RolledBack", "by": 5}"#, false),
+        (r#"{"state": "RolledBack", "by": "health"}"#, false),
+        (r#"{"state": "RolledBack", "by": "owner"}"#, true),
+    ] {
+        let read: CoreJournal = serde_json::from_str(journal).unwrap();
+        assert_eq!(read.by_owner(), owner, "{journal}");
+    }
+}

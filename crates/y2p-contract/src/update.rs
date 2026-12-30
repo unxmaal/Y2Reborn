@@ -128,6 +128,12 @@ pub struct CoreJournal {
         deserialize_with = "lenient::text"
     )]
     pub kept_manifest_sha256: Option<String>,
+    /// Who went back to the kept system: `owner` or `health`; none from a core before this field.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient::text"
+    )]
+    pub by: Option<String>,
     /// The core's install records, as it wrote them.
     #[serde(flatten)]
     pub records: Map<String, Value>,
@@ -153,6 +159,11 @@ impl CoreJournal {
     /// The failure text (none without one).
     pub fn failure(&self) -> Option<&str> {
         self.failure.as_ref().and_then(Option::as_deref)
+    }
+
+    /// Whether the way back was the owner's choice, not a failure.
+    pub fn by_owner(&self) -> bool {
+        self.by.as_deref() == Some("owner")
     }
 
     /// Whether the core is at rest: a new check, download or restore may start.
@@ -233,6 +244,8 @@ pub enum PrivatePart {
     Lastfm,
     /// Sending error reports by itself.
     Reports,
+    /// Sync Music; what is synced already stays.
+    Sync,
     /// One this reader does not know.
     #[serde(other)]
     Other,

@@ -530,6 +530,26 @@ pub struct UpdateState {
     pub loses: Vec<PrivatePart>,
     /// The last installed release did not start properly and the player went back from it.
     pub went_back: Option<FailedUpdate>,
+    /// The player went back from this release, and the system does not say whether by choice.
+    pub restored: Option<FailedUpdate>,
+}
+
+impl UpdateState {
+    /// A check's own answer, before the refresh that reads the rest: number, size and what the
+    /// release lacks are still those of the offer before, so nothing can be chosen yet.
+    pub fn checked(&mut self, up_to_date: bool, release: Option<String>) {
+        if up_to_date {
+            self.phase = UpdatePhase::UpToDate;
+        } else if let Some(version) = release {
+            self.phase = UpdatePhase::Available { version };
+        } else {
+            return;
+        }
+        self.can_download = false;
+        self.offered_sequence = None;
+        self.download_bytes = None;
+        self.loses.clear();
+    }
 }
 
 /// A release that was installed and did not work.
@@ -555,6 +575,7 @@ pub enum PrivatePart {
     Aptx,
     LastFm,
     Reports,
+    Sync,
     Other,
 }
 

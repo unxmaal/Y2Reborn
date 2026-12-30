@@ -179,7 +179,7 @@ fn tasks() -> Vec<PlatformTask> {
         UpdateCheck,
         UpdateStage(None),
         UpdateStage(Some(7)),
-        UpdateStageAccepted(Some(7)),
+        UpdateStageAccepted(7),
         UpdateDaily(DailyCheck::On),
         UpdateDaily(DailyCheck::Yes),
         UpdateDaily(DailyCheck::Off),

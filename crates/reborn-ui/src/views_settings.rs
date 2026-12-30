@@ -1239,6 +1239,7 @@ pub(crate) fn update_tone(m: &AppModel) -> (u32, Icon) {
     let failed = crate::pages::unseen_failure(m).or(m.settings.failed_before(update));
     match &update.phase {
         _ if failed.is_some() => (color::WARNING, Icon::Warning),
+        _ if crate::pages::unseen_restored(m).is_some() => (color::MUTED, Icon::Info),
         UpdatePhase::UpToDate => (color::SUCCESS, Icon::Check),
         UpdatePhase::Available { .. } | UpdatePhase::ReadyToInstall | UpdatePhase::Downloading => {
             (0x6EA0FFFF, Icon::Download)

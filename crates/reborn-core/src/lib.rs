@@ -850,7 +850,7 @@ pub enum PlatformTask {
     /// #192): the platform downloads nothing when the channel moved on since the check.
     UpdateStage(Option<i64>),
     /// The same, after the owner read what the release lacks (`UpdateState::loses`).
-    UpdateStageAccepted(Option<i64>),
+    UpdateStageAccepted(i64),
     UpdateDaily(platform::DailyCheck),
     UpdateApply,
     UpdateCancel,
@@ -1135,6 +1135,9 @@ pub struct Settings {
     /// Software Update said so and the owner chose OK.
     #[serde(default)]
     pub update_failure_seen: bool,
+    /// The release whose way back, for no known reason, was read the same way.
+    #[serde(default)]
+    pub update_restored_seen: Option<i64>,
     /// Wired headphone output level.
     #[serde(default)]
     pub hp_level: HpLevel,
@@ -1400,7 +1403,8 @@ impl Settings {
         use platform::UpdatePhase::{Installing, ReadyToInstall, Restoring};
         // Another try is on its way: if it goes back too, that is said again.
         if matches!(update.phase, ReadyToInstall | Installing | Restoring) {
-            return std::mem::take(&mut self.update_failure_seen);
+            let restored = self.update_restored_seen.take().is_some();
+            return std::mem::take(&mut self.update_failure_seen) || restored;
         }
         let Some(failed) = &update.went_back else {
             return false;
@@ -1537,6 +1541,7 @@ impl Default for Settings {
             update_announced: String::new(),
             update_failures: Vec::new(),
             update_failure_seen: false,
+            update_restored_seen: None,
             hp_level: HpLevel::Low,
             volume_scale: VOLUME_SCALE,
             loud_ok: false,
