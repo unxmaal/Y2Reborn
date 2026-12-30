@@ -663,6 +663,17 @@ impl Ui {
             {
                 ("Power Off?", crate::alarms::LOST)
             }
+            Some(Modal::Confirm(
+                action @ (ConfirmAction::DeletePlaylist | ConfirmAction::ClearPlaylist),
+            )) => {
+                let (title, body) = confirm_copy(action);
+                let about = self.playlists.target.as_deref();
+                let name = about.and_then(|p| self.playlists.get(p)).map(|p| {
+                    let short: String = p.name.chars().take(60).collect();
+                    format!("“{short}”. ")
+                });
+                return (title.into(), name.unwrap_or_default() + body);
+            }
             Some(Modal::Confirm(action)) => confirm_copy(action),
             Some(Modal::PlaylistPicker) => ("Add to Playlist", "Songs are added at the end."),
             Some(Modal::ContextMenu) => {

@@ -20,6 +20,7 @@ pub mod diagnostics;
 mod fast_scrolling;
 mod flow;
 mod folders;
+mod follow;
 mod fontdata;
 mod glyph_cache;
 mod skin_store;

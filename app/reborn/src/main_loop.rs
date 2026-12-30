@@ -1856,6 +1856,7 @@ impl MainLoop {
                             }
                         }
                         rt.follow_moved_songs(&t);
+                        rt.ui.library_changes(&mut rt.model, &t);
                         reborn_ui::replace_library(&mut rt.model.library.tracks, t);
                         // A restored queue names its songs: their details now.
                         rt.model.rehydrate_queue();
