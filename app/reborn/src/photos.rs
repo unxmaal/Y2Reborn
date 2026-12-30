@@ -429,6 +429,11 @@ impl Runtime {
         matches!(self.model.platform.busy, Some(SdRepair | SdDisk(true)))
     }
 
+    /// Pictures came or went without a change of the volumes.
+    pub(crate) fn photos_changed(&mut self) {
+        STATE.with_borrow_mut(|state| (state.looking, state.seen) = (None, None));
+    }
+
     pub(crate) fn photos_tick(&mut self) {
         STATE.with_borrow_mut(|state| self.photos_with(state, Instant::now()));
     }

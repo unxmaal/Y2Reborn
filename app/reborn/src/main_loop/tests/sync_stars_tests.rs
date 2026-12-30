@@ -80,7 +80,7 @@ fn off_nothing_is_asked_told_or_taken() {
     p.rt.effect(Effect::SetSyncStars(false)).unwrap();
     rate(&mut p, 1, 3);
     assert!(!done(&mut p));
-    assert_eq!(read(&set, "calls").lines().count(), 1);
+    assert_eq!(read(&set, "calls").lines().count(), 2);
     assert!(!read(&set, "calls").contains(" --stars"));
     assert_eq!(rating(&p, 0), None);
 }
@@ -93,8 +93,8 @@ fn switched_off_again_the_next_sync_is_without_them() {
     assert!(!done(&mut p));
     let calls = read(&set, "calls");
     let calls: Vec<_> = calls.lines().collect();
-    assert!(calls.len() == 3 && calls[1].contains(" --stars "));
-    assert!(!calls[2].contains(" --stars "));
+    assert!(calls.len() == 4 && calls[1].contains(" --stars "));
+    assert!(!calls[3].contains(" --stars "));
 }
 
 #[test]

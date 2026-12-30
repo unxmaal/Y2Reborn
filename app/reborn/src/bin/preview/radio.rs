@@ -265,8 +265,15 @@ fn sync_cases(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel, 
                 deferred: 1,
                 stale: false,
                 scanning: true,
-                stars_failed: false,
+                photos: (3, 0),
+                ..SyncDone::default()
             });
+        }),
+        case("69o-sync-photos", page(), |ui, _| {
+            ui.sync = SyncView::Working(SyncStep::Photos { done: 3, of: 52 });
+        }),
+        case("69p-sync-looking", page(), |ui, _| {
+            ui.sync = SyncView::Working(SyncStep::Finishing { photos: true });
         }),
         case("69j-sync-no-space", page(), |ui, _| {
             ui.sync = SyncView::Failed {

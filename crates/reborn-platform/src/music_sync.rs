@@ -26,6 +26,11 @@ pub enum Progress {
         bytes: u64,
     },
     Finishing,
+    /// After the music.
+    Photos {
+        done: u64,
+        of: u64,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -54,6 +59,11 @@ pub struct Report {
     pub stars_waiting: u64,
     /// None: the program says nothing of it.
     pub stars_failed: Option<bool>,
+    pub photos_added: u64,
+    pub photos_removed: u64,
+    /// Still to be made on the computer, or not to be had.
+    pub photos_left: u64,
+    pub photos_failed: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -231,18 +241,25 @@ impl Drop for MusicSync {
 const FEATURES_WAIT: Duration = Duration::from_secs(5);
 const FEATURES_LIMIT: u64 = 4096;
 
-/// Whether the program can exchange star ratings. An older one refuses a whole sync that asks.
-pub fn knows_stars(program: &str) -> Receiver<bool> {
+/// What the program can do beside music. An older one refuses a whole sync that asks for more.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Knows {
+    pub stars: bool,
+    pub photos: bool,
+}
+
+pub fn knows(program: &str) -> Receiver<Knows> {
     let (tell, answer) = channel();
     let program = program.to_owned();
     let _ = std::thread::Builder::new()
         .name("sync-features".into())
         .spawn(move || {
-            tell.send(
-                features(&program, FEATURES_WAIT)
-                    .iter()
-                    .any(|f| f == "stars"),
-            )
+            let told = features(&program, FEATURES_WAIT);
+            let has = |what: &str| told.iter().any(|f| f == what);
+            tell.send(Knows {
+                stars: has("stars"),
+                photos: has("photos"),
+            })
         });
     answer
 }
