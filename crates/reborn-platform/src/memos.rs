@@ -27,6 +27,8 @@ const SAVED_EVERY: u64 = 5 * BYTES_PER_SECOND;
 /// Samples of one level, 100 ms.
 const LEVEL: usize = RATE as usize / 10;
 const LEVELS: usize = 64;
+/// Frames in the kernel's buffer, a second.
+const RING: u32 = 48_000;
 /// So often the microphone may give nothing at all.
 const TRIES: u32 = 3;
 /// The kernel's list of sound devices.
@@ -208,7 +210,8 @@ fn create(folder: &Path, name: &str) -> io::Result<(File, PathBuf)> {
 }
 
 fn record(shared: &Shared, source: &Source, file: &mut File, place: &Path) -> End {
-    let (mut sieve, mut out) = (Sieve::default(), Vec::with_capacity(2 * LEVEL));
+    let (mut sieve, mut leveller) = (Sieve::default(), Leveller::default());
+    let mut out: Vec<i16> = Vec::with_capacity(2 * LEVEL);
     let (mut written, mut saved) = (0u64, 0u64);
     let mut raw = vec![0u8; 4800 * 4];
     let mut level: Vec<i16> = Vec::with_capacity(LEVEL);
@@ -235,6 +238,8 @@ fn record(shared: &Shared, source: &Source, file: &mut File, place: &Path) -> En
         let off = || stopped() || shared.paused.load(Ordering::Acquire);
         let mut heard = false;
         let mut fill = 0;
+        // The ring's empty part, if the chip did not begin at its start: at most all of it.
+        let mut empty = RING;
         while !off() {
             match sound.read(&mut raw[fill..]) {
                 Ok(0) => break,
@@ -247,26 +252,19 @@ fn record(shared: &Shared, source: &Source, file: &mut File, place: &Path) -> En
             }
             fill = 0;
             heard = true;
-            out.clear();
             for frame in raw.as_chunks::<4>().0 {
+                if empty > 0 && frame[..2] == [0, 0] {
+                    empty -= 1;
+                    continue;
+                }
+                empty = 0;
                 if let Some(sample) = sieve.take(i16::from_le_bytes([frame[0], frame[1]])) {
-                    out.extend(sample.to_le_bytes());
-                    level.push(sample);
-                    if level.len() == LEVEL {
-                        let mut levels = lock(&shared.levels);
-                        levels.push_back(loudness(&level));
-                        while levels.len() > LEVELS {
-                            levels.pop_front();
-                        }
-                        level.clear();
-                    }
+                    leveller.take(sample, &mut out);
                 }
             }
-            if file.write_all(&out).is_err() {
+            if put(shared, file, &mut out, &mut level, &mut written).is_err() {
                 return End::Storage;
             }
-            written += out.len() as u64;
-            shared.samples.store(written / 2, Ordering::Relaxed);
             if written - saved >= SAVED_EVERY {
                 if save(file, written).is_err() {
                     return End::Storage;
@@ -280,6 +278,10 @@ fn record(shared: &Shared, source: &Source, file: &mut File, place: &Path) -> En
             }
         }
         shared.silence();
+        leveller.rest(&mut out);
+        if put(shared, file, &mut out, &mut level, &mut written).is_err() {
+            return End::Storage;
+        }
         // It ended by itself: again, for an overrun or a sleep, but not for good.
         if off() || heard {
             silent = 0;
@@ -292,6 +294,32 @@ fn record(shared: &Shared, source: &Source, file: &mut File, place: &Path) -> En
         }
     }
     End::Asked
+}
+
+/// `out` into the file, and its loudness to whoever shows it.
+fn put(
+    shared: &Shared,
+    file: &mut File,
+    out: &mut Vec<i16>,
+    level: &mut Vec<i16>,
+    written: &mut u64,
+) -> io::Result<()> {
+    for &sample in out.iter() {
+        level.push(sample);
+        if level.len() == LEVEL {
+            let mut levels = lock(&shared.levels);
+            levels.push_back(loudness(level));
+            while levels.len() > LEVELS {
+                levels.pop_front();
+            }
+            level.clear();
+        }
+    }
+    let bytes: Vec<u8> = out.drain(..).flat_map(i16::to_le_bytes).collect();
+    file.write_all(&bytes)?;
+    *written += bytes.len() as u64;
+    shared.samples.store(*written / 2, Ordering::Relaxed);
+    Ok(())
 }
 
 /// The header for what is there, and all of it on the storage.
@@ -322,17 +350,14 @@ fn header(bytes: u64) -> [u8; HEADER as usize] {
 
 /// Taps of the filter before two of three samples go.
 const TAPS: usize = 63;
-/// The microphone is quiet: 18 dB up, the loudest bent instead of cut.
-const GAIN: f32 = 8.;
-const KNEE: f32 = 0.7;
 
-/// 48 kHz to 16 kHz, without the steady part and with the gain.
+/// 48 kHz to 16 kHz, without the steady part and the rumble below speech.
 struct Sieve {
     taps: [f32; TAPS],
     past: [f32; TAPS],
     at: usize,
     phase: u8,
-    steady: f32,
+    rumble: [f32; 2],
 }
 impl Default for Sieve {
     fn default() -> Self {
@@ -353,16 +378,19 @@ impl Default for Sieve {
             past: [0.; TAPS],
             at: 0,
             phase: 0,
-            steady: 0.,
+            rumble: [0.; 2],
         }
     }
 }
 impl Sieve {
-    fn take(&mut self, sample: i16) -> Option<i16> {
-        let x = f32::from(sample) / 32768.;
-        // About 60 Hz: the steady part and the rumble below speech.
-        self.steady += (x - self.steady) * 0.008;
-        self.past[self.at] = x - self.steady;
+    fn take(&mut self, sample: i16) -> Option<f32> {
+        let mut x = f32::from(sample) / 32768.;
+        // Twice about 60 Hz.
+        for low in &mut self.rumble {
+            *low += (x - *low) * 0.008;
+            x -= *low;
+        }
+        self.past[self.at] = x;
         self.at = (self.at + 1) % TAPS;
         self.phase = (self.phase + 1) % 3;
         if self.phase != 0 {
@@ -373,14 +401,95 @@ impl Sieve {
         for (tap, x) in self.taps.iter().zip(old.iter().chain(new)) {
             sum += tap * x;
         }
-        let loud = sum * GAIN;
-        let over = loud.abs() - KNEE;
-        let bent = if over > 0. {
-            loud.signum() * (KNEE + (1. - KNEE) * (over / (1. - KNEE)).tanh())
-        } else {
-            loud
-        };
-        Some((bent * 32767.) as i16)
+        Some(sum)
+    }
+}
+
+/// 10 ms, the step of the gain.
+const BLOCK: usize = RATE as usize / 100;
+/// The louder parts of speech are brought here, -13 dB of full scale; the whole is then at about -20.
+const SPEECH: f32 = 0.224;
+/// The most it is raised, 30 dB: beyond that it is the microphone's own hiss.
+const MOST: f32 = 31.6;
+/// The microphone is never quieter than this, -70 dB.
+const FLOOR: f32 = 1e-7;
+/// No sample goes above this, -1 dB.
+const CEILING: f32 = 0.89;
+
+/// Speech as loud from the table as from the hand. The gain follows speech alone, so a pause does
+/// not raise the hiss; it is down before a loud sound comes, so nothing is cut.
+struct Leveller {
+    /// Held back for one step: the gain has to know what follows.
+    held: Vec<f32>,
+    next: Vec<f32>,
+    /// Power of the speech, and of what is there without it.
+    speech: f32,
+    floor: f32,
+    /// At the start of the held block, and the most it bears.
+    gain: f32,
+    bears: f32,
+}
+impl Default for Leveller {
+    fn default() -> Self {
+        // As if speech had come at -40 dB, what a Y2 on a table hears.
+        let speech = 1e-4;
+        Self {
+            held: Vec::with_capacity(BLOCK),
+            next: Vec::with_capacity(BLOCK),
+            speech,
+            floor: 1.,
+            gain: SPEECH / speech.sqrt(),
+            bears: f32::MAX,
+        }
+    }
+}
+impl Leveller {
+    fn take(&mut self, sample: f32, out: &mut Vec<i16>) {
+        self.next.push(sample);
+        if self.next.len() == BLOCK {
+            self.step(out);
+        }
+    }
+
+    /// The held block goes out, the next one is held.
+    fn step(&mut self, out: &mut Vec<i16>) {
+        let power = self.next.iter().map(|s| s * s).sum::<f32>() / BLOCK as f32;
+        let peak = self.next.iter().fold(0f32, |peak, s| peak.max(s.abs()));
+        // 1 dB up in a second.
+        self.floor = power.min(self.floor * 1.0023).max(FLOOR);
+        if power > self.speech {
+            // One knock counts for little.
+            self.speech += (power.min(16. * self.speech) - self.speech) * 0.02;
+        } else if power > 16. * self.floor {
+            self.speech += (power - self.speech) * 0.004;
+        }
+        let bears = CEILING / peak.max(1e-6);
+        let wanted = (SPEECH / self.speech.sqrt()).clamp(0.2, MOST);
+        // At most 12 dB up in a second.
+        let to = wanted.min(self.gain * 1.014).min(self.bears).min(bears);
+        self.send(to, out);
+        self.bears = bears;
+        std::mem::swap(&mut self.held, &mut self.next);
+        self.next.clear();
+    }
+
+    fn send(&mut self, to: f32, out: &mut Vec<i16>) {
+        let by = (to - self.gain) / BLOCK as f32;
+        for sample in self.held.drain(..) {
+            self.gain += by;
+            out.push((sample * self.gain * 32767.) as i16);
+        }
+        self.gain = to;
+    }
+
+    /// What is still held, when nothing follows.
+    fn rest(&mut self, out: &mut Vec<i16>) {
+        let to = self.gain;
+        self.send(to, out);
+        for sample in self.next.drain(..) {
+            out.push((sample.clamp(-CEILING / to, CEILING / to) * to * 32767.) as i16);
+        }
+        self.bears = f32::MAX;
     }
 }
 

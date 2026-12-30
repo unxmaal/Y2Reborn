@@ -36,14 +36,14 @@ fn wait(mut done: impl FnMut() -> bool) {
 fn sine(hz: f32, level: f32, seconds: f32) -> Vec<u8> {
     (0..(48_000. * seconds) as usize)
         .flat_map(|i| {
-            let turn = i as f32 / 48_000. * hz * 2. * std::f32::consts::PI;
+            let turn = (i as f32 + 0.5) / 48_000. * hz * 2. * std::f32::consts::PI;
             let left = (turn.sin() * level * 32767.) as i16;
             let [a, b] = left.to_le_bytes();
             [a, b, 0xff, 0x7f]
         })
         .collect()
 }
-fn through(raw: &[u8]) -> Vec<i16> {
+fn sieved(raw: &[u8]) -> Vec<f32> {
     let mut sieve = Sieve::default();
     raw.as_chunks::<4>()
         .0
@@ -51,11 +51,32 @@ fn through(raw: &[u8]) -> Vec<i16> {
         .filter_map(|f| sieve.take(i16::from_le_bytes([f[0], f[1]])))
         .collect()
 }
-fn rms_db(samples: &[i16]) -> f32 {
-    let sum: f32 = samples
-        .iter()
-        .map(|&s| (f32::from(s) / 32768.).powi(2))
-        .sum();
+fn levelled(samples: impl IntoIterator<Item = f32>) -> Vec<i16> {
+    let (mut leveller, mut out) = (Leveller::default(), Vec::new());
+    samples
+        .into_iter()
+        .for_each(|sample| leveller.take(sample, &mut out));
+    leveller.rest(&mut out);
+    out
+}
+fn full(samples: &[i16]) -> Vec<f32> {
+    samples.iter().map(|&s| f32::from(s) / 32768.).collect()
+}
+/// Made-up talking at 16 kHz: a third of a second of sound, a sixth of hiss.
+fn talk(level: f32, hiss: f32, seconds: usize) -> impl Iterator<Item = f32> {
+    let mut x = 1u32;
+    (0..seconds * 16_000).map(move |i| {
+        x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let noise = (x >> 16) as f32 / 32768. - 1.;
+        let tone = (i as f32 * 0.09).sin() * 2f32.sqrt();
+        noise * hiss * 3f32.sqrt() + if i % 8000 < 5333 { tone * level } else { 0. }
+    })
+}
+fn db(level: f32) -> f32 {
+    10f32.powf(level / 20.)
+}
+fn rms_db(samples: &[f32]) -> f32 {
+    let sum: f32 = samples.iter().map(|s| s * s).sum();
     10. * (sum / samples.len() as f32).max(1e-12).log10()
 }
 
@@ -75,40 +96,75 @@ fn the_microphone_is_found_by_its_name() {
 #[test]
 fn the_sieve_keeps_speech_and_drops_what_would_fold_back() {
     let quiet = 0.01;
-    let at = |hz| rms_db(&through(&sine(hz, quiet, 1.))[4000..]);
-    let expected = 20. * (quiet * GAIN / 2f32.sqrt()).log10();
-    for hz in [200., 1000., 4000., 6000.] {
+    let at = |hz| rms_db(&sieved(&sine(hz, quiet, 1.))[4000..]);
+    let expected = 20. * (quiet / 2f32.sqrt()).log10();
+    for hz in [250., 1000., 4000., 6000.] {
         assert!((at(hz) - expected).abs() < 1.5, "{hz}: {}", at(hz));
     }
     // 9 kHz would come back as 7, 15 as 1.
     for hz in [9500., 12_000., 15_000., 20_000.] {
         assert!(at(hz) < expected - 45., "{hz}: {}", at(hz));
     }
-    assert!(at(5.) < expected - 15.);
-    let one = through(&sine(1000., quiet, 1.));
-    assert_eq!(one.len(), 16_000);
-    // The loudest is bent, never wrapped around.
-    let loud = through(&sine(300., 1., 1.));
-    assert!(loud.iter().any(|&s| s > 32_000) && loud.iter().any(|&s| s < -32_000));
-    let step = loud[4000..]
-        .windows(2)
-        .map(|w| (i32::from(w[1]) - i32::from(w[0])).abs());
-    assert!(step.max().unwrap() < 40_000);
-    let bent = through(&sine(300., 0.12, 1.));
-    assert!(bent[4000..].iter().all(|&s| s.unsigned_abs() < 32_000));
+    assert!(at(5.) < expected - 30.);
+    assert_eq!(sieved(&sine(1000., quiet, 1.)).len(), 16_000);
+}
+
+#[test]
+fn speech_comes_out_as_loud_from_afar_as_from_near() {
+    for level in [-46., -40., -30., -18., -10.] {
+        let out = full(&levelled(talk(db(level), db(-64.), 12)));
+        assert_eq!(out.len(), 12 * 16_000);
+        let speech = rms_db(&out[11 * 16_000 + 1000..][..4000]);
+        assert!((speech + 13.).abs() < 3., "{level}: {speech}");
+    }
+}
+
+#[test]
+fn a_long_pause_does_not_raise_the_hiss() {
+    let quiet = talk(0., db(-64.), 60);
+    let out = full(&levelled(talk(db(-30.), db(-64.), 10).chain(quiet)));
+    // 17 dB up for the speech, and as much for the pause.
+    let hiss = rms_db(&out[69 * 16_000..]);
+    assert!((hiss + 47.).abs() < 2., "{hiss}");
+    // Nobody ever speaks: not above the most.
+    let out = full(&levelled(talk(0., db(-64.), 30)));
+    assert!(rms_db(&out[29 * 16_000..]) < -33.);
+}
+
+#[test]
+fn nothing_is_cut_in_a_loud_place_or_by_a_knock() {
+    // Quiet speech, then at once the loudest the microphone gives.
+    let loud = talk(db(-40.), db(-64.), 5).chain((0..80_000).map(|i| (i as f32 * 0.1).sin()));
+    let out = full(&levelled(loud));
+    assert!(out.iter().all(|s| s.abs() < 0.9));
+    // A steady loud place ends at the same level, whole: a pure sine stays one.
+    let end = &out[out.len() - 16_000..];
+    assert!((rms_db(end) + 13.).abs() < 3., "{}", rms_db(end));
+    let bent = end
+        .windows(3)
+        .map(|w| w[0] + w[2] - w[1] * 2. * 0.1f32.cos());
+    assert!(bent.map(f32::abs).fold(0., f32::max) < 0.001);
+    // One knock: the speech after it is soon back.
+    let knock = (0..160).map(|i| 0.5 * (i as f32).sin());
+    let talking = |seconds| talk(db(-40.), db(-64.), seconds);
+    let out = full(&levelled(talking(5).chain(knock).chain(talking(3))));
+    assert!(out.iter().all(|s| s.abs() < 0.9));
+    let after = rms_db(&out[7 * 16_000 + 160 + 1000..][..4000]);
+    assert!((after + 13.).abs() < 3., "{after}");
 }
 
 #[test]
 fn a_recording_becomes_a_wav_a_computer_reads() {
     let dir = dir("wav");
-    fs::write(dir.0.join("sound"), sine(440., 0.05, 3.)).unwrap();
+    fs::write(dir.0.join("sound"), sine(440., 0.02, 3.)).unwrap();
     let sound = dir.0.join("sound");
     let source = source(&dir, &format!("cat '{}'; exec sleep 60", sound.display()));
     let folder = dir.0.join(FOLDER);
     let memo = Recorder::start(source.clone(), &folder, "2026-12-30 14.03.22").unwrap();
-    wait(|| memo.ms() == 3000);
+    // The last hundredth waits for what follows.
+    wait(|| memo.ms() == 2990);
     let levels = memo.levels();
-    assert_eq!(levels.len(), 30);
+    assert_eq!(levels.len(), 29);
     assert!(
         levels[5..].iter().all(|l| (0.5..1.).contains(l)),
         "{levels:?}"
@@ -143,7 +199,7 @@ fn paused_no_program_holds_the_microphone() {
     let pid = dir.0.join("pid");
     let starts = dir.0.join("starts");
     let script = format!(
-        "echo $$ > '{}'; echo x >> '{}'; exec cat /dev/zero",
+        "echo $$ > '{}'; echo x >> '{}'; exec yes",
         pid.display(),
         starts.display()
     );
@@ -198,16 +254,35 @@ fn a_microphone_that_gives_nothing_ends_it_and_a_hiccup_does_not() {
     wait(|| memo.end().is_some());
     assert_eq!(memo.end(), Some(End::Silent));
     // It ends each half second and is started again.
-    let script = "head -c 96000 /dev/zero";
+    let script = "yes | head -c 96000";
     let memo = Recorder::start(source(&dir, script), &folder, "c").unwrap();
     wait(|| memo.ms() >= 2000);
     assert_eq!(memo.end(), None);
 }
 
 #[test]
+fn an_empty_start_of_the_ring_is_no_part_of_the_memo() {
+    let dir = dir("ring");
+    let folder = dir.0.join(FOLDER);
+    fs::write(dir.0.join("sound"), sine(440., 0.02, 1.)).unwrap();
+    let sound = dir.0.join("sound");
+    // A third of a second of nothing, then a second of sound; a dead microphone counts after a second.
+    for (empty, ms) in [(64_000, 990), (400_000, 2070)] {
+        let script = format!(
+            "head -c {empty} /dev/zero; cat '{}'; exec sleep 60",
+            sound.display()
+        );
+        let memo = Recorder::start(source(&dir, &script), &folder, "a").unwrap();
+        wait(|| memo.ms() >= ms / 2);
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(memo.ms().abs_diff(ms) <= 100, "{empty}: {}", memo.ms());
+    }
+}
+
+#[test]
 fn a_full_storage_ends_it_and_the_memo_is_whole() {
     let dir = dir("full");
-    let mut source = source(&dir, "exec cat /dev/zero");
+    let mut source = source(&dir, "exec yes");
     source.least_room = u64::MAX;
     let folder = dir.0.join(FOLDER);
     let recorder = Recorder::start(source, &folder, "Full").unwrap();
@@ -249,7 +324,7 @@ fn after_a_power_cut_the_memo_up_to_then_is_whole() {
 fn every_five_seconds_the_file_is_readable_as_it_is() {
     let dir = dir("saved");
     let folder = dir.0.join(FOLDER);
-    let memo = Recorder::start(source(&dir, "exec cat /dev/zero"), &folder, "a").unwrap();
+    let memo = Recorder::start(source(&dir, "exec yes"), &folder, "a").unwrap();
     wait(|| memo.ms() > 12_000);
     let bytes = fs::read(memo.path().unwrap()).unwrap();
     let told = u64::from(u32::from_le_bytes(bytes[40..44].try_into().unwrap()));
