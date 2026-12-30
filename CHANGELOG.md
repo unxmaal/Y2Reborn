@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- Two tests, of headphones pulled at a song's end and of a car that loses the stream, no longer fail on a slow computer. Nothing changes on the player. (#183)
 - Sync Music counts the songs while it compares those on the card with the computer's, which can take many minutes with a full card and no record of it. Before, the page said only "Checking". It needs a newer sync program; with the present one the page stays as it was. (#178)
 - The line under Software Update on the System page says to connect a computer where updates need one. Before, it promised an update over Wi-Fi that the page behind it did not have. (#179)
 - Voice memos on Internal Storage are readable by the player alone, set for each file and its folder. (#181)
