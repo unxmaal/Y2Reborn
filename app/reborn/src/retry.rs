@@ -50,8 +50,16 @@ impl Runtime {
     }
     pub(crate) fn session_saved(&mut self, result: std::io::Result<()>, now: Instant) {
         let Err(e) = result else {
-            self.session_retry = Retry::default();
+            let before = std::mem::take(&mut self.session_retry);
             self.dirty.checkpoint_succeeded();
+            if before.failed() {
+                self.marks_now();
+                self.write_marks();
+                if !before.tell && !self.model.screen_off {
+                    self.ui.flash("Your changes are saved again.");
+                    self.dirty.mark_render();
+                }
+            }
             return;
         };
         self.dirty.checkpoint_failed();
@@ -68,12 +76,15 @@ impl Runtime {
         }
         if self.session_retry.tell && !self.model.screen_off {
             self.session_retry.tell = false;
-            self.ui
-                .flash(if e.kind() == std::io::ErrorKind::StorageFull {
+            self.ui.flash(match e.kind() {
+                std::io::ErrorKind::StorageFull => {
                     "Internal storage is full. Changes aren't saved."
-                } else {
-                    "Couldn't save your changes."
-                });
+                }
+                std::io::ErrorKind::ReadOnlyFilesystem => {
+                    "Internal storage is locked. Changes aren't saved."
+                }
+                _ => "Couldn't save your changes.",
+            });
             self.dirty.mark_render();
         }
     }

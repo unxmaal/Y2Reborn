@@ -74,3 +74,27 @@ fn sleep_tries_once_more_and_the_message_waits_for_the_light() {
     p.rt.prepare_sleep().unwrap();
     assert!(file.is_file());
 }
+
+#[test]
+fn a_session_saved_again_brings_the_stars_and_the_plays_with_it_and_says_so() {
+    let mut p = quiet_player("session-again");
+    let song = p.rt.model.library.tracks[0].clone();
+    let files = [marks::FILE, "state/play-stats.json"].map(|f| p.root.join(f));
+    let session = block(&p);
+    for file in &files {
+        let _ = fs::remove_file(file);
+        fs::create_dir_all(file.join("x")).unwrap();
+    }
+    p.rt.model.marks.rate(&song, 4);
+    p.rt.note_play(song.path.clone(), 1000, Some(1_700_000_000));
+    p.rt.checkpoint();
+    assert!(p.rt.marks_retry.failed() && p.rt.session_retry.failed());
+    for file in files.iter().chain([&session]) {
+        fs::remove_dir_all(file).unwrap();
+    }
+    p.rt.checkpoint();
+    for file in files.iter().chain([&session]) {
+        assert!(file.is_file(), "{}", file.display());
+    }
+    assert_eq!(p.rt.ui.notice, "Your changes are saved again.");
+}

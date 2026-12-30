@@ -253,7 +253,9 @@ impl Runtime {
         }
     }
     pub(crate) fn save_play_stats(&mut self) {
-        if let Err(e) = self.model.play_stats.save(&self.root.join(PLAY_STATS)) {
+        let saved = self.model.play_stats.save(&self.root.join(PLAY_STATS));
+        // Owed to the next checkpoint; one line for a row of failures.
+        if let (true, Err(e)) = (crate::heard::saved(saved.is_ok()), saved) {
             self.log.emit(
                 Level::Warn,
                 "library",
