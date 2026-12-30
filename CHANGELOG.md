@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- A power off, also one by an empty battery, waits up to two seconds for a running Sync Music to leave the card and then ends it. Before, a sync program that hung at that moment left the card and the player's own storage in use, and the card counted as not properly removed. The next sync brings the song that was half copied (#182).
 - Sync Music counts the songs while it compares those on the card with the computer's, which can take many minutes with a full card and no record of it. Before, the page said only "Checking". It needs a newer sync program; with the present one the page stays as it was. (#178)
 - The line under Software Update on the System page says to connect a computer where updates need one. Before, it promised an update over Wi-Fi that the page behind it did not have. (#179)
 - Voice memos on Internal Storage are readable by the player alone, set for each file and its folder. (#181)
