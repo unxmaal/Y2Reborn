@@ -55,12 +55,15 @@ pub fn device(pcm: &Path) -> Option<String> {
 pub struct Source {
     pub program: PathBuf,
     pub device: String,
+    /// It ends with this much room left.
+    pub least_room: u64,
 }
 impl Source {
     pub fn new(device: String) -> Self {
         Self {
             program: ARECORD.into(),
             device,
+            least_room: LEAST_ROOM,
         }
     }
     fn start(&self) -> io::Result<Child> {
@@ -269,7 +272,9 @@ fn record(shared: &Shared, source: &Source, file: &mut File, place: &Path) -> En
                     return End::Storage;
                 }
                 saved = written;
-                if written >= LONGEST || free_bytes(place).is_ok_and(|free| free < LEAST_ROOM) {
+                if written >= LONGEST
+                    || free_bytes(place).is_ok_and(|free| free < source.least_room)
+                {
                     return End::Full;
                 }
             }

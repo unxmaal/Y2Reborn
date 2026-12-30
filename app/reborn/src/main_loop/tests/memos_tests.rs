@@ -53,6 +53,7 @@ fn made_up_here(program: &Path) -> fn(String) -> Mic {
     |device| Mic {
         program: PROGRAM.with_borrow(PathBuf::clone),
         device,
+        least_room: 0,
     }
 }
 fn ask(p: &mut Player, request: Ask) {

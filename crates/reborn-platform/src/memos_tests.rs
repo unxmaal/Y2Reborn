@@ -22,6 +22,7 @@ fn source(dir: &Dir, script: &str) -> Source {
     Source {
         program,
         device: "hw:0,3".into(),
+        least_room: LEAST_ROOM,
     }
 }
 fn wait(mut done: impl FnMut() -> bool) {
@@ -191,6 +192,7 @@ fn a_microphone_that_gives_nothing_ends_it_and_a_hiccup_does_not() {
     let missing = Source {
         program: dir.0.join("nothing"),
         device: String::new(),
+        least_room: LEAST_ROOM,
     };
     let memo = Recorder::start(missing, &folder, "b").unwrap();
     wait(|| memo.end().is_some());
@@ -200,6 +202,19 @@ fn a_microphone_that_gives_nothing_ends_it_and_a_hiccup_does_not() {
     let memo = Recorder::start(source(&dir, script), &folder, "c").unwrap();
     wait(|| memo.ms() >= 2000);
     assert_eq!(memo.end(), None);
+}
+
+#[test]
+fn a_full_storage_ends_it_and_the_memo_is_whole() {
+    let dir = dir("full");
+    let mut source = source(&dir, "exec cat /dev/zero");
+    source.least_room = u64::MAX;
+    let folder = dir.0.join(FOLDER);
+    let recorder = Recorder::start(source, &folder, "Full").unwrap();
+    wait(|| recorder.end().is_some());
+    assert_eq!(recorder.end(), Some(End::Full));
+    let memos = list(&folder);
+    assert!(memos.len() == 1 && memos[0].ms >= 5_000 && !torn(&memos));
 }
 
 #[test]
