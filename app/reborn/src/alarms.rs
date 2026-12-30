@@ -476,8 +476,8 @@ impl Runtime {
             track.is_some_and(|t| t.path.exists())
         };
         let first = members.iter().copied().find(there);
-        // Played by the player itself, so only where the player plays.
-        let here = self.tone_way().as_ref() == Some(way);
+        // Played by the player itself, so only where the player plays, and not over an app.
+        let here = self.tone_way().as_ref() == Some(way) && !self.listening.sound.taken();
         let mut song = Song::No;
         if let Some(selected) = first.filter(|_| here) {
             self.model.sleep_timer = None;
