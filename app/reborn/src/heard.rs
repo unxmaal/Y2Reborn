@@ -14,9 +14,17 @@ struct Notes {
     /// The song, whether it was skipped, and when, in milliseconds since the boot.
     waiting: Vec<(PathBuf, bool, u64)>,
     unsaved: bool,
+    failed: bool,
 }
 thread_local! {
     static NOTES: RefCell<Notes> = RefCell::default();
+}
+/// The play history was saved, or not: whether that is the first failure in a row.
+pub(crate) fn saved(ok: bool) -> bool {
+    NOTES.with_borrow_mut(|n| {
+        n.unsaved = !ok;
+        !std::mem::replace(&mut n.failed, !ok) && !ok
+    })
 }
 fn wait(path: PathBuf, skip: bool, at_ms: u64) {
     NOTES.with_borrow_mut(|n| {

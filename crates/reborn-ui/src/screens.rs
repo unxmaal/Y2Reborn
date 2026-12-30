@@ -543,6 +543,11 @@ fn skinned_overlays(
                 let rows = vec![Item::new(button, "")];
                 (title.into(), body.into(), rows, 0, false, true)
             }
+            Alert::NotSaved { read_only } => {
+                let (title, body) = crate::not_saved::copy(*read_only);
+                let rows = vec![Item::new("OK", "")];
+                (title.into(), body.into(), rows, 0, false, true)
+            }
             Alert::Feel => (
                 crate::FEEL_TITLE.into(),
                 crate::FEEL_BODY.into(),
@@ -769,6 +774,10 @@ fn overlays(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track]) {
             Alert::AlarmRings { .. } | Alert::AlarmMissed { .. } => {
                 let (title, body, button) = crate::alarms::alert_copy(alert).unwrap_or_default();
                 components::dialog(c, title, body, &[ok(button)], 0, false)
+            }
+            Alert::NotSaved { read_only } => {
+                let (title, body) = crate::not_saved::copy(*read_only);
+                components::dialog(c, title, body, &[ok("OK")], 0, false)
             }
             Alert::Feel => components::dialog(
                 c,
