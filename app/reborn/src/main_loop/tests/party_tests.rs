@@ -541,3 +541,26 @@ fn power_over_a_party_that_still_buffers_leaves_the_screen() {
     let asked = p.rt.on_platform(reborn_core::PlatformTask::SleepRequest);
     assert!(asked.is_ok() && !p.rt.model.screen_off);
 }
+
+/// y2r-r5b: a short visit to a page that is there for the network is no glance.
+#[test]
+fn a_short_visit_to_a_store_or_to_sync_music_keeps_wifi_as_long_as_before() {
+    let (mut p, _) = dark_player("party-glance-pages", &[Answer::Ready]);
+    let mut visit = |screen, filter: &str| {
+        p.rt.wifi_glance = true;
+        p.rt.dark_since = None;
+        p.rt.woke_at = Instant::now().checked_sub(Duration::from_secs(5));
+        p.rt.model.screen = screen;
+        p.rt.model.navigation.filter = filter.into();
+        p.rt.wifi_idle_tick();
+        p.rt.wifi_glance
+    };
+    for (screen, filter) in [
+        (Screen::Theme, "skins:store"),
+        (Screen::SettingsSystem, "apps:store"),
+        (Screen::SettingsLibrary, reborn_ui::SYNC),
+    ] {
+        assert!(!visit(screen, filter), "{filter}");
+        assert!(visit(screen, ""), "the page before {filter} asks nothing");
+    }
+}
