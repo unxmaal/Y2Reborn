@@ -1,7 +1,7 @@
 //! Where the player is in the saved session, in `place.json` beside it (y2r-by0b). A song change
 //! moves the place alone; the session, megabytes with a long queue, is written when anything else
 //! changed. A Reborn that does not know the file goes back to the song the session was saved with.
-use crate::{queue::HistoryEntry, session_stamp, AppModel, SessionStamp};
+use crate::{queue::HistoryEntry, session_stamp, AppModel, QueueEntryId, SessionStamp};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -13,6 +13,8 @@ use std::{
 
 /// Longer than any `Place` as text, and well inside one disk block.
 const PLACE_BYTES: usize = 1024;
+/// Songs noted beside one session; the next one is saved with the whole session.
+const MAX_PLAYED: usize = 100;
 
 #[derive(Serialize, Deserialize)]
 struct Place {
@@ -30,7 +32,11 @@ pub struct Saved {
     stamp: SessionStamp,
     /// All of it but the place; none for one that was read.
     rest: Option<u64>,
-    history: Vec<HistoryEntry>,
+    /// The queue's songs that went into the history since, oldest first; none: only the whole
+    /// session tells.
+    played: Option<Vec<(usize, Option<QueueEntryId>)>>,
+    /// The history's length after the last of them.
+    history: usize,
 }
 
 struct Digest(DefaultHasher);
@@ -68,7 +74,8 @@ impl AppModel {
         self.saved = session_stamp(path).ok().map(|stamp| Saved {
             stamp,
             rest,
-            history: self.history.clone(),
+            played: Some(vec![]),
+            history: self.history.len(),
         });
     }
 
@@ -96,7 +103,7 @@ impl AppModel {
             track_id: track.id,
             ms: self.position_ms,
             played: self
-                .played_since(&saved.history)
+                .played(saved)
                 .ok_or_else(|| io::Error::other("another history"))?,
         })?;
         if text.len() >= PLACE_BYTES {
@@ -123,30 +130,52 @@ impl AppModel {
         }
     }
 
-    /// The queue's songs whose playing makes the history out of `then`.
-    fn played_since(&self, then: &[HistoryEntry]) -> Option<Vec<usize>> {
-        let now = &self.history;
-        (0..=now.len()).find_map(|n| {
-            let new = &now[now.len() - n..];
-            let mut made = then.to_vec();
-            for entry in new {
-                crate::queue::note(&mut made, entry.clone());
-            }
-            (made == *now).then(|| new.iter().map(|e| self.queued_at(e)).collect())
-        })?
+    /// What `saved` noted, if queue and history are still those it was noted in.
+    fn played(&self, saved: &Saved) -> Option<Vec<usize>> {
+        let played = saved.played.as_ref()?;
+        (saved.history == self.history.len() && self.last_stands(played))
+            .then(|| played.iter().map(|(at, _)| *at).collect())
     }
 
-    /// Where `entry` stands in the queue, looked for from the current song backwards first.
+    /// The last noted song is still where it was; each was looked at before the next was noted.
+    fn last_stands(&self, played: &[(usize, Option<QueueEntryId>)]) -> bool {
+        played
+            .last()
+            .is_none_or(|(at, id)| self.queue_entry_ids.get(*at).copied() == *id)
+    }
+
+    /// `entry` goes into the history: noted for the place, so that a save looks nothing up.
+    pub(crate) fn note_for_place(&mut self, entry: &HistoryEntry, before: usize) {
+        let Some(mut saved) = self.saved.take() else {
+            return;
+        };
+        let at = saved
+            .played
+            .as_ref()
+            .filter(|p| p.len() < MAX_PLAYED && saved.history == before && self.last_stands(p))
+            .and_then(|_| self.queued_at(entry));
+        saved.played = saved.played.zip(at).map(|(mut played, at)| {
+            played.push((at, self.queue_entry_ids.get(at).copied()));
+            played
+        });
+        saved.history = self.history.len();
+        self.saved = Some(saved);
+    }
+
+    /// Where `entry` stands in the queue, looked for from the current song outwards.
     fn queued_at(&self, entry: &HistoryEntry) -> Option<usize> {
         let is = |i: &usize| {
+            #[cfg(test)]
+            place_tests::LOOKED.set(place_tests::LOOKED.get() + 1);
             let t = &self.queue[*i];
             t.path == entry.path && t.source_id == entry.source_id
         };
-        let here = self.queue_position.min(self.queue.len());
-        (0..here)
-            .rev()
+        let (here, songs) = (self.queue_position, self.queue.len());
+        (0..songs.max(here + 1))
+            .flat_map(|far| [here.checked_sub(far), Some(here + far)])
+            .flatten()
+            .filter(|i| *i < songs)
             .find(is)
-            .or_else(|| (here..self.queue.len()).find(is))
     }
 
     /// The place saved after the session at `path`, if it fits it.
@@ -161,12 +190,17 @@ impl AppModel {
         };
         let Some(place) = read() else { return };
         (self.queue_position, self.position_ms) = (place.queue_position, place.ms);
+        let mut played = vec![];
         for i in place.played {
+            played.push((i, self.queue_entry_ids.get(i).copied()));
             let entry = HistoryEntry {
                 source_id: self.queue[i].source_id.clone(),
                 path: self.queue[i].path.clone(),
             };
             crate::queue::note(&mut self.history, entry);
+        }
+        if let Some(saved) = &mut self.saved {
+            (saved.played, saved.history) = (Some(played), self.history.len());
         }
     }
 }

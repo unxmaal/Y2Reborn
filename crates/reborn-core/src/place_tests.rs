@@ -1,5 +1,10 @@
 use crate::{AppModel, QueueEntryId, Track, MAX_QUEUE};
-use std::{fs, os::unix::fs::MetadataExt, path::PathBuf};
+use std::{cell::Cell, fs, os::unix::fs::MetadataExt, path::PathBuf};
+
+thread_local! {
+    /// Songs of the queue that were looked at to find one.
+    pub(super) static LOOKED: Cell<usize> = const { Cell::new(0) };
+}
 
 struct Folder(PathBuf);
 impl Folder {
@@ -245,4 +250,83 @@ fn a_queue_too_large_for_the_file_is_saved_around_the_song() {
     m.checkpoint(&folder.session()).unwrap();
     let back = AppModel::restore(&folder.session()).unwrap();
     assert_eq!(back.current().unwrap().id, id + 1);
+}
+
+#[test]
+fn a_place_save_looks_nothing_up_however_many_songs_played() {
+    let folder = Folder::new("work");
+    let mut m = playing(1);
+    m.replace_queue(playing(10_538).queue, 5_100).unwrap();
+    m.checkpoint(&folder.session()).unwrap();
+    for song in 1..=60 {
+        LOOKED.set(0);
+        next(&mut m);
+        assert!(LOOKED.get() <= 3, "song {song}: {}", LOOKED.get());
+        LOOKED.set(0);
+        m.checkpoint(&folder.session()).unwrap();
+        m.checkpoint_position(&folder.session()).unwrap();
+        assert_eq!(LOOKED.get(), 0, "song {song}");
+    }
+}
+
+#[test]
+fn a_hundred_songs_are_noted_then_the_session_is_saved_once() {
+    let folder = Folder::new("bound");
+    let mut m = playing(20_000);
+    m.queue_position = 19_000;
+    m.checkpoint(&folder.session()).unwrap();
+    let mut whole = vec![];
+    for song in 1..=250 {
+        let before = fs::metadata(folder.session()).unwrap().ino();
+        next(&mut m);
+        m.checkpoint(&folder.session()).unwrap();
+        if fs::metadata(folder.session()).unwrap().ino() != before {
+            whole.push(song);
+        }
+        let back = AppModel::restore(&folder.session()).unwrap();
+        assert_eq!(
+            (back.queue_position, &back.history),
+            (m.queue_position, &m.history)
+        );
+    }
+    assert_eq!(whole, [101, 202]);
+}
+
+/// The order changed and came back between two saves: the note made in between is not used.
+#[test]
+fn a_song_noted_in_another_order_is_saved_with_the_session() {
+    let folder = Folder::new("order");
+    let mut m = playing(30);
+    m.checkpoint(&folder.session()).unwrap();
+    let (ids, queue) = (m.queue_entry_ids.clone(), m.queue.clone());
+    m.queue.reverse();
+    m.queue_entry_ids.reverse();
+    next(&mut m);
+    (m.queue_entry_ids, m.queue) = (ids, queue);
+    m.checkpoint(&folder.session()).unwrap();
+    let back = AppModel::restore(&folder.session()).unwrap();
+    assert_eq!(back.history, m.history);
+}
+
+/// Switched off while a song plays: it stands paused in the session, which an older Reborn reads.
+#[test]
+fn switched_off_while_playing_an_older_reborn_finds_the_current_song() {
+    use crate::PlaybackState::{Paused, Playing};
+    let folder = Folder::new("off");
+    let older = || AppModel::read(&fs::read(folder.session()).unwrap()).unwrap();
+    let mut m = playing(40);
+    m.playback = Playing;
+    m.checkpoint(&folder.session()).unwrap();
+    for _ in 0..3 {
+        next(&mut m);
+        m.checkpoint(&folder.session()).unwrap();
+    }
+    assert_eq!(
+        older().queue_position,
+        0,
+        "a power cut: the last whole save"
+    );
+    m.playback = Paused;
+    m.checkpoint(&folder.session()).unwrap();
+    assert_eq!(older().queue_position, 3, "a clean stop");
 }

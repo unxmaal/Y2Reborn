@@ -576,7 +576,11 @@ impl AppModel {
             source_id: track.source_id.clone(),
             path: track.path.clone(),
         };
-        note(&mut self.history, entry);
+        let before = self.history.len();
+        if self.history.last() != Some(&entry) {
+            note(&mut self.history, entry.clone());
+            self.note_for_place(&entry, before);
+        }
     }
 
     /// History entries as library indices, newest last (songs the library
