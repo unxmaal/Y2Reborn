@@ -2722,6 +2722,7 @@ pub(crate) mod tests {
     mod lock_tests;
     mod marks_tests;
     mod memos_tests;
+    mod menus_tests;
     mod music_owner_tests;
     mod notices_tests;
     mod party_tests;
