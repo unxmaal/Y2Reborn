@@ -564,3 +564,31 @@ fn a_short_visit_to_a_store_or_to_sync_music_keeps_wifi_as_long_as_before() {
         assert!(visit(screen, ""), "the page before {filter} asks nothing");
     }
 }
+
+/// y2r-r5b: a session over Tailscale keeps the usual wait after a glance; it is looked for once.
+#[test]
+fn a_player_reached_from_afar_keeps_wifi_after_a_glance_as_long_as_before() {
+    thread_local!(static LOOKED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
+    let (mut p, _) = dark_player("party-glance-afar", &[Answer::Ready]);
+    let ago = |s| Instant::now().checked_sub(Duration::from_secs(s));
+    p.rt.reached_from_afar = || {
+        LOOKED.set(LOOKED.get() + 1);
+        true
+    };
+    p.rt.headless = false;
+    p.rt.wifi_state.enabled = true;
+    p.rt.model.platform.battery.charging = reborn_core::platform::ChargingState::OnBattery;
+    p.rt.wifi_glance = true;
+    p.rt.dark_since = ago(30);
+    p.rt.wifi_idle_tick();
+    assert_eq!(LOOKED.get(), 0, "not before the wait is over");
+    p.rt.dark_since = ago(61);
+    for _ in 0..3 {
+        p.rt.wifi_idle_tick();
+    }
+    assert!(!p.rt.wifi_glance && !p.rt.wifi_idle_off && !p.rt.wifi_idle_failed);
+    assert_eq!(LOOKED.get(), 1);
+    p.rt.dark_since = ago(reborn_core::platform::WIFI_IDLE_OFF_SECS);
+    assert_eq!(p.rt.wifi_idle_switch(Instant::now()), Some(false));
+    p.rt.headless = true;
+}

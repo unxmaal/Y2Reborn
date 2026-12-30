@@ -13,6 +13,10 @@ impl Runtime {
             !self.looked_long() && !self.wifi_wanted(now) && !self.on_a_network_page();
         match self.wifi_idle_switch(now) {
             Some(true) => self.wifi_idle_restore(),
+            // Somebody may be looking at the player from afar: the wait is the usual one.
+            Some(false) if self.wifi_glance && (self.reached_from_afar)() => {
+                self.wifi_glance = false;
+            }
             Some(false) => self.wifi_idle_power_down(),
             None => {}
         }

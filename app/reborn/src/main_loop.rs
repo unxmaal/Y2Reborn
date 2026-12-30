@@ -450,6 +450,7 @@ pub(crate) fn run() -> Result<(), String> {
         idle_note: Some(socket.with_file_name("radios-idle")),
         request_shutdown: power::request_shutdown,
         wifi_idle_failed: false,
+        reached_from_afar: reborn_platform::tailnet::reached_from_afar,
         wifi_glance: false,
         bt_glance: false,
         wifi_alone: Default::default(),
@@ -3994,6 +3995,7 @@ impl Runtime {
             // No test may turn off the computer it runs on.
             request_shutdown: |_| Err("no power daemon in a test".into()),
             wifi_idle_failed: false,
+            reached_from_afar: || false,
             wifi_glance: false,
             bt_glance: false,
             wifi_alone: Default::default(),

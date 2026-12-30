@@ -75,3 +75,26 @@ fn only_a_web_address_is_a_sign_in_address() {
         assert!(url(bad) == Err("no_usable_address".into()), "{bad:?}");
     }
 }
+
+#[test]
+fn a_session_or_tailscale_until_switched_off_is_seen_in_the_kernels_list() {
+    const HEAD: &str = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when\n";
+    let line = |local: &str, peer: &str, state: &str| {
+        format!("   0: {local} {peer} {state} 00000000:00000000 00:00000000 00000000\n")
+    };
+    let proxy = line("0100007F:041F", "00000000:0000", "0A");
+    let ssh = line("0100007F:0016", "00000000:0000", "0A");
+    let session = line("0100007F:0016", "0100007F:C350", "01");
+    // Tailscale's own end of the same session, and one over the USB cable.
+    let other = line("0100007F:C350", "0100007F:0016", "01")
+        + &line("0100002A:0016", "0200002A:C350", "01");
+    let afar = |text: &str, timed: bool| super::afar(&format!("{HEAD}{text}"), || timed);
+    assert!(!super::afar("", || false), "no list");
+    assert!(!afar(&other, false));
+    assert!(afar(&format!("{proxy}{ssh}"), false), "until switched off");
+    assert!(
+        !afar(&format!("{proxy}{ssh}"), true),
+        "for an hour, nobody there"
+    );
+    assert!(afar(&format!("{proxy}{ssh}{session}"), true), "a session");
+}

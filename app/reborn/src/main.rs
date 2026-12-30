@@ -427,6 +427,8 @@ struct Runtime {
     wifi_idle_failed: bool,
     /// Wi-Fi, Bluetooth: only the screen's wake brought it back from idle, and nothing used it since.
     wifi_glance: bool,
+    /// Asked once when a glance's shorter wait is over: `tailnet::reached_from_afar`.
+    reached_from_afar: fn() -> bool,
     bt_glance: bool,
     /// How long Wi-Fi has had no network, and that its switch-off is still to be said.
     wifi_alone: runtime::WifiAlone,

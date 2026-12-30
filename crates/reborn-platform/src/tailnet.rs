@@ -33,6 +33,27 @@ pub fn ask(request: Request) -> Receiver<Answer> {
     told
 }
 
+/// The player is reached from afar: an SSH session over Tailscale is open, or Tailscale runs until
+/// it is switched off. Two looks at files, nothing is asked; the platform keeps no state of it that
+/// the player may read.
+pub fn reached_from_afar() -> bool {
+    let sockets = std::fs::read_to_string("/proc/net/tcp").unwrap_or_default();
+    afar(&sockets, || std::path::Path::new(TIMED).exists())
+}
+/// There while Tailscale runs for a time only (`tailnet on MINUTES`).
+const TIMED: &str = "/run/y2/tailnet.json";
+
+fn afar(sockets: &str, timed: impl Fn() -> bool) -> bool {
+    // 127.0.0.1:22 with a peer; tailscaled's proxy listening on 127.0.0.1:1055.
+    let has = |local: &str, state: &str| {
+        sockets.lines().any(|line| {
+            let mut words = line.split_ascii_whitespace().skip(1);
+            words.next() == Some(local) && words.nth(1) == Some(state)
+        })
+    };
+    has("0100007F:0016", "01") || (has("0100007F:041F", "0A") && !timed())
+}
+
 fn call(socket: &str, request: &Request) -> Answer {
     let client = connect(socket).ok_or("no_answer")?;
     let (answer, output) = exchange(client, request)?;
