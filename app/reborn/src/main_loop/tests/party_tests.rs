@@ -555,14 +555,18 @@ fn a_short_visit_to_a_store_or_to_sync_music_keeps_wifi_as_long_as_before() {
         p.rt.wifi_idle_tick();
         p.rt.wifi_glance
     };
+    let mut glances = vec![];
     for (screen, filter) in [
         (Screen::Theme, "skins:store"),
         (Screen::SettingsSystem, "apps:store"),
         (Screen::SettingsLibrary, reborn_ui::SYNC),
     ] {
-        assert!(!visit(screen, filter), "{filter}");
+        if visit(screen, filter) {
+            glances.push(filter);
+        }
         assert!(visit(screen, ""), "the page before {filter} asks nothing");
     }
+    assert!(glances.is_empty(), "{glances:?}");
 }
 
 /// y2r-r5b: a session over Tailscale keeps the usual wait after a glance; it is looked for once.
