@@ -22,6 +22,9 @@ impl Runtime {
         result
     }
     fn run_effect(&mut self, e: Effect) -> Result<(), String> {
+        if self.memo_keeps(&e) {
+            return Ok(());
+        }
         // Saving does not wait for an output that is still starting.
         if e == Effect::SaveSoon {
             self.save_marks_soon();
@@ -168,6 +171,7 @@ impl Runtime {
                 self.model.playback = PlaybackState::Stopped;
             }
             Effect::CancelDownload => client::abort_download(),
+            Effect::Memo(request) => self.memo_request(request),
             Effect::Sync(request) => self.sync_request(request),
             Effect::Podcast(request) => self.podcast_request(request),
             Effect::Tailnet(request) => self.tailnet_request(request),

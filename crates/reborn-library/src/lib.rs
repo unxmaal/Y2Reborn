@@ -2425,7 +2425,8 @@ fn scan_with(
                     }
                     let path = entry.path();
                     if file_type.is_dir() {
-                        if system_folder(&entry.file_name()) {
+                        let memos = || path == pinned_root.join(reborn_platform::memos::FOLDER);
+                        if system_folder(&entry.file_name()) || memos() {
                             continue;
                         }
                         if walk.note_odd_name(folder, &path, &mut stats) {
@@ -3640,6 +3641,27 @@ mod scan_safety_tests {
         assert_eq!(scan(&[]), (0, 0));
         fs::write(media.join("2.flac"), &tone).unwrap();
         assert_eq!(scan(all), (2, 0), "back, with another song on it");
+        drop(scanner);
+        db.stop();
+    }
+
+    #[test]
+    fn voice_memos_are_not_music_but_a_folder_of_that_name_deeper_is() {
+        let root = root("voice-memos");
+        let media = root.join("media");
+        let tone = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fixtures/tone.flac");
+        for folder in ["Voice Memos", "Album/Voice Memos"] {
+            fs::create_dir_all(media.join(folder)).unwrap();
+            fs::copy(&tone, media.join(folder).join("1.flac")).unwrap();
+        }
+        let (db, log) = database(&root);
+        let scanner = Scanner::spawn(db.clone(), log).unwrap();
+        let source = source("internal", &media);
+        db.sources(vec![source.clone()]).unwrap();
+        scanner.scan(vec![source]).unwrap();
+        let wait = Duration::from_secs(30);
+        let stats = scanner.results.recv_timeout(wait).unwrap().unwrap();
+        assert_eq!(stats.rescanned, 1);
         drop(scanner);
         db.stop();
     }

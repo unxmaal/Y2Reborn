@@ -19,6 +19,7 @@ use std::{
     time::{Duration, Instant},
 };
 mod click;
+pub(crate) mod clip;
 mod dac_volume;
 mod decode;
 mod media_state;
@@ -664,6 +665,16 @@ impl Playback {
     /// One wheel click over the music that plays, in the next block written.
     pub(crate) fn click_over_music(&self) {
         self.click_over.store(true, Ordering::Release);
+    }
+    /// A voice memo, at the volume and balance of the music, while the player's output is closed.
+    pub(crate) fn clip(
+        &self,
+        open: tone::Open,
+        way: tone::Way,
+        path: std::path::PathBuf,
+    ) -> clip::Clip {
+        let (volume, balance) = (self.volume.clone(), self.balance.clone());
+        clip::Clip::start(open, way, path, volume, balance, self.observer.clone())
     }
     /// The timer's tone, at the volume and balance of the music.
     pub(crate) fn tone(&self, open: tone::Open, way: tone::Way) -> tone::Tone {
