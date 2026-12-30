@@ -1329,17 +1329,7 @@ pub fn update(status: &Value, ota_enabled: bool) -> UpdateState {
     let daily = u.records.as_ref().and_then(|r| r.daily_check.clone());
     let daily = daily.unwrap_or_default();
     let bytes = |n: Option<i64>| n.and_then(|n| u64::try_from(n).ok());
-    // By the owner's choice it is no news, and from a core before that word nobody knows.
-    let back = u.journal.sequence.filter(|_| state == "RolledBack");
-    let back = back.filter(|_| !u.journal.by_owner());
-    let back = back.map(|sequence| FailedUpdate {
-        sequence,
-        version: u.journal.release_version.clone(),
-    });
-    let (went_back, restored) = match u.journal.by.as_deref() {
-        Some("health") => (back, None),
-        _ => (None, back),
-    };
+    let (went_back, restored) = way_back(&u.journal);
     UpdateState {
         can_check: ota_enabled && terminal,
         can_download: ota_enabled && terminal && matches!(phase, UpdatePhase::Available { .. }),
@@ -1366,6 +1356,24 @@ pub fn update(status: &Value, ota_enabled: bool) -> UpdateState {
         restored,
         loses: download.map_or_else(Vec::new, |d| d.loses.iter().map(lost).collect()),
         phase,
+    }
+}
+
+/// The release the player went back from: one that failed, or one nobody gave a reason for (a core
+/// before that word). By the owner's choice it is no news.
+fn way_back(
+    journal: &y2p_contract::update::CoreJournal,
+) -> (Option<FailedUpdate>, Option<FailedUpdate>) {
+    if journal.state.as_deref() != Some("RolledBack") || journal.by_owner() {
+        return (None, None);
+    }
+    let back = journal.sequence.map(|sequence| FailedUpdate {
+        sequence,
+        version: journal.release_version.clone(),
+    });
+    match journal.by.as_deref() {
+        Some("health") => (back, None),
+        _ => (None, back),
     }
 }
 
@@ -2983,7 +2991,8 @@ mod update_source_tests {
         let read = |state: &str, download: serde_json::Value| {
             let update = serde_json::json!({"state": state, "sequence": 23103,
                 "release_version": "1.1.0", "previous_sequence": 23102,
-                "failure": "owner/health requested restore", "by": "health", "download": download});
+                "failure": "owner/health requested restore", "by": "health",
+                "download": download});
             super::update(&serde_json::json!({"system": {"update": update}}), true)
         };
         let none = serde_json::Value::Null;
@@ -3008,7 +3017,7 @@ mod update_source_tests {
         }
     }
 
-    /// Restore Previous System ends in the same state as a failed update; only `by` tells them apart.
+    /// Restore Previous System ends in the same state as a failed update; `by` tells them apart.
     #[test]
     fn a_way_back_the_owner_chose_is_not_a_failed_update() {
         for (by, failed, unknown) in [
