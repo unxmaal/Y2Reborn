@@ -374,6 +374,20 @@ fn the_same_output_chosen_again_in_a_pause_keeps_an_eye_on_its_stream() {
     assert_eq!((t.on(), t.stream()), (Some(PODS), Some(7)));
 }
 
+/// As for the equalizer: Play after the pause begins with the setting that was chosen in it.
+#[test]
+fn crossfade_and_gapless_changed_in_a_pause_count_from_the_next_play() {
+    for effect in [Effect::SetCrossfade(4_000), Effect::SetGapless(false)] {
+        let mut t = Two::new("two-held-setting");
+        t.plug(true);
+        t.plays();
+        t.p.rt.pause();
+        assert!(t.p.rt.listening.playback.is_held());
+        t.p.rt.effect(effect.clone()).unwrap();
+        assert!(!t.p.rt.listening.playback.is_held(), "{effect:?}");
+    }
+}
+
 #[test]
 fn a_pause_without_another_output_goes_on_in_place() {
     let mut t = Two::new("two-held-same");
