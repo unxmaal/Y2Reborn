@@ -354,6 +354,26 @@ fn an_output_chosen_in_a_pause_gets_the_music() {
     assert!(t.on().is_none() && !t.p.rt.listening.playback.is_held());
 }
 
+/// The same headphones chosen again in a pause: their stream is still known, so another one in its
+/// place (a new codec) is noticed and opened.
+#[test]
+fn the_same_output_chosen_again_in_a_pause_keeps_an_eye_on_its_stream() {
+    let mut t = Two::new("two-held-again");
+    t.connects(PODS, "Pods");
+    t.plays();
+    t.p.until(1, 400);
+    t.p.rt.pause();
+    assert!(t.p.rt.listening.playback.is_held());
+    let pods = AudioOutput::Bluetooth(PODS.into());
+    t.p.rt.effect(Effect::Output(pods)).unwrap();
+    assert_eq!(t.stream(), Some(1), "still held, still known");
+    t.now.pcms[0].transport_generation = 7;
+    t.tell();
+    t.plays();
+    t.p.main.transport_epoch(&mut t.p.rt);
+    assert_eq!((t.on(), t.stream()), (Some(PODS), Some(7)));
+}
+
 #[test]
 fn a_pause_without_another_output_goes_on_in_place() {
     let mut t = Two::new("two-held-same");
