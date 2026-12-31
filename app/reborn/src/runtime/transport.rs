@@ -743,11 +743,12 @@ impl Runtime {
             self.model.playback,
             PlaybackState::Playing | PlaybackState::Buffering
         );
-        if !active {
-            self.listening.active_transport_generation = None;
-        }
         let to_jack =
             matches!(out, AudioOutput::Wired) && !matches!(self.model.output, AudioOutput::Wired);
+        let moved = self.model.output != out;
+        if !active && moved {
+            self.listening.active_transport_generation = None;
+        }
         self.model.output = out;
         if to_jack {
             self.cap_wired_volume();
@@ -756,8 +757,8 @@ impl Runtime {
         self.dirty.mark_both();
         if active || waited {
             self.load()?
-        } else if eq_moved {
-            // Paused: the next Play opens with the new output's equalizer, as `reload_dsp` does.
+        } else if moved || eq_moved {
+            // Paused: the next Play opens the new output, with its equalizer.
             self.release_hold();
         }
         self.listening.sound.switched();

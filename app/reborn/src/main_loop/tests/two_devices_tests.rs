@@ -109,6 +109,12 @@ impl Two {
     fn plays(&mut self) {
         self.p.rt.effect(Effect::TogglePlayback).unwrap();
         self.pass();
+        // One change of the output at a time: the next step comes when this one is through.
+        let limit = Instant::now() + Duration::from_secs(8);
+        while self.p.rt.listening.pending_reconfiguration.is_some() {
+            assert!(Instant::now() < limit, "the output opens");
+            self.pass();
+        }
         assert!(self.p.rt.music_active());
     }
     fn plug(&mut self, plugged: bool) {
@@ -299,6 +305,99 @@ fn a_silent_plug_or_the_speaker_gives_way_a_plug_chosen_by_hand_does_not() {
         assert_eq!(t.on().is_some(), goes, "{name}");
         assert_eq!(t.p.rt.music_active(), plays, "{name}");
     }
+}
+
+impl Two {
+    /// The Bluetooth stream the music was opened on; none on the plug or the speaker.
+    fn stream(&self) -> Option<u64> {
+        self.p.rt.listening.active_transport_generation
+    }
+}
+
+/// Play after a pause opens the output the player names, whatever the pause still held (y2r-kg2z:
+/// the plug went, the player named the headphones, and the music went on in the speaker).
+#[test]
+fn play_after_a_pause_sounds_where_the_output_went() {
+    for by in ["button", "headphones"] {
+        let mut t = Two::new(&format!("two-held-{by}"));
+        t.plug(true);
+        t.plays();
+        t.connects(PODS, "Pods");
+        t.plug(false);
+        assert_eq!((t.on(), t.p.rt.music_active()), (Some(PODS), false));
+        match by {
+            "button" => t.plays(),
+            _ => t.press(RemoteAction::Play, Some(PODS)),
+        }
+        assert_eq!((t.on(), t.stream()), (Some(PODS), Some(1)), "{by}");
+    }
+}
+
+#[test]
+fn an_output_chosen_in_a_pause_gets_the_music() {
+    let mut t = Two::new("two-held-chosen");
+    t.plug(true);
+    t.plays();
+    t.connects(PODS, "Pods");
+    t.p.rt.pause();
+    let to = |output| Effect::Output(output);
+    t.p.rt
+        .effect(to(AudioOutput::Bluetooth(PODS.into())))
+        .unwrap();
+    t.plays();
+    assert_eq!((t.on(), t.stream()), (Some(PODS), Some(1)));
+    // Back to the plug in the next pause (no sound card here to open it).
+    t.p.until(1, 400);
+    t.p.rt.pause();
+    assert!(t.p.rt.listening.playback.is_held());
+    t.p.rt.effect(to(AudioOutput::Wired)).unwrap();
+    assert!(t.on().is_none() && !t.p.rt.listening.playback.is_held());
+}
+
+/// The same headphones chosen again in a pause: their stream is still known, so another one in its
+/// place (a new codec) is noticed and opened.
+#[test]
+fn the_same_output_chosen_again_in_a_pause_keeps_an_eye_on_its_stream() {
+    let mut t = Two::new("two-held-again");
+    t.connects(PODS, "Pods");
+    t.plays();
+    t.p.until(1, 400);
+    t.p.rt.pause();
+    assert!(t.p.rt.listening.playback.is_held());
+    let pods = AudioOutput::Bluetooth(PODS.into());
+    t.p.rt.effect(Effect::Output(pods)).unwrap();
+    assert_eq!(t.stream(), Some(1), "still held, still known");
+    t.now.pcms[0].transport_generation = 7;
+    t.tell();
+    t.plays();
+    t.p.main.transport_epoch(&mut t.p.rt);
+    assert_eq!((t.on(), t.stream()), (Some(PODS), Some(7)));
+}
+
+/// As for the equalizer: Play after the pause begins with the setting that was chosen in it.
+#[test]
+fn crossfade_and_gapless_changed_in_a_pause_count_from_the_next_play() {
+    for effect in [Effect::SetCrossfade(4_000), Effect::SetGapless(false)] {
+        let mut t = Two::new("two-held-setting");
+        t.plug(true);
+        t.plays();
+        t.p.rt.pause();
+        assert!(t.p.rt.listening.playback.is_held());
+        t.p.rt.effect(effect.clone()).unwrap();
+        assert!(!t.p.rt.listening.playback.is_held(), "{effect:?}");
+    }
+}
+
+#[test]
+fn a_pause_without_another_output_goes_on_in_place() {
+    let mut t = Two::new("two-held-same");
+    t.plug(true);
+    t.plays();
+    t.p.rt.pause();
+    let before = t.p.rt.model.generation;
+    t.p.rt.effect(Effect::Output(AudioOutput::Wired)).unwrap();
+    t.plays();
+    assert_eq!(t.p.rt.model.generation, before);
 }
 
 /// The choice ends with the plug.
