@@ -538,6 +538,7 @@ impl Runtime {
         let clock = self.timer_due(now);
         let sleep = self.dark_since.filter(|_| self.timer_need().is_none());
         let sleep = sleep.filter(|_| self.alarm_need().is_none());
+        let sleep = sleep.filter(|_| !crate::memos::recording());
         let sleep = sleep.and_then(|dark| {
             let at = dark::automatic_sleep_at(
                 dark,
@@ -681,8 +682,8 @@ impl Runtime {
                     Ok(())
                 }
             }
-            PlaybackAction::Wired => self.switch(AudioOutput::Wired),
-            PlaybackAction::Bluetooth(s) => self.switch(AudioOutput::Bluetooth(s)),
+            PlaybackAction::Wired => self.choose_output(AudioOutput::Wired),
+            PlaybackAction::Bluetooth(s) => self.choose_output(AudioOutput::Bluetooth(s)),
             PlaybackAction::Volume(v) => {
                 // No one to ask here: never above the agreed wired level.
                 let limit = if self.wired_sink() {

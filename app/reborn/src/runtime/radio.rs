@@ -103,12 +103,15 @@ impl Runtime {
                         // A country's, a genre's and the popular list keep
                         // their ten most listened stations on top.
                         use reborn_core::RadioRequest::{Country, Genre, Popular};
-                        match self.ui.radio.last_request {
-                            Some(Country { .. } | Genre(_) | Popular) => {
-                                self.ui.radio.set_stations_ranked(stations, TOP_STATIONS)
-                            }
-                            _ => self.ui.radio.set_stations(stations),
-                        }
+                        let ranked = matches!(
+                            self.ui.radio.last_request,
+                            Some(Country { .. } | Genre(_) | Popular)
+                        );
+                        self.ui
+                            .stations_change(&mut self.model, |radio| match ranked {
+                                true => radio.set_stations_ranked(stations, TOP_STATIONS),
+                                false => radio.set_stations(stations),
+                            });
                         (sequence, None)
                     }
                     Err(e) => (sequence, Some(e)),
@@ -210,7 +213,9 @@ impl Runtime {
             .collect();
         // The Favorites list on screen follows at once.
         if self.ui.radio.last_request == Some(reborn_core::RadioRequest::Favorites) {
-            self.ui.radio.set_stations(self.radio_favorites.clone());
+            let stations = self.radio_favorites.clone();
+            self.ui
+                .stations_change(&mut self.model, |radio| radio.set_stations(stations));
         }
         Ok(())
     }

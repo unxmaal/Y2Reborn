@@ -42,8 +42,23 @@ pub struct Records {
         deserialize_with = "lenient::or_default"
     )]
     pub sources: Vec<Source>,
+    /// Absent until the owner said yes to it once: off, and turning it on asks.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient::or_none"
+    )]
+    pub daily_check: Option<DailyCheck>,
     pub full_system: bool,
     pub physical_qualification: bool,
+}
+
+/// daily-check.json: whether the player looks for a release by itself once a day.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(default)]
+pub struct DailyCheck {
+    pub on: bool,
+    /// The owner said yes to it once; turning it on again does not ask.
+    pub agreed: bool,
 }
 
 /// One place updates can come from.
@@ -113,6 +128,12 @@ pub struct CoreJournal {
         deserialize_with = "lenient::text"
     )]
     pub kept_manifest_sha256: Option<String>,
+    /// Who went back to the kept system: `owner` or `health`; none from a core before this field.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient::text"
+    )]
+    pub by: Option<String>,
     /// The core's install records, as it wrote them.
     #[serde(flatten)]
     pub records: Map<String, Value>,
@@ -138,6 +159,11 @@ impl CoreJournal {
     /// The failure text (none without one).
     pub fn failure(&self) -> Option<&str> {
         self.failure.as_ref().and_then(Option::as_deref)
+    }
+
+    /// Whether the way back was the owner's choice, not a failure.
+    pub fn by_owner(&self) -> bool {
+        self.by.as_deref() == Some("owner")
     }
 
     /// Whether the core is at rest: a new check, download or restore may start.
@@ -199,6 +225,30 @@ pub struct Download {
     /// The SHA-256 of that release's manifest.json, as the index pins it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub manifest_sha256: Option<String>,
+    /// What this image has and the release on offer has not: downloading it needs the owner's word.
+    #[serde(
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "lenient::or_default"
+    )]
+    pub loses: Vec<PrivatePart>,
+}
+
+/// What only a private image holds.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PrivatePart {
+    /// Without it installed apps stay on the player but cannot be opened.
+    Launcher,
+    /// The aptX and aptX HD codecs.
+    Aptx,
+    Lastfm,
+    /// Sending error reports by itself.
+    Reports,
+    /// Sync Music; what is synced already stays.
+    Sync,
+    /// One this reader does not know.
+    #[serde(other)]
+    Other,
 }
 
 impl Download {

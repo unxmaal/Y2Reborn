@@ -47,11 +47,15 @@ impl Runtime {
     }
     pub(crate) fn playlist_reply(&mut self, reply: playlists::Reply) {
         match reply {
-            playlists::Reply::Listed(lists) => self.ui.playlists.set_lists(lists),
+            playlists::Reply::Listed(lists) => {
+                self.ui
+                    .playlists_change(&mut self.model, |p| p.set_lists(lists));
+            }
             playlists::Reply::Saved { playlist, created } => {
                 let path = playlist.path.clone();
                 let name = playlist.name.clone();
-                self.ui.playlists.replace(playlist);
+                self.ui
+                    .playlists_change(&mut self.model, |p| p.replace(playlist));
                 if created && !reborn_ui::playlists_is_favorites(&path) {
                     self.ui.flash(format!("Created “{name}”"));
                     if self.model.screen == Screen::Playlists {
@@ -61,13 +65,16 @@ impl Runtime {
             }
             playlists::Reply::Renamed { old, playlist } => {
                 let new = playlist.path.clone();
-                self.ui.playlists.remove(&old);
-                self.ui.playlists.replace(playlist);
+                self.ui.playlists_change(&mut self.model, |p| {
+                    p.remove(&old);
+                    p.replace(playlist);
+                });
                 self.ui.playlist_moved(&mut self.model, &old, Some(&new));
                 self.checkpoint();
             }
             playlists::Reply::Deleted(path) => {
-                self.ui.playlists.remove(&path);
+                self.ui
+                    .playlists_change(&mut self.model, |p| p.remove(&path));
                 self.ui.playlist_moved(&mut self.model, &path, None);
                 self.checkpoint();
                 self.ui.flash("Playlist deleted");

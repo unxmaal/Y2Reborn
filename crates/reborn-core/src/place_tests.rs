@@ -349,3 +349,31 @@ fn a_song_change_saved_while_it_loads_writes_only_the_place() {
         assert_eq!(m.playback, state);
     }
 }
+
+/// Wi-Fi's mark is saved once, and does not have each song write the whole session again.
+#[test]
+fn the_mark_of_wifi_outlives_a_restart_and_costs_one_whole_save() {
+    let folder = Folder::new("wifi-mark");
+    let mut m = playing(3_000);
+    m.checkpoint(&folder.session()).unwrap();
+    let plain = fs::read_to_string(folder.session()).unwrap();
+    assert!(!plain.contains("wifi_off_by_itself"));
+    m.wifi_off_by_itself = true;
+    m.checkpoint(&folder.session()).unwrap();
+    let whole = fs::metadata(folder.session()).unwrap().ino();
+    for _ in 0..5 {
+        next(&mut m);
+        m.checkpoint(&folder.session()).unwrap();
+        assert_eq!(fs::metadata(folder.session()).unwrap().ino(), whole);
+        let back = AppModel::restore(&folder.session()).unwrap();
+        assert!(back.wifi_off_by_itself);
+        assert_eq!(back.queue_position, m.queue_position);
+    }
+    m.wifi_off_by_itself = false;
+    m.checkpoint(&folder.session()).unwrap();
+    assert!(
+        !AppModel::restore(&folder.session())
+            .unwrap()
+            .wifi_off_by_itself
+    );
+}

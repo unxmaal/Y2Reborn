@@ -15,6 +15,12 @@ mod idle;
 mod listening;
 mod moment;
 pub(crate) use listening::Listening;
+mod near;
+pub(crate) use near::Near;
+#[cfg_attr(not(test), allow(unused_imports))] // The apps' protocol names it.
+pub(crate) use near::NearHeard;
+#[cfg(test)]
+pub(crate) use near::{NearDark, NearNo};
 mod network;
 mod notices;
 mod platform;

@@ -67,6 +67,9 @@ pub struct Status {
     /// radio down).
     #[serde(default)]
     pub wanted: bool,
+    /// The same for Wi-Fi: it stays while Wi-Fi rests or starts anew. The player may not read the file.
+    #[serde(default)]
+    pub wifi_wanted: bool,
     pub discovering: bool,
     pub bluealsa: bool,
     pub pcms: Vec<BluetoothPcm>,
@@ -87,9 +90,87 @@ pub struct Status {
     /// The name other devices list the player by; none from a platform without renaming (#217).
     #[serde(default)]
     pub name: Option<String>,
+    /// A device is being connected or paired just now, not only waited for.
+    #[serde(skip)]
+    pub connecting: bool,
+    /// How strongly each device was heard, while the player asks for it ([`Command::Strengths`]).
+    /// Its addresses go into no status answer, log or report.
+    #[serde(skip)]
+    pub strengths: Option<Vec<Strength>>,
+    /// Strangers that only an app's search found: not among `devices`, so in no list, status
+    /// answer or log. The listener's own search brings them back.
+    #[serde(skip)]
+    pub passing: Vec<Device>,
+}
+
+/// The last time a device was heard.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Strength {
+    /// The device's.
+    pub path: String,
+    pub dbm: i16,
+    pub boottime_s: u64,
+}
+
+/// A device on the air. An empty name: it told none.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Heard {
+    pub address: String,
+    pub name: String,
+    pub dbm: i32,
+    pub age_s: u32,
+}
+
+impl std::fmt::Debug for Heard {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "Heard({} dBm, {} s)", self.dbm, self.age_s)
+    }
 }
 
 impl Status {
+    /// Take out of `devices` what only an app's search found. `before`: the status before this one.
+    fn set_strangers_aside(&mut self, before: &Status) {
+        if self.scan.active() && self.strengths.is_none() {
+            return;
+        }
+        let among = |devices: &[Device], d: &Device| devices.iter().any(|b| b.path == d.path);
+        let searched = self.strengths.is_some();
+        let (passing, known) = std::mem::take(&mut self.devices)
+            .into_iter()
+            .partition(|d| {
+                let new = searched && !among(&before.devices, d);
+                !d.paired && !d.connected && (new || among(&before.passing, d))
+            });
+        (self.passing, self.devices) = (passing, known);
+    }
+
+    /// What is on the air, with the ages of this moment.
+    pub fn heard(&self) -> Vec<Heard> {
+        self.heard_at(crate::scrobble::boottime_ms() / 1000)
+    }
+
+    fn heard_at(&self, boottime_s: u64) -> Vec<Heard> {
+        let strengths = self.strengths.iter().flatten();
+        let device = |s: &Strength| {
+            let mut all = self.devices.iter().chain(&self.passing);
+            let device = all.find(|d| d.path == s.path)?;
+            // BlueZ names the nameless by their address.
+            let nameless = device.name.replace('-', ":") == device.address;
+            let age = boottime_s.saturating_sub(s.boottime_s);
+            Some(Heard {
+                address: device.address.clone(),
+                name: if nameless {
+                    String::new()
+                } else {
+                    device.name.clone()
+                },
+                dbm: s.dbm.into(),
+                age_s: age.try_into().unwrap_or(u32::MAX),
+            })
+        };
+        strengths.filter_map(device).collect()
+    }
+
     /// Bluetooth as the switch shows it: on also while a wanted radio is still powering up,
     /// as after a screen wake; off once the daemon gave it up.
     pub fn switched_on(&self) -> bool {
@@ -276,6 +357,8 @@ pub enum Command {
     /// 2026-12, 3c).
     IdlePower(bool),
     Scan(bool),
+    /// Tell how strongly each device is heard, or stop: it switches nothing on.
+    Strengths(bool),
     Pair(String),
     Connect(String),
     Disconnect(String),
@@ -333,6 +416,22 @@ pub struct Bluetooth {
 impl Bluetooth {
     pub fn spawn(log: Observer) -> std::io::Result<Self> {
         Self::spawn_inner(log, None)
+    }
+
+    /// Without a worker, for tests: what it would be asked.
+    #[doc(hidden)]
+    pub fn detached() -> std::io::Result<(Self, Receiver<Command>)> {
+        let (queue, commands) = sync_channel(16);
+        let (_, events) = sync_channel(1);
+        let wake = Arc::new(UnixStream::pair()?.0);
+        let commands_to = CommandSender { queue, wake };
+        Ok((
+            Self {
+                commands: commands_to,
+                events,
+            },
+            commands,
+        ))
     }
 
     /// As `spawn`, and every published status writes a byte to `wake`: the UI waits seconds while
@@ -490,7 +589,9 @@ impl Client {
     fn message(&mut self, line: &str) {
         match serde_json::from_str::<Message>(line) {
             Ok(Message::State(state)) => {
-                let status = status_from(&state.bluetooth);
+                let mut status = status_from(&state.bluetooth);
+                status.set_strangers_aside(&self.last);
+                status.wifi_wanted = state.wifi.wanted;
                 let health = match state.bluetooth.service {
                     radiod::Service::Failed => HealthState::Failed,
                     radiod::Service::Recovering | radiod::Service::Starting => {
@@ -587,6 +688,7 @@ impl Client {
             Command::Power(on) => Request::BluetoothPower { on, persist: true },
             Command::IdlePower(on) => Request::BluetoothPower { on, persist: false },
             Command::Scan(on) => Request::Scan { on },
+            Command::Strengths(on) => Request::Strengths { on },
             Command::Pair(path) => Request::Pair {
                 address: address(&path)?,
             },
@@ -661,6 +763,7 @@ fn status_from(state: &radiod::Bluetooth) -> Status {
         available: state.available,
         powered: state.powered,
         wanted: state.wanted,
+        wifi_wanted: false, // from the same message, beside `bluetooth`
         discovering: state.discovering,
         bluealsa: state.bluealsa,
         pcms: state.pcms.iter().map(pcm_from).collect(),
@@ -685,6 +788,19 @@ fn status_from(state: &radiod::Bluetooth) -> Status {
         waiting,
         service: format!("{:?}", state.service).to_ascii_lowercase(),
         name: state.name.clone(),
+        connecting: (state.devices.iter())
+            .any(|d| matches!(d.link, Link::Connecting | Link::Pairing)),
+        strengths: state.strengths.then(|| {
+            let strength = |d: &radiod::Device| {
+                d.heard.map(|last| Strength {
+                    path: d.path.clone(),
+                    dbm: last.dbm,
+                    boottime_s: last.boottime_s,
+                })
+            };
+            state.devices.iter().filter_map(strength).collect()
+        }),
+        passing: Vec::new(),
     }
 }
 

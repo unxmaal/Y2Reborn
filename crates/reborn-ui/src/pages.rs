@@ -216,7 +216,10 @@ pub fn page(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
         page.status = page
             .rows
             .get(m.navigation.focus)
-            .and_then(|r| crate::settings_help::hint(&r.key))
+            .and_then(|r| match r.key.as_str() {
+                "software_update" if updates_need_a_computer(m) => Some(UPDATE_BY_COMPUTER),
+                key => crate::settings_help::hint(key),
+            })
             .map(str::to_owned);
     }
     page
@@ -991,7 +994,7 @@ fn bluetooth(ui: &Ui, m: &AppModel) -> Page {
         rows.push(row(
             &d.name,
             &format!("bt_device:{}", d.path),
-            d.description(),
+            d.description_with(&m.output),
         ));
     }
     let scanning = b.scan.active();
@@ -1522,6 +1525,12 @@ pub fn update_summary(m: &AppModel) -> String {
     if m.platform.busy == Some(PlatformTask::UpdateCheck) {
         return "Working…".into();
     }
+    if unseen_failure(m).is_some() {
+        return "Last update failed".into();
+    }
+    if m.settings.failed_before(&s.update).is_some() {
+        return "Failed before".into();
+    }
     match &s.update.phase {
         UpdatePhase::UpToDate => "Up to date".into(),
         UpdatePhase::Available { .. } => "Update available".into(),
@@ -1770,13 +1779,19 @@ fn update_status(ui: &Ui, m: &AppModel) -> Page {
         if let Some(source) = u.sources.iter().find(|s| s.chosen && u.sources.len() > 1) {
             page.rows.push(disabled(
                 row("Updates From", "update_source", source.title.clone()),
-                u.can_check && m.platform.busy.is_none(),
+                u.can_check,
             ));
         }
-        page.rows.push(
+        page.rows.push(disabled(
+            row("Check Every Day", "update_daily", "").with_kind(RowKind::Toggle(u.daily_on)),
+            m.platform.snapshot.enabled("ota"),
+        ));
+        // They tell what the daily check found.
+        page.rows.push(disabled(
             row("Update Notifications", "update_notifications", "")
                 .with_kind(RowKind::Toggle(m.settings.update_notifications)),
-        );
+            u.daily_on,
+        ));
         // This version's release notes, and whether they open by themselves after an update
         // (Y2Linux #128; off unless turned on).
         page.rows
@@ -1791,6 +1806,107 @@ fn update_status(ui: &Ui, m: &AppModel) -> Page {
         );
     }
     page
+}
+
+/// Before the daily check is on for the first time: what it does, and whom it asks.
+pub(crate) fn daily_question(m: &AppModel) -> (String, String) {
+    let sources = &m.platform.snapshot.update.sources;
+    let whom = sources
+        .iter()
+        .find(|s| s.chosen)
+        .map_or("the update server", |s| s.title.as_str());
+    (
+        "Check for Updates Every Day?".into(),
+        format!(
+            "Once a day, over Wi-Fi, the player asks {whom} for a newer version. \
+             Nothing is downloaded until you choose Update Now."
+        ),
+    )
+}
+
+/// The update that went back, until the owner chose OK under it.
+pub(crate) fn unseen_failure(m: &AppModel) -> Option<&reborn_core::platform::FailedUpdate> {
+    let failed = m.platform.snapshot.update.went_back.as_ref();
+    failed.filter(|_| !m.settings.update_failure_seen)
+}
+
+/// The way back nobody gave a reason for, until the owner chose OK under it.
+pub(crate) fn unseen_restored(m: &AppModel) -> Option<&reborn_core::platform::FailedUpdate> {
+    let restored = m.platform.snapshot.update.restored.as_ref();
+    restored.filter(|r| m.settings.update_restored_seen != Some(r.sequence))
+}
+
+/// "1.1.0 (23103)": what the page and the computer's tools call a release.
+fn release_name(failed: &reborn_core::platform::FailedUpdate) -> String {
+    match &failed.version {
+        Some(version) => format!("{} ({})", short_version(version), failed.sequence),
+        None => format!("number {}", failed.sequence),
+    }
+}
+
+/// Before a release that went back once is installed again.
+pub(crate) fn again_question(m: &AppModel) -> (String, String) {
+    let failed = m.settings.failed_before(&m.platform.snapshot.update);
+    (
+        "Try This Update Again?".into(),
+        format!(
+            "Version {} did not work last time. \
+             If it fails again, the player goes back to this version.",
+            failed.map(release_name).unwrap_or_default()
+        ),
+    )
+}
+
+/// Before an update without parts of this version: which ones.
+pub(crate) fn loss_question(m: &AppModel) -> (String, String) {
+    use reborn_core::platform::PrivatePart;
+    let loses = &m.platform.snapshot.update.loses;
+    let mut names: Vec<&str> = loses
+        .iter()
+        .map(|part| match part {
+            PrivatePart::Launcher => "the app launcher",
+            PrivatePart::Aptx => "aptX",
+            PrivatePart::LastFm => "Last.fm",
+            PrivatePart::Reports => "error reports",
+            PrivatePart::Sync => "Sync Music",
+            PrivatePart::Other => "something this version doesn't know",
+        })
+        .collect();
+    let last = names.pop().unwrap_or_default();
+    let and = if names.is_empty() { "" } else { " and " };
+    let lost = |part| loses.contains(&part);
+    let apps = match (lost(PrivatePart::Launcher), lost(PrivatePart::Sync)) {
+        (true, false) => " Your apps stay on the player, but can't be opened.",
+        (false, true) => " Synced music stays on the player.",
+        (true, true) => " Apps can't be opened. Apps and synced music stay.",
+        (false, false) => "",
+    };
+    let failed = m.settings.failed_before(&m.platform.snapshot.update);
+    let title = if failed.is_some() {
+        "It Failed Before. Try Again?"
+    } else {
+        "Update and Lose Something?"
+    };
+    (
+        title.into(),
+        format!(
+            "The new version comes without {}{and}{last}.{apps}",
+            names.join(", ")
+        ),
+    )
+}
+
+const UPDATE_BY_COMPUTER: &str = "Connect the player to a computer to install new software.";
+
+/// `update_page` shows only the way over a computer.
+fn updates_need_a_computer(m: &AppModel) -> bool {
+    let s = &m.platform.snapshot;
+    s.observed
+        && (!s.enabled("ota")
+            || matches!(
+                s.update.phase,
+                UpdatePhase::Failed(UpdateProblem::NoUpdateSource | UpdateProblem::NeedsComputer)
+            ))
 }
 
 fn update_page(ui: &Ui, m: &AppModel) -> Page {
@@ -1816,11 +1932,25 @@ fn update_page(ui: &Ui, m: &AppModel) -> Page {
     if !s.observed {
         return Page::hero("Software Update", "Checking the installed version…");
     }
-    if !s.enabled("ota") {
+    if let Some(failed) = unseen_failure(m) {
         return Page::hero(
-            "Updates Are Installed with a Computer",
-            "Connect the player to a computer to install new software.",
-        );
+            "Update Didn't Work",
+            format!(
+                "The previous version was restored. Failed: {}.",
+                release_name(failed)
+            ),
+        )
+        .with_rows(vec![Item::new("OK", "update_failure_seen")]);
+    }
+    if let Some(restored) = unseen_restored(m) {
+        return Page::hero(
+            "Previous Version Restored",
+            format!("It runs again instead of {}.", release_name(restored)),
+        )
+        .with_rows(vec![Item::new("OK", "update_failure_seen")]);
+    }
+    if !s.enabled("ota") {
+        return Page::hero("Updates Are Installed with a Computer", UPDATE_BY_COMPUTER);
     }
     // Without Wi-Fi a check or a download waited ~30 s for the server; the way to Wi-Fi
     // takes their place (Y2Reborn #96).
@@ -1833,6 +1963,26 @@ fn update_page(ui: &Ui, m: &AppModel) -> Page {
     } else {
         wifi()
     };
+    if let Some(failed) = m.settings.failed_before(u) {
+        return Page::hero(
+            "This Update Failed Before",
+            format!(
+                "Version {} was installed and did not work. The previous version was restored.",
+                release_name(failed)
+            ),
+        )
+        .with_rows(vec![
+            if ui.online() {
+                disabled(
+                    Item::new("Try Again", "update_now"),
+                    u.can_download && busy.is_none(),
+                )
+            } else {
+                wifi()
+            },
+            check,
+        ]);
+    }
     match &u.phase {
         UpdatePhase::UpToDate => Page::hero(
             "Up to Date",
@@ -1893,7 +2043,7 @@ fn update_page(ui: &Ui, m: &AppModel) -> Page {
         ),
         UpdatePhase::Restoring => Page::hero(
             "Restoring the Previous Version",
-            "The update didn't start properly. Turn the player off, then press Power.",
+            "The update didn't start properly. The player restarts by itself once nothing plays.",
         ),
         UpdatePhase::Checking | UpdatePhase::Downloading => {
             Page::hero("Working…", "This takes a moment.")
@@ -1911,15 +2061,15 @@ fn update_page(ui: &Ui, m: &AppModel) -> Page {
             }),
             UpdateProblem::NoUpdateSource | UpdateProblem::NeedsComputer => Page::hero(
                 "Updates Are Installed with a Computer",
-                "Connect the player to a computer to install new software.",
+                UPDATE_BY_COMPUTER,
             ),
             UpdateProblem::NotEnoughSpace => Page::hero(
                 "Not Enough Space for the Update",
                 match u.space_needed_mb {
                     Some(mb) => format!(
-                        "The player cleared what it could, but the update needs {mb} MB of system space. Your music is not affected. Connect the player to a computer to update."
+                        "It needs {mb} MB of system space. Your music is not affected. Connect the player to a computer to update."
                     ),
-                    None => "The player cleared what it could. Your music is not affected. Connect the player to a computer to update.".into(),
+                    None => "Your music is not affected. Connect the player to a computer to update.".into(),
                 },
             )
             .with_rows(vec![check]),

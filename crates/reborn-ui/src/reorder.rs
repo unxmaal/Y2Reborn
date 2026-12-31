@@ -49,11 +49,13 @@ fn carry_input(carry: Carry, action: Action, count: usize) -> CarryInput {
     }
 }
 
-/// Home's places; Apps only on a player that offers them, Sync Music only on a paired one.
+/// Home's places; Apps only on a player that offers them, Sync Music only on a paired one, Voice
+/// Memos only with a microphone.
 fn places_here(m: &AppModel) -> Vec<(&'static str, &'static str)> {
     let mut places = m.settings.home_places();
     places.retain(|(key, _)| *key != "apps" || m.platform.snapshot.apps.is_some());
     places.retain(|(key, _)| *key != "sync_music" || m.sync_paired);
+    places.retain(|(key, _)| *key != "voice_memos" || m.microphone);
     places
 }
 

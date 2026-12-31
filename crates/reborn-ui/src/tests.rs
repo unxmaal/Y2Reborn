@@ -2,9 +2,9 @@
 use super::*;
 use reborn_core::{
     platform::{
-        BatteryState, ChargingState, DiagnosticSection, Fact, LowBattery, PlatformSnapshot, SdCard,
-        StorageState, UpdateFrom, UpdatePhase, UpdateProblem, UpdateState, UsbTransfer,
-        VolumeSpace, VolumeState, WifiProblem,
+        BatteryState, ChargingState, DailyCheck, DiagnosticSection, Fact, LowBattery,
+        PlatformSnapshot, SdCard, StorageState, UpdateFrom, UpdatePhase, UpdateProblem,
+        UpdateState, UsbTransfer, VolumeSpace, VolumeState, WifiProblem,
     },
     AppModel, DateField, Effect, PlaybackState, Source,
 };
@@ -3205,8 +3205,12 @@ fn bluetooth_device_states_and_select_actions() {
     let mut m = app(Screen::Bluetooth);
     m.output = AudioOutput::Bluetooth("AA".into());
     let rows = ui.rows(&m, &m.library.tracks);
-    // State only; the codec is on Sound > Output (UI v4).
-    assert_eq!(rows[1].secondary, "Connected");
+    // The state and who has the sound; the codec is on Sound > Output (UI v4).
+    assert_eq!(rows[1].secondary, "Connected · Plays here");
+    m.output = AudioOutput::Bluetooth("BB".into());
+    let elsewhere = ui.rows(&m, &m.library.tracks);
+    assert_eq!(elsewhere[1].secondary, "Connected · No sound");
+    m.output = AudioOutput::Bluetooth("AA".into());
     // A Connect waiting for the automatic reconnect is not shown as idle.
     assert_eq!(rows[2].secondary, "Connecting…");
     assert_eq!(rows[3].secondary, "Not paired");
@@ -3349,7 +3353,9 @@ fn full_system_update_wording_and_versions() {
     assert!(page.hero.unwrap().body.contains("281 MB"));
     m.platform.snapshot.update.phase = UpdatePhase::Restoring;
     let page = pages::page(&ui, &m, &m.library.tracks);
-    assert!(page.hero.unwrap().title.contains("Previous"));
+    let hero = page.hero.unwrap();
+    assert!(hero.title.contains("Previous"));
+    assert!(hero.body.contains("restarts by itself"));
     m.platform.snapshot.update.phase = UpdatePhase::Failed(UpdateProblem::NeedsCharge);
     let page = pages::page(&ui, &m, &m.library.tracks);
     assert!(page.hero.unwrap().title.contains("Charger"));
@@ -10927,6 +10933,7 @@ fn without_wifi_the_update_page_leads_to_wifi_instead_of_waiting() {
         keys(&ui, &m),
         [
             "task:update_check",
+            "update_daily",
             "update_notifications",
             "whats_new",
             "whats_new_after_update"
@@ -10937,6 +10944,7 @@ fn without_wifi_the_update_page_leads_to_wifi_instead_of_waiting() {
         keys(&ui, &m),
         [
             "wifi",
+            "update_daily",
             "update_notifications",
             "whats_new",
             "whats_new_after_update"
@@ -10956,6 +10964,7 @@ fn without_wifi_the_update_page_leads_to_wifi_instead_of_waiting() {
         keys(&ui, &m),
         [
             "wifi",
+            "update_daily",
             "update_notifications",
             "whats_new",
             "whats_new_after_update"
@@ -10966,6 +10975,7 @@ fn without_wifi_the_update_page_leads_to_wifi_instead_of_waiting() {
         keys(&ui, &m),
         [
             "update_now",
+            "update_daily",
             "update_notifications",
             "whats_new",
             "whats_new_after_update"
@@ -10974,11 +10984,66 @@ fn without_wifi_the_update_page_leads_to_wifi_instead_of_waiting() {
 }
 
 #[test]
+fn the_line_under_system_says_how_the_page_behind_software_update_installs() {
+    let mut ui = radios();
+    let source = |m: &mut AppModel, daily: bool| {
+        m.platform.snapshot.enabled = vec!["ota".into()];
+        m.platform.snapshot.update.daily_on = daily;
+        m.platform.snapshot.update.daily_agreed = daily;
+    };
+    let failed = |m: &mut AppModel, problem: UpdateProblem| {
+        source(m, true);
+        m.platform.snapshot.update.phase = UpdatePhase::Failed(problem);
+    };
+    type Case<'a> = (&'a str, bool, &'a dyn Fn(&mut AppModel));
+    let cases: [Case; 7] = [
+        ("no source", true, &|m| m.platform.snapshot.enabled.clear()),
+        ("the daily check off", false, &|m| source(m, false)),
+        ("the daily check on", false, &|m| source(m, true)),
+        ("the source is gone", true, &|m| {
+            failed(m, UpdateProblem::NoUpdateSource)
+        }),
+        ("a release for a computer", true, &|m| {
+            failed(m, UpdateProblem::NeedsComputer)
+        }),
+        ("no network", false, &|m| {
+            failed(m, UpdateProblem::NeedsNetwork)
+        }),
+        ("not looked yet", false, &|m| {
+            m.platform.snapshot.enabled.clear();
+            m.platform.snapshot.observed = false;
+        }),
+    ];
+    for (name, computer, set) in cases {
+        let mut m = app(Screen::Settings);
+        set(&mut m);
+        select_key(&mut ui, &mut m, "update");
+        assert_eq!(
+            ui.rows(&m, &[])[m.navigation.focus].key,
+            "software_update",
+            "{name}"
+        );
+        let line = hint(&ui, &m);
+        assert_eq!(line.contains("computer"), computer, "{name}: {line}");
+        assert_eq!(line.contains("Wi-Fi"), !computer, "{name}: {line}");
+        select_key(&mut ui, &mut m, "software_update");
+        let page = pages::page(&ui, &m, &[]);
+        let title = page.hero.map(|h| h.title).unwrap_or_default();
+        assert_eq!(
+            title == "Updates Are Installed with a Computer",
+            computer,
+            "{name}: {title}"
+        );
+    }
+}
+
+#[test]
 fn update_notifications_are_a_toggle_on_software_update_and_start_off() {
     // Y2Reborn #97: opt in, so the player never nags unasked.
     let mut ui = radios();
     let mut m = software_update();
     assert!(!m.settings.update_notifications);
+    m.platform.snapshot.update.daily_on = true;
     let toggle = |ui: &Ui, m: &AppModel| {
         crate::pages::page(ui, m, &[])
             .rows
@@ -11274,6 +11339,350 @@ fn with_sources(m: &mut AppModel, chosen: UpdateFrom) {
         one_way: from == UpdateFrom::Upstream,
     })
     .to_vec();
+}
+
+/// Off until agreed to: the first time it says what it does and whom it asks, later it just switches.
+#[test]
+fn the_daily_check_asks_the_first_time_only() {
+    let mut ui = radios();
+    let mut m = software_update();
+    with_sources(&mut m, UpdateFrom::Fork);
+    let daily = |ui: &Ui, m: &AppModel| {
+        let rows = pages::page(ui, m, &[]).rows;
+        let row = |key: &str| rows.iter().find(|r| r.key == key).unwrap().clone();
+        (
+            row("update_daily").kind,
+            row("update_notifications").enabled,
+        )
+    };
+    let task = |set| Effect::Platform(PlatformTask::UpdateDaily(set));
+    // Nothing is announced while nobody looks.
+    assert_eq!(daily(&ui, &m), (RowKind::Toggle(false), false));
+    assert_eq!(select_key(&mut ui, &mut m, "update_daily"), Effect::None);
+    let (title, body) = ui.modal_copy(&m);
+    assert!(title.contains("Every Day?") && body.contains("unxmaal"));
+    assert!(body.contains("Wi-Fi") && body.contains("Nothing is downloaded"));
+    assert_eq!(ui.model_action(&mut m, Action::Back), Effect::None);
+    assert_eq!(m.navigation.modal, None);
+    let _ = select_key(&mut ui, &mut m, "update_daily");
+    ui.model_action(&mut m, Action::WheelClockwise(1));
+    assert_eq!(
+        ui.model_action(&mut m, Action::Select),
+        task(DailyCheck::Yes)
+    );
+    m.platform.snapshot.update.daily_on = true;
+    m.platform.snapshot.update.daily_agreed = true;
+    assert_eq!(daily(&ui, &m), (RowKind::Toggle(true), true));
+    let off = select_key(&mut ui, &mut m, "update_daily");
+    assert_eq!(off, task(DailyCheck::Off));
+    // While it switches the row stays a stop, or the selection went on to What's New.
+    m.platform.busy = Some(PlatformTask::UpdateDaily(DailyCheck::Off));
+    let rows = pages::page(&ui, &m, &[]).rows;
+    assert!(rows.iter().any(|r| r.key == "update_daily" && r.enabled));
+    m.platform.busy = None;
+    m.platform.snapshot.update.daily_on = false;
+    let on = select_key(&mut ui, &mut m, "update_daily");
+    assert_eq!(on, task(DailyCheck::On));
+}
+
+/// While the installed version is read or a check runs, the last answer is not shown as this one.
+#[test]
+fn the_update_card_is_neutral_while_nothing_is_known() {
+    use reborn_core::platform::{FailedUpdate, UpdateProblem};
+    let mut m = software_update();
+    use crate::{canvas::Icon, theme::color};
+    let neutral = (color::MUTED, Icon::Info);
+    for phase in [
+        UpdatePhase::UpToDate,
+        UpdatePhase::Available {
+            version: "1.1.2".into(),
+        },
+        UpdatePhase::Failed(UpdateProblem::Other),
+    ] {
+        m.platform.snapshot.update.phase = phase;
+        m.platform.snapshot.observed = true;
+        m.platform.busy = None;
+        assert_ne!(views_settings::update_tone(&m), neutral);
+        m.platform.busy = Some(PlatformTask::UpdateCheck);
+        assert_eq!(views_settings::update_tone(&m), neutral);
+        m.platform.busy = None;
+        m.platform.snapshot.observed = false;
+        assert_eq!(views_settings::update_tone(&m), neutral);
+    }
+    // Nor does the notice of an update that went back colour a running check.
+    m.platform.snapshot.observed = true;
+    m.platform.snapshot.update.went_back = Some(FailedUpdate::default());
+    assert_eq!(views_settings::update_tone(&m).0, color::WARNING);
+    m.platform.busy = Some(PlatformTask::UpdateCheck);
+    assert_eq!(views_settings::update_tone(&m), neutral);
+}
+
+/// The card has room for two lines under its title; a third touched its edge.
+#[test]
+fn the_update_card_holds_its_text() {
+    use reborn_core::platform::{FailedUpdate, UpdateProblem};
+    let ui = radios();
+    let mut m = software_update();
+    let lines = |ui: &Ui, m: &AppModel| {
+        let body = pages::page(ui, m, &[]).hero.expect("a hero").body;
+        (text::wrap(text::Face::R11, &body, 360., 9).len(), body)
+    };
+    m.platform.snapshot.update.phase = UpdatePhase::Failed(UpdateProblem::NotEnoughSpace);
+    for needed in [None, Some(212), Some(12_345)] {
+        m.platform.snapshot.update.space_needed_mb = needed;
+        let (count, body) = lines(&ui, &m);
+        assert!(count <= 2, "{body}");
+        assert!(body.contains("music is not affected") && body.contains("computer"));
+        assert!(needed.is_none_or(|mb| body.contains(&format!("{mb} MB"))));
+    }
+    let failed = FailedUpdate {
+        sequence: 23104,
+        version: Some("1.0.0-beta.9.3.43".into()),
+    };
+    m.platform.snapshot.update.went_back = Some(failed);
+    let (count, body) = lines(&ui, &m);
+    assert_eq!(count, 1, "{body}");
+}
+
+/// "Cancel" beside "Cancel Update" said the same twice.
+#[test]
+fn cancelling_an_update_offers_to_keep_it() {
+    let ui = radios();
+    let mut m = software_update();
+    m.platform.snapshot.update.can_cancel = true;
+    m.navigation.modal = Some(Modal::Confirm(ConfirmAction::Platform(
+        PlatformTask::UpdateCancel,
+    )));
+    let rows = ui.modal_rows(&m, &[]);
+    let rows: Vec<_> = rows
+        .iter()
+        .map(|r| (r.label.as_str(), r.key.as_str()))
+        .collect();
+    assert_eq!(
+        rows,
+        [("Keep Update", "cancel"), ("Cancel Update", "confirm")]
+    );
+}
+
+/// An update that went back is said once, with its number, and that release is not offered as news.
+#[test]
+fn an_update_that_went_back_is_said_once_and_asked_about_again() {
+    use reborn_core::platform::{FailedUpdate, PrivatePart};
+    let mut ui = radios();
+    let mut m = software_update();
+    m.platform.battery.percent = Some(80);
+    let failed = FailedUpdate {
+        sequence: 23103,
+        version: Some("1.1.2".into()),
+    };
+    m.platform.snapshot.update.went_back = Some(failed.clone());
+    m.settings.update_failures = vec![failed];
+    let text = |ui: &Ui, m: &AppModel| {
+        let page = pages::page(ui, m, &[]);
+        let hero = page.hero.expect("a hero");
+        let first = page.rows.first().map(|r| r.key.clone());
+        (format!("{} {}", hero.title, hero.body), first)
+    };
+    // Also on a player whose updates come from a computer.
+    for ota in [vec![], vec!["ota".to_owned()]] {
+        m.platform.snapshot.enabled = ota;
+        let (words, first) = text(&ui, &m);
+        assert!(
+            words.contains("Update Didn't Work The previous version was restored. Failed:"),
+            "{words}"
+        );
+        assert!(
+            words.contains("1.1.2") && words.contains("23103"),
+            "{words}"
+        );
+        assert_eq!(first.as_deref(), Some("update_failure_seen"));
+    }
+    assert_eq!(pages::update_summary(&m), "Last update failed");
+    assert_eq!(
+        select_key(&mut ui, &mut m, "update_failure_seen"),
+        Effect::UpdateFailureSeen
+    );
+    m.settings.update_failure_seen = true;
+    let (words, _) = text(&ui, &m);
+    assert!(!words.contains("Didn't Work"), "{words}");
+    // The same release on offer.
+    let u = &mut m.platform.snapshot.update;
+    u.phase = UpdatePhase::Available {
+        version: "1.1.2".into(),
+    };
+    u.can_download = true;
+    u.offered_sequence = Some(23103);
+    assert_eq!(pages::update_summary(&m), "Failed before");
+    let (words, _) = text(&ui, &m);
+    assert!(
+        words.contains("Failed Before") && words.contains("23103"),
+        "{words}"
+    );
+    assert_eq!(select_key(&mut ui, &mut m, "update_now"), Effect::None);
+    assert!(!ui.update_run);
+    let (title, body) = ui.modal_copy(&m);
+    assert!(
+        title.contains("Again?") && body.contains("23103"),
+        "{title} {body}"
+    );
+    assert!(reborn_graphics_lines(&body) <= 4, "{body}");
+    ui.model_action(&mut m, Action::WheelClockwise(1));
+    // A yes to the try is no yes to a loss.
+    let again = PlatformTask::UpdateStage(Some(23103));
+    assert_eq!(
+        ui.model_action(&mut m, Action::Select),
+        Effect::Platform(again)
+    );
+    assert!(ui.update_run);
+    ui.update_run = false;
+    m.navigation.modal = None;
+    // With a loss as well, one question says both.
+    m.platform.snapshot.update.loses = vec![PrivatePart::Launcher];
+    assert_eq!(select_key(&mut ui, &mut m, "update_now"), Effect::None);
+    let (title, body) = ui.modal_copy(&m);
+    assert!(
+        title.contains("Again?") && body.contains("the app launcher"),
+        "{title} {body}"
+    );
+    assert!(reborn_graphics_lines(&body) <= 4, "{body}");
+    ui.model_action(&mut m, Action::Back);
+    // Another release is offered as always.
+    let u = &mut m.platform.snapshot.update;
+    u.loses.clear();
+    u.offered_sequence = Some(23104);
+    u.phase = UpdatePhase::Available {
+        version: "1.1.3".into(),
+    };
+    assert_eq!(
+        select_key(&mut ui, &mut m, "update_now"),
+        Effect::Platform(PlatformTask::UpdateStage(Some(23104)))
+    );
+}
+
+/// Right after a check number and losses are still being read: no question about the offer before.
+#[test]
+fn a_loss_is_not_asked_about_before_the_number_is_there() {
+    use reborn_core::platform::PrivatePart;
+    let mut ui = radios();
+    let mut m = software_update();
+    m.platform.battery.percent = Some(80);
+    let u = &mut m.platform.snapshot.update;
+    u.phase = UpdatePhase::Available {
+        version: "1.1.2".into(),
+    };
+    u.can_download = true;
+    u.offered_sequence = Some(23102);
+    u.download_bytes = Some(5);
+    u.loses = vec![PrivatePart::Launcher];
+    let before = u.clone();
+    u.checked(false, Some("1.1.3".into()));
+    assert_eq!((u.offered_sequence, u.can_download), (None, false));
+    assert!(u.loses.is_empty() && u.download_bytes.is_none());
+    // An answer that names nothing changes nothing.
+    let mut same = before.clone();
+    same.checked(false, None);
+    assert_eq!(same, before);
+    let page = pages::page(&ui, &m, &[]);
+    let now = page.rows.iter().find(|r| r.key == "update_now").unwrap();
+    assert!(!now.enabled, "Update Now waits for the number");
+    // Losses without a number: no question and no download either.
+    let u = &mut m.platform.snapshot.update;
+    u.can_download = true;
+    u.loses = vec![PrivatePart::Launcher];
+    assert_eq!(select_key(&mut ui, &mut m, "update_now"), Effect::None);
+    assert!(m.navigation.modal.is_none() && !ui.update_run);
+}
+
+/// An older system does not say who went back: only that, in no warning colour, and once.
+#[test]
+fn a_way_back_without_a_reason_is_said_neutrally() {
+    use reborn_core::platform::FailedUpdate;
+    let ui = radios();
+    let mut m = software_update();
+    let restored = FailedUpdate {
+        sequence: 23103,
+        version: Some("1.1.2".into()),
+    };
+    m.platform.snapshot.update.restored = Some(restored);
+    let title = |ui: &Ui, m: &AppModel| pages::page(ui, m, &[]).hero.expect("a hero").title;
+    assert_eq!(title(&ui, &m), "Previous Version Restored");
+    assert_ne!(
+        views_settings::update_tone(&m).0,
+        crate::theme::color::WARNING
+    );
+    assert_ne!(pages::update_summary(&m), "Last update failed");
+    let update = m.platform.snapshot.update.clone();
+    assert!(!m.settings.note_update(&update) && m.settings.update_failures.is_empty());
+    m.settings.update_restored_seen = Some(23103);
+    assert_ne!(title(&ui, &m), "Previous Version Restored");
+    // Another try is on its way.
+    m.platform.snapshot.update.phase = UpdatePhase::ReadyToInstall;
+    let update = m.platform.snapshot.update.clone();
+    assert!(m.settings.note_update(&update));
+    assert_eq!(m.settings.update_restored_seen, None);
+}
+
+/// A version without private parts of this one: Update Now names them and goes on only after a yes.
+#[test]
+fn update_now_names_what_the_version_lacks() {
+    use reborn_core::platform::PrivatePart::*;
+    let mut ui = radios();
+    let mut m = software_update();
+    let u = &mut m.platform.snapshot.update;
+    u.phase = UpdatePhase::Available {
+        version: "1.0.0-beta.9".into(),
+    };
+    u.can_download = true;
+    u.offered_sequence = Some(19900);
+    m.platform.battery.percent = Some(80);
+    for (loses, words, silent) in [
+        (vec![Launcher], vec!["the app launcher.", "opened"], "aptX"),
+        (vec![Aptx], vec!["aptX."], "opened"),
+        (
+            vec![Launcher, Aptx, LastFm, Reports, Sync],
+            vec![
+                "the app launcher, aptX, Last.fm, error reports and Sync Music.",
+                "synced music stay",
+            ],
+            "something",
+        ),
+        (
+            vec![Sync],
+            vec!["without Sync Music.", "Synced music stays"],
+            "opened",
+        ),
+        (
+            vec![Other],
+            vec!["something this version doesn't know."],
+            "aptX",
+        ),
+    ] {
+        m.platform.snapshot.update.loses = loses;
+        assert_eq!(select_key(&mut ui, &mut m, "update_now"), Effect::None);
+        assert!(!ui.update_run);
+        let (_, body) = ui.modal_copy(&m);
+        for word in words {
+            assert!(body.contains(word), "{body}");
+        }
+        assert!(!body.contains(silent), "{body}");
+        let whole = reborn_graphics_lines(&body);
+        assert!(whole <= 4, "the dialog shows four lines: {body}");
+        ui.model_action(&mut m, Action::Back);
+        assert!(m.navigation.modal.is_none() && !ui.update_run);
+    }
+    let _ = select_key(&mut ui, &mut m, "update_now");
+    ui.model_action(&mut m, Action::WheelClockwise(1));
+    let yes = PlatformTask::UpdateStageAccepted(19900);
+    assert!(yes.is_update_stage() && confirm_is_danger(reborn_core::ConfirmAction::Platform(yes)));
+    assert_eq!(
+        ui.model_action(&mut m, Action::Select),
+        Effect::Platform(yes)
+    );
+    assert!(ui.update_run, "it goes on to the installation by itself");
+}
+
+fn reborn_graphics_lines(body: &str) -> usize {
+    crate::text::wrap(crate::text::Face::R13, body, 300., 9).len()
 }
 
 #[test]

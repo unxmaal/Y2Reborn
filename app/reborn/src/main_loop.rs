@@ -456,6 +456,7 @@ pub(crate) fn run() -> Result<(), String> {
         wifi_glance: false,
         wifi_alone: Default::default(),
         wifi_alone_untold: false,
+        near: Default::default(),
         bt_idle_off: false,
         bt_restoring: None,
         awake_published: None,
@@ -847,6 +848,7 @@ fn shut_down(
     }
     // After the save; refusals do not count here.
     let _ = rt.parties.settle(what, deadline);
+    rt.sync_cut_off();
     if let Some((g, last, closing, plan)) = farewell.as_mut() {
         for frame in plan.close_frame..plan.frames {
             let started = Instant::now();
@@ -1315,6 +1317,7 @@ impl MainLoop {
         // Settings. With Update Notifications on, every screen observes while online (#97).
         let update_watch = update_watch_due(
             &rt.model.settings,
+            rt.model.platform.snapshot.update.daily_on,
             rt.ui.online(),
             self.platform_refresh.elapsed(),
         );
@@ -1382,7 +1385,7 @@ impl MainLoop {
     fn remote_and_shutdown(&mut self, rt: &mut Runtime) -> ControlFlow<()> {
         if let Some(player) = &self.player {
             for request in player.actions.try_iter().take(8) {
-                if let Err(error) = rt.remote_button(request) {
+                if let Err(error) = rt.remote_press(request) {
                     rt.fail("avrcp", error);
                 }
             }
@@ -1407,6 +1410,7 @@ impl MainLoop {
     /// The UI's own ticks, the pending reconfiguration and seek, and the headphone jack.
     fn ui_and_jack(&mut self, rt: &mut Runtime) {
         rt.wifi_idle_tick();
+        rt.near_tick(Instant::now());
         rt.wifi_alone_tick(Instant::now());
         rt.bluetooth_idle_tick();
         self.log.heartbeat("ui", 10);
@@ -1475,6 +1479,9 @@ impl MainLoop {
         // "Starting" for good after headphones went in, test build 157).
         if rt.listening.pending_reconfiguration.is_none() {
             if let Some(plugged) = rt.listening.jack_pending.take() {
+                if !plugged && rt.listening.headphones == Some(true) {
+                    self.auto_output.open_to_all();
+                }
                 if let Err(e) = rt.with_model_action(|runtime| runtime.jack_changed(plugged)) {
                     rt.fail("audio", e);
                 }
@@ -1851,6 +1858,7 @@ impl MainLoop {
                             }
                         }
                         rt.follow_moved_songs(&t);
+                        rt.ui.library_changes(&mut rt.model, &t);
                         reborn_ui::replace_library(&mut rt.model.library.tracks, t);
                         // A restored queue names its songs: their details now.
                         rt.model.rehydrate_queue();
@@ -2016,21 +2024,35 @@ impl MainLoop {
             // The peer's next connection is a new one, even when its reconnect is in this same pass.
             self.auto_output.forget(&address);
             rt.bluetooth_peer_lost("paused");
+            if rt.listening.headphones != Some(true) {
+                self.auto_output.open_to_all();
+            }
         }
         rt.sync_bt_volume();
         self.auto_output.log_output(&self.log, rt);
         if rt.listening.pending_reconfiguration.is_none() {
-            if let Some(address) = self.auto_output.next(&rt.bt_state, &rt.model.output) {
-                let name = rt
-                    .bt_name(&address)
-                    .unwrap_or_else(|| "Bluetooth headphones".into());
+            let stays = rt.audible() || rt.listening.output_by_hand;
+            let plugged = rt.listening.headphones == Some(true);
+            let ready = if crate::memos::moving() {
+                self.auto_output.observe(&rt.bt_state); // Decided once the memo is over.
+                None
+            } else {
+                (self.auto_output).decide(&rt.bt_state, &rt.model.output, stays, plugged)
+            };
+            let (address, offered) = match ready {
+                Some(Newcomer::Takes(address)) => (Some(address), None),
+                Some(Newcomer::Offered(address)) => (None, Some(address)),
+                None => (None, None),
+            };
+            if let Some(address) = offered {
+                rt.offer_sound(&address);
+            }
+            if let Some(address) = address {
                 // Once per connection when it works; a failure is tried again (`AutoOutput::failed`).
-                let output = AudioOutput::Bluetooth(address.clone());
-                match rt.with_model_action(|runtime| runtime.switch(output)) {
+                match rt.follow_device(&address) {
                     Ok(()) => {
                         // Routed once the start holds (`AutoOutput::settle`): it can still roll back.
                         self.auto_output.started(address);
-                        rt.ui.flash(format!("Audio switched to {name}"));
                         self.log.emit(
                             Level::Info,
                             "audio",
@@ -2508,22 +2530,16 @@ impl MainLoop {
             }
             // Before the screen goes off, so that it wakes on Now Playing.
             let idle = rt.last_activity.elapsed();
+            // Somebody follows the search on the lit screen and presses nothing.
+            let idle = if rt.near_holds_light() {
+                Duration::ZERO
+            } else {
+                idle
+            };
             if rt.ui.return_to_playing(&mut rt.model, idle) {
                 rt.dirty.mark_render();
             }
-            if !rt.headless
-                && !rt.model.screen_off
-                && !matches!(
-                    rt.model.platform.busy,
-                    Some(
-                        reborn_core::PlatformTask::UpdateApply
-                            | reborn_core::PlatformTask::UpdateRollback
-                    )
-                )
-                && rt.model.effective_screen_timeout() != 0
-                && rt.last_activity.elapsed().as_secs()
-                    >= rt.model.effective_screen_timeout() as u64
-            {
+            if !rt.headless && rt.screen_time_is_over() {
                 let _ = rt.effect(Effect::ScreenSleep);
             }
             // For the watchdog's bundle and the panic record: little changes in the
@@ -2590,7 +2606,7 @@ impl MainLoop {
             Duration::ZERO
         } else if crate::photos::coming() {
             interval.min(Duration::from_millis(30))
-        } else if rt.sleep_fade_near() {
+        } else if rt.sleep_fade_near() || !rt.model.screen_off && crate::memos::moving() {
             interval.min(Duration::from_millis(50))
         } else {
             interval.min(rt.power_sleep_wait())
@@ -2702,7 +2718,10 @@ pub(crate) mod tests {
     mod live_tests;
     mod lock_tests;
     mod marks_tests;
+    mod memos_tests;
+    mod menus_tests;
     mod music_owner_tests;
+    mod near_tests;
     mod notices_tests;
     mod party_tests;
     mod playing_return_tests;
@@ -2717,6 +2736,7 @@ pub(crate) mod tests {
     mod station_tests;
     mod sync_tests;
     mod tailnet_tests;
+    mod two_devices_tests;
     mod wifi_alone_tests;
     mod wifi_switch_tests;
 
@@ -2825,7 +2845,7 @@ pub(crate) mod tests {
         }
     }
     impl Player {
-        /// Songs named by id from 1, of `seconds` each; `speaker`: the open output is the speaker's.
+        /// Songs named by id from 1, of `seconds` each, on headphones; `speaker`: it plays without them.
         pub(crate) fn new(
             name: &str,
             seconds: &[u32],
@@ -2938,7 +2958,8 @@ pub(crate) mod tests {
             rt.listening.headphones = Some(true);
             rt.model.replace_queue(songs.clone(), 0).unwrap();
             let (upcoming, _) = rt.model.upcoming(UPCOMING);
-            let spec = real_time_spec(speaker);
+            // The headphones are in: they are the open output, whatever the setting says.
+            let spec = real_time_spec(false);
             let mut dsp = reborn_media::DspConfig::with_volume(80);
             dsp.crossfade_ms = crossfade_ms;
             let generation = rt.model.generation;
@@ -2977,6 +2998,18 @@ pub(crate) mod tests {
                 self.pass();
                 thread::sleep(Duration::from_millis(10));
             }
+        }
+        /// Song `id`, of `seconds`, plays to its end while the loop does not look.
+        fn ends_unseen(&mut self, id: i64, seconds: u64) {
+            self.until(id, 1_000);
+            let song = seconds * 44_100;
+            let end = self.written().div_ceil(song) * song;
+            let limit = Instant::now() + Duration::from_secs(20);
+            while self.written() < end {
+                assert!(Instant::now() < limit, "song {id} never ended");
+                thread::sleep(Duration::from_millis(5));
+            }
+            thread::sleep(DARK_GAP);
         }
         fn playing(&self) -> i64 {
             self.rt.model.current().map_or(0, |t| t.id)
@@ -3018,8 +3051,7 @@ pub(crate) mod tests {
     #[test]
     fn a_pause_as_a_song_ends_stays_paused() {
         let mut p = Player::new("pause-end", &[2, 3], 0, RepeatMode::Track, false);
-        p.until(1, 1_750);
-        thread::sleep(DARK_GAP);
+        p.ends_unseen(1, 2);
         p.rt.effect(Effect::TogglePlayback).unwrap();
         assert_eq!(p.rt.model.playback, PlaybackState::Paused);
         let written = p.written();
@@ -3034,8 +3066,7 @@ pub(crate) mod tests {
     #[test]
     fn headphones_pulled_as_a_song_ends_do_not_go_on_from_the_speaker() {
         let mut p = Player::new("jack-end", &[2, 3], 0, RepeatMode::Track, true);
-        p.until(1, 1_750);
-        thread::sleep(DARK_GAP);
+        p.ends_unseen(1, 2);
         p.rt.listening.jack_pending = Some(false);
         let written = p.written();
         p.run(Duration::from_millis(1_000));
@@ -3049,6 +3080,45 @@ pub(crate) mod tests {
             (PlaybackState::Paused, false, 0),
             "playback, on the speaker, and the frames it played"
         );
+    }
+
+    #[test]
+    fn headphones_pulled_at_any_moment_around_a_songs_end_pause_there() {
+        let pulls = [RepeatMode::Track, RepeatMode::Off].map(|repeat| {
+            [1_800, 1_900, 1_950, 2_000, 2_050, 2_200].map(|at| {
+                thread::spawn(move || {
+                    let case = format!("{repeat:?} at {at} ms");
+                    let mut p =
+                        Player::new(&format!("pull-{repeat:?}-{at}"), &[2, 3], 0, repeat, true);
+                    p.until(1, 1_000);
+                    let from = Instant::now() - Duration::from_millis(p.rt.model.position_ms);
+                    while from.elapsed() < Duration::from_millis(at) {
+                        p.pass();
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    p.rt.listening.jack_pending = Some(false);
+                    p.pass();
+                    let id = p.playing();
+                    // The block under way still goes out.
+                    p.run(Duration::from_millis(100));
+                    let written = p.written();
+                    p.run(Duration::from_millis(500));
+                    let model = &p.rt.model;
+                    assert_eq!(
+                        (model.playback, model.speaker_active, p.written() - written),
+                        (PlaybackState::Paused, false, 0),
+                        "{case}: playback, on the speaker, and the frames it played"
+                    );
+                    assert!(
+                        p.playing() == id || (id, p.playing()) == (1, 2),
+                        "{case}: song"
+                    );
+                })
+            })
+        });
+        for pull in pulls.into_iter().flatten() {
+            pull.join().unwrap();
+        }
     }
 
     /// Play right after a start whose last output was these headphones, before Bluetooth is up.
@@ -4018,6 +4088,7 @@ impl Runtime {
             wifi_glance: false,
             wifi_alone: Default::default(),
             wifi_alone_untold: false,
+            near: Default::default(),
             bt_idle_off: false,
             awake_published: None,
             parties: Default::default(),

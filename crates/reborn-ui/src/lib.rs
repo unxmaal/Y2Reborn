@@ -20,6 +20,7 @@ pub mod diagnostics;
 mod fast_scrolling;
 mod flow;
 mod folders;
+mod follow;
 mod fontdata;
 mod glyph_cache;
 mod skin_store;
@@ -87,6 +88,7 @@ mod visual;
 mod visual_patterns;
 mod visualizer;
 pub use visualizer::visualizer_names;
+pub mod voice_memos;
 pub mod whats_new;
 
 use reborn_core::{
@@ -310,6 +312,14 @@ impl BluetoothDeviceView {
             "connect"
         }
     }
+    /// Its state, and whether it is the one that gets the sound.
+    fn description_with(&self, output: &AudioOutput) -> String {
+        match self.description() {
+            text if !self.usable_audio() => text,
+            text if output.is_on(&self.address) => format!("{text} · Plays here"),
+            text => format!("{text} · No sound"),
+        }
+    }
     /// The device's state in the list: Connected, Paired or Not paired (UI
     /// v4); its codec is on Sound > Output.
     fn description(&self) -> String {
@@ -443,6 +453,11 @@ pub const SYNC: &str = "sync";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SyncStep {
     Checking,
+    /// Songs already on the card, with the computer's.
+    Comparing {
+        done: u64,
+        of: u64,
+    },
     Copying {
         done: u64,
         of: u64,
@@ -604,8 +619,10 @@ pub struct Ui {
     /// Reborn Light: Reborn's own look in light colours (Y2Linux #112, `light`).
     pub light: bool,
     pub whats_new: whats_new::View,
+    pub memos: voice_memos::Memos,
     pub notice: String,
     pub notice_until: Option<Instant>,
+    pub sound_offer: Option<ui_state::SoundOffer>,
     pub wifi: WifiView,
     pub bluetooth: BluetoothView,
     pub radio: RadioView,
@@ -976,6 +993,7 @@ fn route(key: &str) -> Option<Screen> {
         "maintenance" => Screen::Maintenance,
         "diagnostics" => Screen::Diagnostics,
         "radio" => Screen::Radio,
+        "voice_memos" => Screen::VoiceMemos,
         "lastfm" => Screen::LastFm,
         "error_reports" => Screen::ErrorReports,
         _ => return None,
@@ -1041,7 +1059,8 @@ fn confirm_action(name: &str) -> Option<ConfirmAction> {
 pub(crate) fn confirm_is_danger(action: ConfirmAction) -> bool {
     !matches!(action, ConfirmAction::Platform(task)
         if !matches!(task, PlatformTask::InternalStorageSetup
-            | PlatformTask::SdRepair | PlatformTask::UpdateSource(_)))
+            | PlatformTask::SdRepair | PlatformTask::UpdateSource(_)
+            | PlatformTask::UpdateStageAccepted(_)))
         && action != ConfirmAction::KeepButtons
 }
 
@@ -1063,6 +1082,9 @@ fn confirm_label(action: ConfirmAction) -> &'static str {
         ConfirmAction::Platform(PlatformTask::UpdateCancel) => "Cancel Update",
         ConfirmAction::Platform(PlatformTask::UpdateRollback) => "Restore",
         ConfirmAction::Platform(PlatformTask::UpdateSource(_)) => "Change",
+        ConfirmAction::Platform(PlatformTask::UpdateDaily(_)) => "Turn On",
+        ConfirmAction::Platform(PlatformTask::UpdateStage(_)) => "Try Again",
+        ConfirmAction::Platform(PlatformTask::UpdateStageAccepted(_)) => "Update Without Them",
         ConfirmAction::Platform(PlatformTask::InternalStorageSetup) => "Set Up Now",
         ConfirmAction::Platform(PlatformTask::SdRepair) => "Repair",
         ConfirmAction::Platform(PlatformTask::ReportNewId) => "New ID",

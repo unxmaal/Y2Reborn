@@ -36,6 +36,11 @@ pub enum Request {
     BluetoothPower { on: bool, persist: bool },
     /// Look for new devices for a while (`on`), or stop looking.
     Scan { on: bool },
+    /// Tell how strongly each device is heard ([`Device::heard`]), until `on` is false, the
+    /// connection ends or anything else needs the radio ([`Bluetooth::strengths`] is false then).
+    /// Refused as `bluetooth_off`, `bluetooth_not_ready`, `connecting` or `bluetooth_sound`; it
+    /// switches nothing on.
+    Strengths { on: bool },
     /// Pair with a device found by a scan, then connect it.
     Pair { address: String },
     /// Use this device for audio: connect it now and reconnect it when it comes back.
@@ -194,6 +199,17 @@ pub struct Device {
     pub transport: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<Ended>,
+    /// Only while [`Request::Strengths`] runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heard: Option<Heard>,
+}
+
+/// The last time a device was heard.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Heard {
+    pub dbm: i16,
+    /// Whole seconds since the device started (CLOCK_BOOTTIME).
+    pub boottime_s: u64,
 }
 
 /// A BlueALSA PCM.
@@ -289,6 +305,9 @@ pub struct Bluetooth {
     pub available: bool,
     pub powered: bool,
     pub discovering: bool,
+    /// [`Request::Strengths`] runs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strengths: bool,
     /// BlueALSA is running.
     pub bluealsa: bool,
     pub devices: Vec<Device>,

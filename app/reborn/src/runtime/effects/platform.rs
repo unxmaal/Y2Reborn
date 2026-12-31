@@ -29,6 +29,7 @@ impl Runtime {
             task,
             reborn_core::PlatformTask::SdRepair | reborn_core::PlatformTask::SdDisk(true)
         ) {
+            self.memos_leave_card();
             self.sync_leave_card();
             self.podcasts_leave_card();
             self.photos_leave_card();
@@ -91,10 +92,7 @@ impl Runtime {
             self.queue_platform(task);
             return Ok(());
         }
-        if matches!(
-            task,
-            reborn_core::PlatformTask::UpdateStage(_) | reborn_core::PlatformTask::UpdateApply
-        ) {
+        if task.is_update_stage() || task == reborn_core::PlatformTask::UpdateApply {
             self.log.emit(
                 Level::Info,
                 "update",

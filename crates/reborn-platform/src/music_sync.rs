@@ -15,6 +15,11 @@ const GRACE: Duration = Duration::from_secs(10);
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum Progress {
     Checking,
+    /// Songs on the card without a record; an older program does not say it.
+    Comparing {
+        done: u64,
+        of: u64,
+    },
     Planned {
         downloads: u64,
         bytes: u64,
@@ -198,7 +203,14 @@ impl MusicSync {
         Said::Ended(outcome.unwrap_or(Outcome::Failed(otherwise)))
     }
 
-    fn exited(&mut self) -> bool {
+    /// Asked to end already, and out of time. It is gone once `exited` says so.
+    pub fn stop_now(&mut self) {
+        if let Some(child) = &mut self.child {
+            let _ = child.kill();
+        }
+    }
+
+    pub fn exited(&mut self) -> bool {
         match self.child.as_mut().map(Child::try_wait) {
             Some(Ok(None)) => false,
             _ => {
