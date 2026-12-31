@@ -8,6 +8,8 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- The player can search for what is on the air for the app in front: each Wi-Fi access point or Bluetooth device with its strength. It never switches a radio on that the listener switched off. Sound over Bluetooth, a connection, the Wi-Fi page and the dark screen end it, and so do ten seconds in which nobody asks. The light may stay on for at most five minutes after the last key, never at a low battery. Nothing uses it yet. (#175)
+- When the player switches Wi-Fi off by itself for want of a network, it remembers that this was not the listener, also across a restart. Nothing shows it yet: it is there so that an app that looks for a network may wake Wi-Fi for that time, and never when the listener switched it off. (#173)
 - Two tests, of headphones pulled at a song's end and of a car that loses the stream, no longer fail on a slow computer. Nothing changes on the player. (#183)
 - Play after a pause sounds in the output the player names. Before, music paused in the headphone jack went on in the speaker when the plug was pulled and Play came within three seconds, although connected Bluetooth headphones had the output; music paused in Bluetooth headphones could go on there after another output was chosen. Crossfade and Gapless changed in a pause count from the next Play. (#186)
 - A menu keeps to what it was opened on when the playlists, the library or the FM stations are read again meanwhile. Before, Delete in a playlist's menu could take the playlist next to it, and Add to Playlist or the heart another song. The questions before a playlist is deleted or cleared name it. (#185)

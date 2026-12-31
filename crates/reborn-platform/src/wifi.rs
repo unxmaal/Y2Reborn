@@ -20,6 +20,7 @@ use std::{
     sync::{
         atomic::{AtomicU64, Ordering},
         mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender},
+        Arc,
     },
     thread,
     time::{Duration, Instant},
@@ -109,6 +110,29 @@ pub struct Status {
     /// The saved network whose password failed (the platform's record).
     #[serde(default)]
     pub failed_network_id: Option<u32>,
+    /// The last scan of [`Command::Hear`]. Its addresses go into no status answer, log or report.
+    #[serde(skip)]
+    pub heard: Option<Arc<Hearing>>,
+}
+/// One scan for an app: each access point by itself, with nothing older than the scan.
+#[derive(Debug)]
+pub struct Hearing {
+    /// Grows with each scan.
+    pub run: u64,
+    pub found: Result<Vec<Heard>, String>,
+}
+/// An access point. An empty name: it hides it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Heard {
+    pub address: String,
+    pub name: String,
+    pub dbm: i32,
+    pub mhz: u32,
+}
+impl std::fmt::Debug for Heard {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "Heard({} dBm, {} MHz)", self.dbm, self.mhz)
+    }
 }
 /// A join is tried before it is saved (Y2Reborn #20: a wrong password was
 /// saved at once, the list said "Saved" and nothing ever said why).
@@ -131,6 +155,11 @@ pub enum JoinOutcome {
 }
 pub enum Command {
     Power(bool),
+    /// On for a search of an app, or off after it: the listener's choice stays as it is saved.
+    Wake(bool),
+    /// One scan for an app ([`Status::heard`]), or no more of them. It switches nothing on and is
+    /// not on the Wi-Fi page; the listener's scan and join go before it.
+    Hear(bool),
     Scan,
     /// `hidden`: a network that is not broadcast, found by probing for its name.
     Connect {
@@ -1012,6 +1041,22 @@ fn networks(text: &str) -> Result<Vec<Network>, String> {
     out.retain(|n| seen.insert((n.ssid.clone(), n.security.clone())));
     Ok(out)
 }
+fn heard(text: &str) -> Result<Vec<Heard>, String> {
+    if !text.starts_with("bssid / frequency / signal level / flags / ssid") {
+        return Err("Invalid Wi-Fi scan response".into());
+    }
+    let point = |line: &str| {
+        let mut p = line.splitn(5, '\t');
+        let (address, mhz, dbm) = (p.next()?, p.next()?, p.next()?);
+        Some(Heard {
+            address: address.into(),
+            mhz: mhz.parse().ok()?,
+            dbm: dbm.parse().ok()?,
+            name: p.nth(1).and_then(ssid_text).unwrap_or_default(),
+        })
+    };
+    Ok(text.lines().skip(1).take(256).filter_map(point).collect())
+}
 fn status() -> Status {
     status_at(&Paths::default())
 }
@@ -1206,11 +1251,17 @@ struct Scan {
     again: bool,
     /// When to ask again after a refusal: the supplicant scans by itself or joins.
     refused: Option<Instant>,
+    /// Results older than the scan are left out.
+    afresh: bool,
 }
 impl Scan {
     fn ask(&mut self, paths: &Paths, now: Instant) -> Result<(), String> {
         self.refused = None;
-        match Control::at(paths)?.request(&Request::Scan) {
+        let scan = match self.afresh {
+            true => Request::ScanAfresh,
+            false => Request::Scan,
+        };
+        match Control::at(paths)?.request(&scan) {
             Err(e) if e == REJECTED => self.refused = Some(now + SCAN_AGAIN),
             Err(e) => return Err(e),
             Ok(_) => {}
@@ -1224,9 +1275,23 @@ impl Scan {
             monitor: None,
             again: false,
             refused: None,
+            afresh: false,
         }
     }
     fn step(&mut self, paths: &Paths, state: &mut Status, now: Instant) -> Result<(), String> {
+        let begun = self.monitor.is_some();
+        if let Some(results) = self.results(paths, now)? {
+            state.networks = networks(&results)?;
+            state.scan = RadioScan::Complete {
+                found: state.networks.len(),
+            };
+        } else if !begun && self.monitor.is_some() {
+            state.scan = RadioScan::Scanning;
+        }
+        Ok(())
+    }
+    /// The supplicant's results, once the scan is through.
+    fn results(&mut self, paths: &Paths, now: Instant) -> Result<Option<String>, String> {
         if now >= self.deadline {
             return Err(if self.refused.is_some() {
                 "Wi-Fi is busy; try again"
@@ -1248,13 +1313,12 @@ impl Scan {
                 Ok(monitor)
             });
             let monitor = match begun {
-                Err(e) if is_restarting(&e) => return Ok(()),
+                Err(e) if is_restarting(&e) => return Ok(None),
                 begun => begun?,
             };
             self.monitor = Some(monitor);
             self.deadline = now + Duration::from_secs(15);
-            state.scan = RadioScan::Scanning;
-            return Ok(());
+            return Ok(None);
         }
         for _ in 0..32 {
             let event = match self.monitor.as_mut().map(Control::event) {
@@ -1274,11 +1338,7 @@ impl Scan {
                 return Err("Wi-Fi scan failed; try again".into());
             }
             if event == "CTRL-EVENT-SCAN-RESULTS" {
-                state.networks = networks(&Control::at(paths)?.request(&Request::ScanResults)?)?;
-                state.scan = RadioScan::Complete {
-                    found: state.networks.len(),
-                };
-                return Ok(());
+                return Control::at(paths)?.request(&Request::ScanResults).map(Some);
             }
         }
         if self.monitor.is_some() && self.refused.is_some_and(|at| now >= at) {
@@ -1287,7 +1347,7 @@ impl Scan {
                 asked => asked?,
             }
         }
-        Ok(())
+        Ok(None)
     }
 }
 impl Wifi {
@@ -1339,6 +1399,8 @@ fn gone(error: String) -> String {
 fn run(log: Observer, rx: Receiver<Command>, et: SyncSender<Status>, paths: Paths) {
     let mut current = Status::default();
     let mut scan: Option<Scan> = None;
+    let mut hearing: Option<Scan> = None;
+    let mut hearings = 0;
     let mut last = String::new();
     let mut last_association = None;
     let mut operation_error = None;
@@ -1349,7 +1411,7 @@ fn run(log: Observer, rx: Receiver<Command>, et: SyncSender<Status>, paths: Path
     let mut attempts = 0u64;
     let mut commanded = Instant::now();
     loop {
-        let wait = if scan.is_some() || join.is_some() || publish {
+        let wait = if scan.is_some() || hearing.is_some() || join.is_some() || publish {
             Duration::from_millis(200)
         } else {
             poll_interval(&current.state, commanded.elapsed())
@@ -1363,7 +1425,10 @@ fn run(log: Observer, rx: Receiver<Command>, et: SyncSender<Status>, paths: Path
             Err(RecvTimeoutError::Timeout) => Command::Refresh,
         };
         let id = log.correlation();
-        let explicit = !matches!(command, Command::Refresh);
+        let explicit = !matches!(command, Command::Refresh | Command::Hear(_));
+        if explicit {
+            hearing = None;
+        }
         let scanning = matches!(command, Command::Scan);
         let duplicate_scan = scanning && scan.is_some();
         if explicit && !duplicate_scan {
@@ -1380,7 +1445,21 @@ fn run(log: Observer, rx: Receiver<Command>, et: SyncSender<Status>, paths: Path
         }
         let result = match command {
             Command::Stop | Command::Refresh => Ok(()),
-            Command::Power(on) => {
+            Command::Hear(true) => {
+                let free = scan.is_none() && join.is_none() && hearing.is_none();
+                if free && paths.power().unwrap_or(false) {
+                    let mut job = Scan::new(id, Instant::now());
+                    job.afresh = true;
+                    hearing = Some(job);
+                }
+                Ok(())
+            }
+            Command::Hear(false) => {
+                (hearing, current.heard) = (None, None);
+                Ok(())
+            }
+            Command::Power(on) | Command::Wake(on) => {
+                let chosen = matches!(command, Command::Power(_));
                 if !on || scan.is_none() {
                     scan = None;
                     current.scan = RadioScan::Idle;
@@ -1391,9 +1470,9 @@ fn run(log: Observer, rx: Receiver<Command>, et: SyncSender<Status>, paths: Path
                     "radio_power",
                     "Wi-Fi radio requested",
                     Some(id),
-                    json!({"enabled":on}),
+                    json!({"enabled":on,"for_a_search":!chosen}),
                 );
-                paths.radio(on, true)
+                paths.radio(on, chosen)
             }
             Command::Scan if duplicate_scan => Ok(()),
             Command::Scan => {
@@ -1488,9 +1567,21 @@ fn run(log: Observer, rx: Receiver<Command>, et: SyncSender<Status>, paths: Path
             }
             s.scan = current.scan.clone();
             s.join = current.join.clone();
+            s.heard = current.heard.take();
             current = s;
             refresh = Instant::now();
             publish = true;
+        }
+        if let Some(job) = hearing.as_mut() {
+            let results = job.results(&paths, Instant::now());
+            if let Some(results) = results.transpose() {
+                hearings += 1;
+                current.heard = Some(Arc::new(Hearing {
+                    run: hearings,
+                    found: results.and_then(|text| heard(&text)),
+                }));
+                (hearing, publish) = (None, true);
+            }
         }
         if let Some(job) = scan.as_mut() {
             let previous = current.scan.clone();
@@ -1959,7 +2050,7 @@ mod tests {
                                 }
                                 "OK\n"
                             }
-                            "SCAN" => {
+                            "SCAN" | "SCAN only_new=1" => {
                                 count.fetch_add(1, Ordering::Relaxed);
                                 "OK\n"
                             }
@@ -2383,6 +2474,135 @@ mod tests {
         assert!(scans
             .iter()
             .all(|e| e.correlation_id == scans[0].correlation_id));
+    }
+    #[test]
+    fn a_searchs_wake_leaves_the_listeners_choice_as_saved() {
+        let fake = Supplicant::new(HEADER.into());
+        let log = Observer::new(&fake.root.join("logs")).unwrap();
+        let (tx, rx) = sync_channel(8);
+        let (et, er) = sync_channel(2);
+        let paths = fake.paths.clone();
+        let worker = thread::spawn(move || run(log, rx, et, paths));
+        let saved = || fs::read_to_string(&fake.paths.preference).unwrap();
+        for (command, on, choice) in [
+            (Command::Power(false), false, "0\n"),
+            (Command::Wake(true), true, "0\n"),
+            (Command::Wake(false), false, "0\n"),
+            (Command::Power(true), true, "1\n"),
+            (Command::Wake(false), false, "1\n"),
+        ] {
+            tx.send(command).unwrap();
+            wait_for(&er, |s| s.enabled == on);
+            assert_eq!((fake.paths.power(), &*saved()), (Some(on), choice));
+        }
+        tx.send(Command::Stop).unwrap();
+        worker.join().unwrap();
+    }
+    #[test]
+    fn a_scan_for_an_app_lists_each_access_point_and_shows_nowhere() {
+        let results = [
+            "aa:aa\t2412\t-70\t[WPA2]\tHome\n",
+            "bb:bb\t5180\t-30\t[WPA2]\tHome\n",
+            "cc:cc\t2437\t-45\t[ESS]\t\n",
+        ];
+        let fake = Supplicant::new(format!("{HEADER}{}", results.concat()));
+        let logs = fake.root.join("logs");
+        let log = Observer::new(&logs).unwrap();
+        let (tx, rx) = sync_channel(8);
+        let (et, er) = sync_channel(2);
+        let paths = fake.paths.clone();
+        let worker = thread::spawn(move || run(log, rx, et, paths));
+        // Off: it wakes nothing and scans nothing.
+        tx.send(Command::Hear(true)).unwrap();
+        tx.send(Command::Refresh).unwrap();
+        wait_for(&er, |s| !s.enabled);
+        thread::sleep(Duration::from_millis(500));
+        assert_eq!(fake.scans.load(Ordering::Relaxed), 0);
+        assert_eq!(fake.paths.power(), Some(false));
+        tx.send(Command::Wake(true)).unwrap();
+        wait_for(&er, |s| s.enabled);
+        for run in 1..=2 {
+            tx.send(Command::Hear(true)).unwrap();
+            let until = Instant::now() + Duration::from_secs(5);
+            while fake.scans.load(Ordering::Relaxed) < run && Instant::now() < until {
+                thread::sleep(Duration::from_millis(20));
+            }
+            fake.event("<3>CTRL-EVENT-SCAN-RESULTS");
+            let told = wait_for(&er, |s| {
+                s.heard.as_ref().is_some_and(|h| h.run == run as u64)
+            });
+            assert_eq!(told.scan, RadioScan::Idle, "not on the Wi-Fi page");
+            let line = serde_json::to_string(&told).unwrap() + &format!("{told:?}");
+            assert!(
+                !line.contains("bb:bb") && !line.contains("heard\":"),
+                "{line}"
+            );
+            let found = told.heard.unwrap().found.clone().unwrap();
+            let seen: Vec<_> = (found.iter())
+                .map(|h| (&*h.address, &*h.name, h.dbm, h.mhz))
+                .collect();
+            assert_eq!(
+                seen,
+                [
+                    ("aa:aa", "Home", -70, 2412),
+                    ("bb:bb", "Home", -30, 5180),
+                    ("cc:cc", "", -45, 2437)
+                ]
+            );
+        }
+        assert_eq!(fs::read_to_string(&fake.paths.preference).unwrap(), "0\n");
+        let scans: Vec<_> = (fake.requests.lock().unwrap().iter())
+            .filter(|r| r.starts_with("SCAN") && *r != "SCAN_RESULTS")
+            .cloned()
+            .collect();
+        assert_eq!(scans, ["SCAN only_new=1"; 2], "nothing older");
+        // The worker's own look at the radio keeps the list.
+        let later = er.recv_timeout(Duration::from_secs(8)).unwrap();
+        assert!(later.heard.is_some_and(|h| h.run == 2));
+        // The listener's scan goes before it.
+        tx.send(Command::Hear(true)).unwrap();
+        tx.send(Command::Scan).unwrap();
+        wait_for(&er, |s| s.scan == RadioScan::Scanning);
+        fake.event("<3>CTRL-EVENT-SCAN-RESULTS");
+        wait_for(&er, |s| {
+            s.scan == RadioScan::Complete { found: 1 } || s.scan == RadioScan::Complete { found: 2 }
+        });
+        tx.send(Command::Hear(false)).unwrap();
+        tx.send(Command::Refresh).unwrap();
+        wait_for(&er, |s| s.heard.is_none());
+        tx.send(Command::Stop).unwrap();
+        worker.join().unwrap();
+        for file in fs::read_dir(&logs).unwrap().flatten() {
+            let text = fs::read_to_string(file.path()).unwrap_or_default();
+            assert!(!text.contains("bb:bb"), "an address in a log");
+        }
+    }
+    #[test]
+    fn a_scan_for_an_app_leaves_a_join_alone() {
+        let fake = Supplicant::new(HEADER.into());
+        fake.paths.radio(true, false).unwrap();
+        let log = Observer::new(&fake.root.join("logs")).unwrap();
+        let (tx, rx) = sync_channel(8);
+        let (et, er) = sync_channel(2);
+        let paths = fake.paths.clone();
+        let worker = thread::spawn(move || run(log, rx, et, paths));
+        tx.send(Command::Connect {
+            ssid: "Home".into(),
+            password: "password1".into(),
+            hidden: false,
+        })
+        .unwrap();
+        let checking =
+            |s: &Status| (s.join.as_ref()).is_some_and(|j| j.outcome == JoinOutcome::Checking);
+        wait_for(&er, checking);
+        tx.send(Command::Hear(true)).unwrap();
+        thread::sleep(Duration::from_millis(600));
+        while er.try_recv().is_ok() {}
+        let later = er.recv_timeout(Duration::from_secs(8)).unwrap();
+        assert!(checking(&later), "{:?}", later.join);
+        assert_eq!(fake.scans.load(Ordering::Relaxed), 0);
+        tx.send(Command::Stop).unwrap();
+        worker.join().unwrap();
     }
     #[test]
     fn empty_scan_completes_and_scan_timeout_is_bounded() {

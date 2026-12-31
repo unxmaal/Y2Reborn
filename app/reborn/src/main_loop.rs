@@ -456,6 +456,7 @@ pub(crate) fn run() -> Result<(), String> {
         wifi_glance: false,
         wifi_alone: Default::default(),
         wifi_alone_untold: false,
+        near: Default::default(),
         bt_idle_off: false,
         bt_restoring: None,
         awake_published: None,
@@ -1409,6 +1410,7 @@ impl MainLoop {
     /// The UI's own ticks, the pending reconfiguration and seek, and the headphone jack.
     fn ui_and_jack(&mut self, rt: &mut Runtime) {
         rt.wifi_idle_tick();
+        rt.near_tick(Instant::now());
         rt.wifi_alone_tick(Instant::now());
         rt.bluetooth_idle_tick();
         self.log.heartbeat("ui", 10);
@@ -2528,22 +2530,16 @@ impl MainLoop {
             }
             // Before the screen goes off, so that it wakes on Now Playing.
             let idle = rt.last_activity.elapsed();
+            // Somebody follows the search on the lit screen and presses nothing.
+            let idle = if rt.near_holds_light() {
+                Duration::ZERO
+            } else {
+                idle
+            };
             if rt.ui.return_to_playing(&mut rt.model, idle) {
                 rt.dirty.mark_render();
             }
-            if !rt.headless
-                && !rt.model.screen_off
-                && !matches!(
-                    rt.model.platform.busy,
-                    Some(
-                        reborn_core::PlatformTask::UpdateApply
-                            | reborn_core::PlatformTask::UpdateRollback
-                    )
-                )
-                && rt.model.effective_screen_timeout() != 0
-                && rt.last_activity.elapsed().as_secs()
-                    >= rt.model.effective_screen_timeout() as u64
-            {
+            if !rt.headless && rt.screen_time_is_over() {
                 let _ = rt.effect(Effect::ScreenSleep);
             }
             // For the watchdog's bundle and the panic record: little changes in the
@@ -2725,6 +2721,7 @@ pub(crate) mod tests {
     mod memos_tests;
     mod menus_tests;
     mod music_owner_tests;
+    mod near_tests;
     mod notices_tests;
     mod party_tests;
     mod playing_return_tests;
@@ -4091,6 +4088,7 @@ impl Runtime {
             wifi_glance: false,
             wifi_alone: Default::default(),
             wifi_alone_untold: false,
+            near: Default::default(),
             bt_idle_off: false,
             awake_published: None,
             parties: Default::default(),

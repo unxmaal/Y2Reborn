@@ -67,6 +67,10 @@ pub enum Request {
     Status,
     #[serde(deserialize_with = "no_fields")]
     Scan,
+    /// A scan after which the results hold nothing older: without it what is gone stays for the
+    /// kernel's 30 s.
+    #[serde(deserialize_with = "no_fields")]
+    ScanAfresh,
     #[serde(deserialize_with = "no_fields")]
     ScanResults,
     #[serde(deserialize_with = "no_fields")]
@@ -141,6 +145,7 @@ impl Request {
             Request::Ping => vec!["PING".into()],
             Request::Status => vec!["STATUS".into()],
             Request::Scan => vec!["SCAN".into()],
+            Request::ScanAfresh => vec!["SCAN only_new=1".into()],
             Request::ScanResults => vec!["SCAN_RESULTS".into()],
             Request::ListNetworks => vec!["LIST_NETWORKS".into()],
             Request::NetworkName { id } => vec![format!("GET_NETWORK {id} ssid")],

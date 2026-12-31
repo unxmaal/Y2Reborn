@@ -70,3 +70,25 @@ fn a_volume_outside_a_byte_is_no_request() {
         assert!(serde_json::from_str::<Request>(&line).is_err(), "{line}");
     }
 }
+
+#[test]
+fn strengths_are_sent_only_while_asked_for() {
+    let request = Request::Strengths { on: true };
+    let line = serde_json::to_value(&request).unwrap_or_default();
+    assert_eq!(line, json!({"op": "strengths", "on": true}));
+    let quiet = serde_json::to_value(Bluetooth {
+        devices: vec![Device::default()],
+        ..Bluetooth::default()
+    })
+    .unwrap_or_default();
+    assert!(quiet.get("strengths").is_none() && quiet["devices"][0].get("heard").is_none());
+    let mut heard = quiet;
+    heard["strengths"] = json!(true);
+    heard["devices"][0]["heard"] = json!({"dbm": -61, "boottime_s": 812});
+    let read: Bluetooth = serde_json::from_value(heard).unwrap_or_default();
+    let last = Heard {
+        dbm: -61,
+        boottime_s: 812,
+    };
+    assert!(read.strengths && read.devices[0].heard == Some(last));
+}

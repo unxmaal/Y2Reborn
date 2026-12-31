@@ -26,6 +26,12 @@ fn list() -> Vec<(Request, Value, Vec<&'static str>, u64)> {
         (Status, json!({"op": "status"}), vec!["STATUS"], 3),
         (Scan, json!({"op": "scan"}), vec!["SCAN"], 2),
         (
+            ScanAfresh,
+            json!({"op": "scan_afresh"}),
+            vec!["SCAN only_new=1"],
+            2,
+        ),
+        (
             ScanResults,
             json!({"op": "scan_results"}),
             vec!["SCAN_RESULTS"],
