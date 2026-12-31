@@ -8,8 +8,10 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- Two tests, of headphones pulled at a song's end and of a car that loses the stream, no longer fail on a slow computer. Nothing changes on the player. (#183)
 - Play after a pause sounds in the output the player names. Before, music paused in the headphone jack went on in the speaker when the plug was pulled and Play came within three seconds, although connected Bluetooth headphones had the output; music paused in Bluetooth headphones could go on there after another output was chosen. Crossfade and Gapless changed in a pause count from the next Play. (#186)
-- A menu keeps to what it was opened on when the playlists, the library or the FM stations are read again meanwhile. Before, Delete in a playlist's menu could take the playlist next to it, and Add to Playlist or the heart another song. The questions before a playlist is deleted or cleared name it.
+- A menu keeps to what it was opened on when the playlists, the library or the FM stations are read again meanwhile. Before, Delete in a playlist's menu could take the playlist next to it, and Add to Playlist or the heart another song. The questions before a playlist is deleted or cleared name it. (#185)
+- Voice Memos: Delete removes the memo the question named. Before, when the list was read again while the question was open, it could remove the one next to it. (#184)
 - The page of an update that did not start properly says that the player restarts by itself once nothing plays. Before, it asked for Power. (#174)
 - With two Bluetooth devices connected, the sound goes where it is wanted. Headphones in a pocket no longer keep it when a car connects: a device that connects while nothing plays gets the sound, and while music plays there or in plugged headphones a notice offers it with Select. Play, Next or Previous on a car or headphones brings the sound there. The Bluetooth page says which device plays. (#180)
 - A power off, also one by an empty battery, waits up to two seconds for a running Sync Music to leave the card and then ends it. Before, a sync program that hung at that moment left the card and the player's own storage in use, and the card counted as not properly removed. The next sync brings the song that was half copied (#182).

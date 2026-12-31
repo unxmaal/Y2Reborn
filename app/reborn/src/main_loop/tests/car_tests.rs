@@ -41,6 +41,8 @@ impl Drive {
         while Instant::now() < until {
             self.pass();
         }
+        // What a pass changes is given to the car at the start of the next one.
+        let _ = self.p.main.remote_and_shutdown(&mut self.p.rt);
     }
     /// The loop goes round, nothing comes from the decoder.
     fn loads_slowly(&mut self) {

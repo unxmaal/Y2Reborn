@@ -2848,7 +2848,7 @@ pub(crate) mod tests {
         }
     }
     impl Player {
-        /// Songs named by id from 1, of `seconds` each; `speaker`: the open output is the speaker's.
+        /// Songs named by id from 1, of `seconds` each, on headphones; `speaker`: it plays without them.
         pub(crate) fn new(
             name: &str,
             seconds: &[u32],
@@ -2961,7 +2961,8 @@ pub(crate) mod tests {
             rt.listening.headphones = Some(true);
             rt.model.replace_queue(songs.clone(), 0).unwrap();
             let (upcoming, _) = rt.model.upcoming(UPCOMING);
-            let spec = real_time_spec(speaker);
+            // The headphones are in: they are the open output, whatever the setting says.
+            let spec = real_time_spec(false);
             let mut dsp = reborn_media::DspConfig::with_volume(80);
             dsp.crossfade_ms = crossfade_ms;
             let generation = rt.model.generation;
@@ -3000,6 +3001,18 @@ pub(crate) mod tests {
                 self.pass();
                 thread::sleep(Duration::from_millis(10));
             }
+        }
+        /// Song `id`, of `seconds`, plays to its end while the loop does not look.
+        fn ends_unseen(&mut self, id: i64, seconds: u64) {
+            self.until(id, 1_000);
+            let song = seconds * 44_100;
+            let end = self.written().div_ceil(song) * song;
+            let limit = Instant::now() + Duration::from_secs(20);
+            while self.written() < end {
+                assert!(Instant::now() < limit, "song {id} never ended");
+                thread::sleep(Duration::from_millis(5));
+            }
+            thread::sleep(DARK_GAP);
         }
         fn playing(&self) -> i64 {
             self.rt.model.current().map_or(0, |t| t.id)
@@ -3041,8 +3054,7 @@ pub(crate) mod tests {
     #[test]
     fn a_pause_as_a_song_ends_stays_paused() {
         let mut p = Player::new("pause-end", &[2, 3], 0, RepeatMode::Track, false);
-        p.until(1, 1_750);
-        thread::sleep(DARK_GAP);
+        p.ends_unseen(1, 2);
         p.rt.effect(Effect::TogglePlayback).unwrap();
         assert_eq!(p.rt.model.playback, PlaybackState::Paused);
         let written = p.written();
@@ -3057,8 +3069,7 @@ pub(crate) mod tests {
     #[test]
     fn headphones_pulled_as_a_song_ends_do_not_go_on_from_the_speaker() {
         let mut p = Player::new("jack-end", &[2, 3], 0, RepeatMode::Track, true);
-        p.until(1, 1_750);
-        thread::sleep(DARK_GAP);
+        p.ends_unseen(1, 2);
         p.rt.listening.jack_pending = Some(false);
         let written = p.written();
         p.run(Duration::from_millis(1_000));
@@ -3072,6 +3083,45 @@ pub(crate) mod tests {
             (PlaybackState::Paused, false, 0),
             "playback, on the speaker, and the frames it played"
         );
+    }
+
+    #[test]
+    fn headphones_pulled_at_any_moment_around_a_songs_end_pause_there() {
+        let pulls = [RepeatMode::Track, RepeatMode::Off].map(|repeat| {
+            [1_800, 1_900, 1_950, 2_000, 2_050, 2_200].map(|at| {
+                thread::spawn(move || {
+                    let case = format!("{repeat:?} at {at} ms");
+                    let mut p =
+                        Player::new(&format!("pull-{repeat:?}-{at}"), &[2, 3], 0, repeat, true);
+                    p.until(1, 1_000);
+                    let from = Instant::now() - Duration::from_millis(p.rt.model.position_ms);
+                    while from.elapsed() < Duration::from_millis(at) {
+                        p.pass();
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    p.rt.listening.jack_pending = Some(false);
+                    p.pass();
+                    let id = p.playing();
+                    // The block under way still goes out.
+                    p.run(Duration::from_millis(100));
+                    let written = p.written();
+                    p.run(Duration::from_millis(500));
+                    let model = &p.rt.model;
+                    assert_eq!(
+                        (model.playback, model.speaker_active, p.written() - written),
+                        (PlaybackState::Paused, false, 0),
+                        "{case}: playback, on the speaker, and the frames it played"
+                    );
+                    assert!(
+                        p.playing() == id || (id, p.playing()) == (1, 2),
+                        "{case}: song"
+                    );
+                })
+            })
+        });
+        for pull in pulls.into_iter().flatten() {
+            pull.join().unwrap();
+        }
     }
 
     /// Play right after a start whose last output was these headphones, before Bluetooth is up.
