@@ -320,6 +320,27 @@ fn a_peer_is_logged_when_it_changes_not_every_snapshot() {
     assert!(auto.changed_peers(&s).is_empty());
 }
 #[test]
+fn a_strangers_device_is_not_logged_and_a_forgotten_one_only_once_more() {
+    let mut auto = AutoOutput::default();
+    let mut s = status("AA", "/a");
+    add(&mut s, "BB", "/b");
+    (s.devices[1].paired, s.devices[1].connected) = (false, false);
+    let own = auto.changed_peers(&s);
+    assert_eq!(own.len(), 1);
+    assert_eq!(own[0].fact["address"], "AA");
+    // Paired and not connected: the listener's own.
+    s.devices[1].paired = true;
+    assert_eq!(auto.changed_peers(&s)[0].fact["address"], "BB");
+    // A pairing connects first.
+    (s.devices[1].paired, s.devices[1].connected) = (false, true);
+    assert_eq!(auto.changed_peers(&s).len(), 1);
+    s.devices[1].connected = false;
+    let dropped = auto.changed_peers(&s);
+    assert_eq!(dropped[0].was_connected, Some(true));
+    s.devices[1].settling = !s.devices[1].settling;
+    assert!(auto.changed_peers(&s).is_empty(), "a stranger again");
+}
+#[test]
 fn a_device_that_comes_second_gets_a_silent_output_and_is_offered_a_sounding_one() {
     let on_a = AudioOutput::Bluetooth("AA".into());
     for (stays, expected) in [

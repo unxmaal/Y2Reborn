@@ -235,13 +235,17 @@ impl AutoOutput {
         }
         changed
     }
-    /// What each connected or audio peer looks like, for those that changed since last asked.
+    /// What each connected or paired audio peer looks like, for those that changed since last asked.
+    /// A forgotten one is told once more.
     pub(crate) fn changed_peers(&mut self, status: &bluetooth::Status) -> Vec<PeerChange> {
         if !status.available {
             return Vec::new();
         }
         let mut changed = Vec::new();
         for device in status.devices.iter().filter(|d| d.connected || d.audio) {
+            if !device.own() && !self.seen.contains_key(&device.address) {
+                continue;
+            }
             let pcm = status
                 .pcms
                 .iter()
@@ -269,8 +273,11 @@ impl AutoOutput {
                 });
             }
         }
-        self.seen
-            .retain(|address, _| status.devices.iter().any(|d| &d.address == address));
+        let own = |address: &String| {
+            let mut devices = status.devices.iter();
+            devices.any(|d| d.own() && &d.address == address)
+        };
+        self.seen.retain(|address, _| own(address));
         changed
     }
     /// The log of the Bluetooth peers: each change of state, and the connects and disconnects.

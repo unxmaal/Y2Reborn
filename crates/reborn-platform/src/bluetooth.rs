@@ -52,6 +52,13 @@ pub struct Device {
     pub auto_connect: bool,
 }
 
+impl Device {
+    /// Paired or connected; any other device is a stranger's, which log and status do not name.
+    pub fn own(&self) -> bool {
+        self.paired || self.connected
+    }
+}
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Status {
     pub available: bool,

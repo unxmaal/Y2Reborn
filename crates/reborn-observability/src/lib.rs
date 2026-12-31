@@ -264,7 +264,9 @@ pub fn sanitize(v: &Value, private_media: bool) -> Value {
         Value::Object(o) => Value::Object(
             o.iter()
                 .map(|(k, v)| {
+                    let named = matches!(k.as_str(), "name" | "alias");
                     let blocked = secret(k)
+                        || (private_media && named && o.contains_key("address"))
                         || (private_media
                             && [
                                 "path",
@@ -1047,6 +1049,15 @@ mod failure_tests {
         ] {
             assert!(!s.contains(c), "{c}");
         }
+    }
+    #[test]
+    fn a_private_report_hides_the_name_beside_an_address() {
+        let input = json!({"bluetooth":{"name":"Y2","devices":[
+            {"address":"00:11:22:33:44:55","name":"NAME_CANARY","alias":"ALIAS_CANARY"}]}});
+        let s = sanitize(&input, true);
+        assert!(!s.to_string().contains("CANARY"), "{s}");
+        assert_eq!(s["bluetooth"]["name"], "Y2", "no address beside it");
+        assert_eq!(sanitize(&input, false), input);
     }
     #[test]
     fn metrics_ignore_unbounded_labels() {

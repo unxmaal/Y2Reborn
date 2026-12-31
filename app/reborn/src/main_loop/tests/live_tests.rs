@@ -136,3 +136,31 @@ fn the_routine_snapshot_leaves_out_the_list_of_decoders_and_a_full_one_has_it() 
         .unwrap()
         .is_object());
 }
+
+#[test]
+fn status_and_snapshot_count_strangers_and_name_the_listeners_devices() {
+    let mut p = quiet_player("strangers-counted");
+    let device = |name: &str, paired, connected| bluetooth::Device {
+        name: format!("{name}_NAME"),
+        address: format!("{name}_ADDRESS"),
+        path: format!("/{name}_PATH"),
+        paired,
+        connected,
+        audio: true,
+        ..Default::default()
+    };
+    p.rt.bt_state.devices = vec![
+        device("OWN", true, false),
+        device("STRANGER", false, false),
+        device("STRANGER", false, false),
+        device("PAIRING", false, true),
+    ];
+    for answer in [p.rt.status(), p.rt.snapshot()["status"].clone()] {
+        let bluetooth = &answer["bluetooth"];
+        assert!(!bluetooth.to_string().contains("STRANGER"), "{bluetooth}");
+        assert_eq!(bluetooth["strangers"], 2);
+        assert_eq!(bluetooth["devices"].as_array().unwrap().len(), 2);
+        assert_eq!(bluetooth["devices"][0]["address"], "OWN_ADDRESS");
+    }
+    assert_eq!(p.rt.bt_state.devices.len(), 4, "the page still lists them");
+}
