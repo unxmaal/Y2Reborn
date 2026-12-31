@@ -299,6 +299,69 @@ fn a_memo_plays_moves_and_gives_way() {
     assert_eq!(list(&folder).len(), 1);
 }
 
+/// The page opened again on the memos of the first and the second, with a third just come:
+/// the list on the page is still the old one.
+fn a_third_comes(name: &str) -> (Player, PathBuf, impl Fn(&str) -> PathBuf) {
+    let (mut p, folder) = player(name, NOISE);
+    ask(&mut p, Ask::Record);
+    passes(&mut p, "recording", heard(20_000));
+    ask(&mut p, Ask::Stop);
+    passes(&mut p, "saved", done);
+    let first = list(&folder)[0].path.clone();
+    let at = {
+        let folder = folder.clone();
+        move |day: &str| folder.join(format!("2026-01-{day} 08.00.00.wav"))
+    };
+    std::fs::rename(first, at("01")).unwrap();
+    std::fs::copy(at("01"), at("02")).unwrap();
+    again(&mut p);
+    passes(&mut p, "two", |p| p.rt.ui.memos.list.len() == 2);
+    std::fs::copy(at("01"), at("03")).unwrap();
+    again(&mut p);
+    (p, folder, at)
+}
+fn again(p: &mut Player) {
+    p.rt.model.screen = Screen::Home;
+    p.pass();
+    p.rt.model.screen = Screen::VoiceMemos;
+    p.pass();
+}
+
+#[test]
+fn the_question_keeps_its_memo_when_the_list_is_read_again() {
+    let (mut p, folder, at) = a_third_comes("question");
+    let oldest = p.rt.ui.memos.list.len() - 1;
+    p.rt.ui.memos.state = View::Delete { memo: oldest };
+    passes(&mut p, "three", |p| p.rt.ui.memos.list.len() == 3);
+    let View::Delete { memo } = p.rt.ui.memos.state else {
+        panic!("the question went")
+    };
+    p.rt.ui.memos.state = View::List;
+    ask(&mut p, Ask::Delete(memo));
+    passes(&mut p, "deleted", |_| list(&folder).len() == 2);
+    assert!(!at("01").exists() && at("02").exists() && at("03").exists());
+}
+
+#[test]
+fn a_memo_that_plays_stays_the_same_when_the_list_is_read_again() {
+    let (mut p, folder, at) = a_third_comes("playing");
+    let _out = listen(&mut p);
+    let oldest = p.rt.ui.memos.list.len() - 1;
+    ask(&mut p, Ask::Play(oldest));
+    passes(&mut p, "three", |p| p.rt.ui.memos.list.len() == 3);
+    passes(
+        &mut p,
+        "playing",
+        |p| matches!(p.rt.ui.memos.state, View::Playing { ms, .. } if ms > 0),
+    );
+    let View::Playing { memo, .. } = p.rt.ui.memos.state else {
+        panic!("it ended")
+    };
+    ask(&mut p, Ask::Delete(memo));
+    passes(&mut p, "deleted", |_| list(&folder).len() == 2);
+    assert!(!at("01").exists() && at("02").exists() && at("03").exists());
+}
+
 #[test]
 fn after_a_power_cut_the_page_mends_the_memo() {
     let (mut p, folder) = player("cut", NOISE);
