@@ -172,27 +172,13 @@ impl Runtime {
     /// `Effect::SetCrossfade`.
     pub(crate) fn on_set_crossfade(&mut self, milliseconds: u32) -> Result<(), String> {
         self.model.settings.crossfade_ms = milliseconds.min(30_000);
-        if matches!(
-            self.model.playback,
-            PlaybackState::Playing | PlaybackState::Buffering
-        ) {
-            self.load()?;
-        }
-        self.checkpoint();
-        Ok(())
+        self.reload_dsp()
     }
 
     /// `Effect::SetGapless`.
     pub(crate) fn on_set_gapless(&mut self, enabled: bool) -> Result<(), String> {
         self.model.settings.gapless_enabled = enabled;
-        if matches!(
-            self.model.playback,
-            PlaybackState::Playing | PlaybackState::Buffering
-        ) {
-            self.load()?;
-        }
-        self.checkpoint();
-        Ok(())
+        self.reload_dsp()
     }
 
     /// `Effect::SetBookSpeed`.

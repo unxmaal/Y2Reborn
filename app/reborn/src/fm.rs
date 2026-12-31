@@ -182,7 +182,8 @@ impl Runtime {
         self.ui.radio.fm = self.fm_view();
         if self.ui.radio.last_request == Some(reborn_core::RadioRequest::Fm) {
             let stations = self.fm_stations();
-            self.ui.radio.set_stations_in_order(stations);
+            self.ui
+                .stations_change(&mut self.model, |r| r.set_stations_in_order(stations));
         }
         self.dirty.mark_render();
     }

@@ -65,6 +65,12 @@ impl Memos {
             _ => {}
         }
     }
+    /// The rows changed: the question and the memo that plays go with theirs.
+    pub fn follow(&mut self, to: impl Fn(usize) -> usize) {
+        if let State::Delete { memo } | State::Playing { memo, .. } = &mut self.state {
+            *memo = to(*memo);
+        }
+    }
     fn turn(&mut self, by: i32) {
         let last = match self.state {
             State::List => self.list.len(),

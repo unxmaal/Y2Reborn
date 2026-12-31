@@ -550,7 +550,19 @@ impl Runtime {
             }
             if let Some(found) = found {
                 self.ui.memos.room = found.room.unwrap_or(0);
-                MEMOS.with_borrow_mut(|s| s.list = found.memos);
+                MEMOS.with_borrow_mut(|s| {
+                    let old = std::mem::replace(&mut s.list, found.memos);
+                    // A memo that is gone gets a row past the end: nothing is deleted for it.
+                    let to = |row: usize| {
+                        let same = |(memo, _): &(Memo, bool)| memo.path == old[row].0.path;
+                        let row = old.get(row).and_then(|_| s.list.iter().position(same));
+                        row.unwrap_or(s.list.len())
+                    };
+                    self.ui.memos.follow(to);
+                    if let Some(playing) = &mut s.playing {
+                        playing.memo = to(playing.memo);
+                    }
+                });
                 self.memo_show();
             }
         }

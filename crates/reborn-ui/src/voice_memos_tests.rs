@@ -109,6 +109,10 @@ fn a_memo_is_deleted_only_after_the_question() {
     let _ = ui.memos_action(&m, Action::WheelClockwise(1));
     assert_eq!(ui.memos_action(&m, Action::Select), asks(Delete(1)));
     assert_eq!(ui.memos.state, State::List);
+    // One came above it.
+    ui.memos.state = State::Delete { memo: 1 };
+    ui.memos.follow(|row| row + 1);
+    assert_eq!(ui.memos.state, State::Delete { memo: 2 });
     // The memo went while it was asked for.
     ui.memos.state = State::Delete { memo: 2 };
     ui.memos.list.pop();

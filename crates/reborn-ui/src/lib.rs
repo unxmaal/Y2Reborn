@@ -20,6 +20,7 @@ pub mod diagnostics;
 mod fast_scrolling;
 mod flow;
 mod folders;
+mod follow;
 mod fontdata;
 mod glyph_cache;
 mod skin_store;
@@ -309,6 +310,14 @@ impl BluetoothDeviceView {
             "disconnect"
         } else {
             "connect"
+        }
+    }
+    /// Its state, and whether it is the one that gets the sound.
+    fn description_with(&self, output: &AudioOutput) -> String {
+        match self.description() {
+            text if !self.usable_audio() => text,
+            text if output.is_on(&self.address) => format!("{text} · Plays here"),
+            text => format!("{text} · No sound"),
         }
     }
     /// The device's state in the list: Connected, Paired or Not paired (UI
@@ -613,6 +622,7 @@ pub struct Ui {
     pub memos: voice_memos::Memos,
     pub notice: String,
     pub notice_until: Option<Instant>,
+    pub sound_offer: Option<ui_state::SoundOffer>,
     pub wifi: WifiView,
     pub bluetooth: BluetoothView,
     pub radio: RadioView,

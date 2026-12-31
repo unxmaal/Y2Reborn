@@ -3205,8 +3205,12 @@ fn bluetooth_device_states_and_select_actions() {
     let mut m = app(Screen::Bluetooth);
     m.output = AudioOutput::Bluetooth("AA".into());
     let rows = ui.rows(&m, &m.library.tracks);
-    // State only; the codec is on Sound > Output (UI v4).
-    assert_eq!(rows[1].secondary, "Connected");
+    // The state and who has the sound; the codec is on Sound > Output (UI v4).
+    assert_eq!(rows[1].secondary, "Connected · Plays here");
+    m.output = AudioOutput::Bluetooth("BB".into());
+    let elsewhere = ui.rows(&m, &m.library.tracks);
+    assert_eq!(elsewhere[1].secondary, "Connected · No sound");
+    m.output = AudioOutput::Bluetooth("AA".into());
     // A Connect waiting for the automatic reconnect is not shown as idle.
     assert_eq!(rows[2].secondary, "Connecting…");
     assert_eq!(rows[3].secondary, "Not paired");
@@ -3349,7 +3353,9 @@ fn full_system_update_wording_and_versions() {
     assert!(page.hero.unwrap().body.contains("281 MB"));
     m.platform.snapshot.update.phase = UpdatePhase::Restoring;
     let page = pages::page(&ui, &m, &m.library.tracks);
-    assert!(page.hero.unwrap().title.contains("Previous"));
+    let hero = page.hero.unwrap();
+    assert!(hero.title.contains("Previous"));
+    assert!(hero.body.contains("restarts by itself"));
     m.platform.snapshot.update.phase = UpdatePhase::Failed(UpdateProblem::NeedsCharge);
     let page = pages::page(&ui, &m, &m.library.tracks);
     assert!(page.hero.unwrap().title.contains("Charger"));
