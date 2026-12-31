@@ -1858,6 +1858,7 @@ impl MainLoop {
                             }
                         }
                         rt.follow_moved_songs(&t);
+                        rt.ui.library_changes(&mut rt.model, &t);
                         reborn_ui::replace_library(&mut rt.model.library.tracks, t);
                         // A restored queue names its songs: their details now.
                         rt.model.rehydrate_queue();
@@ -2718,6 +2719,7 @@ pub(crate) mod tests {
     mod lock_tests;
     mod marks_tests;
     mod memos_tests;
+    mod menus_tests;
     mod music_owner_tests;
     mod near_tests;
     mod notices_tests;
