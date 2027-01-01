@@ -287,6 +287,55 @@ fn native_level(level: c_int) -> Level {
         Level::Trace
     }
 }
+/// FFmpeg's messages of the file being read, by their words without the numbers: each is written once,
+/// how often it came back when the next file opens. Its notes on a format ("deprecated pixel format",
+/// "Estimating duration") were over a third of the log.
+static SAID: std::sync::Mutex<Said> = std::sync::Mutex::new(Said::new());
+type Said = std::collections::BTreeMap<String, u32>;
+const SAID_LIMIT: usize = 64;
+
+/// Whether this file's reader says it for the first time.
+fn first_time(text: &str) -> bool {
+    let mut said = SAID
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    first_of(&mut said, text)
+}
+
+fn first_of(said: &mut Said, text: &str) -> bool {
+    let words: String = text
+        .chars()
+        .map(|c| if c.is_ascii_digit() { '#' } else { c })
+        .take(160)
+        .collect();
+    if said.len() >= SAID_LIMIT && !said.contains_key(&words) {
+        return false;
+    }
+    let count = said.entry(words).or_insert(0);
+    *count += 1;
+    *count == 1
+}
+
+/// Another file opens: say what the last one's reader repeated.
+fn next_file() {
+    let said = std::mem::take(
+        &mut *SAID
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
+    let repeated: std::collections::BTreeMap<String, u32> =
+        said.into_iter().filter(|(_, count)| *count > 1).collect();
+    if let (Some(log), false) = (LOG.get(), repeated.is_empty()) {
+        log.emit(
+            Level::Info,
+            "ffmpeg",
+            "library_log_repeated",
+            "",
+            None,
+            json!({ "messages": repeated }),
+        );
+    }
+}
 extern "C" fn log_enabled(level: c_int) -> c_int {
     i32::from(
         LOG.get()
@@ -300,6 +349,9 @@ extern "C" fn log_callback(level: c_int, message: *const c_char) {
     if let Some(log) = LOG.get() {
         // SAFETY: FFmpeg bridge supplies a terminated buffer for this call.
         let text = unsafe { CStr::from_ptr(message) }.to_string_lossy();
+        if !first_time(&text) {
+            return;
+        }
         log.emit(
             native_level(level),
             "ffmpeg",
@@ -784,8 +836,19 @@ impl Drop for MediaFile {
     }
 }
 
+/// A decoder context of the C side (sound or video), freed by its owner.
+pub(crate) struct Context(pub(crate) NonNull<c_void>);
+// SAFETY: one owner at a time uses it, and FFmpeg contexts may move between threads (media.c keeps
+// nothing per thread; what it shares, the cancellation, is atomic).
+unsafe impl Send for Context {}
+impl Context {
+    pub(crate) fn as_ptr(&self) -> *mut c_void {
+        self.0.as_ptr()
+    }
+}
+
 pub struct Decoder {
-    raw: NonNull<c_void>,
+    raw: Context,
     api: &'static MediaApi,
     _cancel: Cancel,
     pub metadata: Metadata,
@@ -847,6 +910,7 @@ impl Decoder {
         if !(8000..=384_000).contains(&spec.rate) {
             return Err("unsupported sink rate".into());
         }
+        next_file();
         let api = cancel.0.api;
         let raw_dsp = dsp.raw();
         let mut ptr = std::ptr::null_mut();
@@ -870,7 +934,7 @@ impl Decoder {
         if r < 0 {
             return Err(error(api, r));
         }
-        let raw = NonNull::new(ptr).ok_or_else(|| "missing decoder".to_string())?;
+        let raw = Context(NonNull::new(ptr).ok_or_else(|| "missing decoder".to_string())?);
         Ok(Self {
             raw,
             api,
@@ -1065,73 +1129,6 @@ pub fn decode_image(path: &Path, max_w: u32, max_h: u32) -> Result<(u32, u32, Ve
     b.truncate(w as usize * h as usize * 4);
     Ok((w, h, b))
 }
-/// Deterministic sidecar preference, shared by playback and collection artwork.
-/// Only candidate paths are retained; failed images fall through to the next cover.
-/// Names in priority order (any case, .jpg/.jpeg/.png/.webp): cover, folder,
-/// front, album, albumart, artwork; then Windows Media Player's
-/// AlbumArt_{GUID}_Large / AlbumArtSmall; finally, the only image in the folder
-/// (e.g. "<album>.jpg"). macOS "._*" companions never count.
-pub fn folder_artwork_candidates(parent: &Path) -> Result<Vec<String>, String> {
-    const STEMS: [&str; 6] = ["cover", "folder", "front", "album", "albumart", "artwork"];
-    const EXTENSIONS: [&str; 4] = ["jpg", "jpeg", "png", "webp"];
-    // Rank: named stems (stem-major, extension-minor), WMP large, WMP small.
-    let rank = |name: &str| -> Option<usize> {
-        let lower = name.to_ascii_lowercase();
-        let (stem, extension) = lower.rsplit_once('.')?;
-        let ext = EXTENSIONS.iter().position(|e| *e == extension)?;
-        if let Some(index) = STEMS.iter().position(|s| *s == stem) {
-            return Some(index * EXTENSIONS.len() + ext);
-        }
-        let base = STEMS.len() * EXTENSIONS.len();
-        if stem.starts_with("albumart_{") && stem.ends_with("}_large") {
-            return Some(base + ext);
-        }
-        (stem == "albumartsmall" || (stem.starts_with("albumart_{") && stem.ends_with("}_small")))
-            .then_some(base + EXTENSIONS.len() + ext)
-    };
-    let mut named: Vec<(usize, PathBuf)> = Vec::new();
-    let mut images: Vec<PathBuf> = Vec::new();
-    for entry in std::fs::read_dir(parent).map_err(|e| e.to_string())? {
-        let Ok(entry) = entry else { continue };
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with("._") || !entry.file_type().is_ok_and(|kind| kind.is_file()) {
-            continue;
-        }
-        if let Some(index) = rank(&name) {
-            named.push((index, entry.path()));
-        } else if name
-            .rsplit_once('.')
-            .is_some_and(|(_, e)| EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-        {
-            images.push(entry.path());
-        }
-    }
-    named.sort();
-    let mut out: Vec<String> = named
-        .into_iter()
-        .filter_map(|(_, p)| p.file_name()?.to_str().map(str::to_owned))
-        .collect();
-    if out.is_empty() && images.len() == 1 {
-        out.extend(
-            images[0]
-                .file_name()
-                .and_then(|n| n.to_str())
-                .map(str::to_owned),
-        );
-    }
-    Ok(out)
-}
-pub fn folder_artwork(media: &Path, side: u32) -> Result<Vec<u8>, String> {
-    let parent = media.parent().ok_or("media has no parent")?;
-    for name in folder_artwork_candidates(parent)? {
-        if let Ok(pixels) = external_artwork(&parent.join(name), side) {
-            return Ok(pixels);
-        }
-    }
-    Err("no usable folder artwork".into())
-}
-
 impl Drop for Decoder {
     fn drop(&mut self) {
         // SAFETY: unique context is closed exactly once.
@@ -1142,6 +1139,7 @@ impl Drop for Decoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::folder_artwork_candidates;
     fn fixture(n: &str) -> std::path::PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../assets/fixtures")
@@ -2637,13 +2635,47 @@ mod metadata_tests {
         }
     }
     #[test]
+    fn a_pictures_bytes_say_what_it_is_not_its_label() {
+        // Y2Reborn #414: a JPEG labelled as another kind was given to the wrong decoder.
+        let root = std::env::temp_dir().join(format!("reborn-label-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut song = std::fs::read(path("artwork-jpeg.flac")).unwrap();
+        let label = b"image/jpeg";
+        let at = song.windows(label.len()).position(|w| w == label).unwrap();
+        song[at..at + label.len()].copy_from_slice(b"image/webp");
+        std::fs::write(root.join("song.flac"), song).unwrap();
+        let mut media = MediaFile::open(&root.join("song.flac"), Cancel::new().unwrap()).unwrap();
+        assert!(media.metadata.artwork);
+        let right = MediaFile::open(&path("artwork-jpeg.flac"), Cancel::new().unwrap())
+            .unwrap()
+            .artwork(160);
+        assert_eq!(media.artwork(160).unwrap(), right.unwrap());
+        // Beside the song: a WebP saved as .jpg.
+        std::fs::copy(path("artwork-external.webp"), root.join("cover.jpg")).unwrap();
+        assert_eq!(
+            external_artwork(&root.join("cover.jpg"), 160).unwrap(),
+            external_artwork(&path("artwork-external.webp"), 160).unwrap()
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn large_covers_are_shown_up_to_what_their_decoding_holds_in_memory() {
+        for name in ["scan-6000.jpg", "progressive-5000.jpg", "whole-4000.png"] {
+            let cover = external_artwork(&path(&format!("covers/{name}")), 128);
+            assert_eq!(cover.map(|c| c.len()), Ok(128 * 128 * 4), "{name}");
+        }
+        assert!(external_artwork(&path("covers/progressive-6000.jpg"), 128).is_err());
+    }
+    #[test]
     fn sidecar_case_and_corrupt_cover_fallback_are_consistent() {
         let root = std::env::temp_dir().join(format!("reborn-sidecar-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("Cover.JPG"), b"corrupt").unwrap();
         std::fs::copy(path("artwork-external.webp"), root.join("Album.WEBP")).unwrap();
         assert_eq!(
-            folder_artwork(&root.join("track.flac"), 160).unwrap().len(),
+            crate::folder_artwork(&root.join("track.flac"), 160)
+                .unwrap()
+                .len(),
             160 * 160 * 4
         );
         std::fs::remove_dir_all(root).unwrap();
@@ -3073,5 +3105,26 @@ mod metadata_tests {
             b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
         let got = edited_cover("gif", "covers/cmyk.jpg", |b| *b = gif.to_vec());
         assert!(got.is_err());
+    }
+}
+
+#[cfg(test)]
+mod said_tests {
+    use super::{first_of, Said};
+
+    #[test]
+    fn a_reader_s_message_is_written_once_a_file() {
+        let mut said = Said::new();
+        assert!(first_of(
+            &mut said,
+            "[mjpeg @ 0x12] deprecated pixel format"
+        ));
+        assert!(!first_of(
+            &mut said,
+            "[mjpeg @ 0x99] deprecated pixel format"
+        ));
+        assert!(first_of(&mut said, "Header missing"));
+        // `next_file` starts an empty one.
+        assert!(first_of(&mut Said::new(), "Header missing"));
     }
 }

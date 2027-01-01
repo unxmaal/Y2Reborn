@@ -5,10 +5,13 @@ mod background;
 mod books;
 mod buttons;
 mod clocks;
+mod cover;
 mod dark;
 mod diagnostics;
 mod eq_files;
+mod files;
 mod fm;
+mod for_you;
 mod graphics_recovery;
 mod heard;
 mod listens;
@@ -296,6 +299,8 @@ struct Runtime {
     update_idle_since: Option<Instant>,
     /// Look the time zone up again (Automatic was just turned on).
     zone_lookup_again: bool,
+    /// The films' places (`Films::generation`) as last written.
+    films_written: u64,
     /// A library scan the owner asked for (Scan or Rebuild in Settings) is
     /// running: its result is announced. The scans a start, a changed
     /// source or a USB transfer begin are not (the empty-library screen and
@@ -315,6 +320,7 @@ struct Runtime {
     /// The answer of a running apps request, or the list asked for at the start.
     apps_reply: Option<runtime::AppReply>,
     skin_store: runtime::SkinStore,
+    large_picture: runtime::LargePicture,
     app_store: runtime::AppStore,
     /// The start with the chosen skin is still being watched (`skin_guard`).
     skin_on_trial: bool,
@@ -341,11 +347,13 @@ struct Runtime {
     graphics_recovery: graphics_recovery::Recovery,
     /// The last screen wake, until its first frame was presented or retried.
     woke_at: Option<Instant>,
+    /// The last thing the owner asked for, by its name alone: what an error followed.
+    last_action: String,
     power: Value,
     kernel_events: Arc<Mutex<Vec<String>>>,
     background: background::Gate,
     art: bool,
-    /// Whose cover `art` is (`None` for a station's logo): `load` keeps it for the same song.
+    /// Whose cover `art` is (`None` for a station's logo): `hold_art` keeps it for the same song.
     art_owner: Option<runtime::ArtOwner>,
     /// The last song's cover kept on screen for the next one until then (`hold_art`).
     art_held: Option<Instant>,
@@ -394,8 +402,10 @@ struct Runtime {
     /// (kept after a failed decode, so a broken logo is not retried).
     radio_art: Option<u64>,
     radio_art_pending: Option<u64>,
-    /// The key of the picture asked for the song restored at boot (see `track_art`).
-    resume_art: Option<u64>,
+    /// The key of the picture Now Playing asked for last (see `track_art::playing_job`).
+    asked_art: Option<u64>,
+    /// What plays is written down, and For You is made from it.
+    listener: for_you::Listener,
     /// Playlist files are read and written on their own thread.
     playlist_worker: Option<playlists::Worker>,
     headless: bool,
@@ -667,17 +677,6 @@ fn hold_dac(log: &Observer, on: bool) -> Option<bool> {
     }
 }
 
-fn artwork_matches_current(
-    model: &AppModel,
-    generation: u64,
-    entry_id: QueueEntryId,
-    track_id: i64,
-) -> bool {
-    generation == model.generation
-        && model.current_entry_id() == Some(entry_id)
-        && model.current().is_some_and(|track| track.id == track_id)
-}
-
 /// The shortest start-to-start gap between two frames. Presentation waits
 /// for the page flip, so while Cover Flow glides (or the cover flies) the
 /// panel's vblank (~63 Hz) paces the frames; the 12-ms floor only guards
@@ -711,6 +710,7 @@ fn main_loop_interval(
     screen_off: bool,
     dirty: bool,
     gliding: bool,
+    animating: bool,
     playing: bool,
     since_frame: Duration,
 ) -> Duration {
@@ -727,7 +727,8 @@ fn main_loop_interval(
         // Bluetooth and AVRCP wake the loop at once. Position and track events wait at most this
         // long (Y2Reborn #176 follow-up: 20 wakeups a second down to 2).
         DARK_PLAYBACK_INTERVAL
-    } else if playing {
+    } else if playing || (animating && !screen_off) {
+        // A skin's moving pictures keep their pace while nothing plays (Y2Reborn #374).
         Duration::from_millis(50)
     } else if screen_off {
         Duration::from_secs(1)
@@ -800,9 +801,7 @@ fn refused_card_error(error: &str, sd: reborn_core::platform::SdCard) -> Option<
     }
     match sd {
         SdCard::NeedsRepair => Some("The SD card needs repair. Check it on a computer."),
-        SdCard::CheckTimedOut => {
-            Some("The SD card took too long to check. Remove it and insert it again.")
-        }
+        SdCard::CheckTimedOut => Some("SD card check timed out. Reinsert the card."),
         _ => None,
     }
 }
@@ -833,15 +832,14 @@ fn friendly_error(error: &str) -> String {
     }
     let lower = error.to_ascii_lowercase();
     if lower.contains("a2dp peer required") {
-        return "Bluetooth headphones aren't connected. Connect them or choose the headphone jack."
-            .into();
+        return "Connect Bluetooth headphones or switch to the headphone jack.".into();
     }
     if lower.contains("connect bluetooth") || lower.contains("pause music") {
         // Already user language.
         return error.to_owned();
     }
     if lower.contains("source offline") || lower.contains("source unavailable") {
-        return "This song is on storage that isn't available. Reinsert the SD card.".into();
+        return "Reinsert the SD card to play this song.".into();
     }
     if lower.contains("not inserted") {
         return "Insert an SD card first.".into();
@@ -856,7 +854,7 @@ fn friendly_error(error: &str) -> String {
         return "Not ready yet. Try again in a moment.".into();
     }
     if lower.contains("busy") {
-        return "Still working on the last request. Try again in a moment.".into();
+        return "Still finishing the last request. Try again shortly.".into();
     }
     if lower.contains("timeout") {
         return "That took too long. Please try again.".into();
@@ -895,8 +893,8 @@ fn install_refusal(error: &str) -> String {
         return error.to_owned();
     }
     match client::update_problem(error) {
-        UpdateProblem::NeedsCharge => "Connect the charger or charge to half first".into(),
-        UpdateProblem::NeedsComputer => "This player needs a computer to update".into(),
+        UpdateProblem::NeedsCharge => reborn_ui::UPDATE_CHARGE_HINT.into(),
+        UpdateProblem::NeedsComputer => "Use a computer to update this player".into(),
         UpdateProblem::VerificationFailed => "The update couldn't be verified".into(),
         _ => "The update couldn't start. Nothing was changed.".into(),
     }
@@ -1066,9 +1064,6 @@ mod dsp_rise_tests;
 #[path = "main_tests/eq_profile_file_tests.rs"]
 mod eq_profile_file_tests;
 
-#[cfg(test)]
-#[path = "main_tests/artwork_presentation_tests.rs"]
-mod artwork_presentation_tests;
 #[cfg(test)]
 #[path = "main_tests/update_health_tests.rs"]
 mod update_health_tests;

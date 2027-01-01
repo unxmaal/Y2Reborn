@@ -231,5 +231,17 @@ if sys.argv[1:3] == ['pr', 'create']: pr.touch(); print('https://github.com/x/pu
         self.assertIn("can't be part of a skin", log[0][1])
 
 
+class ShippedSkins(unittest.TestCase):
+    def test_a_changed_one_is_newer_than_the_copy_players_have(self):
+        """Reborn copies the shipped skin in use to Skins, and the copy stands for it unless the shipped one's
+        revision is higher (Y2Linux #223: a repaired skin never showed)."""
+        published = store.book()["skins"]
+        for folder in sorted((store.ROOT / "skins").iterdir()):
+            old = published.get(folder.name)
+            if old and old["source"] != store.rules.digest(store.rules.read_folder(folder)):
+                self.assertGreater(store.listing(folder)["revision"], old["revision"],
+                                   f"raise the revision in {folder / 'listing.json'}")
+
+
 if __name__ == "__main__":
     unittest.main()

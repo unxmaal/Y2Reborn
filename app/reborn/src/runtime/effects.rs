@@ -17,6 +17,7 @@ impl Runtime {
             self.model.playback,
             PlaybackState::Playing | PlaybackState::Buffering
         );
+        self.listening_heard_press(&e);
         let result = self.run_effect(e);
         self.sleep_timer_follows_listener(before, was_playing);
         result
@@ -187,6 +188,12 @@ impl Runtime {
             }
             Effect::Radio(request) => self.radio(request)?,
             Effect::LastFm(request) => self.lastfm_request(request)?,
+            Effect::ForYou(request) => self.for_you_request(request)?,
+            Effect::SetFindLyrics(on) => {
+                self.model.settings.find_lyrics = on;
+                self.checkpoint();
+            }
+            Effect::WrongLyrics => self.wrong_lyrics(),
             Effect::SetScrobbleLog(on) => {
                 self.model.settings.scrobble_log = on;
                 self.checkpoint();
@@ -436,6 +443,25 @@ impl Runtime {
             }
             Effect::SetBookFinished(key, finished) => self.set_book_finished(&key, finished)?,
             Effect::ForgetBook(key) => self.forget_book(&key)?,
+            Effect::SetBrowsing(switch, on) => {
+                *self.model.settings.browsing(switch) = on;
+                self.checkpoint();
+            }
+            Effect::SetFavoriteArtist(name, on) => {
+                self.model.settings.favorite_artist(&name, on);
+                self.checkpoint();
+            }
+            Effect::SetBookChapters(key, shown) => self.set_book_chapters(key, shown),
+            Effect::DeleteFile(path) => self.delete_file(&path)?,
+            Effect::SetFilmWatched(path, watched) => {
+                let films = &mut self.model.library.films;
+                films.set_watched(&path, watched, books::now());
+                self.write_films();
+            }
+            Effect::ForgetFilm(path) => {
+                self.model.library.films.forget(&path);
+                self.write_films();
+            }
             Effect::LoadChapters(key) => {
                 if let Some(book) = self.book_by_key(&key) {
                     self.request_chapters(&book);
@@ -495,6 +521,10 @@ impl Runtime {
             }
             Effect::SetPlaylistOrder(order) => {
                 self.model.settings.playlist_order = order;
+                self.checkpoint();
+            }
+            Effect::SetAppOrder(order) => {
+                self.model.settings.app_order = order;
                 self.checkpoint();
             }
             Effect::SetHomePin(key, on) => {

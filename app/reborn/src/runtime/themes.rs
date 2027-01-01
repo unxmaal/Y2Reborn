@@ -1,6 +1,7 @@
 //! Skins and themes: the roots, the scan and applying one.
 use super::ArtOwner;
 use crate::*;
+use reborn_platform::skin_pictures;
 
 impl Runtime {
     /// Folders skins are installed in: the shipped ones first, then Skins (or
@@ -33,6 +34,9 @@ impl Runtime {
     pub(crate) fn scan_themes(&mut self) {
         // A refused skin may have been repaired since: it can be picked again.
         self.ui.themes = skins::scan(&self.skin_roots());
+        if self.ui.skin_pictures.is_empty() {
+            self.ui.skin_pictures = skin_pictures::small(Path::new(skin_pictures::INSTALLED));
+        }
         self.dirty.mark_render();
     }
 
@@ -51,7 +55,7 @@ impl Runtime {
             );
             return self
                 .ui
-                .flash("Your skin kept Reborn from starting. Choose it again to try it.");
+                .flash("Reborn couldn't start with this skin. Select it again to retry.");
         }
         self.skin_on_trial = true;
         self.use_saved_skin(&id);
@@ -201,8 +205,8 @@ impl Runtime {
     /// in Reborn's own look, square in a skin, which rounds it itself with `radius` (Y2Reborn
     /// #81: a skin's square frame showed the corners Reborn had cut off).
     ///
-    /// `owner`: the song it is the cover of, `None` for a logo (`load` keeps a cover for the
-    /// song it belongs to, instead of blanking it until the decoder publishes it again).
+    /// `owner`: the song it is the cover of, `None` for a logo (`hold_art` keeps a cover for the
+    /// song it belongs to).
     pub(crate) fn show_art(&mut self, rgba: Vec<u8>, owner: Option<ArtOwner>) {
         self.art_held = None;
         self.art_square = rgba;

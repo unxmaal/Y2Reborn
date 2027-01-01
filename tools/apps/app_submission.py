@@ -30,6 +30,10 @@ FOLDER = re.compile(r"[A-Za-z0-9_][A-Za-z0-9 ._-]*(?:/[A-Za-z0-9_][A-Za-z0-9 ._-
 LICENSES = {"MIT": "MIT", "Apache 2.0": "Apache-2.0", "BSD 3-Clause": "BSD-3-Clause", "MPL 2.0": "MPL-2.0",
             "GPL 2.0 or later": "GPL-2.0-or-later", "GPL 3.0 or later": "GPL-3.0-or-later", "0BSD": "0BSD"}
 TREE_MAX = 64 << 20
+STEPS = ("The form", "Getting your source", "The files and `manifest.json`", "Building it and taking its pictures")
+
+NEXT = ("**It is not accepted yet.** Next, a person reads the code. If something has to change, they write it here in this issue. You have "
+        "nothing to do until then. To change something yourself, push it and write a comment with `/check` here.")
 
 
 def wishes(event: dict) -> dict:
@@ -48,8 +52,10 @@ def wishes(event: dict) -> dict:
         raise Problem("Please choose a licence in the form.")
     if "- [x]" not in field(body, "Before you submit").lower():
         raise Problem("Please tick the box in the form that you may share everything in the app.")
+    # A form from before there were categories has none: the maintainer chooses.
+    category = source.CATEGORIES.get(field(body, "Category"), "")
     return {"repository": repository.rstrip("/").removesuffix(".git"), "reference": reference, "folder": folder,
-            "license": license_name, "about": plain(field(body, "What does it do, and why does it need its permissions?"), 1500)}
+            "license": license_name, "category": category, "about": plain(field(body, "What does it do, and why does it need its permissions?"), 1500)}
 
 
 def read_tar(data: bytes) -> dict[str, bytes]:
@@ -66,6 +72,23 @@ def read_tar(data: bytes) -> dict[str, bytes]:
     return files
 
 
+def not_there(repository: str, reference: str, named: str | None) -> str:
+    """Why the source can't be fetched. `named`: what `git ls-remote` lists, None when the repository can't be opened."""
+    if named is None:
+        return (f"I can't open the repository {repository}. Please check that the address is right and that the repository is public "
+                "(on GitHub: Settings, at the very bottom, Change visibility).")
+    if not reference:
+        return f"The repository {repository} is there, but it is empty. Please push your app first."
+    if re.fullmatch(r"[0-9a-f]{4,39}", reference):
+        return (f"The repository is there, but I can't look up the short commit number `{reference}`. Please write the whole number "
+                "(40 characters), or a tag.")
+    tags = [name for name in re.findall(r"\trefs/tags/(\S+)$", named, re.M) if REFERENCE.fullmatch(name)]
+    there = "Its tags are: " + ", ".join(f"`{name}`" for name in tags[-8:]) if tags else "It has no tags yet"
+    return (f"The repository is there, but it has no tag or commit `{reference}`. {there}. Capital letters count, and the title of a "
+            "release or the version in `manifest.json` is not a tag by itself. Create the tag, or leave **Commit or tag** empty for "
+            "the newest.")
+
+
 def fetch(repository: str, reference: str, folder: str) -> tuple[str, dict[str, bytes]]:
     """The commit, and the app's files in it."""
     with tempfile.TemporaryDirectory() as work:
@@ -80,7 +103,11 @@ def fetch(repository: str, reference: str, folder: str) -> tuple[str, dict[str, 
             git("fetch", "-q", "--depth", "1", "--no-tags", "--", repository, reference or "HEAD")
             commit = git("rev-parse", "FETCH_HEAD^{commit}").decode().strip()
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            raise Problem("I can't fetch that repository at that commit or tag. Is it public?") from None
+            try:
+                named = git("ls-remote", "--heads", "--tags", "--", repository).decode("utf-8", "replace")
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                named = None
+            raise Problem(not_there(repository, reference, named)) from None
         try:
             tree = git("archive", "--format=tar", f"{commit}:{folder}" if folder else commit)
         except subprocess.CalledProcessError:
@@ -93,11 +120,15 @@ def fetch(repository: str, reference: str, folder: str) -> tuple[str, dict[str, 
 def examine(event: dict, out: Path) -> None:
     """The first job: OUT/report.json, and the source and pictures of the app when it builds."""
     out.mkdir(parents=True)
-    report = {"problem": "", "commit": "", "size": 0}
+    report = {"problem": "", "commit": "", "size": 0, "hints": [], "step": 0}
     try:
         wish = wishes(event)
+        report["step"] = 1
         report["commit"], files = fetch(wish["repository"], wish["reference"], wish["folder"])
+        report["step"] = 2
         files = source.checked(files)
+        report["hints"] = source.sdk().app_standard.hints(source.manifest(files), files)
+        report["step"] = 3
         built = source.build(files)
         report["size"] = sum(map(len, built.files.values()))
         source.write_folder(out / "source", files)
@@ -125,6 +156,29 @@ def place(about: dict, login: str) -> tuple[Path, dict | None]:
     return COMMUNITY / about["id"], None
 
 
+def hint_lines(report: dict) -> str:
+    """The hints of the app standard as a list, or "". They quote a stranger's names: only plain characters stay."""
+    found = report.get("hints")
+    said = [re.sub(r"//|www\.|[^A-Za-z0-9 .,:;()\"'?_/-]", " ", str(hint))[:500] for hint in found[:12]] if isinstance(found, list) else []
+    return "\n".join(f"- {hint}" for hint in said)
+
+
+def progress(report: dict) -> str:
+    """Which checks passed and which one stopped it, or "" when that isn't what stopped it."""
+    step = report.get("step")
+    if not report["problem"] or not isinstance(step, int) or not 0 <= step < len(STEPS):
+        return ""
+    return "\n".join(f"- {'✅' if at < step else '❌' if at == step else '⬜'} {name}{'' if at <= step else ' (not checked yet)'}"
+                     for at, name in enumerate(STEPS)) + "\n\n"
+
+
+def advice(report: dict) -> str:
+    """The same for the maker, to follow a comment."""
+    lines = hint_lines(report)
+    return ("\n\n**To look at again**, from [What makes a good app](https://github.com/SchulzCode/Y2Linux/blob/main/docs/developer/"
+            f"APP-STANDARD.md). These are automatic hints and may be wrong; if one doesn't fit, just say why:\n\n{lines}") if lines else ""
+
+
 def request_text(about: dict, wish: dict, report: dict, login: str, number: int, old: list[str] | None, urls: list[str]) -> str:
     """The pull request: what a person has to look at before this may go to players."""
     meaning = source.sdk().PERMISSIONS
@@ -136,14 +190,22 @@ def request_text(about: dict, wish: dict, report: dict, login: str, number: int,
             + "\n\n**It may:** " + (", ".join(meaning[p] + (" (**new**)" if p in new else "") for p in wanted) or "use the screen and the buttons only")
             + f"\n\n| | |\n| --- | --- |\n| Submitted by | {login} in #{number} |\n| Source | {wish['repository']} at `{commit}`"
             + (f", folder `{wish['folder']}`" if wish["folder"] else "") + f" |\n| Licence | {wish['license']} |\n"
+            f"| Category | {wish['category'] or 'none: choose one in `listing.json`'} |\n"
             f"| Size | {int(report['size']) // 1024} KB |\n\n**In the maker's words:** {wish['about'] or '(nothing)'}\n\n"
             "This pull request holds the source, no program. It builds and runs in the simulator.\n\n"
+            + (f"**Hints from the app standard** (automatic, may be wrong):\n{lines}\n\n" if (lines := hint_lines(report)) else "") +
             "**For you to check:**\n"
             "- [ ] The code does what the description says, and nothing else\n"
+            "- [ ] It works for everybody and is easy to set up: no address, account or key of the maker, a general id, and what belongs "
+            "to one service in one file (Y2Linux `docs/developer/APP-STANDARD.md`)\n"
             "- [ ] Each permission is needed; with `network`: where it connects to, and what it sends there\n"
+            + ("- [ ] It syncs with anybody's server or account, asks where to save, and asks before it deletes "
+               "(Y2Linux `docs/developer/SYNC-APPS.md`)\n" if "music" in wanted else "") +
+            ("- [ ] It had `listening` before and asks for `network` now: nothing of what was played is kept or sent\n"
+             if "network" in new and "listening" in old else "") +
             "- [ ] No code that is hard to read on purpose, and no copied logos, pictures or music\n\n"
             "Merging accepts the app. `tools/apps/apps.py publish` builds it from this source, signs it and puts it into the "
-            f"store.\n\nCloses #{number}\n")
+            f"store. Something has to change first? Write it in #{number}: the maker reads it there.\n\nCloses #{number}\n")
 
 
 def propose(event: dict, result: Path) -> None:
@@ -161,14 +223,17 @@ def propose(event: dict, result: Path) -> None:
         about = source.manifest(files)
         folder, listed = place(about, login)
     except Problem as problem:
-        comment(number, f"Thanks for your app! Something needs fixing before it can go on:\n\n{problem}\n\n"
+        comment(number, f"Thanks for your app! Something needs fixing before it can go on:\n\n{progress(report)}**What to fix:** {problem}\n\n"
                 "When it's fixed and pushed, edit the issue (a new commit or tag), or write a comment with `/check`. It is "
                 "looked at again by itself. `y2app check` and `y2app sim --shots pictures` do the same on your computer; the "
-                "[guide](https://github.com/SchulzCode/Y2Linux/blob/main/docs/developer/APP-GUIDE.md) explains the rest.")
+                "[guide](https://github.com/SchulzCode/Y2Linux/blob/main/docs/developer/APP-GUIDE.md) explains the rest." + advice(report))
         return
     old = sorted(json.loads((folder / "manifest.json").read_text()).get("permissions", [])) if listed else None
     listed = {**(listed or {}), "submitter": login, "issue": number, "license": wish["license"],
               "repository": wish["repository"], "commit": report["commit"], "folder": wish["folder"]}
+    # The maintainer's choice stays with a new version.
+    if category := listed.get("category") or wish["category"]:
+        listed["category"] = category
     names = sorted(p.stem for p in (result / "shots").glob("*.png") if source.SHOT.fullmatch(p.stem))[:source.PICTURES]
     text = request_text(about, wish, report, login, number, old, shared.show_pictures(number, result / "shots", names))
     branch = f"app/issue-{number}"
@@ -184,8 +249,7 @@ def propose(event: dict, result: Path) -> None:
     open_one = run("gh", "pr", "list", "--head", branch, "--state", "open", "--json", "number", "--jq", ".[0].number")
     if open_one:
         run("gh", "pr", "edit", open_one, "--title", title, "--body-file", "-", input=text)
-        comment(number, f"Your new version passed the checks and is in the same pull request: #{open_one}.")
+        comment(number, f"Your new version builds and starts. It is in the same pull request: #{open_one}.\n\n{NEXT}" + advice(report))
     else:
         url = run("gh", "pr", "create", "--head", branch, "--base", "main", "--title", title, "--body-file", "-", input=text)
-        comment(number, f"Your app builds and passed the checks! It now waits for a person to read its code: {url}\n\n"
-                "To change something, push it and write a comment with `/check` here.")
+        comment(number, f"Your app builds and starts: {url}\n\n{NEXT}" + advice(report))

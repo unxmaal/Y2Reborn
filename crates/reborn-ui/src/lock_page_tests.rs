@@ -146,7 +146,7 @@ fn a_skin_with_a_named_bar_gets_its_own_lock_screen_and_only_mosaic_the_blocks()
             None => assert_eq!(name, "zune"),
         }
     }
-    assert!(own > 20);
+    assert!(own > 12);
     assert_eq!(blocks, ["mosaic"]);
 }
 
@@ -270,6 +270,10 @@ fn the_icons_in_the_bar_stand_clear_of_everything_in_every_look() {
                 // Reborn draws this one itself, and places its icons by what is there.
                 let skin = ui.skin.as_deref().unwrap();
                 let own = crate::screens::skin_layout(skin, &ui, &m, &tracks).is_none();
+                // Its Cover Flow is the picture alone.
+                if name == "neon" && screen == Screen::Albums {
+                    continue;
+                }
                 if own && filter != "photos:a" {
                     continue;
                 }

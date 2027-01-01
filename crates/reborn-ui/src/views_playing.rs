@@ -2,6 +2,7 @@
 use crate::{
     canvas::{Canvas, Icon},
     components::{self, cover_shadow},
+    morph::{Part, Place, Wave},
     pages,
     text::{self, Face},
     theme::{alpha, color, fade, HEIGHT, WIDTH},
@@ -30,9 +31,13 @@ pub fn now_playing(
     // Now Playing is the one screen that wears the cover's colour (UI v4).
     let accent = ui.cover_accent();
     // The cover's colour washes the top of the screen; the bottom stays dark.
+    let from = c.draw.len();
     c.glow(150., 90., 300., 210., alpha(accent, 0x3C));
+    c.part(Part::Glow, from, Place::new(150., 90., 600., 420.));
+    let from = c.draw.len();
     c.glow(420., 60., 160., 120., alpha(accent, 0x1E));
     c.fade_from_bottom(0., 120., WIDTH, HEIGHT - 120., 0x06070ADC);
+    c.part(Part::Backdrop, from, Place::default());
     components::status_bar(c, ui, m, "", true);
 
     let radio = t.is_radio();
@@ -51,6 +56,8 @@ pub fn now_playing(
     );
     let song_from = c.draw.len();
     cover_shadow(c, 26., 46., 176.);
+    c.part(Part::Shadow, song_from, Place::square(26., 46., 176.));
+    let from = c.draw.len();
     if has_art {
         c.draw.push(Quad {
             tex: Tex::Art,
@@ -62,6 +69,7 @@ pub fn now_playing(
     } else {
         components::placeholder_of(c, 26., 46., 176., 15., 0, Some(t));
     }
+    c.part(Part::Cover, from, Place::square(26., 46., 176.));
 
     if radio {
         let w = components::live_pill(c, 222., 61., "LIVE");
@@ -79,6 +87,9 @@ pub fn now_playing(
     let book = crate::views_books::now(m);
     let (title, second, third) = match &book {
         Some(b) if b.book.is_empty() => (b.chapter.clone(), b.author.clone(), String::new()),
+
+        // One piece under the book's own name: said once.
+        Some(b) if b.chapter == b.book => (b.book.clone(), b.author.clone(), String::new()),
         Some(b) => (b.chapter.clone(), b.book.clone(), b.author.clone()),
         None => lines(ui, t),
     };
@@ -86,13 +97,29 @@ pub fn now_playing(
     // A song needs no label saying it plays: its title takes the label's place.
     // A station keeps the LIVE line above its title.
     let mut baseline = if radio { 107. } else { 84. };
+    // A part is placed by its first line's middle.
+    let middle = |face: Face, baseline: f32, line: &str, words: &str| {
+        let cx = 222. + text::width(face, line) / 2.;
+        Place::text(cx, baseline - face.mid_offset(), face, words)
+    };
+    let first = lines.first().map_or("", |l| l);
+    let title_at = middle(Face::S25, baseline, first, &lines.join("\n"));
+    let from = c.draw.len();
     for line in &lines {
         c.title(222., baseline, 236., line, Face::S25, color::TEXT);
         baseline += 28.;
     }
+    c.part(Part::Title, from, title_at);
     // `baseline` now sits one pitch below the last title line.
     let artist_baseline = baseline - 1.;
+    let fitted = text::fit(Face::R15, &second, 236.);
+    let from = c.draw.len();
     c.title(222., artist_baseline, 236., &second, Face::R15, 0xDEE1E8FF);
+    c.part(
+        Part::Artist,
+        from,
+        middle(Face::R15, artist_baseline, &fitted, &fitted),
+    );
     c.title(
         222.,
         artist_baseline + 20.,
@@ -107,11 +134,11 @@ pub fn now_playing(
         && !m.sources.iter().any(|s| s.id == t.source_id && s.online);
     if source_offline || m.playback == PlaybackState::Error || starting(m) {
         let note = if source_offline {
-            "SD card removed · reinsert it"
+            "SD card removed · Reinsert the card"
         } else if m.playback == PlaybackState::Error && radio {
-            "Station stopped · choose it again"
+            "Station stopped · Select it again"
         } else if m.playback == PlaybackState::Error {
-            "No audio output · check headphones"
+            "No audio · Check headphones"
         } else if radio {
             "Tuning in…"
         } else {
@@ -178,11 +205,7 @@ pub fn now_playing(
             x,
             cy,
             458. - x,
-            &format!(
-                "{}  ·  {}",
-                crate::track_title(next),
-                crate::names_or_unknown(&next.artist)
-            ),
+            &format!("{}  ·  {}", crate::track_title(next), crate::track_by(next)),
             Face::R13,
             color::MUTED,
         );
@@ -208,27 +231,26 @@ pub fn now_playing(
         ui.mark_live();
     }
     // A station has no length: a full wave, listening time and LIVE.
-    components::wave_progress(
-        c,
-        x0,
-        263.,
-        x1 - x0,
-        if radio {
+    c.wave(Wave {
+        x: x0,
+        cy: 263.,
+        w: x1 - x0,
+        value: if radio {
             1.
         } else {
             components::progress(position, length)
         },
         // The cover's colour, as on Home (#108); opaque, so the joints do not bead.
-        if radio {
+        color: if radio {
             crate::theme::mix(accent, color::BG, 0.3)
         } else {
             accent
         },
         phase,
         amp,
-        !radio,
-        ui.wave_levels(),
-    );
+        knob: !radio,
+        levels: ui.wave_levels(),
+    });
     c.text_mid(
         x0,
         281.,
@@ -476,7 +498,7 @@ pub(crate) fn lines(ui: &Ui, t: &Track) -> (String, String, String) {
         ),
         _ => (
             crate::track_title(t).to_owned(),
-            crate::names_or_unknown(&t.artist).into_owned(),
+            crate::track_by(t).into_owned(),
             crate::display_or_unknown(&t.album).to_owned(),
         ),
     }

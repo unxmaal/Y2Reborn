@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::store_pictures::KEPT;
 
 /// The published store: signed with the real key.
 fn published() -> Vec<u8> {
@@ -57,12 +58,12 @@ fn only_the_oldest_pictures_leave_the_cache() {
         file.set_modified(std::time::SystemTime::now() - Duration::from_secs(age))
             .unwrap();
     };
-    for age in 0..PICTURES_KEPT as u64 + 3 {
-        put(format!("{PICTURE}{age}.webp"), age);
+    for age in 0..KEPT as u64 + 3 {
+        put(format!("skin-store-{age}.webp"), age);
     }
     put("cover.jpg".into(), 99_999);
-    forget_old_pictures(&cache);
-    assert_eq!(fs::read_dir(&cache).unwrap().count(), PICTURES_KEPT);
-    assert!(cache.join("cover.jpg").exists() && cache.join(format!("{PICTURE}0.webp")).exists());
+    SKINS.forget_old(&cache);
+    assert_eq!(fs::read_dir(&cache).unwrap().count(), KEPT);
+    assert!(cache.join("cover.jpg").exists() && cache.join("skin-store-0.webp").exists());
     fs::remove_dir_all(root).unwrap();
 }

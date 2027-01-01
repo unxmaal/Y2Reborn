@@ -211,7 +211,7 @@ fn bar(nodes: &[Node], down: f32) -> Vec<Node> {
     kept.collect()
 }
 
-/// Whether blocks suit it: square covers, a progress bar uncovered from a picture (of blocks), and
+/// Whether blocks suit it: square covers, a progress bar of two pictures, one uncovering, and
 /// nothing in its title bar shines or is a picture.
 pub(crate) fn blocks(skin: &Skin, bar: &[Node]) -> bool {
     fn flat(nodes: &[Node]) -> bool {
@@ -226,6 +226,7 @@ pub(crate) fn blocks(skin: &Skin, bar: &[Node]) -> bool {
             El::Bar {
                 level: Level::Progress,
                 fill_picture: Some(_),
+                track_picture: Some(_),
                 fill_mode,
                 ..
             } => !matches!(fill_mode, FillMode::Stretch),

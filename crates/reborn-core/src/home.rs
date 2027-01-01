@@ -3,7 +3,8 @@
 use crate::{Settings, Track};
 
 /// The Music lists that can be pinned to Home, in Home's order: (key, label).
-pub const HOME_PINNABLE: [(&str, &str); 10] = [
+pub const HOME_PINNABLE: [(&str, &str); 11] = [
+    ("for_you", "For You"),
     ("artists", "Artists"),
     ("albums", "Albums"),
     ("tracks", "Songs"),
@@ -15,10 +16,14 @@ pub const HOME_PINNABLE: [(&str, &str); 10] = [
     ("timer", "Timer"),
     ("sync_music", "Sync Music"),
 ];
+/// Home's first row: it can be hidden (Y2Reborn #334) but not moved.
+pub const NOW_PLAYING: &str = "now_playing";
 /// Home's own places that can be taken off Home, in Home's order: (key,
 /// label). Music stands first, the others after the pinned lists.
-pub const HOME_HIDEABLE: [(&str, &str); 8] = [
+pub const HOME_HIDEABLE: [(&str, &str); 10] = [
+    (NOW_PLAYING, "Now Playing"),
     ("music", "Music"),
+    ("podcasts", "Podcasts"),
     ("videos", "Videos"),
     ("photos", "Photos"),
     ("playlists", "Playlists"),
@@ -29,9 +34,11 @@ pub const HOME_HIDEABLE: [(&str, &str); 8] = [
 ];
 
 /// Every place Home can show between Now Playing and Settings, in the standard order: (key, label).
-pub const HOME_PLACES: [(&str, &str); 19] = [
+pub const HOME_PLACES: [(&str, &str); 21] = [
     ("music", "Music"),
+    ("for_you", "For You"),
     ("audiobooks", "Audiobooks"),
+    ("podcasts", "Podcasts"),
     ("videos", "Videos"),
     ("photos", "Photos"),
     ("artists", "Artists"),
@@ -80,6 +87,7 @@ pub fn moved<T: Clone>(items: &[T], from: usize, to: usize) -> Vec<T> {
 pub struct Shelves {
     /// A book (whether Audiobooks stands there also takes its switch).
     pub books: bool,
+    pub podcasts: bool,
     pub videos: bool,
     /// The library does not hold them: the photo pages look for one.
     pub photos: bool,
@@ -94,9 +102,8 @@ pub struct Shelves {
 /// The library's part of [`Shelves`].
 pub fn library_shelves(tracks: &[Track]) -> Shelves {
     Shelves {
-        books: tracks
-            .iter()
-            .any(|t| t.book && t.online && !crate::books::is_episode(t)),
+        books: tracks.iter().any(|t| t.book && !t.podcast && t.online),
+        podcasts: tracks.iter().any(|t| t.podcast && t.online),
         videos: tracks.iter().any(|t| t.online && t.is_video()),
         ..Shelves::default()
     }
@@ -116,6 +123,8 @@ impl Settings {
     pub fn home_place_shown(&self, key: &str, shelves: Shelves) -> bool {
         if key == "audiobooks" {
             self.audiobooks_on_home && shelves.books
+        } else if key == "podcasts" {
+            shelves.podcasts && self.home_shows(key)
         } else if key == "videos" {
             shelves.videos && self.home_shows(key)
         } else if key == "photos" {
@@ -154,7 +163,9 @@ mod tests {
             [
                 "radio",
                 "music",
+                "for_you",
                 "audiobooks",
+                "podcasts",
                 "videos",
                 "photos",
                 "artists",

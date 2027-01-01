@@ -182,6 +182,7 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf bubblewrap
           sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
           /usr/bin/python3 -m unittest tools/apps/tests/test_apps.py
+          /usr/bin/python3 -m unittest tools/apps/tests/test_media_sync.py
           node --test tools/apps/tests/*.mjs
 
       # Keep the dependencies only: the workspace's own crates change with every pull request.
@@ -286,6 +287,7 @@ jobs:
         working-directory: Y2Linux
         env:
           Y2_ALL_TESTS: '1'
+          Y2_GATE_REBORN: contract   # the other job does the rest of Y2Reborn, with FFmpeg
         run: |
           # The power daemon's cases need a user namespace, which Ubuntu 24.04 refuses by default.
           sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0

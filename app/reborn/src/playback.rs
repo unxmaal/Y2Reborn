@@ -1,10 +1,7 @@
 use crate::volume::{VolumeRamp, MAX_BALANCE};
 use reborn_audio::{AlsaSink, AudioSink, SinkSpec};
-use reborn_core::{AudioOutput, Event, Levels, PcmFormat, QueueEntryId, Track, ART_SIZE};
-use reborn_media::{
-    convert_pcm, crossfade_pcm, damaged_external_artwork, external_artwork,
-    folder_artwork_candidates, Cancel, Decoder, DspConfig, OutputSpec, Pcm,
-};
+use reborn_core::{AudioOutput, Event, Levels, PcmFormat, QueueEntryId, Track};
+use reborn_media::{convert_pcm, crossfade_pcm, Cancel, Decoder, DspConfig, OutputSpec, Pcm};
 use reborn_observability::{HealthState, Level, Observer};
 use serde_json::json;
 use std::{
@@ -23,6 +20,7 @@ pub(crate) mod clip;
 mod dac_volume;
 mod decode;
 mod media_state;
+mod next;
 mod output;
 mod sink;
 /// Fade-in of the first stream after the headphone level went up.
@@ -30,6 +28,7 @@ mod stream;
 pub(crate) mod tone;
 use decode::DecodeWorker;
 use media_state::*;
+use next::{Opener, Opening};
 use output::SinkWorker;
 use sink::*;
 use stream::*;
@@ -65,17 +64,11 @@ fn opening_gain(
         (VolumeRamp::new(volume, rate), None)
     }
 }
-/// What keeps a decoder's input valid: a pinned library file, or a radio
-/// station's network transfer (stopped when the decoder is dropped).
-enum Source {
-    File(Box<reborn_platform::storage::PinnedTrack>),
-    /// Held only so dropping the decoder also stops what feeds it: a station's network transfer
-    /// or the FM tuner's capture.
-    Radio(#[allow(dead_code)] Box<dyn std::any::Any + Send>),
-}
 struct BoundDecoder {
     decoder: Decoder,
-    _source: Source,
+    /// Held only so that dropping the decoder also lets go of what feeds it: the pinned library
+    /// file, a station's network transfer or the FM tuner's capture.
+    _source: Box<dyn std::any::Any + Send>,
 }
 impl BoundDecoder {
     fn open(
@@ -94,7 +87,7 @@ impl BoundDecoder {
                 .map_err(|e| format!("FM could not be played: {e}"))?;
             return Ok(Self {
                 decoder,
-                _source: Source::Radio(Box::new(stream)),
+                _source: Box::new(stream),
             });
         }
         if track.is_radio() {
@@ -109,14 +102,14 @@ impl BoundDecoder {
             )?;
             return Ok(Self {
                 decoder,
-                _source: Source::Radio(Box::new(stream)),
+                _source: Box::new(stream),
             });
         }
         let source = reborn_platform::storage::pin_track(track, music)?;
         let decoder = Decoder::open_with(source.path(), spec, dsp, cancel)?;
         Ok(Self {
             decoder,
-            _source: Source::File(Box::new(source)),
+            _source: Box::new(source),
         })
     }
 }
@@ -133,13 +126,6 @@ impl std::ops::DerefMut for BoundDecoder {
 }
 pub enum PlaybackEvent {
     Core(Event),
-    /// A song's picture as it opens; `bytes` empty: it has none.
-    Artwork {
-        generation: u64,
-        entry_id: QueueEntryId,
-        track_id: i64,
-        bytes: Vec<u8>,
-    },
 }
 pub struct LoadRequest {
     pub track: Track,
@@ -226,12 +212,6 @@ enum Stream {
         next_entry_id: Option<QueueEntryId>,
         next_track_id: Option<i64>,
         transition_ms: u64,
-    },
-    Artwork {
-        generation: u64,
-        entry_id: QueueEntryId,
-        track_id: i64,
-        bytes: Vec<u8>,
     },
     End {
         generation: u64,
@@ -327,14 +307,10 @@ pub(crate) fn open_alsa(
 }
 
 impl Playback {
-    pub fn spawn(log: Observer, cache: PathBuf) -> Result<Self, String> {
-        Self::with_sink(log, cache, Box::new(open_alsa))
+    pub fn spawn(log: Observer) -> Result<Self, String> {
+        Self::with_sink(log, Box::new(open_alsa))
     }
-    pub(crate) fn with_sink(
-        log: Observer,
-        cache: PathBuf,
-        factory: SinkFactory,
-    ) -> Result<Self, String> {
+    pub(crate) fn with_sink(log: Observer, factory: SinkFactory) -> Result<Self, String> {
         let (dt, dr) = sync_channel::<DecodeCommand>(4);
         let (st, sr) = sync_channel::<SinkCommand>(8);
         let (pt, pr) = sync_channel::<Stream>(8);
@@ -385,7 +361,6 @@ impl Playback {
         let dl = log.clone();
         let al = log;
         let det = et.clone();
-        let cache = Arc::new(cache);
         let media_state = state.clone();
         let audio_state = state.clone();
         let state_observer = al.clone();
@@ -400,7 +375,6 @@ impl Playback {
             decode_upcoming,
             decode_unopened,
             media_state,
-            cache,
         };
         let decoder = thread::Builder::new()
             .name("playback".into())

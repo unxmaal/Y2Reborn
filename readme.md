@@ -15,18 +15,18 @@ Reborn has no installer of its own: it is part of the Y2Linux image.
 | Area | What Reborn does |
 | --- | --- |
 | Browsing | Artists, albums, songs, genres, composers, compilations and folders. Albums as Cover Flow or a grid. Search shows results while text is entered. |
-| Playback | Gapless playback, crossfade up to 12 s, shuffle by song or album, repeat, an editable queue, playlists, favorites, lyrics. |
+| Playback | Gapless playback, crossfade up to 12 s, shuffle by song or album, repeat, an editable queue, playlists, favorites, lyrics, mixes from what was played. |
 | Sound | Five-band equalizer with presets, profiles for 48 headphones (AutoEq), volume normalization (ReplayGain), balance. The headphone jack, the speaker and each Bluetooth device keep an equalizer of their own. |
 | Bluetooth | Headphones and cars with SBC, AAC and LDAC. |
 | Radio | Internet radio from radio-browser.info with favorites and imported station lists. FM radio on Y2 revisions whose hardware receives it. |
 | Spoken word | Audiobooks and podcasts, subscribed to or copied, with chapters, a saved position and a speed per book from 0.75 to 2×. |
 | Photos | JPEG, PNG and WebP in albums, a grid and full screen, with a slideshow that runs beside the music. |
-| Appearance | 23 skins, others copied onto the player as folders, and a skin store on the player. |
+| Appearance | 15 skins, others copied onto the player as folders, and a skin store on the player. |
 | Controls | Every button except Power, and every turn of the wheel, can be given another command. |
 
 ## What this fork adds
 
-This repository is a fork of [SchulzCode/Y2Reborn](https://github.com/SchulzCode/Y2Reborn), based on its 1.0 Beta 9.3.81.
+This repository is a fork of [SchulzCode/Y2Reborn](https://github.com/SchulzCode/Y2Reborn), based on its 1.0 Beta 10.4.10.
 The picture compares the two, together with the system each belongs to, as of 29 December 2026.
 
 <p align="center">
@@ -68,7 +68,7 @@ the file or from `cover.jpg` or `folder.jpg` in the album's folder.
 | Hold Power | Opens the Quick Menu: Wi-Fi, Bluetooth, brightness, sleep timer, Lock, Restart, Power Off |
 
 A list left alone while music plays returns to Now Playing after one minute. The time is set under Settings ›
-Display & Skin › Back to Now Playing.
+Display & Battery › Back to Now Playing.
 
 <p align="center">
   <img src="docs/images/reborn-browse.png" alt="Music, an album page and live search results" width="100%">
@@ -86,7 +86,7 @@ Display & Skin › Back to Now Playing.
 
 ### Cover Flow
 
-Settings › Library › Browsing › Cover Flow sets what Select does on a cover: turn it over to show its songs, or open the
+Settings › Home & Lists › Cover Flow sets what Select does on a cover: turn it over to show its songs, or open the
 album's page. Off shows albums as a list. On a turned cover the wheel picks a song, Select plays it and Back turns the
 cover again.
 
@@ -105,7 +105,7 @@ on the player, and changes are written back into the file.
 Choose Rating in Now Playing's menu or in a song's menu and give one to five stars. Reborn keeps ratings itself and never
 writes into a music file. A song without a rating on the player shows the stars its tags contain.
 
-**Sync Star Ratings**, in Settings › Library › Sync Music, exchanges them with the computer the songs are synced from.
+**Sync Star Ratings**, in Settings › Music & Storage › Sync Music, exchanges them with the computer the songs are synced from.
 It is off at first and needs a sync program that can do it. When a song's rating changed in both places, the
 computer's stays.
 
@@ -156,7 +156,23 @@ the player is off ([guide](https://github.com/unxmaal/Y2Linux/blob/main/docs/AUD
 ### Lyrics
 
 Choose Lyrics in Now Playing's menu. They are read from an `.lrc` file with the song's name beside it, or from the song's
-tags. Timed lyrics follow the music. Reborn does not search the internet for them ([guide](docs/lyrics.md)).
+tags. Timed lyrics follow the music: the wheel picks a line and Select plays from it.
+
+Settings › Music & Storage › Find Lyrics Online, off at first, looks up songs without lyrics on LRCLIB when the page is
+opened. It sends the song's artist, title, album and length ([guide](docs/lyrics.md)).
+
+### For You
+
+Music › For You has mixes made from what was played on this player: Daily Mixes, On Repeat, Rediscover and others. They are
+there once enough was played. Start Mix in a song's menu begins one with songs that go with it. Settings › Sound › Playback ›
+Keep Playing, off at first, goes on with songs that fit after the last song of the queue.
+
+The list of what was played stays on the player. Settings › Music & Storage › Listening History switches it off or clears it.
+
+### Delete and select
+
+Hold Select on a song, album, book or video and choose Delete… to remove its file, after a question. Select… marks several
+first, for a playlist, the queue or to delete them together.
 
 ### Visualizer
 
@@ -169,7 +185,7 @@ until the page is left. The blocks take the colours of a skin that shows a spect
 Copy pictures into a folder named `Photos` on internal storage or the SD card. Folders in it are albums, and so are those a
 camera made under `DCIM` on the card. Photos then appears on Home.
 
-Settings › Library › Sync Music also brings the photo albums chosen on the computer, when its sync program can do
+Settings › Music & Storage › Sync Music also brings the photo albums chosen on the computer, when its sync program can do
 that. They go to `Photos/Mac` on the SD card. A later sync removes only pictures it brought itself; all others stay.
 
 In an album the wheel chooses a photo and Select opens it. There the wheel goes to the next one, and Select starts or stops
@@ -221,7 +237,7 @@ and the buttons of headphones or a car are not affected. Holding Power on turns 
 it unlocks it.
 
 While it is not locked, any button or the wheel lights a dark screen. Play/Pause, Previous, Next and the volume also do
-their work. Settings › Display & Skin › Buttons Light Screen turns this off: only Power then lights the screen. A screen
+their work. Settings › Display & Battery › Buttons Light Screen turns this off: only Power then lights the screen. A screen
 that is lit by accident costs battery, so in a pocket the lock, this setting or the Pocket layout is the better choice.
 
 ### Sleep timer
@@ -241,7 +257,7 @@ named `EQ` on internal storage or the SD card are offered there too ([guide](htt
 
 ### Skins
 
-Settings › Display & Skin › Skin changes the look. To add one, copy its folder into `Skins` on internal storage
+Settings › Skins shows each skin as a picture; Select uses it. Get Skins opens the skin store. To add one by hand, copy its folder into `Skins` on internal storage
 ([how to make a skin](docs/skins.md)).
 
 <p align="center">
@@ -257,12 +273,12 @@ the wheel's click and the haptic ticks.
 
 ### Home
 
-Settings › Library › Home Menu sets which entries Home shows and in which order. On a player paired with a computer, Sync
+Settings › Home & Lists › Home Menu sets which entries Home shows and in which order. On a player paired with a computer, Sync
 Music is one of them, off at first.
 
 ### Last.fm
 
-Settings › Library › Last.fm › Connect with Your Phone shows a QR code for signing in. Plays wait on the player while it is
+Settings › Music & Storage › Last.fm › Connect with Your Phone shows a QR code for signing in. Plays wait on the player while it is
 offline ([guide](https://github.com/unxmaal/Y2Linux/blob/main/docs/LASTFM.md)).
 
 - With the QR code, the password is typed only into Last.fm's own page. The sign-in by password sends it once over HTTPS and

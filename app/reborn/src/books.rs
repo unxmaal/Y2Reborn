@@ -20,7 +20,7 @@ use std::{
 /// A pause shorter than this continues in place, without a rewind.
 const REWIND_AFTER: Duration = Duration::from_secs(30);
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
@@ -39,12 +39,6 @@ pub fn seek_step(held: Duration) -> u64 {
 }
 
 impl Runtime {
-    pub(crate) fn book_by_key(&self, key: &str) -> Option<Book> {
-        books::books(&self.model.library.tracks)
-            .into_iter()
-            .find(|b| b.key == key)
-    }
-
     /// Remember where the playing book is (written with the next checkpoint).
     pub(crate) fn save_book(&mut self) {
         let Some((listening, _)) = self.model.book_part() else {
@@ -189,6 +183,9 @@ impl Runtime {
         let mut got = false;
         while let Ok((path, marks)) = reader.results.try_recv() {
             match marks {
+                // A file without chapters shows nothing new. Taken in, each one had every shelf
+                // row and the page made again, 1 000 times for a book of 1 000 files (Y2Linux #192).
+                Ok(marks) if marks.is_empty() => {}
                 Ok(marks) => {
                     self.model.library.chapters.insert(path, marks);
                     got = true;
@@ -207,12 +204,29 @@ impl Runtime {
                 }
             }
         }
-        if !got {
-            return;
+        if got {
+            self.renew_chapters();
         }
+    }
+
+    /// Show a book's chapters, or each of its files as one piece.
+    pub(crate) fn set_book_chapters(&mut self, key: String, shown: bool) {
+        let whole = &mut self.model.library.shelf.whole;
+        if shown {
+            whole.remove(&key);
+        } else {
+            whole.insert(key);
+        }
+        self.write_shelf();
+        self.renew_chapters();
+    }
+
+    /// The playing book's chapters, from the marks known now.
+    fn renew_chapters(&mut self) {
         if let Some(listening) = &self.model.book {
             let queue = self.model.queue.iter().rev();
             let queued: HashMap<&Path, &Track> = queue.map(|t| (t.path.as_path(), t)).collect();
+            let whole = self.model.library.shelf.whole.contains(&listening.key);
             let parts: Vec<&Track> = listening
                 .parts
                 .iter()
@@ -226,6 +240,7 @@ impl Runtime {
                             .library
                             .chapters
                             .get(&t.path)
+                            .filter(|_| !whole)
                             .cloned()
                             .unwrap_or_default()
                     })
@@ -320,6 +335,9 @@ impl Runtime {
 impl Listening {
     fn marks(&self, model: &AppModel, book: &Book) -> Vec<Vec<ChapterMark>> {
         let library = &model.library;
+        if library.shelf.whole.contains(&book.key) {
+            return vec![vec![]; book.parts.len()];
+        }
         book.parts
             .iter()
             .map(|&i| {

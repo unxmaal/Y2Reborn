@@ -225,7 +225,6 @@ impl Folder {
         let mut p = clock.watching(|| {
             Playback::with_sink(
                 Observer::new(&self.0).unwrap(),
-                self.0.clone(),
                 Box::new(
                     move |_, _, _| Ok(Box::new(WiredSink(sink.clone())) as Box<dyn AudioSink>),
                 ),
@@ -367,7 +366,6 @@ fn a_position_never_lands_on_the_song_after_its_own() {
     let folder = Folder::new("position");
     let p = Playback::with_sink(
         Observer::new(&folder.0).unwrap(),
-        folder.0.clone(),
         Box::new(|_, _, _| Err("no output".into())),
     )
     .unwrap();

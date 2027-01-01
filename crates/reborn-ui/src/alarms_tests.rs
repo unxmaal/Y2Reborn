@@ -113,7 +113,10 @@ fn power_off_says_that_an_alarm_would_be_lost() {
         ..Alarm::new(7, 0)
     }]);
     m.navigation.modal = ask;
-    assert_eq!(ui.modal_copy(&m).1, "Your queue and position are saved.");
+    assert_eq!(
+        ui.modal_copy(&m).1,
+        "The player will save your queue and playback position."
+    );
 }
 
 #[test]

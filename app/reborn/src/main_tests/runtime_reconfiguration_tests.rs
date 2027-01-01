@@ -112,7 +112,6 @@ fn plan_failure_after_release_never_starts_or_keeps_the_old_sink() {
     let factory_peak = peak.clone();
     let mut playback = Playback::with_sink(
         log,
-        root,
         Box::new(move |_, _, _| {
             let active = factory_count.fetch_add(1, Ordering::AcqRel) + 1;
             factory_peak.fetch_max(active, Ordering::AcqRel);
@@ -163,7 +162,6 @@ fn new_sink_opens_only_after_old_sink_release_acknowledges() {
     let factory_peak = peak.clone();
     let mut playback = Playback::with_sink(
         log,
-        root,
         Box::new(move |_, _, _| {
             let count = factory_active.fetch_add(1, Ordering::AcqRel) + 1;
             factory_peak.fetch_max(count, Ordering::AcqRel);
@@ -296,7 +294,6 @@ fn a_track_change_for_the_same_wired_sink_starts_in_it_without_a_plan() {
     let (factory_active, factory_opens) = (active.clone(), opens.clone());
     let mut playback = Playback::with_sink(
         log,
-        root,
         Box::new(move |_, _, _| {
             factory_opens.fetch_add(1, Ordering::AcqRel);
             factory_active.fetch_add(1, Ordering::AcqRel);

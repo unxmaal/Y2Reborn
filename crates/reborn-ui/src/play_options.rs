@@ -49,7 +49,8 @@ pub(crate) const SMART: [(&str, &str, &str); 5] = [
 pub(crate) fn list_title(filter: &str) -> Option<&'static str> {
     let smart = SMART.iter().map(|(f, title, _)| (f, title));
     let mut lists = LISTS.iter().map(|(f, title)| (f, title)).chain(smart);
-    lists.find(|(f, _)| **f == filter).map(|(_, title)| *title)
+    let list = lists.find(|(f, _)| **f == filter).map(|(_, title)| *title);
+    list.or_else(|| crate::for_you::list_title(filter))
 }
 
 /// The songs of one of Music's lists, in its order (`None`: not such a list).
@@ -65,7 +66,10 @@ pub(crate) fn list_songs(m: &AppModel, tracks: &[Track], filter: &str) -> Option
             most
         }
         NEVER_PLAYED => m.play_stats.never_played(tracks),
-        _ => return crate::smart_ui::songs(m, tracks, filter),
+        _ => {
+            return crate::for_you::list_songs(m, tracks, filter)
+                .or_else(|| crate::smart_ui::songs(m, tracks, filter))
+        }
     })
 }
 
@@ -75,6 +79,7 @@ pub(crate) fn follows(m: &AppModel, filter: &str) -> Option<u64> {
     match filter {
         RECENTLY_PLAYED | MOST_PLAYED | TOP_25 | NEVER_PLAYED => Some(m.play_stats.generation()),
         TOP_RATED => Some(m.marks.generation()),
+        _ if filter.starts_with(reborn_core::listening::FOR_YOU) => Some(m.for_you.generation),
         _ => crate::smart_ui::follows(m, filter),
     }
 }

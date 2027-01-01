@@ -11,9 +11,9 @@ use reborn_core::{
         BluetoothQuality, DailyCheck, DiagnosticSection, DownloadLive, Fact, FailedUpdate,
         HealthLevel, InternalSetup, LdacQuality, OperationResult, PlatformInfo, PlatformSnapshot,
         PrivatePart, RadioFirmware, ReportDestination, ReportLast, ReportLive, ReportState,
-        ReportStep, SdCard, SetupWait, SleepPhase, SleepProblem, SleepState, StorageState,
-        UpdateFrom, UpdatePhase, UpdateProblem, UpdateSource, UpdateState, UsbTransfer,
-        VolumeSpace, VolumeState, WakeReason,
+        ReportStep, ReportTopic, SdCard, SetupWait, SleepPhase, SleepProblem, SleepState,
+        StorageState, UpdateFrom, UpdatePhase, UpdateProblem, UpdateSource, UpdateState,
+        UsbTransfer, VolumeSpace, VolumeState, WakeReason,
     },
     PlatformTask,
 };
@@ -537,7 +537,7 @@ fn execute(platform: &Platform, task: PlatformTask) -> Reply {
         LibraryBenchmark => call(Request::BenchLibrary),
         // Passive IP/route/DNS readiness only; never pings an external host.
         NetworkCheck => call(Request::StatusWifi).and_then(|v| schema(v, STATUS_SCHEMA)),
-        ReportEnable(_) | ReportNewId | ReportSend | ReportSave(..) => {
+        ReportEnable(_) | ReportWeekly(_) | ReportNewId | ReportSend(_) | ReportSave(..) => {
             return Reply::Reports(task, reports(platform, task))
         }
         SetClock(epoch) => {
@@ -633,12 +633,16 @@ fn permission(of: y2p_contract::programs::Permission) -> Permission {
         Platform::Network => Permission::Network,
         Platform::Files => Permission::Files,
         Platform::Vibration => Permission::Vibration,
+        Platform::Music => Permission::Music,
+        Platform::Listening => Permission::Listening,
         Platform::FullAccess => Permission::FullAccess,
     }
 }
 
 /// The newest program interface this player has.
 pub const APP_INTERFACE: u32 = y2p_contract::programs::API;
+/// Where an app with the permission finds the copy of the listening history.
+pub const LISTENING: &str = y2p_contract::programs::LISTENING;
 
 /// Why a folder in `Apps` can't be used, short enough for its row.
 fn unusable(reason: &str) -> &'static str {
@@ -646,7 +650,9 @@ fn unusable(reason: &str) -> &'static str {
         "needs_newer_player" => "Needs an update",
         "no_program_file" => "Program missing",
         "part_of_the_system" => "Name is taken",
-        "manifest_permissions" | "manifest_home_needs_full_access" => "Permissions are wrong",
+        "manifest_permissions"
+        | "manifest_home_needs_full_access"
+        | "manifest_listening_and_network" => "Permissions are wrong",
         _ => "Damaged",
     }
 }
@@ -660,18 +666,20 @@ pub fn app_request(request: &AppRequest) -> Result<(), String> {
         AppRequest::Remove(id) => (["app", "remove", "--id", id], 60),
         AppRequest::Install(from) => (["app", "install", "--from", from], 300),
         // The store's own worker does these.
-        AppRequest::Store | AppRequest::Get(_) | AppRequest::Cancel => return Ok(()),
+        AppRequest::Store | AppRequest::Get(_) | AppRequest::Update(_) | AppRequest::Cancel => {
+            return Ok(())
+        }
     };
     app_call(&args, seconds).map(|_| ()).map_err(|reason| {
         match reason.as_str() {
             "no_space" => "Not enough free space on the player.",
-            "running" => "It is open right now.",
+            "running" => "Close the app first.",
             "update_check" => "The player is finishing an update. Try again in a few minutes.",
             "busy" => "The player is busy. Try again in a moment.",
-            "not_installed" => "It isn't installed any more.",
-            "needs_newer_player" => "It needs a newer Y2Linux. Update in Settings › System.",
+            "not_installed" => "This app is no longer installed.",
+            "needs_newer_player" => "Update Y2Linux in Settings › System › Software Update.",
             "isolation_unavailable" => {
-                "This player can't run apps safely. Update in Settings › System."
+                "Can't run apps safely. Update Y2Linux in Settings › System."
             }
             "timeout" => "That took too long. Please try again.",
             _ => "That didn't work. Please try again.",
@@ -687,10 +695,21 @@ fn reports(platform: &Platform, task: PlatformTask) -> Result<ReportState, Strin
     let answer = match task {
         ReportEnable(true) => call(Request::ReportEnable)?,
         ReportEnable(false) => call(Request::ReportDisable)?,
+        ReportWeekly(on) => call(Request::ReportWeekly { on })?,
         ReportNewId => call(Request::ReportNewId)?,
         // Building a report reads every log (about 10 s on the Y2), then it is
         // sent at once when Wi-Fi allows (30 s timeout per queued report).
-        ReportSend => call(Request::ReportSend)?,
+        ReportSend(topic) => call(Request::ReportSend {
+            topic: Some(match topic {
+                ReportTopic::Sound => y2p_contract::request::ReportTopic::Sound,
+                ReportTopic::Display => y2p_contract::request::ReportTopic::Display,
+                ReportTopic::Battery => y2p_contract::request::ReportTopic::Battery,
+                ReportTopic::Bluetooth => y2p_contract::request::ReportTopic::Bluetooth,
+                ReportTopic::Wifi => y2p_contract::request::ReportTopic::Wifi,
+                ReportTopic::Crash => y2p_contract::request::ReportTopic::Crash,
+                ReportTopic::Other => y2p_contract::request::ReportTopic::Other,
+            }),
+        })?,
         ReportSave(to) => call(Request::ReportSave {
             to: match to {
                 ReportDestination::Internal => SaveTo::Internal,
@@ -710,12 +729,12 @@ fn reports(platform: &Platform, task: PlatformTask) -> Result<ReportState, Strin
     if answer["queued"] == false {
         return Err(match answer["reason"].as_str() {
             Some("not_enabled") => "Turn on Error Reports first.",
-            Some("daily_limit") => "Enough reports for today. Try again tomorrow.",
-            _ => "The report couldn't be made. Please try again.",
+            Some("daily_limit") => "Daily report limit reached. Try again tomorrow.",
+            _ => "Couldn't create the report. Try again.",
         }
         .into());
     }
-    let status = if matches!(task, ReportSend | ReportSave(..)) {
+    let status = if matches!(task, ReportSend(_) | ReportSave(..)) {
         call(Request::ReportStatus)?
     } else {
         answer
@@ -733,6 +752,7 @@ pub fn report_state(value: &Value) -> Option<ReportState> {
     Some(ReportState {
         enabled: value["enabled"].as_bool(),
         install_id: text(&value["install_id"]),
+        weekly: value.get("weekly") == Some(&Value::Bool(true)),
         queued: value["queued"].as_array().map_or(0, Vec::len),
         last: last.is_object().then(|| ReportLast {
             report_id: text(&last["report_id"]).unwrap_or_default(),
@@ -789,13 +809,13 @@ fn sd_repair_error(error: &str) -> String {
     if error == "timeout" || UNREAD.contains(&error) {
         "The repair may still be running. Look again in a few minutes."
     } else if error.contains("charger_or_battery") {
-        "Connect a charger first, or charge to at least 30 %."
+        "Connect a charger or charge the battery to at least 30%."
     } else if error.contains("usb") {
         "Unplug the player from the computer first."
     } else if error.contains("unmount_busy") || error.contains("busy") {
         "The SD card is still in use. Stop the music, then try again."
     } else if error.contains("not_marked") {
-        "The SD card doesn't need a repair."
+        "No repairs needed."
     } else if error.contains("card_changed") {
         "The SD card was changed. Try again."
     } else if error.contains("not_repairable") {
@@ -805,7 +825,7 @@ fn sd_repair_error(error: &str) -> String {
     } else if error.contains("in_progress") {
         "The SD card is busy. Try again in a moment."
     } else if error.contains("errors_left") {
-        "Some errors are left. Check the card on a computer."
+        "Some errors remain. Check the SD card on a computer."
     } else {
         "The SD card couldn't be repaired. Check it on a computer."
     }
@@ -817,6 +837,9 @@ fn sd_repair_error(error: &str) -> String {
 pub fn set_wake_alarm(seconds: i64) -> Result<(), String> {
     platform().call(&Request::RtcAlarm { seconds }).map(|_| ())
 }
+
+/// Where the SD card is mounted.
+pub const SD_ROOT: &str = "/media/sd";
 
 /// The SD card is read-only between writes (Y2Linux 8.27): open (or end)
 /// Reborn's write window around a change to a file on it. Off the platform,
@@ -841,7 +864,7 @@ fn clock_error(error: &str) -> String {
     if error.contains("date_out_of_range") {
         "Choose a date closer to today.".into()
     } else if error.contains("network_time_active") {
-        "The time already comes from the internet.".into()
+        "The clock already syncs over the internet.".into()
     } else {
         "The time couldn't be set. Please try again.".into()
     }
@@ -859,7 +882,7 @@ pub fn update_check_error(error: &str) -> String {
     }
     let e = error.to_ascii_lowercase();
     if e.contains("clock") || e.contains("entropy") {
-        "Waiting for the internet time. Try again in a minute."
+        "Waiting for the clock to sync. Try again in a minute."
     } else if e.contains("network_not_online") {
         "No internet connection yet. Try again in a moment."
     } else if e.contains("update_in_progress") {
@@ -871,11 +894,11 @@ pub fn update_check_error(error: &str) -> String {
     } else if e.contains("index replay") {
         "The update server sent an older list than before. Nothing was changed."
     } else if e.contains("update_already_pending") {
-        "An update is already waiting to be installed."
+        "An update is ready to install."
     } else if e.contains("timeout") || e.contains("timed out") {
         "The update server took too long. Try again in a moment."
     } else if e.contains("name resolution") || e.contains("errno -3") || e.contains("dns") {
-        "Network connected, but internet name lookup isn't working."
+        reborn_core::platform::WIFI_DNS_HINT
     } else if e.contains("[ssl]") || e.contains("tls") || e.contains("certificate") {
         "Couldn't make a secure connection. Try again in a moment."
     } else if e.contains("http error") {
@@ -900,7 +923,7 @@ pub const UPDATE_RELEASE_CHANGED: &str = "A newer version came out. Nothing was 
 /// The release the page showed was withdrawn after it came out (the signed release index): the page
 /// now offers the release to install instead (Y2Linux 9.3.44).
 pub const UPDATE_RELEASE_WITHDRAWN: &str =
-    "That version was withdrawn. Nothing was downloaded; the page shows the current one.";
+    "This version was withdrawn. Nothing was downloaded. The current version is shown instead.";
 
 /// The release lacks private parts of this image and nobody was asked: the page names them now.
 pub const UPDATE_LACKS_PARTS: &str =
@@ -940,9 +963,9 @@ pub fn friendly_error(error: &str) -> String {
     if e.contains("password") || e.contains("wrong_key") || e.contains("wrong_credentials") {
         "Check the password and try again."
     } else if e.contains("dns") {
-        "Network connected, but internet name lookup isn't working."
+        reborn_core::platform::WIFI_DNS_HINT
     } else if e.contains("dhcp") || e.contains("no_address") {
-        "Connected to Wi-Fi, but couldn't get a network address."
+        reborn_core::platform::WIFI_ADDRESS_HINT
     } else if e.contains("space") || e.contains("reserve") {
         "Not enough free storage. Remove some files using a computer."
     } else if e.contains("signature") || e.contains("hash") || e.contains("manifest") {
@@ -950,7 +973,7 @@ pub fn friendly_error(error: &str) -> String {
     } else if e.contains("kernel") || e.contains("compatib") || e.contains("incompatible") {
         "This needs a system update from a computer."
     } else if e.contains("exactly_one") || e.contains("channel") || e.contains("_url") {
-        "Software updates are installed using a computer."
+        "Use a computer to install updates."
     } else if ["clock", "tls", "network", "urlopen"]
         .iter()
         .any(|w| e.contains(w))
@@ -2297,8 +2320,8 @@ mod tests {
             ("repair_needs_charger_or_battery", "charger"),
             ("usb_release_failed", "computer"),
             ("unmount_busy", "Stop the music"),
-            ("card_not_marked_for_repair", "doesn't need"),
-            ("errors_left", "errors are left"),
+            ("card_not_marked_for_repair", "No repairs needed"),
+            ("errors_left", "errors remain"),
             ("repair_timed_out", "too long"),
             ("something_new", "couldn't be repaired"),
         ] {
@@ -2779,10 +2802,10 @@ mod tests {
     #[test]
     fn errors_are_user_language_and_never_echo_service_text() {
         assert!(friendly_error("wrong_key").contains("password"));
-        assert!(friendly_error("dhcp_timeout").contains("network address"));
-        assert!(friendly_error("dns_unavailable").contains("name lookup"));
+        assert!(friendly_error("dhcp_timeout").contains("IP address"));
+        assert!(friendly_error("dns_unavailable").contains("DNS settings"));
         assert!(friendly_error("update_in_progress").contains("already running"));
-        assert!(friendly_error("release_URL_without_tag").contains("using a computer"));
+        assert!(friendly_error("release_URL_without_tag").contains("Use a computer"));
         for lost in ["<urlopen error timed out>", "curl ended by a signal"] {
             assert!(!friendly_error(lost).contains("computer"), "{lost}");
         }
@@ -2795,15 +2818,15 @@ mod tests {
         // The failure texts `y2-platform update check` prints (Y2Linux `download.rs`).
         // The clock case was seen on the player: Wi-Fi joined, the first NTP sync 30 s later.
         let words = |raw| update_check_error(raw);
-        assert!(words("clock_or_entropy_not_ready_for_TLS").contains("internet time"));
+        assert!(words("clock_or_entropy_not_ready_for_TLS").contains("clock to sync"));
         assert!(words("network_not_online").contains("No internet connection"));
         assert!(words("update_in_progress").contains("already running"));
-        assert!(words("update_already_pending").contains("waiting to be installed"));
+        assert!(words("update_already_pending").contains("ready to install"));
         assert!(words("timed out").contains("took too long"));
         assert!(words("timeout").contains("took too long"));
         assert!(
             words("<urlopen error [Errno -3] Temporary failure in name resolution>")
-                .contains("name lookup")
+                .contains("DNS settings")
         );
         assert!(
             words("[SSL] TLS handshake or certificate check failed (curl 60)")

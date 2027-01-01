@@ -2,7 +2,7 @@
 //! drawn by Reborn itself in every skin (`views_store`).
 use crate::pages::{row, Page};
 use crate::{RowKind, Ui};
-use reborn_core::skin_store::{Offer, OwnSkin, StoreList, StoreRequest, StoreSkin};
+use reborn_core::skin_store::{Offer, OwnSkin, StoreList, StoreRequest, StoreSkin, StoreWork};
 use reborn_core::{AppModel, Effect, Screen};
 
 pub(crate) const STORE: &str = "skins:store";
@@ -10,6 +10,8 @@ pub(crate) const STORE: &str = "skins:store";
 pub(crate) const ABOUT: &str = "skins:id:";
 /// + id: its pictures on the whole screen, one row each.
 pub(crate) const PICTURES: &str = "skins:pictures:";
+/// The picture (`Ui::store_picture`) that came with Reborn, not one of the store's.
+pub const SHIPPED: usize = usize::MAX;
 const REMOVE: &str = "skins:remove:";
 const REPLACE: &str = "skins:replace:";
 
@@ -63,7 +65,7 @@ pub(crate) fn title(filter: &str) -> &'static str {
 pub(crate) fn page(ui: &Ui, m: &AppModel) -> Page {
     let filter = m.navigation.filter.as_str();
     let Some(id) = id_of(filter) else {
-        return list(ui, m);
+        return list(ui);
     };
     if filter.starts_with(REMOVE) {
         let body = if m.settings.theme == id {
@@ -91,7 +93,7 @@ pub(crate) fn page(ui: &Ui, m: &AppModel) -> Page {
     about(ui, m, id)
 }
 
-fn list(ui: &Ui, m: &AppModel) -> Page {
+fn list(ui: &Ui) -> Page {
     let store = &ui.store;
     if store.skins.is_empty() {
         let online = ui.online();
@@ -104,26 +106,19 @@ fn list(ui: &Ui, m: &AppModel) -> Page {
             .with_rows(vec![row("Wi-Fi", "wifi", "").with_kind(RowKind::Chevron)]),
             StoreList::Failed(why) => Page::hero("No Skins Right Now", why.as_str())
                 .with_rows(vec![row("Try Again", "skin_store", "")]),
-            StoreList::Ready => Page::hero("No Skins Yet", "Nothing is in the store."),
+            StoreList::Ready => Page::hero("No Skins Yet", "The store has no skins yet."),
             StoreList::None | StoreList::Loading => {
                 Page::hero("Loading the Skins…", "This takes a moment.")
             }
         };
     }
-    let mut skins: Vec<&StoreSkin> = store.skins.iter().collect();
-    // The chosen skin that is not on the player comes first, then what has an update.
-    skins.sort_by_key(|s| {
-        let missing = s.id == m.settings.theme && store.own(&s.id).is_none();
-        (!missing, store.offer(s) != Offer::Update)
-    });
-    let rows = skins.into_iter().map(|skin| {
-        let working = store.work.as_ref().is_some_and(|w| w.id == skin.id);
-        let note = match store.offer(skin) {
-            _ if working => "Downloading…".to_owned(),
-            Offer::Update => "Update available".to_owned(),
-            Offer::Have => "On this player".to_owned(),
-            Offer::Get if skin.author.is_empty() => String::new(),
-            Offer::Get => format!("by {}", skin.author),
+    let rows = store.arranged().into_iter().map(|skin| {
+        let work = store.work.as_ref().filter(|w| w.id == skin.id);
+        let note = match (work, store.offer(skin)) {
+            (Some(work), _) => format!("Downloading · {} %", part(work)),
+            (None, Offer::Update) => "Update available".to_owned(),
+            (None, Offer::Have) => "On this player".to_owned(),
+            (None, Offer::Get) => size(skin.size),
         };
         row(&skin.name, &format!("{ABOUT}{}", skin.id), note).with_kind(RowKind::Chevron)
     });
@@ -148,12 +143,16 @@ pub(crate) fn size(bytes: u64) -> String {
     }
 }
 
+/// How much of a download is here, in percent.
+pub(crate) fn part(work: &StoreWork) -> u64 {
+    (work.bytes * 100 / work.size.max(1)).min(100)
+}
+
 /// What to do about getting a skin, when there is anything.
 fn getting(ui: &Ui, skin: &StoreSkin, own: Option<&OwnSkin>) -> Option<crate::Item> {
     let id = &skin.id;
     if let Some(work) = ui.store.work.as_ref().filter(|w| w.id == *id) {
-        let part = work.bytes * 100 / work.size.max(1);
-        return Some(row("Cancel", "skin_cancel", format!("{} %", part.min(100))));
+        return Some(row("Cancel", "skin_cancel", format!("{} %", part(work))));
     }
     let offer = ui.store.offer(skin);
     let (label, key) = match offer {
@@ -200,11 +199,11 @@ fn about(ui: &Ui, m: &AppModel, id: &str) -> Page {
     let mut page = Page::hero(name(ui, id), description(ui, id)).with_rows(rows);
     page.status = own
         .and_then(|o| o.withdrawn.as_ref())
-        .map(|why| format!("Taken back from the store: {why}"))
+        .map(|why| format!("Removed from the store: {why}"))
         .or_else(|| {
             let needs = skin?.needs.as_ref()?;
             Some(format!(
-                "Needs Reborn {needs}. Update in Settings › Software Update."
+                "Needs Reborn {needs}. Update in Settings › System."
             ))
         });
     page
@@ -213,18 +212,70 @@ fn about(ui: &Ui, m: &AppModel, id: &str) -> Page {
 impl Ui {
     /// The picture the open page wants to show: a skin, and which of its pictures.
     pub fn store_picture(&self, m: &AppModel) -> Option<(String, usize)> {
-        if m.screen != Screen::Theme || m.screen_off {
+        if m.screen_off {
+            return None;
+        }
+        if m.screen == Screen::Settings {
+            let place = crate::pages::PLACES.get(m.navigation.focus)?;
+            return (*place == "theme").then(|| self.look_of(&m.settings.theme))?;
+        }
+        if m.screen != Screen::Theme {
             return None;
         }
         let filter = m.navigation.filter.as_str();
+        if filter.is_empty() {
+            let rows = crate::pages::page(self, m, &[]).rows;
+            let look = rows.get(m.navigation.focus)?;
+            return self.look_of(look.key.strip_prefix("theme_set:")?);
+        }
+        if filter == STORE {
+            let rows = page(self, m).rows;
+            return self.look_of(rows.get(m.navigation.focus)?.key.strip_prefix(ABOUT)?);
+        }
         let id = id_of(filter)?;
+        if !filter.starts_with(PICTURES) {
+            return self.look_of(id);
+        }
         let count = self.store.skin(id)?.pictures.len();
-        let index = if filter.starts_with(PICTURES) {
-            m.navigation.focus
-        } else {
-            0
-        };
+        let index = m.navigation.focus;
         (index < count).then(|| (id.to_owned(), index))
+    }
+
+    /// The skins beside the one in the middle of Get Skins whose picture is not on the player yet,
+    /// the nearest first.
+    pub fn store_neighbours(&self, m: &AppModel) -> Vec<String> {
+        if m.screen_off || m.screen != Screen::Theme || m.navigation.filter != STORE {
+            return vec![];
+        }
+        let rows = page(self, m).rows;
+        let at = m.navigation.focus;
+        let near = [
+            Some(at + 1),
+            at.checked_sub(1),
+            Some(at + 2),
+            at.checked_sub(2),
+        ];
+        near.into_iter()
+            .flatten()
+            .filter_map(|index| rows.get(index)?.key.strip_prefix(ABOUT))
+            .filter(|id| !self.skin_pictures.contains_key(*id))
+            .filter(|id| !self.store.files.contains_key(*id))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Get Skins may be put in order anew: it is not open, or still at its first skin.
+    pub fn store_may_arrange(&self, m: &AppModel) -> bool {
+        m.screen != Screen::Theme || (m.navigation.filter == STORE && m.navigation.focus == 0)
+    }
+
+    /// The picture of a skin on the player: the one that came with Reborn, or the store's.
+    fn look_of(&self, id: &str) -> Option<(String, usize)> {
+        if self.skin_pictures.contains_key(id) {
+            return Some((id.to_owned(), SHIPPED));
+        }
+        let pictures = &self.store.skin(id)?.pictures;
+        (!pictures.is_empty()).then(|| (id.to_owned(), 0))
     }
 
     /// Get Skins or a skin's page is open.
@@ -248,6 +299,9 @@ impl Ui {
         if is_page(key) {
             Self::go(m, Screen::Theme, key);
             let opened = key == STORE;
+            if opened {
+                self.store.arrange(&m.settings.theme);
+            }
             return Some(if opened {
                 Effect::Store(StoreRequest::Open)
             } else {

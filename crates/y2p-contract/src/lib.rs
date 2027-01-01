@@ -1,6 +1,6 @@
 //! Names and shapes of the records the Y2 platform prints and writes (platform_api_version 1), shared by
 //! the platform (Y2Linux `platform/`) and Reborn so the compiler checks both sides
-//! (docs/planning/PLATFORM-RUST-PORT-PLAN.md §4; the inventory is platform/CONTRACT.md).
+//! (docs/design/platform-rust.md; the inventory is platform/CONTRACT.md).
 //!
 //! The canonical copy lives in Y2Linux `platform/crates/y2p-contract`; Y2Reborn carries a copy made by
 //! `release.py sync-contract`, and `release.py build` refuses to build when they differ. Edit it in

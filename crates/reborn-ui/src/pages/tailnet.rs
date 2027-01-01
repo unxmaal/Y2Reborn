@@ -30,6 +30,9 @@ pub(crate) fn address<'a>(ui: &'a Ui, m: &AppModel) -> Option<&'a SignInAddress>
     }
 }
 
+/// The title of the page with the code.
+pub(crate) const SCAN: &str = "Scan to Sign In";
+
 /// `why` is the platform's word.
 fn failure(why: &str) -> (&'static str, &'static str) {
     match why {
@@ -92,7 +95,7 @@ pub(super) fn page(ui: &Ui) -> Page {
             Page::hero("Getting the Sign-In Code…", "One moment.").with_rows(vec![off()])
         }
         TailnetView::SignIn(Some(_)) => Page::hero(
-            "Scan to Sign In",
+            SCAN,
             "Open the code with your phone's camera. This page continues by itself.",
         )
         .with_rows(vec![off()]),

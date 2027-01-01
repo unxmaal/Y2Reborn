@@ -65,6 +65,18 @@ pub(crate) fn month_name(month: u8) -> &'static str {
     MONTHS[usize::from(month.clamp(1, 12)) - 1]
 }
 
+/// "29 December 2026" for "2026-12-29", in the order of the clock's zone; empty for no date.
+pub(crate) fn day_text(m: &AppModel, date: &str) -> String {
+    let Some((year, month, day)) = clock::date_named(date) else {
+        return String::new();
+    };
+    let month = month_name(month);
+    match twelve_hour(m) {
+        true => format!("{month} {day}, {year}"),
+        false => format!("{day} {month} {year}"),
+    }
+}
+
 /// "22 Oct 2026, 14:05", or "Oct 22, 2026, 2:05 PM" with a 12-hour clock.
 fn text(t: &Local, twelve: bool) -> String {
     let (month, time) = (&month_name(t.month)[..3], clock::clock_text(t, twelve));
@@ -189,9 +201,9 @@ pub(crate) fn then(field: DateField) -> Option<DateField> {
 /// The line under the page.
 pub(crate) fn hint(m: &AppModel) -> &'static str {
     if network_time(m) {
-        "The time comes from the internet while Wi-Fi is connected."
+        "The clock syncs while connected to Wi-Fi."
     } else {
-        "With Wi-Fi the player sets the time by itself."
+        "Connect to Wi-Fi to set the time automatically."
     }
 }
 
@@ -209,7 +221,7 @@ pub(crate) fn picker(ui: &Ui, m: &AppModel, field: DateField) -> (Vec<Item>, usi
 pub(crate) fn picker_copy(field: DateField) -> (String, String) {
     (
         label(field).into(),
-        "Turn the wheel to choose. Select keeps it; Back cancels.".into(),
+        "Turn to choose. Press Select to save or Back to cancel.".into(),
     )
 }
 

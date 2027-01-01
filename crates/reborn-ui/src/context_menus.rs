@@ -103,6 +103,13 @@ impl Ui {
                         Effect::Tailnet(reborn_core::TailnetRequest::SignOut)
                     }
                     ConfirmAction::ClearCache => Effect::ClearCache,
+                    ConfirmAction::ClearHistory => {
+                        Effect::ForYou(reborn_core::recommend::Request::Clear)
+                    }
+                    ConfirmAction::DeleteFile => self
+                        .delete_target
+                        .take()
+                        .map_or(Effect::None, Effect::DeleteFile),
                     ConfirmAction::DeletePlaylist => match self.playlists.target.take() {
                         Some(path) => {
                             Effect::Playlist(Box::new(reborn_core::PlaylistRequest::Delete(path)))
@@ -132,6 +139,11 @@ impl Ui {
                     ConfirmAction::KeepButtons => Effect::None,
                 }
             }
+            Some(Modal::ContextMenu) if self.on_kind_menu(m) => {
+                self.kind_menu_action(m, &key);
+                Effect::None
+            }
+            Some(Modal::ContextMenu) if self.on_drawer(m) => self.drawer_menu_action(m, &key),
             Some(Modal::ContextMenu) => self
                 .lyrics_menu(m, &key)
                 .or_else(|| self.visualizer_menu(m, &key))
@@ -160,17 +172,36 @@ impl Ui {
                 "book_menu_resume",
             ),
             Item::new("Start Over", "book_menu_restart"),
-            Item::new(
-                if saved == Some(true) {
-                    "Mark as Not Finished"
-                } else {
-                    "Mark as Finished"
-                },
-                "book_menu_finish",
-            ),
         ];
+        // Where it stands, unless that page is the one on screen.
+        let view = shelves::of(m).map(|(_, view)| view);
+        if !book.author.is_empty()
+            && !matches!(view, Some(shelves::View::Author(_)))
+            && !(book.podcast && matches!(view, Some(shelves::View::Group(..))))
+        {
+            let label = if book.podcast {
+                "Go to Show"
+            } else {
+                "Go to Author"
+            };
+            rows.push(Item::new(label, "book_menu_author"));
+        }
+        if !matches!(view, Some(shelves::View::Folder(_))) {
+            rows.push(Item::new("Go to Folder", "book_menu_folder"));
+        }
+        rows.push(Item::new(
+            if saved == Some(true) {
+                "Mark as Not Finished"
+            } else {
+                "Mark as Finished"
+            },
+            "book_menu_finish",
+        ));
         if saved == Some(false) {
             rows.push(Item::new("Forget Progress", "book_menu_forget"));
+        }
+        if book.parts.len() == 1 && m.screen != Screen::Book {
+            rows.push(Item::new("Delete…", "delete_file"));
         }
         rows
     }
@@ -255,12 +286,27 @@ impl Ui {
         if menu_key == ratings::ROW {
             return self.open_rating(m, tracks, &source_key);
         }
+
+        if menu_key == "radio_fm_hide" {
+            Self::close_modal(m);
+            return self.radio_select(m, menu_key);
+        }
         if menu_key == "sleep_timer" {
             Self::open_sleep_timer(m);
             return Effect::None;
         }
         if menu_key.starts_with("sel_") {
             return self.selection_effect(m, tracks, menu_key);
+        }
+        // Continue's menu is that of what it goes on with.
+        let source_key = source_key
+            .strip_prefix(shelves::CONTINUE)
+            .map_or(source_key.clone(), str::to_owned);
+        if menu_key.starts_with("film_") {
+            return self.film_action(m, tracks, &source_key, menu_key);
+        }
+        if let Some(effect) = self.list_menu_action(m, tracks, &source_key, menu_key) {
+            return effect;
         }
         if menu_key.starts_with("group_") {
             return self.group_effect(m, tracks, &source_key, menu_key);
@@ -303,6 +349,7 @@ impl Ui {
                 }
                 "finish" => Effect::SetBookFinished(book, !finished),
                 "forget" => Effect::ForgetBook(book),
+                "author" | "folder" => self.go_to_book_place(m, tracks, &book, action),
                 _ => Effect::None,
             };
         }
@@ -322,7 +369,14 @@ impl Ui {
                 return effect;
             }
         }
+        if let Some(effect) = self.mix_action(m, tracks, &source_key, menu_key, track_index) {
+            return effect;
+        }
         match menu_key {
+            "go_artist" => {
+                self.go_to_artist(m, tracks, track_index);
+                return Effect::None;
+            }
             "add_playlist" => {
                 Self::close_modal(m);
                 if let Some(t) = track_index {
@@ -453,12 +507,6 @@ impl Ui {
                 }
                 Effect::None
             }
-            "go_artist" => {
-                if let Some(track) = track_index.and_then(|i| tracks.get(i)) {
-                    Self::go(m, Screen::Artist, artist_filter(track));
-                }
-                Effect::None
-            }
             "go_source" => self.go_to_origin(m, tracks),
             "track_info" => {
                 Self::go(
@@ -514,7 +562,7 @@ impl Ui {
         match k.action(action) {
             Outcome::Stay => Effect::None,
             Outcome::Edited => {
-                if k.purpose == Purpose::LibrarySearch {
+                if k.live() {
                     self.search_typed(m, tracks);
                 }
                 Effect::None
@@ -576,7 +624,7 @@ impl Ui {
                     Purpose::WifiPassword { ssid, hidden } => {
                         // WPA passphrases keep their spaces. A hidden network may be open.
                         if k.text.len() < 8 && !(hidden && k.text.is_empty()) {
-                            self.flash("Wi-Fi passwords have at least 8 characters");
+                            self.flash("Enter at least 8 characters");
                             return Effect::None;
                         }
                         let password = std::mem::take(&mut k.text);
@@ -637,7 +685,7 @@ impl Ui {
                         Self::go(m, Screen::RadioStations, &title);
                         Effect::Radio(RadioRequest::Search(text))
                     }
-                    Purpose::LibrarySearch => {
+                    Purpose::LibrarySearch | Purpose::AppSearch => {
                         if text.is_empty() {
                             self.flash("Type a name to search for");
                             return Effect::None;
@@ -671,10 +719,12 @@ impl Ui {
                 "Go to Playlist"
             }
             Screen::Folders => "Go to Folder",
+            Screen::Videos => "Go to Videos",
             Screen::Search => "Go to Search",
             Screen::Tracks if origin.filter.starts_with("genre:") => "Go to Genre",
             Screen::Tracks if origin.filter.starts_with("composer:") => "Go to Composer",
             Screen::Tracks if origin.filter.is_empty() => "Go to Songs",
+            Screen::Tracks if crate::for_you::has_page(&origin.filter) => "Go to For You",
             _ => return None,
         })
     }
@@ -712,6 +762,9 @@ impl Ui {
             let mut c = self.catalog.borrow_mut();
             self.ensure_catalog(&mut c, m, tracks);
             c.rows.iter().position(|r| r.track() == Some(current))
+        } else if Self::is_shelf(m.screen) {
+            let key = format!("track:{current}");
+            self.with_shelf_rows(m, tracks, |rows| rows.iter().position(|r| r.key == key))
         } else {
             None
         };

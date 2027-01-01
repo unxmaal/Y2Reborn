@@ -25,6 +25,8 @@ MAGIC = b"y2reborn-apps/1"
 KEY_IDS = ("apps-2026-a", "apps-2026-b")
 # Raised when the same source should be built again, with a newer SDK or compiler: every app gets a new revision.
 RECIPE = 1
+# The side of an icon in the store: twice its largest on the player.
+ICON = 160
 PRIVATE = ("source_hash", "recipe")
 
 
@@ -54,6 +56,32 @@ def public_keys() -> dict[str, str]:
     return dict(re.findall(r'"(apps-[0-9a-z-]+)",\s*"([0-9a-f]{64})"', KEYS_IN.read_text()))
 
 
+def put_file(app_id: str, revision: int, stem: str, ending: str, data: bytes) -> str:
+    """Write a file of the store; its path there."""
+    path = f"{app_id}/{revision}-{stem.lower().replace('_', '-')}-{hashlib.sha256(data).hexdigest()[:8]}.{ending}"
+    (STORE / path).write_bytes(data)
+    return path
+
+
+def picture(path: str) -> dict:
+    """A picture as the catalogue names it: the player takes it only when it is this file."""
+    return {"path": path, "sha256": hashlib.sha256((STORE / path).read_bytes()).hexdigest()}
+
+
+def seen(app_id: str, entry: dict, files: dict[str, bytes]) -> dict:
+    """What the lists show of an app: its icon, small, and its pictures. Made without a new revision, so that an app
+    published before the catalogue had them gets them too."""
+    from PIL import Image
+    more = {"pictures": [p if isinstance(p, dict) else picture(p) for p in entry["pictures"]]}
+    if "icon.png" in files:
+        out = io.BytesIO()
+        icon = Image.open(io.BytesIO(files["icon.png"]), formats=["PNG"]).convert("RGBA")
+        icon.thumbnail((ICON, ICON), Image.Resampling.LANCZOS)
+        icon.save(out, "WEBP", quality=90, method=6)
+        more["icon"] = picture(put_file(app_id, entry["revision"], "icon", "webp", out.getvalue()))
+    return {**entry, **more}
+
+
 def write_app(app_id: str, files: dict[str, bytes], past: dict | None, today: str) -> dict:
     """Build one app and put its files into the store; its entry in the book."""
     from PIL import Image
@@ -63,15 +91,13 @@ def write_app(app_id: str, files: dict[str, bytes], past: dict | None, today: st
     (STORE / app_id).mkdir(parents=True, exist_ok=True)
 
     def put(stem: str, ending: str, data: bytes) -> str:
-        path = f"{app_id}/{revision}-{stem.lower().replace('_', '-')}-{hashlib.sha256(data).hexdigest()[:8]}.{ending}"
-        (STORE / path).write_bytes(data)
-        return path
+        return put_file(app_id, revision, stem, ending, data)
 
     package, pictures = y2app.tar_gz(built.files), []
     for name, data in built.pictures.items():
         out = io.BytesIO()
         Image.open(io.BytesIO(data), formats=["PNG"]).convert("RGB").save(out, "WEBP", quality=90, method=6)
-        pictures.append(put(name, "webp", out.getvalue()))
+        pictures.append(picture(put(name, "webp", out.getvalue())))
     return {"revision": revision, "source_hash": source.digest(files), "recipe": RECIPE,
             "added": (past or {}).get("added", today), "updated": today,
             "package": put("app", "tar.gz", package), "sha256": hashlib.sha256(package).hexdigest(),
@@ -82,7 +108,7 @@ def write_app(app_id: str, files: dict[str, bytes], past: dict | None, today: st
 def words(about: dict, listed: dict) -> dict:
     return {"name": about["name"].strip(), "author": str(listed.get("author") or listed["submitter"])[:60],
             "description": about["description"].strip(), "version": about["version"].strip(),
-            "license": listed["license"], "api": about["api"], "permissions": sorted(about.get("permissions", [])),
+            "category": listed.get("category", ""), "license": listed["license"], "api": about["api"], "permissions": sorted(about.get("permissions", [])),
             "repository": listed.get("repository", ""), "commit": listed.get("commit", "")}
 
 
@@ -100,11 +126,17 @@ def write_catalogue(state: dict) -> None:
     (STORE / "published.json").write_text(json.dumps(state, ensure_ascii=False, indent=1) + "\n")
 
 
+def shown(entry: dict) -> list[str]:
+    """The paths of an app's pictures and icon."""
+    icon = [entry["icon"]] if "icon" in entry else []
+    return [p["path"] for p in entry["pictures"] + icon]
+
+
 def tidy(state: dict) -> None:
     """Only the files the catalogue names stay."""
     named = {"catalog.signed", "published.json"}
     for entry in state["apps"].values():
-        named |= {entry["package"], entry["zip"], *entry["pictures"]}
+        named |= {entry["package"], entry["zip"], *shown(entry)}
     for path in sorted(STORE.rglob("*"), reverse=True):
         if path.is_file() and path.relative_to(STORE).as_posix() not in named:
             path.unlink()
@@ -124,16 +156,18 @@ def publish() -> list[str]:
             raise Problem(f"{folder} holds the app {about['id']}")
         if (other := names.setdefault(about["name"].strip().lower(), app_id)) != app_id:
             raise Problem(f"{app_id} and {other} have the same name")
+        if listed.get("category", "") not in ("", *source.CATEGORIES.values()):
+            raise Problem(f"{folder / LISTING} has an unknown category")
         old, mark = state["apps"].get(app_id), source.digest(files)
         # A withdrawn app returns only when its source changed, above the revision taken back.
         if app_id in taken and not old and taken[app_id]["source_hash"] == mark:
             told.append(f"{app_id}: withdrawn, left out")
             continue
         if old and old["source_hash"] == mark and old["recipe"] == RECIPE:
-            apps[app_id] = {**old, **words(about, listed)}
+            apps[app_id] = {**seen(app_id, old, files), **words(about, listed)}
             continue
         entry = write_app(app_id, files, old or taken.get(app_id), today)
-        apps[app_id] = {**entry, **words(about, listed)}
+        apps[app_id] = {**seen(app_id, entry, files), **words(about, listed)}
         may = ", ".join(apps[app_id]["permissions"]) or "nothing special"
         told.append(f"{app_id}: revision {entry['revision']}, {entry['size'] // 1024} KB, may use: {may}")
     told += [f"{app_id}: no longer offered" for app_id in state["apps"] if app_id not in apps]
@@ -162,7 +196,10 @@ def verify() -> dict:
     for app in catalogue["apps"]:
         if hashlib.sha256((STORE / app["package"]).read_bytes()).hexdigest() != app["sha256"]:
             raise ValueError(f"{app['package']} is not the signed file")
-        for path in (app["zip"], *app["pictures"]):
+        for path in (app["zip"], *shown(app)):
             if not (STORE / path).is_file():
                 raise ValueError(f"{path} is missing")
+        for one in app["pictures"] + ([app["icon"]] if "icon" in app else []):
+            if picture(one["path"]) != one:
+                raise ValueError(f"{one['path']} is not the signed file")
     return catalogue

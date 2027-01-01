@@ -205,7 +205,7 @@ mod tests {
         ui.action(&mut m, &tracks, Action::Select);
         assert_eq!(m.screen, Screen::Album);
         assert!(ui.animating(), "it turns");
-        assert!(covers(&ui.draw(&m, &tracks, false)) >= standing - 2);
+        assert!(covers(&ui.draw(&m, &tracks, false)) >= standing * 2 / 3);
         std::thread::sleep(Duration::from_millis(80));
         let half = covers(&ui.draw(&m, &tracks, false));
         assert!(

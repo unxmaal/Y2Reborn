@@ -96,7 +96,7 @@ impl Runtime {
                 json!({"busy":format!("{:?}", self.model.platform.busy)}),
             );
             self.ui
-                .flash("The update didn't start. Nothing was changed. Please try again.");
+                .flash("Update didn't start. Nothing changed. Try again.");
             self.dirty.mark_render();
         }
     }
@@ -171,9 +171,8 @@ impl Runtime {
                     reborn_core::platform::SdCard::ReadOnly(_)
                 ) && !matches!(sd_before, reborn_core::platform::SdCard::ReadOnly(_))
                 {
-                    self.ui.flash(
-                        "SD card has errors · Playing only. Repair it in Settings > Storage",
-                    );
+                    self.ui
+                        .flash("SD card read-only · Repair in Music & Storage › Storage");
                 }
                 // The status call took ≈1.6 s: the live cable state is newer.
                 let usb = client::usb_now();
@@ -243,9 +242,11 @@ impl Runtime {
                         self.ui.flash(match task {
                             ReportEnable(true) => "Error reports are on".to_owned(),
                             ReportEnable(false) => "Error reports are off".to_owned(),
+                            ReportWeekly(true) => "Weekly summary is on".to_owned(),
+                            ReportWeekly(false) => "Weekly summary is off".to_owned(),
                             ReportNewId => "New install ID".to_owned(),
-                            ReportSend if sent => "Report sent".to_owned(),
-                            ReportSend if enabled == Some(true) => {
+                            ReportSend(_) if sent => "Report sent".to_owned(),
+                            ReportSend(_) if enabled == Some(true) => {
                                 "Report saved · waiting to send".to_owned()
                             }
                             ReportSave(to) => format!("Report saved to {}", to.label()),
@@ -406,9 +407,9 @@ impl Runtime {
                                 );
                                 self.ui.flash(match (on, connected) {
                                     (true, true) => {
-                                        "Reconnect the cable to open the SD card as a drive"
+                                        "Reconnect the USB cable to use the SD card as a drive"
                                     }
-                                    (true, false) => "The SD card opens as a drive on a computer",
+                                    (true, false) => "Your computer can now access the SD card",
                                     (false, _) => "The SD card opens in Music Transfer",
                                 });
                             }
@@ -466,6 +467,15 @@ impl Runtime {
                     p.snapshot.observed = false;
                     p.snapshot.update = Default::default();
                 } else {
+                    self.log.emit(
+                        Level::Warn,
+                        "platform",
+                        "task_failed",
+                        &error,
+                        None,
+                        json!({"task":format!("{task:?}").chars()
+                            .take_while(|c| c.is_ascii_alphanumeric()).collect::<String>()}),
+                    );
                     self.ui.flash(error.clone());
                 }
                 if p.busy == Some(task) {

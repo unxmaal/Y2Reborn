@@ -785,11 +785,13 @@ impl Ui {
             }
         }
         let mut artists = std::collections::BTreeSet::new();
+        let mut album_artists = std::collections::BTreeSet::new();
         let mut albums = std::collections::BTreeSet::new();
         let mut genres = std::collections::BTreeSet::new();
         let mut composers = std::collections::BTreeSet::new();
         let mut compilations = std::collections::BTreeSet::new();
         let mut songs = 0;
+        let mut last = "";
         for t in tracks.iter().filter(|t| t.is_music()) {
             if !(t.compilation && crate::catalog::hides_guests(m)) {
                 artists.extend(crate::catalog::listed_artists(m, t));
@@ -797,6 +799,11 @@ impl Ui {
             composers.extend(t.composers());
             if t.compilation {
                 compilations.insert((t.album.as_str(), t.album_artist.as_str()));
+            }
+            // An album's songs mostly follow one another: its artist is looked up once.
+            if t.album_artist.is_empty() || t.album_artist != last {
+                album_artists.extend(t.album_artists());
+                last = &t.album_artist;
             }
             albums.insert((t.album.as_str(), t.album_artist.as_str()));
             genres.extend(t.genres());
@@ -810,8 +817,18 @@ impl Ui {
             composers.len(),
             compilations.len(),
         ];
+        self.album_artists
+            .set((album_artists != artists).then_some(album_artists.len()));
         *self.counts.borrow_mut() = Some((stamp, list, counts));
         counts
+    }
+
+    /// How many album artists there are, where that list differs from Artists (counted with
+    /// `library_counts`).
+    pub(crate) fn album_artist_count(&self, m: &AppModel) -> Option<usize> {
+        self.album_artists
+            .get()
+            .filter(|_| m.settings.artists_list == reborn_core::ArtistsList::All)
     }
 
     /// Whether the player holds a book, a film, a photo and an app; the library is looked at again only when
@@ -949,8 +966,12 @@ impl Ui {
     /// #289): for no song at all, or a thumbnail found to have no cover.
     pub(crate) fn skin_no_cover(&self, key: Option<u64>) -> Option<[u16; 4]> {
         let src = self.skin.as_deref()?.no_cover?;
-        key.is_none_or(|k| self.covers_missing.contains(&k))
-            .then_some(src)
+        key.is_none_or(|k| self.cover_missing(k)).then_some(src)
+    }
+
+    /// `key`'s cover was looked for and there is none.
+    pub(crate) fn cover_missing(&self, key: u64) -> bool {
+        self.covers_missing.contains(&key)
     }
 
     /// The skin's picture for a Play All or Shuffle All row (`images.play_all`,

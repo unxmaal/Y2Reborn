@@ -1,0 +1,354 @@
+{
+ "model": {
+  "book": null,
+  "history": [],
+  "library": {
+   "last_scan": null
+  },
+  "output": {
+   "kind": "wired"
+  },
+  "playback": "stopped",
+  "position_ms": 0,
+  "queue": [],
+  "queue_entry_ids": [],
+  "queue_order": [],
+  "queue_origin": null,
+  "queue_position": 0,
+  "queue_queued": [],
+  "queue_ran_out": null,
+  "queue_source": "",
+  "settings": {
+   "album_order": "artist",
+   "album_view": "grid",
+   "artist_albums": "newest_first",
+   "artists_list": "album_artists",
+   "audiobook_series": false,
+   "audiobooks_on_home": false,
+   "balance": 1,
+   "battery_saver": "off",
+   "bluetooth_absolute_volume": true,
+   "brightness": 81,
+   "buttons": {
+    "active": "own:0",
+    "hold": "short",
+    "migrated": true,
+    "own": [
+     {
+      "layout": {
+       "bindings": [
+        {
+         "command": "select",
+         "control": "select",
+         "gesture": "press",
+         "layer": "menus"
+        },
+        {
+         "command": "back",
+         "control": "select",
+         "gesture": "hold",
+         "layer": "menus"
+        },
+        {
+         "command": "home",
+         "control": "back",
+         "gesture": "press",
+         "layer": "menus"
+        },
+        {
+         "command": "options",
+         "control": "back",
+         "gesture": "hold",
+         "layer": "menus"
+        },
+        {
+         "command": "scroll_forward",
+         "control": "previous",
+         "gesture": "press",
+         "layer": "menus"
+        },
+        {
+         "command": "scroll_back",
+         "control": "previous",
+         "gesture": "hold",
+         "layer": "menus"
+        },
+        {
+         "command": "now_playing",
+         "control": "next",
+         "gesture": "press",
+         "layer": "menus"
+        },
+        {
+         "command": "queue",
+         "control": "next",
+         "gesture": "hold",
+         "layer": "menus"
+        },
+        {
+         "command": "play_pause",
+         "control": "play_pause",
+         "gesture": "press",
+         "layer": "menus"
+        },
+        {
+         "command": "next",
+         "control": "play_pause",
+         "gesture": "hold",
+         "layer": "menus"
+        },
+        {
+         "command": "previous",
+         "control": "wheel_forward",
+         "gesture": "press",
+         "layer": "menus"
+        },
+        {
+         "command": "next_chapter",
+         "control": "wheel_back",
+         "gesture": "press",
+         "layer": "menus"
+        },
+        {
+         "command": "previous_chapter",
+         "control": "volume_up",
+         "gesture": "press",
+         "layer": "menus"
+        },
+        {
+         "command": "seek_forward",
+         "control": "volume_down",
+         "gesture": "press",
+         "layer": "menus"
+        },
+        {
+         "command": "seek_back",
+         "control": "select",
+         "gesture": "press",
+         "layer": "now_playing"
+        },
+        {
+         "command": "scrub",
+         "control": "wheel_forward",
+         "gesture": "press",
+         "layer": "now_playing"
+        },
+        {
+         "command": "stop",
+         "control": "wheel_back",
+         "gesture": "press",
+         "layer": "now_playing"
+        },
+        {
+         "command": "shuffle",
+         "control": "select",
+         "gesture": "press",
+         "layer": "screen_off"
+        },
+        {
+         "command": "repeat",
+         "control": "select",
+         "gesture": "hold",
+         "layer": "screen_off"
+        },
+        {
+         "command": "volume_up",
+         "control": "back",
+         "gesture": "press",
+         "layer": "screen_off"
+        },
+        {
+         "command": "volume_down",
+         "control": "back",
+         "gesture": "hold",
+         "layer": "screen_off"
+        },
+        {
+         "command": "brightness_up",
+         "control": "previous",
+         "gesture": "press",
+         "layer": "screen_off"
+        },
+        {
+         "command": "brightness_down",
+         "control": "previous",
+         "gesture": "hold",
+         "layer": "screen_off"
+        },
+        {
+         "command": "sleep_timer",
+         "control": "next",
+         "gesture": "press",
+         "layer": "screen_off"
+        },
+        {
+         "command": "mark_moment",
+         "control": "next",
+         "gesture": "hold",
+         "layer": "screen_off"
+        },
+        {
+         "command": "screen_off",
+         "control": "play_pause",
+         "gesture": "press",
+         "layer": "screen_off"
+        },
+        {
+         "command": "wifi",
+         "control": "play_pause",
+         "gesture": "hold",
+         "layer": "screen_off"
+        },
+        {
+         "command": "bluetooth",
+         "control": "wheel_forward",
+         "gesture": "press",
+         "layer": "screen_off"
+        },
+        {
+         "command": "open_music",
+         "control": "wheel_back",
+         "gesture": "press",
+         "layer": "screen_off"
+        },
+        {
+         "command": "open_audiobooks",
+         "control": "volume_up",
+         "gesture": "press",
+         "layer": "screen_off"
+        },
+        {
+         "command": "open_videos",
+         "control": "volume_down",
+         "gesture": "press",
+         "layer": "screen_off"
+        }
+       ]
+      },
+      "name": "Mine"
+     }
+    ]
+   },
+   "buttons_wake": false,
+   "codec_preference": "SBC",
+   "codec_revision": 2,
+   "compilation_artists": false,
+   "covers_turn": false,
+   "crossfade_ms": 1,
+   "dac_filter": "fast_phase_compensated",
+   "eq_bands": [
+    {
+     "frequency_hz": 1000.0,
+     "gain_db": 0.0,
+     "kind": "peak",
+     "q": 1.0
+    },
+    {
+     "frequency_hz": 1000.0,
+     "gain_db": 0.0,
+     "kind": "peak",
+     "q": 1.0
+    },
+    {
+     "frequency_hz": 1000.0,
+     "gain_db": 0.0,
+     "kind": "peak",
+     "q": 1.0
+    },
+    {
+     "frequency_hz": 1000.0,
+     "gain_db": 0.0,
+     "kind": "peak",
+     "q": 1.0
+    },
+    {
+     "frequency_hz": 1000.0,
+     "gain_db": 0.0,
+     "kind": "peak",
+     "q": 1.0
+    }
+   ],
+   "eq_enabled": true,
+   "eq_profile": null,
+   "eq_profile_on": false,
+   "fast_scroll": {
+    "album_views": false,
+    "letters_start": 4,
+    "letters_stay_ms": 701
+   },
+   "feel_offered": true,
+   "fm_radio": false,
+   "gapless_enabled": false,
+   "haptics": "light",
+   "home_hidden": [
+    "apps",
+    "fm_radio"
+   ],
+   "home_order": [
+    "sync_music",
+    "timer",
+    "stopwatch",
+    "search",
+    "apps",
+    "voice_memos",
+    "radio",
+    "playlists",
+    "folders",
+    "compilations",
+    "composers",
+    "genres",
+    "tracks",
+    "albums",
+    "artists",
+    "photos",
+    "videos",
+    "audiobooks",
+    "music"
+   ],
+   "home_pins": [
+    "albums"
+   ],
+   "hp_level": "medium",
+   "internal_setup_asked": true,
+   "lastfm_now_playing": false,
+   "lastfm_scrobble": false,
+   "loud_ok": true,
+   "loud_seconds": 1,
+   "music_directory": "/data/music",
+   "now_playing_wheel": "seek",
+   "photo_seconds": 11,
+   "playing_return": "off",
+   "playlist_order": [
+    "Evening",
+    "Road"
+   ],
+   "podcasts_delete_played": false,
+   "repeat": "track",
+   "replay_gain": "track",
+   "screen_off_buttons": "locked",
+   "screen_timeout_seconds": 61,
+   "scrobble_log": true,
+   "shuffle": true,
+   "shuffle_albums": true,
+   "smooth_scrolling": false,
+   "speaker": false,
+   "sync_stars": true,
+   "theme": "mosaic",
+   "time_zone": "America/New_York",
+   "time_zone_auto": null,
+   "update_announced": "?",
+   "update_failure_seen": true,
+   "update_failures": [],
+   "update_notifications": true,
+   "update_restored_seen": null,
+   "volume": 36,
+   "volume_scale": 2,
+   "whats_new_after_update": true,
+   "whats_new_seen": "?",
+   "wheel_click": "when_paused",
+   "wired_volume": null,
+   "wrap_around": "off"
+  }
+ },
+ "schema": 3
+}

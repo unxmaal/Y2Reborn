@@ -1,19 +1,11 @@
 // The gallery: the same signed catalogue the player reads (its first line is the signature, which only the
 // player checks). Everything in it was written by skin makers, so it only ever becomes text, never HTML.
+import { filterButtons, make, pick } from '../store.js';
+
+export { make };
 const STORE = 'store/';
 const $ = (id) => document.getElementById(id);
 const state = { skins: [], tag: '', search: '', order: 'name' };
-
-export function make(tag, options = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(options)) {
-    if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
-    else if (key in node) node[key] = value;
-    else node.setAttribute(key, value);
-  }
-  node.append(...children);
-  return node;
-}
 
 export function parse(text) {
   const body = JSON.parse(text.slice(text.indexOf('\n') + 1));
@@ -21,13 +13,9 @@ export function parse(text) {
   return body.skins;
 }
 
-export function choose(skins, { tag, search, order }) {
-  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-  const found = skins.filter((skin) => (!tag || skin.tags.includes(tag))
-    && words.every((w) => `${skin.name} ${skin.author} ${skin.description} ${skin.tags.join(' ')}`.toLowerCase().includes(w)));
-  const byName = (a, b) => a.name.localeCompare(b.name, 'en');
-  return found.sort(order === 'new' ? (a, b) => b.updated.localeCompare(a.updated) || byName(a, b) : byName);
-}
+export const choose = (skins, { tag, ...wish }) => pick(skins, {
+  ...wish, only: (skin) => !tag || skin.tags.includes(tag), words: (skin) => [skin.name, skin.author, skin.description, ...skin.tags],
+});
 
 const size = (bytes) => (bytes < 1e6 ? `${Math.round(bytes / 1000)} KB` : `${(bytes / 1e6).toFixed(1)} MB`);
 
@@ -55,9 +43,9 @@ function detail(skin) {
         make('h2', { id: 'detail-name' }, skin.name),
         make('p', {}, skin.description),
         make('dl', {}, ...facts.flatMap(([name, value]) => [make('dt', {}, name), make('dd', {}, value)])),
-        make('p', { className: 'note' }, `On the player: Get Skins → ${skin.name}.`),
-        make('a', { className: 'button', href: STORE + skin.zip, download: `${skin.id}.zip` }, 'Download the zip'),
-        make('p', { className: 'note' }, 'Unpack it and copy the folder into Skins on the player.'))));
+        make('p', { className: 'note' }, `Settings → Skins → Get Skins → ${skin.name}`),
+        make('a', { className: 'button', href: STORE + skin.zip, download: `${skin.id}.zip` }, 'Download ZIP'),
+        make('p', { className: 'note' }, 'Extract the ZIP and copy the folder into Skins on your Y2.'))));
   if (!box.open) box.showModal();
 }
 
@@ -71,16 +59,13 @@ function card(skin, index) {
 function draw() {
   const shown = choose(state.skins, state);
   $('gallery').replaceChildren(...shown.map((skin, index) => card(skin, index)));
-  $('count').textContent = shown.length ? `${shown.length} ${shown.length === 1 ? 'skin' : 'skins'}` : 'No skin fits this search.';
+  $('count').textContent = shown.length ? `${shown.length} ${shown.length === 1 ? 'skin' : 'skins'}` : 'No matching skins. Try another name or filter.';
 }
 
 function filters() {
   const tags = [...new Set(state.skins.flatMap((skin) => skin.tags))].sort();
-  const button = (tag, label) => make('button', {
-    className: 'filter', type: 'button', 'aria-pressed': String(state.tag === tag),
-    onclick: () => { state.tag = tag; filters(); draw(); },
-  }, label);
-  $('filters').replaceChildren(button('', 'All'), ...tags.map((tag) => button(tag, tag[0].toUpperCase() + tag.slice(1))));
+  const choices = [['', 'All'], ...tags.map((tag) => [tag, tag[0].toUpperCase() + tag.slice(1)])];
+  $('filters').replaceChildren(...filterButtons(choices, state.tag, (tag) => { state.tag = tag; filters(); draw(); }));
 }
 
 function open() {

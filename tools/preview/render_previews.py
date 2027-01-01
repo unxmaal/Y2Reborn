@@ -124,7 +124,14 @@ class Rasterizer:
         # The film texture holds a photo in the photo pages' states (ph...).
         self.photos = False
         # It also holds the skin store's pictures: Neon Night's, as published.
-        self.film = next(iter(sorted((root / "site/skins/store/neon").glob("*now-playing*.webp"))), None)
+        self.pictures: dict[int, str] = {}
+        self.film = self.neon = next(iter(sorted((root / "site/skins/store/neon").glob("*now-playing*.webp"))), None)
+
+    def load_pictures(self, preview_dir: Path) -> None:
+        """The small skin pictures reborn-preview knows, by their thumbnail."""
+        path = preview_dir / "pictures.json"
+        if path.exists():
+            self.pictures = {int(key): file for key, file in json.loads(path.read_text()).items()}
 
     def load_glyphs(self, preview_dir: Path) -> None:
         """The runtime (CJK) glyph page reborn-preview wrote, if any."""
@@ -153,6 +160,15 @@ class Rasterizer:
         # reborn-preview's photos: square, whatever covers are.
         if key >> 40 == 1:
             return photo(key & 0xFF, 128, 128).resize((size, size), Image.Resampling.BILINEAR)
+        if key in self.pictures:
+            picture = Image.open(self.pictures[key]).convert("RGBA")
+            if picture.width != picture.height:
+                # As the player fits a picture into a thumbnail's square.
+                side = max(picture.size)
+                square = Image.new("RGBA", (side, side), (0x20, 0x24, 0x2E, 255))
+                square.paste(picture, ((side - picture.width) // 2, (side - picture.height) // 2))
+                picture = square
+            return picture.resize((size, size), Image.Resampling.BILINEAR)
         if (key, rounded) not in self.covers:
             self.covers[key, rounded] = cover(key >> 8 if key else 0, rounded=0.085 if rounded else 0.0)
         return self.covers[key, rounded].resize((size, size), Image.Resampling.BILINEAR)
@@ -282,6 +298,7 @@ def main() -> int:
     raster = Rasterizer(root)
     raster.load_skin(args.preview_dir)
     raster.load_glyphs(args.preview_dir)
+    raster.load_pictures(args.preview_dir)
     for spec in sorted(args.preview_dir.glob("*.json")):
         if spec.name == "manifest.json":
             continue
@@ -289,6 +306,7 @@ def main() -> int:
         if "quads" not in document:
             continue  # data for other tools, e.g. boot-layout.json
         raster.photos = spec.stem.startswith("ph")
+        raster.film = document.get("film") or raster.neon
         image = raster.render(document["quads"])
         if args.scale > 1:
             image = image.resize((WIDTH * args.scale, HEIGHT * args.scale), Image.Resampling.NEAREST)

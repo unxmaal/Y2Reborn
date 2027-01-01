@@ -510,3 +510,18 @@ fn home_knows_a_pairing_made_while_the_player_runs() {
     std::fs::remove_file(&pairing).unwrap();
     assert!(!home(&mut p));
 }
+
+#[test]
+fn reading_old_plays_from_lastfm_keeps_the_player_awake_with_wifi_until_it_is_over() {
+    use reborn_core::recommend::Importing;
+    let mut p = quiet_player("import-awake");
+    p.rt.model.screen_off = true;
+    let mut wanted = |importing| {
+        std::sync::Arc::make_mut(&mut p.rt.model.for_you).importing = importing;
+        p.rt.wifi_wanted(Instant::now())
+    };
+    assert!(!wanted(Importing::Idle));
+    assert!(wanted(Importing::Running(200)));
+    assert!(!wanted(Importing::Done(400)));
+    assert!(!wanted(Importing::Failed("No answer".into())));
+}

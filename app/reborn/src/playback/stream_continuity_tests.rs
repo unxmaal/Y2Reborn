@@ -155,7 +155,6 @@ fn playback(clock: &Arc<Mutex<Clock>>) -> Playback {
     let clock = clock.clone();
     Playback::with_sink(
         Observer::new(&root).unwrap(),
-        root,
         Box::new(move |_, _, _| {
             let mut c = clock.lock().unwrap();
             c.opens += 1;
@@ -451,12 +450,12 @@ fn a_pause_during_the_stall_waits_for_play() {
     assert_eq!((car.opens(), car.errors().len()), (2, 0));
 }
 
-/// Every song's cover reaches Now Playing early in the song, whatever its codec's block size
-/// (Y2Reborn #102, Y2Linux #98): 9.3.16 waited for 250 ms of queued audio, which the 8-block
-/// queue never holds with MP3 (1152 frames), AAC (1024) or Opus (960) blocks, and sent those
-/// covers only once the song was decoded to its end. Also the second song of a gapless pair.
+/// The song after the playing one is opened early, whatever the codec's block size (Y2Reborn #102,
+/// Y2Linux #98): 9.3.16 waited for 250 ms of queued audio, which the 8-block queue never holds with
+/// MP3 (1152 frames), AAC (1024) or Opus (960) blocks, and settled those songs only once they were
+/// decoded to their end. Also the second song of a gapless pair.
 #[test]
-fn every_codec_gets_its_cover_early_in_the_song_and_after_a_gapless_boundary() {
+fn every_codec_settles_early_in_the_song_and_after_a_gapless_boundary() {
     for name in [
         "cover-3s.mp3",
         "cover-3s.m4a",
@@ -484,29 +483,26 @@ fn every_codec_gets_its_cover_early_in_the_song_and_after_a_gapless_boundary() {
             fade_in: false,
         })
         .unwrap();
-        let mut covers = Vec::new();
-        while covers.len() < 2 && started.elapsed() < Duration::from_secs(8) {
-            if let Ok(PlaybackEvent::Artwork { entry_id, .. }) =
-                p.events.recv_timeout(Duration::from_millis(20))
-            {
-                covers.push((entry_id, started.elapsed()));
+        // Each song's media state is written when it settles; the first then has its successor open.
+        let mut settled = Vec::new();
+        while settled.len() < 2 && started.elapsed() < Duration::from_secs(8) {
+            let _ = p.events.recv_timeout(Duration::from_millis(20));
+            let opened = p.state.lock().unwrap()["gapless"]["preopened"].as_bool();
+            if opened == Some(settled.is_empty()) {
+                settled.push(started.elapsed());
             }
         }
-        assert_eq!(
-            covers.iter().map(|c| c.0).collect::<Vec<_>>(),
-            [QueueEntryId(1), QueueEntryId(2)],
-            "{name}: one cover per song, in order"
-        );
+        assert_eq!(settled.len(), 2, "{name}: both songs settled");
         // The first song plays from 0 s to 3 s, the second from 3 s to 6 s.
         assert!(
-            covers[0].1 < Duration::from_millis(1500),
-            "{name}: first cover at {:?}",
-            covers[0].1
+            settled[0] < Duration::from_millis(1500),
+            "{name}: first song settled at {:?}",
+            settled[0]
         );
         assert!(
-            covers[1].1 < Duration::from_millis(4500),
-            "{name}: second cover at {:?}",
-            covers[1].1
+            settled[1] < Duration::from_millis(4500),
+            "{name}: second song settled at {:?}",
+            settled[1]
         );
     }
 }

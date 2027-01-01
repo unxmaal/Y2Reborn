@@ -55,6 +55,33 @@ impl SaveTo {
     }
 }
 
+/// What the owner says went wrong, a label on the report that is sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReportTopic {
+    Sound,
+    Display,
+    Battery,
+    Bluetooth,
+    Wifi,
+    Crash,
+    Other,
+}
+
+impl ReportTopic {
+    fn as_str(self) -> &'static str {
+        match self {
+            ReportTopic::Sound => "sound",
+            ReportTopic::Display => "display",
+            ReportTopic::Battery => "battery",
+            ReportTopic::Bluetooth => "bluetooth",
+            ReportTopic::Wifi => "wifi",
+            ReportTopic::Crash => "crash",
+            ReportTopic::Other => "other",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LdacQuality {
@@ -174,8 +201,17 @@ pub enum Request {
     ReportEnable,
     #[serde(deserialize_with = "no_fields")]
     ReportDisable,
-    #[serde(deserialize_with = "no_fields")]
-    ReportSend,
+    ReportWeekly {
+        on: bool,
+    },
+    ReportSend {
+        #[serde(
+            default,
+            deserialize_with = "maybe_word",
+            skip_serializing_if = "Option::is_none"
+        )]
+        topic: Option<ReportTopic>,
+    },
     ReportSave {
         #[serde(deserialize_with = "word")]
         to: SaveTo,
@@ -295,6 +331,13 @@ fn word<'de, D: Deserializer<'de>, T: Deserialize<'de>>(from: D) -> Result<T, D:
     T::deserialize(String::deserialize(from)?.into_deserializer())
 }
 
+/// The same where the word may be left out; `null` is not a word.
+fn maybe_word<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    from: D,
+) -> Result<Option<T>, D::Error> {
+    word(from).map(Some)
+}
+
 impl Request {
     /// The arguments for `y2-platform`; none for what the daemon does itself.
     pub fn command(&self) -> Option<Vec<String>> {
@@ -308,7 +351,12 @@ impl Request {
             Request::ReportNewId => &["report", "new-id"],
             Request::ReportEnable => &["report", "enable"],
             Request::ReportDisable => &["report", "disable"],
-            Request::ReportSend => &["report", "send"],
+            Request::ReportWeekly { on: true } => &["report", "weekly-on"],
+            Request::ReportWeekly { on: false } => &["report", "weekly-off"],
+            Request::ReportSend { topic: None } => &["report", "send"],
+            Request::ReportSend { topic: Some(topic) } => {
+                &["report", "send", "--topic", topic.as_str()]
+            }
             Request::ReportSave { to } => &["report", "save", "--to", to.as_str()],
             Request::UpdateCheck => &["update", "check"],
             Request::UpdateStage {
@@ -401,6 +449,7 @@ impl Request {
             Request::Capabilities
             | Request::ReportStatus
             | Request::ReportNewId
+            | Request::ReportWeekly { .. }
             | Request::Codec { .. }
             | Request::UsbSdDisk { .. }
             | Request::UpdateSource { .. }
@@ -422,7 +471,7 @@ impl Request {
             Request::UpdateApply | Request::UpdateCancel => 130,
             Request::UpdateRollback => 150,
             Request::ReportSave { .. } => 180,
-            Request::ReportSend => 240,
+            Request::ReportSend { .. } => 240,
             Request::InternalMediaSetup => 300,
             // 1800 s for the repairer, 460 s around it and a margin: media_repair_limit_tests.rs.
             Request::MediaRepair => 2500,

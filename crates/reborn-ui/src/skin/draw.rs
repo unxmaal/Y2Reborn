@@ -2,9 +2,9 @@
 //! recolours Reborn's own drawing for the screens a skin leaves to Reborn.
 use super::{
     atlas::{Font, Glyph},
-    Align, ArtSource, Band, Bx, Case, El, FillMode, Flag, FontRef, IconRef, IndicatorLook, Level,
-    ListSource, Moves, NativePart, Node, Paint, Palette, Scroll, Seg, Skin, Sliced, Turn, Var,
-    LAYOUTS,
+    halves, Align, ArtSource, Band, Bx, Case, El, FillMode, Flag, FontRef, IconRef, IndicatorLook,
+    Level, ListSource, Moves, NativePart, Node, Paint, Palette, Scroll, Seg, Skin, Sliced, Turn,
+    Var, LAYOUTS,
 };
 use crate::titles::Endless;
 use crate::visual::Visual;
@@ -86,8 +86,8 @@ fn header_row(item: &Item) -> Option<HeaderRow> {
     }
 }
 
-struct Row<'a> {
-    item: &'a Item,
+pub(super) struct Row<'a> {
+    pub(super) item: &'a Item,
     index: usize,
     count: usize,
     focused: bool,
@@ -97,7 +97,7 @@ struct Row<'a> {
 }
 
 impl Scene<'_> {
-    fn paint(&self, p: Paint) -> u32 {
+    pub(super) fn paint(&self, p: Paint) -> u32 {
         let c = match p {
             Paint::Fixed(c) => c,
             Paint::Accent(a) => (self.ui.cover_accent() & 0xFFFF_FF00) | u32::from(a),
@@ -246,6 +246,24 @@ impl Scene<'_> {
             alts.iter()
                 .any(|all| all.iter().all(|(neg, f)| self.flag(*f, row) != *neg))
         })
+    }
+
+    /// Rows of the list of `nodes` drawn now, the longest where several show the same rows (a home
+    /// with the highlighted entry large above its menu, Y2Linux #223): the wheel scrolls by it.
+    pub(crate) fn list_rows(&self, nodes: &[Node]) -> Option<usize> {
+        nodes
+            .iter()
+            .filter(|n| self.when(n, None))
+            .filter_map(|n| match &n.el {
+                El::List {
+                    rows,
+                    source: ListSource::Rows,
+                    ..
+                } => Some(*rows),
+                El::Group { children, .. } => self.list_rows(children),
+                _ => None,
+            })
+            .max()
     }
 
     /// The highlighted row's cover (`source: "focused"`), when the row has one.
@@ -639,10 +657,10 @@ fn builtin_for(px: f32) -> Face {
     .unwrap_or(Face::R15)
 }
 
-struct Writer<'a> {
-    font: FontRef,
-    fonts: &'a [Font],
-    tracking: f32,
+pub(super) struct Writer<'a> {
+    pub font: FontRef,
+    pub fonts: &'a [Font],
+    pub tracking: f32,
 }
 
 impl Writer<'_> {
@@ -670,7 +688,10 @@ impl Writer<'_> {
         }
         text::advance_cluster(self.fallback(), cluster)
     }
-    fn width(&self, s: &str) -> f32 {
+    pub fn px(&self) -> f32 {
+        self.skin().map_or(self.fallback().px(), |f| f.px)
+    }
+    pub fn width(&self, s: &str) -> f32 {
         let mut total = 0.;
         let mut n = 0.;
         for cluster in clusters::clusters(s) {
@@ -679,7 +700,7 @@ impl Writer<'_> {
         }
         total + self.tracking * (n - 1f32).max(0.)
     }
-    fn mid(&self) -> f32 {
+    pub fn mid(&self) -> f32 {
         match self.font {
             FontRef::Builtin(f) => f.mid_offset(),
             FontRef::Skin(_) => self.skin().map_or(6., |f| f.mid),
@@ -691,7 +712,7 @@ impl Writer<'_> {
             FontRef::Skin(_) => self.skin().map_or(20., |f| f.line),
         }
     }
-    fn fit(&self, s: &str, max: f32) -> String {
+    pub fn fit(&self, s: &str, max: f32) -> String {
         let clean: String = s.chars().filter(|c| !c.is_control()).take(1024).collect();
         if max <= 0. || self.width(&clean) <= max {
             return clean;
@@ -715,7 +736,7 @@ impl Writer<'_> {
     }
     /// Up to `lines` lines; the last one holds the whole rest, however long.
     /// `s` over at most `lines` lines, each of its own lines on a new one.
-    fn wrap(&self, s: &str, max: f32, lines: usize) -> Vec<String> {
+    pub fn wrap(&self, s: &str, max: f32, lines: usize) -> Vec<String> {
         let mut out: Vec<String> = vec![];
         for own in s.lines() {
             let left = lines - out.len();
@@ -755,7 +776,7 @@ impl Writer<'_> {
         }
         out
     }
-    fn draw(&self, c: &mut Canvas, x: f32, baseline: f32, s: &str, color: u32) {
+    pub fn draw(&self, c: &mut Canvas, x: f32, baseline: f32, s: &str, color: u32) {
         if color & 0xFF == 0 {
             return;
         }
@@ -857,7 +878,7 @@ fn picture(c: &mut Canvas, src: [u16; 4], slice: Option<[u16; 4]>, b: Bx, color:
     }
 }
 
-fn shape(c: &mut Canvas, b: Bx, radius: f32, stroke: f32, color: u32) {
+pub(super) fn shape(c: &mut Canvas, b: Bx, radius: f32, stroke: f32, color: u32) {
     if stroke > 0. {
         c.rrect_outline(b.x, b.y, b.w, b.h, radius, stroke, color);
     } else if radius >= 2. {
@@ -1150,7 +1171,15 @@ fn picture_step(fps: f32, moved: Duration) -> (u64, Duration) {
 
 /// Reborn's icon, or the skin's picture for it (`icons`, #164), tinted like the icon: a white
 /// picture takes the icon's colour, `#FFFFFF` keeps a coloured one as drawn.
-fn icon_at(c: &mut Canvas, s: &Scene, icon: Icon, cx: f32, cy: f32, size: f32, paint: Paint) {
+pub(super) fn icon_at(
+    c: &mut Canvas,
+    s: &Scene,
+    icon: Icon,
+    cx: f32,
+    cy: f32,
+    size: f32,
+    paint: Paint,
+) {
     match s.skin.icon(icon) {
         Some((src, slice)) => {
             let b = Bx {
@@ -1651,6 +1680,12 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
         }
         El::Group { dx, dy, children } => nodes(c, s, children, ox + dx, oy + dy, row),
         El::Indicators { x, y, look } => indicators(c, s, x + ox, y + oy, *look),
+        El::Setting(d) => {
+            if let Some(row) = row {
+                halves::setting(c, s, d, (ox, oy), row);
+            }
+        }
+        El::Details(p) => halves::panel(c, s, p),
         El::Native {
             part,
             dx,

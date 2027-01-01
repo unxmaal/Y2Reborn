@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "id": "media-sync",
+  "name": "Media Sync",
+  "version": "1",
+  "api": 3,
+  "role": "app",
+  "exec": "media-sync",
+  "description": "Brings music from your own servers, such as Jellyfin or Navidrome, onto the player.",
+  "permissions": ["network", "music"]
+}

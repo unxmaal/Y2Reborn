@@ -1,35 +1,167 @@
-y2reborn-apps/1 apps-2026-a fb1fd36d2240d7026774624028fea51338f4c712a2ab90f3b15e8f85b0fecc1395f9ed4f40345568e87115ece69028c765c6c6f8cac5eaf539ecc10834cea803
+y2reborn-apps/1 apps-2026-a bba012e83a43f2ab43fdcbe89d78c1f542247381c6218d222971e719119ff7819c87c650f97c4d795b7f2c24a5d66206d130969ddb86c4cf843a465475d9f00e
 {
  "schema": 1,
- "serial": 1798549076,
+ "serial": 1798816500,
  "apps": [
   {
-   "id": "pinwork",
+   "id": "cartridge",
+   "revision": 2,
+   "added": "2026-12-29",
+   "updated": "2026-12-30",
+   "package": "cartridge/2-app-9e4cb14c.tar.gz",
+   "sha256": "9e4cb14c9e9af6217de10c1a06ccb52bb08d2672e784bd2506a11ae412e72786",
+   "size": 363596,
+   "unpacked": 832048,
+   "zip": "cartridge/2-app-09ca88dc.zip",
+   "pictures": [
+    {
+     "path": "cartridge/2-1-controls-1bcbd874.webp",
+     "sha256": "1bcbd8744f9bdca2e4975356bee034175f497616ec357c359a45c1b908db7d25"
+    },
+    {
+     "path": "cartridge/2-2-try-a-button-a8ace771.webp",
+     "sha256": "a8ace77152cb84642ba7407a8c7842b970bf5fa3b1e1c81386eadbd4de534e73"
+    },
+    {
+     "path": "cartridge/2-3-your-games-6a32e9e0.webp",
+     "sha256": "6a32e9e0ba1867dff854f6929556cadc3308bee91e221fa7bad80a59b384087e"
+    }
+   ],
+   "name": "Cartridge",
+   "author": "SchulzCode",
+   "description": "Plays your own Game Boy (Color) games; none included. Wheel edges: move. Centre: A. Volume +: B. Volume –: Start, hold for Select. Hold Power: menu and exit.",
+   "version": "2",
+   "license": "GPL-2.0-only",
+   "api": 4,
+   "permissions": [
+    "files",
+    "sound"
+   ],
+   "repository": "https://github.com/SchulzCode/Y2Reborn",
+   "commit": "",
+   "icon": {
+    "path": "cartridge/2-icon-8b06d44b.webp",
+    "sha256": "8b06d44bea338fea501fa95ef53f07fa7297b1f465e4f41208f6359bbbfc327f"
+   },
+   "category": "games"
+  },
+  {
+   "id": "frike-snake",
    "revision": 1,
    "added": "2026-12-29",
    "updated": "2026-12-29",
-   "package": "pinwork/1-app-bf20a145.tar.gz",
-   "sha256": "bf20a145c2be5481483be0e5e269412210721db2e8f9831c2dc534af953e4089",
-   "size": 91405,
-   "unpacked": 352621,
-   "zip": "pinwork/1-app-74ac4268.zip",
+   "package": "frike-snake/1-app-6fe74609.tar.gz",
+   "sha256": "6fe74609b3b7158fc78db11f1cafbed2553427cd8f2e8b18d094459b30a41f8e",
+   "size": 87829,
+   "unpacked": 164456,
+   "zip": "frike-snake/1-app-85c9f0ce.zip",
    "pictures": [
-    "pinwork/1-1-bench-27bb2894.webp",
-    "pinwork/1-2-repaired-81b91ce3.webp",
-    "pinwork/1-3-humming-42350ccd.webp",
-    "pinwork/1-4-shelf-6fc81863.webp"
+    {
+     "path": "frike-snake/1-01-title-c76917bc.webp",
+     "sha256": "c76917bc54e01ff1e2463b8515e27f198e8873a574e25196eec90bcf4ffa76af"
+    },
+    {
+     "path": "frike-snake/1-02-play-7f992b73.webp",
+     "sha256": "7f992b73d016d5db62260837ad8d085a3419f22ec3e152b5535a7047c960c8ee"
+    }
+   ],
+   "name": "Snake",
+   "author": "frike",
+   "description": "Eat fruit, wrap around the edges and steer through six gardens. Game by A.Smalko.",
+   "version": "1.1",
+   "license": "MIT",
+   "api": 2,
+   "permissions": [],
+   "repository": "https://github.com/frike/y2-apps",
+   "commit": "9329a38832eeacdff2a4ceaae8b760aff8b45a7f",
+   "icon": {
+    "path": "frike-snake/1-icon-bfb62e4d.webp",
+    "sha256": "bfb62e4dab6778b6a1cdb0b79f65b02645f87c15c2854f11ec34b7bb84512065"
+   },
+   "category": "games"
+  },
+  {
+   "id": "media-sync",
+   "revision": 1,
+   "added": "2027-01-01",
+   "updated": "2027-01-01",
+   "package": "media-sync/1-app-8149c078.tar.gz",
+   "sha256": "8149c07820573d39c929bc8904335d2913b251bcca7f1d41dc3f6ccf30811b4f",
+   "size": 104494,
+   "unpacked": 375773,
+   "zip": "media-sync/1-app-2ebceea3.zip",
+   "pictures": [
+    {
+     "path": "media-sync/1-1-servers-8ed294ca.webp",
+     "sha256": "8ed294ca5c0a8030dd5ec45db02e8a1bfe77424f80f79d4b868199dc5d6f3b9c"
+    },
+    {
+     "path": "media-sync/1-2-address-4e58479a.webp",
+     "sha256": "4e58479a3e432115ab637d73fb72f4e1fa6f4ed0abc80ae243b2ef4981a5bd5d"
+    }
+   ],
+   "icon": {
+    "path": "media-sync/1-icon-2003dd9b.webp",
+    "sha256": "2003dd9b7075281970c7c978609e2dc86415d3db089e4434e0a5ef0a212ce241"
+   },
+   "name": "Media Sync",
+   "author": "SchulzCode",
+   "description": "Brings music from your own servers, such as Jellyfin or Navidrome, onto the player.",
+   "version": "1",
+   "category": "music",
+   "license": "MIT",
+   "api": 3,
+   "permissions": [
+    "music",
+    "network"
+   ],
+   "repository": "https://github.com/SchulzCode/Y2Reborn",
+   "commit": ""
+  },
+  {
+   "id": "pinwork",
+   "revision": 2,
+   "added": "2026-12-29",
+   "updated": "2026-12-29",
+   "package": "pinwork/2-app-b6b2c315.tar.gz",
+   "sha256": "b6b2c315e774c54cfc03c85c970fc0667d852961e99b5d2e1675548f54bcd19b",
+   "size": 91481,
+   "unpacked": 352621,
+   "zip": "pinwork/2-app-4c149891.zip",
+   "pictures": [
+    {
+     "path": "pinwork/2-1-bench-7e077746.webp",
+     "sha256": "7e0777460c74223a0529e95952f8761818ff8a74bda951aaed88c15d7f95cc62"
+    },
+    {
+     "path": "pinwork/2-2-repaired-36b8fddd.webp",
+     "sha256": "36b8fdddcbfb9e559573f98a0748b2b0328e4ea89603f37bb032fb47723e3aee"
+    },
+    {
+     "path": "pinwork/2-3-humming-0d818482.webp",
+     "sha256": "0d818482eb5a1171d0c9045a7c02e0622d788189208e38571a3f91963aa66ca6"
+    },
+    {
+     "path": "pinwork/2-4-shelf-6fc81863.webp",
+     "sha256": "6fc8186372a4a1bdd0d5e6b6370cd1c7abedce38f8b5fe164d839d4d2cf2169f"
+    }
    ],
    "name": "Pinwork",
    "author": "SchulzCode",
    "description": "Repair music boxes: turn the rings with the wheel until the voices of the tune fit together again.",
-   "version": "1",
+   "version": "2",
    "license": "MIT",
    "api": 2,
    "permissions": [
     "sound"
    ],
    "repository": "https://github.com/SchulzCode/Y2Reborn",
-   "commit": ""
+   "commit": "",
+   "icon": {
+    "path": "pinwork/2-icon-68c1822a.webp",
+    "sha256": "68c1822a27118840907ce4c2f1acf7bb0c4255ba60db5941b194d5b302663a76"
+   },
+   "category": "games"
   }
  ],
  "withdrawn": []

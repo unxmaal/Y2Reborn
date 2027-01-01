@@ -7,7 +7,7 @@
 //! play is one queue occurrence; returning to its start (repeat, Previous)
 //! begins a new play. Internet radio, FM and untagged files never count.
 //! Pure logic: the player feeds observations, nothing here does I/O.
-use crate::Track;
+use crate::{listening::Span, Track};
 use serde::{Deserialize, Serialize};
 
 /// Shortest track that can count (Last.fm).
@@ -129,6 +129,29 @@ struct Current {
     last_mono_ms: u64,
     heard_ms: u64,
     counted: bool,
+    /// Where it was when this play began (not the start after a restart of the player).
+    start_ms: u64,
+}
+impl Current {
+    /// After a start the queue knows only its files: the song's tags and length come with the library.
+    fn learn(&mut self, track: &Track) {
+        if self.duration_ms == 0 && track.duration_ms > 0 {
+            self.play = play_of(track);
+            self.counts = crate::play_stats::counts(track);
+            self.duration_ms = track.duration_ms;
+        }
+    }
+    fn span(&self, number: u64) -> Span {
+        Span {
+            number,
+            start_ms: self.start_ms,
+            end_ms: self.last_position_ms,
+            heard_ms: self.heard_ms,
+            duration_ms: self.duration_ms,
+            started_unix: self.started_unix,
+            started_mono_ms: self.started_mono_ms,
+        }
+    }
 }
 
 /// Follows the occurrence playing now and says when it counts.
@@ -136,12 +159,22 @@ struct Current {
 pub struct Tracker {
     current: Option<Current>,
     plays: u64,
+    /// The play that ended last, until it is taken.
+    ended: Option<Span>,
 }
 impl Tracker {
     /// Changes whenever a new play begins (another occurrence, or the same
     /// one from its start again).
     pub fn play_number(&self) -> u64 {
         self.plays
+    }
+    /// The play that is over (another began, or nothing plays), once.
+    pub fn take_ended(&mut self) -> Option<Span> {
+        self.ended.take()
+    }
+    /// The play going on, as far as it is.
+    pub fn span(&self) -> Option<Span> {
+        self.current.as_ref().map(|c| c.span(self.plays))
     }
     /// One observation: the queue occurrence and track playing (if any),
     /// whether audio is actually playing, its position, a monotonic clock and
@@ -156,7 +189,7 @@ impl Tracker {
         now_unix: Option<i64>,
     ) -> Option<Counted> {
         let Some((entry, track)) = now else {
-            self.current = None;
+            self.end();
             return None;
         };
         let restart = self.current.as_ref().is_some_and(|c| {
@@ -166,6 +199,7 @@ impl Tracker {
                 && position_ms < c.last_position_ms
         });
         if restart || self.current.as_ref().is_none_or(|c| c.entry != entry) {
+            self.end();
             self.plays = self.plays.wrapping_add(1);
             self.current = Some(Current {
                 entry,
@@ -178,10 +212,12 @@ impl Tracker {
                 last_mono_ms: now_mono_ms,
                 heard_ms: 0,
                 counted: false,
+                start_ms: position_ms,
             });
             return None;
         }
         let c = self.current.as_mut()?;
+        c.learn(track);
         let elapsed = now_mono_ms.saturating_sub(c.last_mono_ms);
         if playing && position_ms > c.last_position_ms {
             let step = position_ms - c.last_position_ms;
@@ -203,6 +239,11 @@ impl Tracker {
             started_unix: c.started_unix,
             started_mono_ms: c.started_mono_ms,
         })
+    }
+    fn end(&mut self) {
+        if let Some(c) = self.current.take() {
+            self.ended = Some(c.span(self.plays));
+        }
     }
 }
 
@@ -351,6 +392,27 @@ mod tests {
     }
 
     #[test]
+    fn a_play_that_ended_says_how_far_it_went() {
+        let t = track(60_000);
+        let mut tr = Tracker::default();
+        let mut clock = 0;
+        run(&mut tr, 1, &t, &mut clock, 20_000, 60_000);
+        assert_eq!(tr.take_ended(), None);
+        let first = tr.play_number();
+        run(&mut tr, 2, &t, &mut clock, 0, 10_000);
+        let ended = tr.take_ended().unwrap();
+        assert_eq!((ended.number, ended.start_ms), (first, 20_000));
+        assert!(ended.reached_end(0) && ended.heard_ms > 35_000);
+        assert_eq!(tr.take_ended(), None, "told once");
+        // Skipped after ten seconds, and still known while it plays.
+        assert_eq!(tr.span().map(|s| s.number), Some(tr.play_number()));
+        tr.observe(None, false, 0, clock, None);
+        let ended = tr.take_ended().unwrap();
+        assert!(!ended.reached_end(0) && ended.heard_ms <= 10_000);
+        assert!(tr.span().is_none());
+    }
+
+    #[test]
     fn short_untagged_and_radio_never_count() {
         let mut short = track(29_000);
         assert!(play_of(&short).is_none());
@@ -440,6 +502,26 @@ mod tests {
         assert!(log_header("Y2Reborn 1.0").starts_with("#AUDIOSCROBBLER/1.1\n#TZ/UTC\n"));
         let json = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Scrobble>(&json).unwrap(), s);
+    }
+
+    #[test]
+    fn a_song_resumed_before_the_library_is_read_still_counts() {
+        let mut known = track(200_000);
+        known.online = true;
+        let unread = Track {
+            id: known.id,
+            online: true,
+            ..Default::default()
+        };
+        let mut tr = Tracker::default();
+        let mut clock = 10_000;
+        assert!(run(&mut tr, 1, &unread, &mut clock, 40_000, 40_000).is_empty());
+        let got = run(&mut tr, 1, &known, &mut clock, 41_000, 150_000);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].play.as_ref().unwrap().title, "Song");
+        let span = tr.span().unwrap();
+        assert_eq!((span.number, span.duration_ms), (1, 200_000));
+        assert!(span.heard_ms >= 100_000);
     }
 
     #[test]

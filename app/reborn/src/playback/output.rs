@@ -393,17 +393,6 @@ impl SinkWorker {
                         st.accept(block);
                     }
                 }
-                Ok(Stream::Artwork {
-                    generation: g,
-                    entry_id,
-                    track_id,
-                    bytes,
-                }) if g == st.generation
-                    && g == self.se.load(Ordering::Acquire)
-                    && st.sink.is_some() =>
-                {
-                    emit_artwork(&self.et, g, entry_id, track_id, bytes);
-                }
                 Ok(Stream::Boundary {
                     generation: g,
                     next_entry_id,
@@ -545,7 +534,8 @@ impl SinkWorker {
                 }
                 Err(e) => {
                     self.al.add("playback_errors", 1.);
-                    self.al.health_set("audio", HealthState::Failed, true, &e);
+                    let state = health_after(&e, st.open_spec.as_ref().map(|(spec, _)| spec));
+                    self.al.health_set("audio", state, true, &e);
                     emit(
                         &self.et,
                         Event::PlaybackError {

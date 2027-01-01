@@ -1,9 +1,21 @@
 //! Drawing a frame: the screen slide and the visible rows.
 use crate::*;
 
+/// How far a slide or a morph has come, eased out: 0 to 1.
+fn progress(s: &Slide, now: Instant) -> f32 {
+    let length = if s.morph.is_some() {
+        morph::MORPH_S
+    } else {
+        SLIDE_S
+    };
+    motion::ease_out(now.saturating_duration_since(s.started).as_secs_f32() / length)
+}
+
 impl Ui {
     pub fn draw(&self, m: &AppModel, tracks: &[Track], has_art: bool) -> Vec<Quad> {
         self.motion.begin_frame();
+        self.spinner_drawn.set(false);
+        self.parts.take();
         glyph_cache::begin_frame();
         let mut frame = self.nothing_moves_until(|| screens::draw(self, m, tracks, has_art));
         self.flow.borrow_mut().end_frame();
@@ -36,7 +48,8 @@ impl Ui {
     }
 
     /// A new screen slides in from the right over the last one (Back: the
-    /// last one slides out to the right), 200 ms, eased out.
+    /// last one slides out to the right), 200 ms, eased out. Home and Now
+    /// Playing morph into each other instead.
     pub(crate) fn slide_screens(&self, m: &AppModel, frame: Vec<Quad>) -> Vec<Quad> {
         let now = Instant::now();
         let here = (
@@ -44,12 +57,13 @@ impl Ui {
             m.navigation.filter.clone(),
             m.navigation.history.len(),
         );
+        let parts = self.parts.take();
         {
             let mut seen = self.seen.borrow_mut();
             // The buffer the last frame was kept in, for this one unless a slide takes it: a
             // frame is kept on every redraw and the screen changes only now and then.
             let mut kept = Vec::new();
-            if let Some((screen, filter, depth, old)) = seen.take() {
+            if let Some((screen, filter, depth, old, old_parts)) = seen.take() {
                 // Typing changes the search page's text, not the page; a
                 // section shown alone (See All) is a page of its own.
                 let section = |f: &str| catalog::search_parts(f).1;
@@ -64,24 +78,45 @@ impl Ui {
                     );
                 let moved = moved && !turns;
                 if moved && !m.screen_off && self.transition.get().is_none() && !old.is_empty() {
-                    *self.slide.borrow_mut() = Some(Slide {
-                        started: now,
+                    let to_playing = here.0 == Screen::NowPlaying;
+                    let between = [screen, here.0] == [Screen::Home, Screen::NowPlaying]
+                        || [screen, here.0] == [Screen::NowPlaying, Screen::Home];
+                    let morph =
+                        (between && old_parts.complete() && parts.complete()).then_some(Morph {
+                            old: old_parts,
+                            to_playing,
+                        });
+                    let mut slide = self.slide.borrow_mut();
+                    let mut started = now;
+                    // Turned back half way: go on from where the elements are.
+                    if let Some(s) = slide.as_ref().filter(|s| {
+                        morph.is_some()
+                            && s.morph.as_ref().is_some_and(|m| m.to_playing != to_playing)
+                    }) {
+                        let back = 1. - progress(s, now).cbrt();
+                        started -= Duration::from_secs_f32(back * morph::MORPH_S);
+                    }
+                    *slide = Some(Slide {
+                        started,
                         push: here.2 >= depth,
                         old,
+                        morph,
                     });
                 } else {
                     kept = old;
                 }
             }
             kept.clone_from(&frame);
-            *seen = Some((here.0, here.1, here.2, kept));
+            *seen = Some((here.0, here.1, here.2, kept, parts.clone()));
         }
         let mut slide = self.slide.borrow_mut();
         let Some(s) = slide.as_ref() else {
             return frame;
         };
-        let p = motion::ease_out(now.saturating_duration_since(s.started).as_secs_f32() / SLIDE_S);
-        if p >= 1. || m.screen_off {
+        let p = progress(s, now);
+        // A sheet opened on the way: there is nothing to travel to.
+        let lost = s.morph.is_some() && !parts.complete();
+        if p >= 1. || m.screen_off || lost {
             *slide = None;
             return frame;
         }
@@ -90,6 +125,15 @@ impl Ui {
             q.focus_target = false;
         }
         let mut new = frame;
+        if let Some(morphing) = &s.morph {
+            let (from, to) = ((&old[..], &morphing.old), (&new[..], &parts));
+            let light = self.light && self.skin.is_none();
+            return if morphing.to_playing {
+                morph::morph(from, to, p, true, light)
+            } else {
+                morph::morph(to, from, 1. - p, false, light)
+            };
+        }
         let w = theme::WIDTH;
         let mut out = Vec::with_capacity(old.len() + new.len());
         if s.push {
@@ -116,11 +160,8 @@ impl Ui {
     pub(crate) fn visible_count(&self, m: &AppModel, tracks: &[Track]) -> usize {
         self.skin
             .as_deref()
-            .and_then(|skin| {
-                let (key, _, _) = screens::skin_layout(skin, self, m, tracks)?;
-                skin.list_rows(key)
-            })
-            .unwrap_or_else(|| screens::visible_rows_for(m.screen))
+            .and_then(|skin| screens::skin_rows(skin, self, m, tracks))
+            .unwrap_or_else(|| screens::visible_rows(m))
     }
 }
 

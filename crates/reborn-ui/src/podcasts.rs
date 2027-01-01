@@ -1,5 +1,6 @@
 //! What the Podcasts pages show of the subscriptions. Never an address, nor an id from a feed.
-use crate::views_books::{show_key, PODCASTS};
+use crate::shelves::PODCASTS;
+use crate::views_books::show_key;
 use crate::{canvas::Icon, Item, Ui};
 use reborn_core::{AppModel, Effect, PodcastRequest, Screen, Track};
 use std::collections::{HashMap, HashSet};
@@ -182,7 +183,8 @@ impl PodcastsView {
             .collect();
         let others = show.episodes.iter().filter(|e| !in_library(e, &known));
         rows.extend(others.map(|e| (e.published.unwrap_or(0), row(key, e))));
-        rows.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+        // What was begun first, then the newest.
+        rows.sort_by_key(|(at, item)| (item.progress.is_none(), std::cmp::Reverse(*at)));
         let mut rows: Vec<Item> = rows.into_iter().map(|(_, item)| item).collect();
         let auto = if show.auto {
             "Newest 3, on Wi-Fi"

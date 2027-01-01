@@ -1,6 +1,7 @@
 //! A film's pictures (`native/video.c`): a second, picture-only reader of a file whose sound the
 //! audio decoder plays. Each picture comes out as a small RGBA image for the screen; subtitle text
 //! comes with it. H.264 decodes on the Y2's hardware decoder when the stream allows it.
+use crate::native::Context;
 use crate::{
     loader::symbol,
     native::{error_text, handle},
@@ -110,13 +111,10 @@ pub struct Picture {
 }
 
 pub struct Video {
-    raw: NonNull<c_void>,
+    raw: Context,
     api: &'static Api,
     pub info: VideoInfo,
 }
-
-// One owner at a time; FFmpeg contexts may move between threads.
-unsafe impl Send for Video {}
 
 impl Video {
     /// Open `path` for its pictures, fitted into `max_width` x `max_height`. `hardware`: try the
@@ -150,7 +148,7 @@ impl Video {
             .to_string_lossy()
             .into_owned();
         Ok(Self {
-            raw,
+            raw: Context(raw),
             api,
             info: VideoInfo {
                 width: info.width,
@@ -275,7 +273,8 @@ mod tests {
         let mut file = crate::MediaFile::open(path, crate::Cancel::new().unwrap()).unwrap();
         assert!(file.metadata.codec.contains('/'), "{}", file.metadata.codec);
         assert!(file.metadata.artwork);
-        assert_eq!(file.artwork(64).unwrap().len(), 64 * 64 * 4);
+        // The film has no cover inside; its frame is the thumbnail's, last in the cover's order.
+        assert!(file.artwork(64).is_err());
         let mut video = Video::open(path, 480, 360, false).unwrap();
         let info = video.info.clone();
         assert!(

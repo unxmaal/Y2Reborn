@@ -211,8 +211,9 @@ fn tasks() -> Vec<PlatformTask> {
         SdDisk(false),
         ReportEnable(true),
         ReportEnable(false),
+        ReportWeekly(false),
         ReportNewId,
-        ReportSend,
+        ReportSend(ReportTopic::Wifi),
         ReportSave(ReportDestination::Internal),
         ReportSave(ReportDestination::Sd),
         SetClock(1_788_100_000),
@@ -313,9 +314,16 @@ fn expected(task: PlatformTask) -> Vec<(Value, &'static str)> {
         SdDisk(false) => one(json!({"op": "usb_sd_disk", "on": false}), "usb-sd-disk off"),
         ReportEnable(true) => one(op("report_enable"), "report enable"),
         ReportEnable(false) => one(op("report_disable"), "report disable"),
+        ReportWeekly(on) => one(
+            json!({"op": "report_weekly", "on": on}),
+            "report weekly-off",
+        ),
         ReportNewId => one(op("report_new_id"), "report new-id"),
-        ReportSend => vec![
-            (op("report_send"), "report send"),
+        ReportSend(topic) => vec![
+            (
+                json!({"op": "report_send", "topic": topic.argument()}),
+                "report send --topic wifi",
+            ),
             (op("report_status"), "report status"),
         ],
         ReportSave(ReportDestination::Internal) => vec![
@@ -758,7 +766,7 @@ fn a_real_failure_keeps_its_text() {
         (
             SdRepair,
             "charger_or_battery_required",
-            "Connect a charger first, or charge to at least 30 %.",
+            "Connect a charger or charge the battery to at least 30%.",
         ),
         (
             SdRepair,
@@ -770,7 +778,7 @@ fn a_real_failure_keeps_its_text() {
             "unmount_busy",
             "The SD card is still in use. Stop the music, then try again.",
         ),
-        (SdRepair, "not_marked", "The SD card doesn't need a repair."),
+        (SdRepair, "not_marked", "No repairs needed."),
         (
             SdRepair,
             "card_changed",
@@ -799,7 +807,7 @@ fn a_real_failure_keeps_its_text() {
         (
             SdRepair,
             "errors_left",
-            "Some errors are left. Check the card on a computer.",
+            "Some errors remain. Check the SD card on a computer.",
         ),
         (
             SdRepair,

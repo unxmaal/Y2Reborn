@@ -58,10 +58,30 @@ fn list() -> Vec<(Request, Value, Option<&'static str>, u64)> {
             30,
         ),
         (
-            ReportSend,
+            ReportSend { topic: None },
             json!({"op": "report_send"}),
             Some("report send"),
             240,
+        ),
+        (
+            ReportSend {
+                topic: Some(ReportTopic::Sound),
+            },
+            json!({"op": "report_send", "topic": "sound"}),
+            Some("report send --topic sound"),
+            240,
+        ),
+        (
+            ReportWeekly { on: true },
+            json!({"op": "report_weekly", "on": true}),
+            Some("report weekly-on"),
+            10,
+        ),
+        (
+            ReportWeekly { on: false },
+            json!({"op": "report_weekly", "on": false}),
+            Some("report weekly-off"),
+            10,
         ),
         (
             ReportSave {
@@ -477,7 +497,7 @@ fn an_extra_field_is_refused() {
         let fields = json.as_object().unwrap();
         for key in fields
             .keys()
-            .filter(|key| !["sequence", "minutes", "accept_loss"].contains(&key.as_str()))
+            .filter(|key| !["sequence", "minutes", "accept_loss", "topic"].contains(&key.as_str()))
         {
             let less: Map<String, Value> = fields
                 .iter()
@@ -515,7 +535,8 @@ fn no_text_reaches_a_command_line() {
         internal-media setup --confirm-shown media repair write --holder reborn --seconds \
         --release usb-sd-disk bench-storage --volume /data --size-mib --operations bench-library \
         --tracks time-set source --source fork upstream tailnet --minutes login logout \
-        daily-on daily-yes daily-off --accept-loss rtc-alarm";
+        daily-on daily-yes daily-off --accept-loss rtc-alarm weekly-on weekly-off --topic \
+        sound display battery bluetooth crash other";
     for (request, _, _, _) in list() {
         for word in request.command().unwrap_or_default() {
             let known = WORDS.split_whitespace().any(|w| w == word);

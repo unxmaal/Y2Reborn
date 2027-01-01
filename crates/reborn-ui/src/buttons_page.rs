@@ -108,12 +108,24 @@ fn gestures(control: Control) -> &'static [Gesture] {
 
 fn hold_meaning(hold: HoldTime) -> &'static str {
     match hold {
-        HoldTime::Short => "A hold starts after a little under half a second.",
-        HoldTime::Normal => {
-            "A hold starts after about two thirds of a second, as Reborn always did."
-        }
-        HoldTime::Long => "A hold starts after a full second: for slow, firm presses.",
+        HoldTime::Short => "Hold for just under half a second.",
+        HoldTime::Normal => "Hold for about two-thirds of a second.",
+        HoldTime::Long => "Hold for one second.",
     }
+}
+
+/// Some button still leads to the app drawer (Home opens it on Home), or there are no apps.
+fn reaches_apps(m: &AppModel) -> bool {
+    use reborn_core::buttons::{Control, Gesture, Layer};
+    let layout = m.settings.buttons.layout();
+    let mut gestures = Control::ALL
+        .into_iter()
+        .flat_map(|control| [Gesture::Press, Gesture::Hold].map(|gesture| (control, gesture)));
+    m.platform.snapshot.apps.is_none()
+        || gestures.any(|(control, gesture)| {
+            let command = layout.resolve(Layer::Menus, control, gesture);
+            matches!(command, Command::Home | Command::OpenApps)
+        })
 }
 
 impl Ui {
@@ -152,7 +164,7 @@ impl Ui {
                         row(c.label(), &key, self.button_summary(m, layer, c))
                     })
                     .collect();
-                let hint = "Turn to pick a button, or press it. Select changes it.";
+                let hint = "Press a button or highlight it with the wheel. Press Select to edit.";
                 (rows, Some(hint.into()))
             }
             ButtonPage::Control(layer, control) => control_page(&self.editing(m), layer, control),
@@ -228,7 +240,7 @@ impl Ui {
                     None if layer == Layer::NowPlaying => 0,
                     _ => {
                         let current = layout.resolve(layer, control, gesture);
-                        offered(layer)
+                        offered(m, layer)
                             .iter()
                             .position(|&c| c == current)
                             .map_or(0, |i| i + first)
@@ -314,6 +326,25 @@ impl Ui {
         self.buttons.draft = (draft != m.settings.buttons.layout()).then_some(draft);
     }
 
+    /// Back on Buttons with changes not saved: it goes to Save Changes first, which is below the
+    /// rows in view; from there Back leaves (Y2Linux #208: the change was thought to do nothing).
+    pub(crate) fn stops_at_save(&mut self, m: &mut AppModel) -> bool {
+        let here = m.screen == Screen::Customize
+            && m.navigation.filter == BUTTONS
+            && m.navigation.modal.is_none();
+        if !here || self.buttons.draft.is_none() {
+            return false;
+        }
+        let rows = self.main_page(m).0;
+        let save = rows.iter().position(|r| r.key == "btn_save");
+        let Some(save) = save.filter(|&save| m.navigation.focus < save) else {
+            return false;
+        };
+        m.navigation.focus = save;
+        self.flash("Your changes aren't saved yet");
+        true
+    }
+
     /// Save: the check, the walk through the menus, then the new layout on trial.
     fn save_buttons(&mut self, m: &mut AppModel) -> Effect {
         let Some(draft) = self.buttons.draft.clone() else {
@@ -324,7 +355,7 @@ impl Ui {
             .map_err(|p| p.message())
             .and_then(|()| walk(&draft))
         {
-            self.flash("These buttons can't be saved");
+            self.flash("Can't save this layout");
             self.buttons.problem = Some(problem);
             return Effect::None;
         }
@@ -345,10 +376,14 @@ impl Ui {
             return Effect::None;
         };
         if keep {
-            self.flash("New buttons kept");
+            self.flash(if reaches_apps(m) {
+                "Button layout saved"
+            } else {
+                "Saved. Use App Drawer to open apps."
+            });
             Effect::None
         } else {
-            self.flash("The old buttons are back");
+            self.flash("Previous layout restored");
             Effect::SetButtons(Box::new(previous))
         }
     }
@@ -367,7 +402,7 @@ impl Ui {
         if m.navigation.modal == Some(Modal::Confirm(ConfirmAction::KeepButtons)) {
             Self::close_modal(m);
         }
-        self.flash("The old buttons are back");
+        self.flash("Previous layout restored");
         Some(previous)
     }
 
@@ -464,7 +499,19 @@ impl Ui {
             Command::OpenSettings => Some(Screen::Settings),
             _ => None,
         };
-        if place.is_some() || command == Command::OpenSearch {
+        if command == Command::OpenApps {
+            if self.keyboard.is_some() || self.pairing.is_some() {
+                return Effect::None;
+            }
+            if m.navigation.modal.is_some() {
+                Self::close_modal(m);
+            }
+            if m.platform.snapshot.apps.is_some() && !self.on_drawer(m) {
+                self.open_drawer(m, None);
+            }
+            return Effect::None;
+        }
+        if place.is_some() || matches!(command, Command::OpenSearch | Command::Lyrics) {
             if self.keyboard.is_some() || self.pairing.is_some() {
                 return Effect::None;
             }
@@ -480,6 +527,7 @@ impl Ui {
                         self.open_up_next(m, tracks);
                     }
                 }
+                None if command == Command::Lyrics => self.open_lyrics(m),
                 None => self.open_library_search(m, tracks),
             }
             return Effect::None;
@@ -557,13 +605,13 @@ impl Ui {
 /// What the focused row of Buttons does, in a line.
 fn main_hint(key: &str) -> Option<&'static str> {
     Some(match key {
-        "customize:buttons:layouts" => "Reborn Default is always here to go back to.",
-        "btn_save" => "Checks the buttons, then asks you to keep them.",
+        "customize:buttons:layouts" => "You can always switch back to Reborn Default.",
+        "btn_save" => "Test your controls, then confirm the layout.",
         "btn_discard" => "Forget the changes not saved.",
-        "btn_delete" => "Remove this layout and use Reborn Default.",
-        "customize:buttons:screen_off" => "With the screen off. Power always wakes the player.",
+        "btn_delete" => "Delete this layout and switch to Reborn Default.",
+        "customize:buttons:screen_off" => "Power always wakes the screen.",
         k if k.starts_with("customize:buttons:") => {
-            "Which button does what. Power always sleeps, wakes and opens the Quick Menu."
+            "Assign controls. Power still handles sleep, wake and the Quick Menu."
         }
         _ => return None,
     })
@@ -662,22 +710,29 @@ fn pick_page(
         rows.push(row("As in Menus", &set("same"), "").with_kind(RowKind::Check(own.is_none())));
     }
     let current = layout.resolve(layer, control, gesture);
-    for command in offered(layer) {
+    for command in offered(m, layer) {
         let chosen = command == current && (layer != Layer::NowPlaying || own.is_some());
         rows.push(row(command.label(), &set(command.key()), "").with_kind(RowKind::Check(chosen)));
     }
     let first = usize::from(layer == Layer::NowPlaying);
     let hint = match m.navigation.focus.checked_sub(first) {
-        None => "Does what it does in the menus.",
-        Some(i) => offered(layer).get(i).map_or("", |c| c.hint()),
+        None => "Use the same action as in menus.",
+        Some(i) => match offered(m, layer).get(i) {
+            Some(Command::Home) if m.platform.snapshot.apps.is_some() => {
+                "Go to Home. On Home, open the app drawer."
+            }
+            command => command.map_or("", |c| c.hint()),
+        },
     };
     (rows, Some(hint.into()))
 }
 
-/// The commands a picker offers in a layer.
-fn offered(layer: Layer) -> Vec<Command> {
+/// The commands a picker offers in a layer; the app drawer only where there are apps.
+fn offered(m: &AppModel, layer: Layer) -> Vec<Command> {
+    let apps = m.platform.snapshot.apps.is_some();
     Command::OFFERED
         .into_iter()
+        .filter(|c| apps || *c != Command::OpenApps)
         .filter(|c| layer != Layer::ScreenOff || c.in_the_dark())
         .collect()
 }
@@ -718,12 +773,12 @@ pub(crate) fn walk(layout: &Layout) -> Result<(), String> {
             act(&mut ui, &mut m, Command::ScrollForward);
         }
         if !found {
-            return Err("Scrolling can't reach every row of the menus.".into());
+            return Err("Some menu items are out of reach.".into());
         }
         act(&mut ui, &mut m, Command::Select);
     }
     if parse(&m.navigation.filter) != Some(ButtonPage::Main) {
-        return Err("Select doesn't open the menus' pages.".into());
+        return Err("Select can't open menu items.".into());
     }
     for _ in 0..8 {
         if m.screen == Screen::Home {
@@ -731,5 +786,5 @@ pub(crate) fn walk(layout: &Layout) -> Result<(), String> {
         }
         act(&mut ui, &mut m, Command::Back);
     }
-    Err("Back doesn't lead home from the menus.".into())
+    Err("Back can't return to Home from menus.".into())
 }
