@@ -1,6 +1,6 @@
 # Changelog
 
-What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://github.com/SchulzCode/Y2Reborn) 1.0.0-beta.9.3.71 (19 December 2026). Upstream's own changes are not repeated here. The system below the player has [its own changelog](https://github.com/unxmaal/Y2Linux/blob/main/CHANGELOG.md).
+What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://github.com/SchulzCode/Y2Reborn) 1.0.0-beta.10.4.10 (1 January 2027; until #189 on 1.0.0-beta.9.3.71 of 19 December 2026). Upstream's own changes are not repeated here. The system below the player has [its own changelog](https://github.com/unxmaal/Y2Linux/blob/main/CHANGELOG.md).
 
 - Each part is one test image, newest first, with the day it was built. The letters are this fork's own; no public release has been made from it yet.
 - Numbers lead to the pull request with the details and the tests.
@@ -8,6 +8,7 @@ What this fork changed in Y2Reborn, on top of [SchulzCode/Y2Reborn](https://gith
 
 ## Not in an image yet
 
+- Upstream's 1.0.0-beta.10.4.10 is in. New from it: a lyrics page that can look for lyrics online (off at first), For You with mixes from what was played, Start Mix and Keep Playing (off at first), Settings with each page in two halves, skins chosen from pictures, songs deleted or selected several at once, and one rule for covers. Settings has new places: Library is now Home & Lists and Music & Storage, Display & Skin is Skins and Display & Battery, and Battery is Charge and Sleep under Display & Battery. Eight skins are gone from new images; a player that has them keeps them. What this fork added stays, and the app store and upstream's updates stay off. (#189)
 - The player can name its playlists, albums, artists and songs by number, as a car's browser asks for them, in the order of its own pages. A long list is put together in short pieces, so a big library does not hold up the screen. Voice memos, audiobooks, podcasts and videos are not in it. Nothing asks for it yet. (#187)
 - Bluetooth devices of other people that a search finds are no longer in the log, the status answers or the diagnostic bundle: the log leaves them out, the status only counts them, and the bundle hides a name as it hid the address. Before, the log held the address of every headphone or speaker found, the status also the name. Paired and connected devices stay in log and status as they were. (#176)
 - The player can search for what is on the air for the app in front: each Wi-Fi access point or Bluetooth device with its strength. It never switches a radio on that the listener switched off. Sound over Bluetooth, a connection, the Wi-Fi page and the dark screen end it, and so do ten seconds in which nobody asks. The light may stay on for at most five minutes after the last key, never at a low battery. Nothing uses it yet. (#175)
