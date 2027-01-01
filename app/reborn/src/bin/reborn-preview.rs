@@ -1107,8 +1107,11 @@ fn offered(entry: &reborn_store::apps::AppEntry) -> StoreApp {
 /// The open menu's row with this name.
 fn menu_row(ui: &Ui, m: &mut AppModel, label: &str) {
     let rows = ui.modal_rows_public(m, &m.library.tracks);
-    let found = rows.iter().position(|r| r.label == label);
-    m.navigation.modal_focus = found.unwrap_or_else(|| panic!("no {label} in {rows:?}"));
+    let Some(found) = rows.iter().position(|r| r.label == label) else {
+        eprintln!("no {label} in {rows:?}");
+        std::process::exit(1);
+    };
+    m.navigation.modal_focus = found;
 }
 
 /// Made-up words of the song that plays.
@@ -1130,7 +1133,10 @@ fn lyrics_sung() -> LyricsState {
             format!("[{:02}:{:02}]{line}\n", at / 60, at % 60)
         })
         .collect();
-    let document = reborn_core::lyrics::parse(text.as_bytes()).unwrap();
+    let Ok(document) = reborn_core::lyrics::parse(text.as_bytes()) else {
+        eprintln!("the made-up lyrics can't be read");
+        std::process::exit(1);
+    };
     LyricsState::Ready(std::sync::Arc::new(reborn_ui::lyrics::Prepared::new(
         document,
     )))

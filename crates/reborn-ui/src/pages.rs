@@ -550,6 +550,7 @@ fn display_rows(m: &AppModel) -> Vec<Item> {
             .with_kind(RowKind::Toggle(m.settings.buttons_wake)),
     );
     rows.push(row("Battery Saver", "battery_saver", saver_summary(m)).with_kind(RowKind::Chevron));
+    rows.push(row("Charge and Sleep", "battery", battery_summary(m)).with_kind(RowKind::Chevron));
     rows
 }
 

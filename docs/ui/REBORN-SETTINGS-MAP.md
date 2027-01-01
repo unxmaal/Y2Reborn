@@ -78,6 +78,8 @@ Settings                     (beside the places: what stands on the one in focus
 │  └ Unreadable Files          the files a scan could not read (under Scan for Music, only while there are any)
 ├ Display & Battery          Brightness · Screen Off After › · Back to Now Playing ›
 │                            · Buttons Light Screen · Battery Saver ›
+│  │                         · Charge and Sleep ›
+│  └ Charge and Sleep        Charge · Status · Battery Saver › · Sleep ›
 ├ Buttons & Wheel            Buttons › · Hold Time › · Scrolling › · Wheel Click › · Haptics ›
 │  ├ Buttons                 Layout › · In Menus › · On Now Playing › · Screen Off › · Save/Discard
 │  │                         (or Delete This Layout) (each layer: the player drawn, a button's page,

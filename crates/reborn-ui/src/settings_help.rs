@@ -269,6 +269,11 @@ const HELP: &[Help] = &[
          Your display settings return when Battery Saver turns off.",
     ),
     help(
+        "battery",
+        "How full the battery is, how the player slept and what kept it awake.",
+        "",
+    ),
+    help(
         "sleep_record",
         "How the player slept, and what kept it awake.",
         "",

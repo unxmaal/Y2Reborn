@@ -2169,6 +2169,7 @@ fn settings_has_nine_places_and_each_setting_has_one_home() {
         "choose:playing_return",
         "buttons_wake",
         "battery_saver",
+        "battery",
     ];
     assert_eq!(keys(&ui, &m), screen);
     m.navigation.focus = 1;
