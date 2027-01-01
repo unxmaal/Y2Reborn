@@ -92,17 +92,28 @@ pub fn sort_key(name: &str, kind: SortAs) -> String {
 
 /// `sort_key` of a name already folded (`fold`), without folding it again.
 pub fn sort_key_folded(mut folded: String, kind: SortAs) -> String {
-    let articles: &[&str] = match kind {
-        SortAs::Artist => &["the "],
-        SortAs::Title => &["the ", "a ", "an "],
-    };
-    if let Some(a) = articles
+    if let Some(a) = articles(kind)
         .iter()
         .find(|a| folded.len() > a.len() && folded.starts_with(*a))
     {
         folded.drain(..a.len());
     }
     folded
+}
+
+fn articles(kind: SortAs) -> &'static [&'static str] {
+    match kind {
+        SortAs::Artist => &["the "],
+        SortAs::Title => &["the ", "a ", "an "],
+    }
+}
+
+/// A name from where its place in the list begins: without the article `sort_key` leaves out.
+pub fn past_article(name: &str, kind: SortAs) -> &str {
+    (articles(kind).iter())
+        .filter(|a| name.len() > a.len())
+        .find(|a| (name.get(..a.len())).is_some_and(|start| start.eq_ignore_ascii_case(a)))
+        .map_or(name, |a| &name[a.len()..])
 }
 
 /// Digits a number in `natural_key` is padded to; longer runs stay as they are.

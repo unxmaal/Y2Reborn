@@ -9,6 +9,7 @@ mod boot;
 mod buttons_page;
 mod canvas;
 pub mod car_lists;
+mod car_ranges;
 mod catalog;
 pub mod charge;
 pub mod clocks;
