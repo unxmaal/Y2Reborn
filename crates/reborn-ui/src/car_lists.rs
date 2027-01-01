@@ -2,13 +2,16 @@
 //!
 //! A number (uid) is counter, folder and row. The counter changes with whatever moves a row, so an
 //! old number never means another song. A long list is made in slices (`step`) between the main
-//! loop's other work; until it is there the answer is `Later`.
+//! loop's other work; until it is there the answer is `Later`. A long folder shows ranges of its
+//! rows (`car_ranges`), and no two rows of a folder have the same name.
 
 use crate::catalog::{self, Catalog, Row};
-use crate::{display_or_unknown, play_options, smart_ui, track_title, Ui};
-use reborn_core::{smart::Entry, AppModel, ArtistsList, Screen, Track};
+use crate::{car_ranges, display_or_unknown, play_options, smart_ui, track_title, Ui};
+use reborn_core::sort::{past_article, SortAs};
+use reborn_core::{smart::Entry, AlbumOrder, AppModel, ArtistsList, Screen, Track};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, VecDeque};
+use std::ops::Range;
 use std::path::PathBuf;
 
 /// Rows one answer holds.
@@ -34,24 +37,31 @@ enum Place {
     Smart,
     Albums,
     Artists,
-    Songs,
     Playlist(PathBuf),
     /// A list that fills itself, by its Songs filter, and what it was made from.
     Filled(String, Option<u64>),
     Artist(String),
     Album(String),
+    /// Some pieces of a list too long for one folder.
+    Range(Box<Place>, Range<u32>),
 }
-const FIXED: [Place; 6] = [
+const FIXED: [Place; 5] = [
     Place::Top,
     Place::Playlists,
     Place::Smart,
     Place::Albums,
     Place::Artists,
-    Place::Songs,
 ];
 impl Place {
     fn single(&self) -> bool {
         !FIXED.contains(self)
+    }
+    /// The list its rows are from.
+    fn list(&self) -> &Self {
+        match self {
+            Self::Range(list, _) => list,
+            _ => self,
+        }
     }
 }
 
@@ -71,6 +81,137 @@ impl List {
             Self::Artists(rows) => rows.len(),
         }
     }
+    fn kind(&self, row: usize) -> Kind {
+        match self {
+            Self::Menu(rows) => match rows[row].1 {
+                Place::Playlist(_) | Place::Filled(..) => Kind::Playlist,
+                _ => Kind::Folder,
+            },
+            Self::Albums(_) => Kind::Album,
+            Self::Artists(_) => Kind::Artist,
+            Self::Tracks(rows) => Kind::Song(rows[row] as usize),
+        }
+    }
+}
+
+/// A list as it is kept, and the row each of its pieces begins at.
+struct Kept {
+    place: Place,
+    list: List,
+    cuts: Vec<u32>,
+}
+/// What a folder shows of its list.
+enum Shown {
+    Rows(Range<usize>),
+    /// Pieces, and the row itself where it stands alone.
+    Ranges(Vec<(Range<u32>, Option<usize>)>),
+}
+impl Kept {
+    fn piece(&self, n: u32) -> usize {
+        let end = self.list.len();
+        self.cuts.get(n as usize).map_or(end, |&row| row as usize)
+    }
+    fn shown(&self, m: &AppModel, folder: &Place) -> Shown {
+        let pieces = match folder {
+            Place::Range(_, pieces) => pieces.clone(),
+            _ => 0..self.cuts.len() as u32,
+        };
+        if pieces.len() <= 1 {
+            return Shown::Rows(self.piece(pieces.start)..self.piece(pieces.end));
+        }
+        let groups = car_ranges::groups(pieces);
+        let room = car_ranges::label_room(groups.len());
+        let alone = |g: &Range<u32>| {
+            let (from, to) = (self.piece(g.start), self.piece(g.end));
+            let fits = || text(m, &self.list, from).0.len() <= room;
+            let folder = !matches!(self.list, List::Tracks(_));
+            (folder && to - from == 1 && fits()).then_some(from)
+        };
+        let groups = groups.into_iter().map(|g| (g.clone(), alone(&g)));
+        Shown::Ranges(groups.collect())
+    }
+    /// Every row of a folder.
+    fn lines(&self, m: &AppModel, folder: &Place) -> Vec<(Kind, String)> {
+        let (rows, longest): (Vec<_>, _) = match self.shown(m, folder) {
+            Shown::Rows(rows) => (
+                rows.map(|row| (self.list.kind(row), text(m, &self.list, row)))
+                    .collect(),
+                NAME,
+            ),
+            Shown::Ranges(groups) => {
+                let room = car_ranges::label_room(groups.len());
+                let line = |(g, alone): &(Range<u32>, Option<usize>)| match alone {
+                    Some(row) => (self.list.kind(*row), text(m, &self.list, *row)),
+                    None => (Kind::Folder, (self.label(m, g, room), String::new())),
+                };
+                (groups.iter().map(line).collect(), room)
+            }
+        };
+        let (kinds, rows): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
+        let names = car_ranges::distinct(&rows, longest);
+        kinds.into_iter().zip(names).collect()
+    }
+    fn label(&self, m: &AppModel, pieces: &Range<u32>, room: usize) -> String {
+        let (first, last) = (self.piece(pieces.start), self.piece(pieces.end) - 1);
+        let name = |row: usize| match &self.list {
+            List::Tracks(_) => (row + 1).to_string(),
+            List::Artists(rows) => clean(past_article(&rows[row], SortAs::Artist)),
+            List::Albums(rows) if self.place == Place::Albums => {
+                let t = &m.library.tracks[rows[row] as usize];
+                match m.settings.album_order {
+                    AlbumOrder::Title => clean(past_article(&t.album, SortAs::Title)),
+                    AlbumOrder::Artist => {
+                        let artist = catalog::shown_artist(&t.album_artist, t);
+                        clean(past_article(artist, SortAs::Artist))
+                    }
+                }
+            }
+            _ => text(m, &self.list, row).0,
+        };
+        car_ranges::label(&name(first), &name(last), room)
+    }
+}
+/// A row's name, and who it is by.
+fn text(m: &AppModel, list: &List, row: usize) -> (String, String) {
+    let song = |i: u32| &m.library.tracks[i as usize];
+    match list {
+        List::Menu(rows) => (clean(&rows[row].0), String::new()),
+        List::Artists(rows) => (clean(&rows[row]), String::new()),
+        List::Albums(rows) => {
+            let t = song(rows[row]);
+            (clean(&t.album), clean(&catalog::album_artist(t)))
+        }
+        List::Tracks(rows) => {
+            let t = song(rows[row]);
+            (clean(track_title(t)), clean(&t.artist))
+        }
+    }
+}
+/// Goes on with the pieces of a list, by `SLICE` rows; whether there is more to do.
+fn cut(m: &AppModel, place: &Place, list: &List, cuts: &mut Vec<u32>) -> bool {
+    let all = list.len();
+    if let List::Tracks(_) = list {
+        // Counted, not read: done at once however long it is.
+        cuts.extend((0..all.max(1) as u32).step_by(car_ranges::SONGS));
+        return false;
+    }
+    if cuts.is_empty() {
+        cuts.push(0);
+    }
+    for _ in 0..SLICE / car_ranges::FULL {
+        let from = cuts[cuts.len() - 1] as usize;
+        let to = all.min(from + car_ranges::FULL);
+        let rows: Vec<_> = (from..to).map(|row| text(m, list, row)).collect();
+        let mut fit = car_ranges::fitting(&rows, NAME);
+        if *place == Place::Playlists && from == 0 && fit < all {
+            fit = 1; // Smart Playlists stays a row of its own above the ranges.
+        }
+        if from + fit >= all {
+            return false;
+        }
+        cuts.push((from + fit) as u32);
+    }
+    true
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,7 +240,7 @@ pub enum Answer<T> {
     Gone,
 }
 impl<T> Answer<T> {
-    fn and_then<U>(self, then: impl FnOnce(T) -> Answer<U>) -> Answer<U> {
+    pub fn and_then<U>(self, then: impl FnOnce(T) -> Answer<U>) -> Answer<U> {
         match self {
             Self::Ready(value) => then(value),
             Self::Later => Answer::Later,
@@ -137,6 +278,7 @@ struct Making {
     groups: BTreeMap<String, (u32, u16)>,
     sorted: Sorted,
     done: List,
+    cuts: Vec<u32>,
 }
 
 /// Names put in order piece by piece: sorted runs, then the first of all runs again and again.
@@ -183,7 +325,7 @@ pub struct CarLists {
     opened: VecDeque<(u16, Place, u16)>,
     next: u16,
     /// The latest used last.
-    kept: Vec<(Place, List)>,
+    kept: Vec<Kept>,
     making: Option<Making>,
 }
 
@@ -267,28 +409,39 @@ impl CarLists {
     }
     /// How many rows a folder has.
     pub fn rows(&mut self, ui: &Ui, m: &AppModel, folder: u16) -> Answer<Opened> {
-        self.with(ui, m, folder, |_, list| Opened {
-            folder,
-            rows: list.len() as u32,
+        self.with(ui, m, folder, |place, kept| {
+            let rows = match kept.shown(m, place) {
+                Shown::Rows(rows) => rows.len(),
+                Shown::Ranges(groups) => groups.len(),
+            };
+            let rows = rows as u32;
+            Opened { folder, rows }
         })
     }
     /// Opens the folder a row stands for.
     pub fn open(&mut self, ui: &Ui, m: &AppModel, uid: u64) -> Answer<Opened> {
-        let tracks = &m.library.tracks;
-        let place = self.row(ui, m, uid, |list, row| {
-            Some(match list {
+        let at = uid as u32 as usize;
+        let place = self.row(ui, m, uid, |place, kept| {
+            let row = match kept.shown(m, place) {
+                Shown::Rows(rows) => (at < rows.len()).then(|| rows.start + at)?,
+                Shown::Ranges(groups) => match groups.get(at)? {
+                    (_, Some(row)) => *row,
+                    (pieces, None) => {
+                        let list = Box::new(place.list().clone());
+                        return Some(Place::Range(list, pieces.clone()));
+                    }
+                },
+            };
+            Some(match &kept.list {
                 List::Menu(rows) => rows[row].1.clone(),
                 List::Albums(rows) => {
-                    Place::Album(crate::album_filter(&tracks[rows[row] as usize]))
+                    Place::Album(crate::album_filter(&m.library.tracks[rows[row] as usize]))
                 }
                 List::Artists(rows) => Place::Artist(rows[row].to_string()),
                 List::Tracks(_) => return None,
             })
         });
-        place.and_then(|place| match place {
-            Some(place) => self.enter(ui, m, place, (uid >> 32) as u16),
-            None => Answer::Gone,
-        })
+        place.and_then(|place| self.enter(ui, m, place, (uid >> 32) as u16))
     }
     fn enter(&mut self, ui: &Ui, m: &AppModel, mut place: Place, above: u16) -> Answer<Opened> {
         if let Place::Filled(filter, made) = &mut place {
@@ -303,7 +456,11 @@ impl CarLists {
                     return Answer::Changed;
                 }
                 None => {
-                    self.place(above);
+                    // The way up is in use as well.
+                    let mut up = above;
+                    while self.place(up).is_some() && up >= OPENED {
+                        up = self.opened[self.opened.len() - 1].2;
+                    }
                     if self.opened.len() == FOLDERS {
                         self.opened.pop_front();
                     }
@@ -325,19 +482,24 @@ impl CarLists {
         count: usize,
     ) -> Answer<Vec<Line>> {
         let counter = self.counter(ui, m);
-        self.with(ui, m, folder, |tracks, list| {
-            let from = list.len().min(start as usize);
-            let to = list.len().min(from + count.min(PAGE));
+        self.with(ui, m, folder, |place, kept| {
             let uid = |row| u64::from(counter) << 48 | u64::from(folder) << 32 | row as u64;
-            (from..to)
-                .map(|row| line(tracks, list, row, uid(row)))
+            (kept.lines(m, place).into_iter().enumerate())
+                .skip(start as usize)
+                .take(count.min(PAGE))
+                .map(|(row, (kind, name))| Line {
+                    uid: uid(row),
+                    kind,
+                    name,
+                })
                 .collect()
         })
     }
     /// One row by its number.
     pub fn line(&mut self, ui: &Ui, m: &AppModel, uid: u64) -> Answer<Line> {
-        self.row(ui, m, uid, |list, row| {
-            line(&m.library.tracks, list, row, uid)
+        self.row(ui, m, uid, |place, kept| {
+            let (kind, name) = (kept.lines(m, place).into_iter()).nth(uid as u32 as usize)?;
+            Some(Line { uid, kind, name })
         })
     }
 
@@ -346,48 +508,50 @@ impl CarLists {
         ui: &Ui,
         m: &AppModel,
         uid: u64,
-        read: impl FnOnce(&List, usize) -> T,
+        read: impl FnOnce(&Place, &Kept) -> Option<T>,
     ) -> Answer<T> {
         if (uid >> 48) as u16 != self.counter(ui, m) {
             return Answer::Changed;
         }
-        let row = uid as u32 as usize;
-        self.with(ui, m, (uid >> 32) as u16, |_, list| {
-            (row < list.len()).then(|| read(list, row))
-        })
-        .and_then(Answer::found)
+        self.with(ui, m, (uid >> 32) as u16, read)
+            .and_then(Answer::found)
     }
     fn with<T>(
         &mut self,
         ui: &Ui,
         m: &AppModel,
         folder: u16,
-        read: impl FnOnce(&[Track], &List) -> T,
+        read: impl FnOnce(&Place, &Kept) -> T,
     ) -> Answer<T> {
         self.counter(ui, m);
-        let Some(place) = self.place(folder) else {
+        let Some(folder) = self.place(folder) else {
             return Answer::Gone;
         };
-        if let Some(at) = self.kept.iter().position(|(p, _)| *p == place) {
+        let place = folder.list();
+        if let Some(at) = self.kept.iter().position(|k| k.place == *place) {
             let used = self.kept.remove(at);
             self.kept.push(used);
         } else {
-            let Some(list) = self.make(ui, m, &place) else {
+            let Some(list) = self.make(ui, m, place) else {
                 return Answer::Later;
             };
-            self.keep(place, list);
+            let mut cuts = vec![];
+            if cut(m, place, &list, &mut cuts) {
+                self.begin(place, list, m.library.tracks.len(), cuts);
+                return Answer::Later;
+            }
+            self.keep(place.clone(), list, cuts);
         }
-        let (_, list) = &self.kept[self.kept.len() - 1];
-        Answer::Ready(read(&m.library.tracks, list))
+        Answer::Ready(read(&folder, &self.kept[self.kept.len() - 1]))
     }
-    fn keep(&mut self, place: Place, list: List) {
-        self.kept.push((place, list));
-        if self.kept.iter().filter(|(p, _)| p.single()).count() > SINGLES {
-            let at = self.kept.iter().position(|(p, _)| p.single());
-            let (place, _) = self.kept.remove(at.unwrap_or(0));
+    fn keep(&mut self, place: Place, list: List, cuts: Vec<u32>) {
+        self.kept.push(Kept { place, list, cuts });
+        if self.kept.iter().filter(|k| k.place.single()).count() > SINGLES {
+            let at = self.kept.iter().position(|k| k.place.single());
+            let place = self.kept.remove(at.unwrap_or(0)).place;
             // Made again it may hold other songs under the same numbers.
             if matches!(place, Place::Filled(..)) {
-                self.opened.retain(|(_, p, _)| *p != place);
+                self.opened.retain(|(_, p, _)| *p.list() != place);
             }
         }
     }
@@ -403,7 +567,6 @@ impl CarLists {
                 ("Playlists", Place::Playlists),
                 ("Albums", Place::Albums),
                 ("Artists", Place::Artists),
-                ("Songs", Place::Songs),
             ]),
             Place::Playlists => {
                 let own = ui.playlist_order(m).into_iter().map(|i| {
@@ -416,10 +579,8 @@ impl CarLists {
             Place::Smart => {
                 let filled =
                     |name: &str, filter: String| (name.into(), Place::Filled(filter, None));
-                // Music's own lists (Recently Added and so on) are no playlists.
-                let ready = (play_options::SMART.iter())
-                    .filter(|(f, ..)| play_options::LISTS.iter().all(|(l, _)| l != f))
-                    .map(|(f, name, _)| filled(name, (*f).into()));
+                let ready =
+                    (play_options::SMART.iter()).map(|(f, name, _)| filled(name, (*f).into()));
                 let own = m.smart.entries().iter().filter_map(|entry| match entry {
                     Entry::List(l) => Some(filled(&l.name, format!("{}{}", smart_ui::OWN, l.id))),
                     Entry::Unread(..) => None,
@@ -454,29 +615,22 @@ impl CarLists {
                 let mut index = ui.playlist_index.borrow_mut();
                 if !(index.read(tracks, 0) && index.find_some(tracks, playlist, 0)) {
                     drop(index);
-                    self.begin(place, List::Tracks(vec![]));
+                    self.begin(place, List::Tracks(vec![]), 0, vec![]);
                     return None;
                 }
                 drop(index);
                 List::Tracks(music(tracks, ui.playable_shown(m, tracks, playlist)))
             }
-            Place::Songs | Place::Albums | Place::Artists => {
+            Place::Albums | Place::Artists => {
                 let (screen, empty) = match place {
-                    Place::Songs => (Screen::Tracks, List::Tracks(vec![])),
                     Place::Albums => (Screen::Albums, List::Albums(vec![])),
                     _ => (Screen::Artists, List::Artists(vec![])),
                 };
                 let Some(rows) = ui.catalog.borrow().kept(m, tracks, screen) else {
-                    self.begin(place, empty);
+                    self.begin(place, empty, 0, vec![]);
                     return None;
                 };
                 match place {
-                    Place::Songs => List::Tracks(
-                        rows.iter()
-                            .filter_map(Row::track)
-                            .map(|i| i as u32)
-                            .collect(),
-                    ),
                     Place::Albums => List::Albums(albums(&rows)),
                     _ => List::Artists(
                         (rows.iter())
@@ -489,18 +643,20 @@ impl CarLists {
                     ),
                 }
             }
+            Place::Range(list, _) => return self.make(ui, m, list),
         })
     }
-    fn begin(&mut self, place: &Place, done: List) {
+    fn begin(&mut self, place: &Place, done: List, next: usize, cuts: Vec<u32>) {
         if self.making.as_ref().is_some_and(|w| w.place == *place) {
             return;
         }
         self.making = Some(Making {
             place: place.clone(),
-            next: 0,
+            next,
             groups: BTreeMap::new(),
             sorted: Sorted::default(),
             done,
+            cuts,
         });
     }
 
@@ -526,7 +682,7 @@ impl CarLists {
             self.making = Some(work);
             return true;
         }
-        self.keep(work.place, work.done);
+        self.keep(work.place, work.done, work.cuts);
         false
     }
     /// Nobody waits any more.
@@ -560,7 +716,7 @@ impl Making {
         }
         for _ in 0..SLICE {
             let Some((key, i)) = self.sorted.pop() else {
-                return false;
+                return cut(m, &self.place, &self.done, &mut self.cuts);
             };
             match &mut self.done {
                 List::Tracks(rows) | List::Albums(rows) => rows.push(i),
@@ -572,10 +728,6 @@ impl Making {
     }
     fn read(&mut self, m: &AppModel, t: &Track, i: u32) {
         match self.place {
-            Place::Songs => {
-                let key = joined(catalog::title_key(track_title(t)));
-                self.sorted.push(key, i);
-            }
             Place::Albums => {
                 let name = format!("{}\0{}", t.album, t.album_artist);
                 let album = self.groups.entry(name).or_insert((i, 0));
@@ -634,24 +786,6 @@ fn albums(rows: &[Row]) -> Vec<u32> {
     };
     rows.iter().filter_map(album).map(|i| i as u32).collect()
 }
-fn line(tracks: &[Track], list: &List, row: usize, uid: u64) -> Line {
-    let (kind, name) = match list {
-        List::Menu(rows) => {
-            let (name, place) = &rows[row];
-            let list = matches!(place, Place::Playlist(_) | Place::Filled(..));
-            (if list { Kind::Playlist } else { Kind::Folder }, &**name)
-        }
-        List::Albums(rows) => (Kind::Album, &*tracks[rows[row] as usize].album),
-        List::Artists(rows) => (Kind::Artist, &*rows[row]),
-        List::Tracks(rows) => {
-            let i = rows[row] as usize;
-            (Kind::Song(i), track_title(&tracks[i]))
-        }
-    };
-    let name = clean(name);
-    Line { uid, kind, name }
-}
-
 #[cfg(test)]
 #[path = "car_lists_tests.rs"]
 mod tests;

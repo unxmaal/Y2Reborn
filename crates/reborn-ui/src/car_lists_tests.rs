@@ -81,6 +81,31 @@ fn all(car: &mut CarLists, ui: &Ui, m: &AppModel, folder: u16) -> Vec<Line> {
         assert!(!page.is_empty() && page.len() <= PAGE);
         lines.extend(page);
     }
+    let names: std::collections::BTreeSet<&str> = lines.iter().map(|l| &*l.name).collect();
+    assert_eq!(names.len(), lines.len(), "two rows with one name");
+    if lines.iter().any(|l| !matches!(l.kind, Kind::Song(_))) {
+        let bytes: usize = lines.iter().map(|l| l.name.len() + car_ranges::ROW).sum();
+        assert!(bytes <= car_ranges::ROOM || lines.len() == 1, "{bytes}");
+    }
+    assert!(lines.len() <= car_ranges::SONGS);
+    lines
+}
+/// The rows of a list, whatever ranges it is cut into.
+fn flat(car: &mut CarLists, ui: &Ui, m: &AppModel, folder: u16) -> Vec<Line> {
+    let mut lines = vec![];
+    for line in all(car, ui, m, folder) {
+        if line.kind == Kind::Folder {
+            let range = wait(car, ui, m, |c| c.open(ui, m, line.uid)).folder;
+            assert_eq!(
+                car.parent(ui, m, range)
+                    .and_then(|up| Answer::Ready(up.folder)),
+                Answer::Ready(folder)
+            );
+            lines.extend(flat(car, ui, m, range));
+        } else {
+            lines.push(line);
+        }
+    }
     lines
 }
 fn names(car: &mut CarLists, ui: &Ui, m: &AppModel, folder: u16) -> Vec<String> {
@@ -117,16 +142,12 @@ fn a_car_sees_the_players_own_order() {
                     (m.settings.artists_list, m.settings.compilation_artists) = (who, guests);
                     let (sliced, page) = (Ui::default(), Ui::default());
                     let (mut slow, mut fast) = (CarLists::new(7), CarLists::new(7));
-                    for (folder, screen) in [
-                        (3, Screen::Albums),
-                        (4, Screen::Artists),
-                        (5, Screen::Tracks),
-                    ] {
+                    for (folder, screen) in [(3, Screen::Albums), (4, Screen::Artists)] {
                         page.catalog
                             .borrow_mut()
                             .prewarm(&m, &m.library.tracks, screen);
-                        let lines = all(&mut slow, &sliced, &m, folder);
-                        assert_eq!(lines, all(&mut fast, &page, &m, folder), "{screen:?}");
+                        let lines = flat(&mut slow, &sliced, &m, folder);
+                        assert_eq!(lines, flat(&mut fast, &page, &m, folder), "{screen:?}");
                         assert!(fast.making.is_none() && lines.len() > 20);
                         let names: Vec<String> = lines.into_iter().map(|l| l.name).collect();
                         seen.insert((folder, names));
@@ -135,8 +156,8 @@ fn a_car_sees_the_players_own_order() {
             }
         }
     }
-    let lists = [3, 4, 5].map(|f| seen.iter().filter(|(folder, _)| *folder == f).count());
-    assert_eq!(lists, [4, 3, 1], "each setting makes a list of its own");
+    let lists = [3, 4].map(|f| seen.iter().filter(|(folder, _)| *folder == f).count());
+    assert_eq!(lists, [4, 3], "each setting makes a list of its own");
 }
 
 #[test]
@@ -144,8 +165,10 @@ fn an_old_number_never_means_another_song() {
     let mut ui = Ui::default();
     let mut m = model(songs(300));
     let mut car = CarLists::new(u16::MAX);
-    let old = all(&mut car, &ui, &m, 5)[4].clone();
-    assert_eq!(old.uid, (0xffff << 48) | (5 << 32) | 4);
+    let album = flat(&mut car, &ui, &m, 3)[0].uid;
+    let album = wait(&mut car, &ui, &m, |c| c.open(&ui, &m, album)).folder;
+    let old = all(&mut car, &ui, &m, album)[4].clone();
+    assert_eq!(old.uid, (0xffff << 48) | (u64::from(album) << 32) | 4);
     assert_eq!(car.line(&ui, &m, old.uid), Answer::Ready(old.clone()));
     assert_eq!(car.line(&ui, &m, old.uid + 1000), Answer::Gone);
     assert_eq!(
@@ -178,11 +201,11 @@ fn a_list_under_way_ends_with_the_library_it_was_for() {
     let ui = Ui::default();
     let mut m = model(songs(3000));
     let mut car = CarLists::new(1);
-    assert_eq!(car.rows(&ui, &m, 5), Answer::Later);
+    assert_eq!(car.rows(&ui, &m, 4), Answer::Later);
     assert!(car.step(&ui, &m));
     crate::replace_library(&mut m.library.tracks, songs(40));
     assert!(!car.step(&ui, &m), "nothing is left to do");
-    assert_eq!(all(&mut car, &ui, &m, 5).len(), 40);
+    assert_eq!(flat(&mut car, &ui, &m, 4).len(), 5);
     assert_eq!(car.rows(&ui, &m, 3), Answer::Later);
     car.stop();
     assert!(!car.step(&ui, &m));
@@ -199,7 +222,7 @@ fn playlists_and_the_smart_ones_without_books() {
     let mut car = CarLists::new(1);
     assert_eq!(
         names(&mut car, &ui, &m, 0),
-        ["Playlists", "Albums", "Artists", "Songs"]
+        ["Playlists", "Albums", "Artists"]
     );
     assert_eq!(
         names(&mut car, &ui, &m, 1),
@@ -211,8 +234,9 @@ fn playlists_and_the_smart_ones_without_books() {
     let away = enter(&mut car, &ui, &m, 1, "Away");
     assert!(all(&mut car, &ui, &m, away).is_empty());
     assert_eq!(enter(&mut car, &ui, &m, 1, "Smart Playlists"), 2);
-    let ready = ["My Top Rated", "Top 25 Most Played", "Never Played"];
+    let ready: Vec<&str> = play_options::SMART.iter().map(|s| s.1).collect();
     assert_eq!(names(&mut car, &ui, &m, 2), ready);
+    assert_eq!(ready.len(), 5);
     let rated = enter(&mut car, &ui, &m, 2, "My Top Rated");
     assert!(all(&mut car, &ui, &m, rated).is_empty());
     let t = m.library.tracks[9].clone();
@@ -235,18 +259,18 @@ fn only_the_last_folders_and_lists_are_kept() {
     let ui = Ui::default();
     let m = model(songs(6000));
     let mut car = CarLists::new(1);
-    let albums = all(&mut car, &ui, &m, 3);
+    let album = |i: usize| Place::Album(crate::album_filter(&m.library.tracks[i * 11]));
     let mut opened = vec![];
-    for a in albums.iter().take(FOLDERS + 3) {
-        opened.push(wait(&mut car, &ui, &m, |c| c.open(&ui, &m, a.uid)).folder);
+    for i in 0..FOLDERS + 3 {
+        opened.push(wait(&mut car, &ui, &m, |c| c.enter(&ui, &m, album(i), 3)).folder);
         // Its first album is in use all the time and stays.
         assert!(matches!(car.rows(&ui, &m, opened[0]), Answer::Ready(_)));
     }
     assert_eq!(car.opened.len(), FOLDERS);
     assert_eq!(car.rows(&ui, &m, opened[1]), Answer::Gone);
     assert_eq!(car.parent(&ui, &m, opened[1]), Answer::Gone);
-    assert!(car.kept.iter().filter(|(p, _)| p.single()).count() <= SINGLES);
-    let Answer::Ready(same) = car.open(&ui, &m, albums[9].uid) else {
+    assert!(car.kept.iter().filter(|k| k.place.single()).count() <= SINGLES);
+    let Answer::Ready(same) = car.enter(&ui, &m, album(9), 3) else {
         panic!()
     };
     assert_eq!(
@@ -255,10 +279,30 @@ fn only_the_last_folders_and_lists_are_kept() {
     );
     // A list made again would hold other songs under its old numbers.
     let rated = enter(&mut car, &ui, &m, 2, "Never Played");
-    for a in &albums[20..20 + SINGLES] {
-        wait(&mut car, &ui, &m, |c| c.open(&ui, &m, a.uid));
+    for i in 20..20 + SINGLES {
+        wait(&mut car, &ui, &m, |c| c.enter(&ui, &m, album(i), 3));
     }
     assert_eq!(car.rows(&ui, &m, rated), Answer::Gone);
+}
+
+#[test]
+fn the_way_up_stays_however_many_folders_were_opened_below() {
+    let ui = Ui::default();
+    let m = model(songs(6000));
+    let mut car = CarLists::new(1);
+    let album = |i: usize| Place::Album(crate::album_filter(&m.library.tracks[i * 11]));
+    let enter = |car: &mut CarLists, i, above| {
+        wait(car, &ui, &m, |c| c.enter(&ui, &m, album(i), above)).folder
+    };
+    let first = enter(&mut car, 0, 3);
+    let second = enter(&mut car, 1, first);
+    for i in 2..FOLDERS + 5 {
+        enter(&mut car, i, second);
+    }
+    for (folder, above) in [(second, first), (first, 3)] {
+        let up = wait(&mut car, &ui, &m, |c| c.parent(&ui, &m, folder));
+        assert_eq!(up.folder, above);
+    }
 }
 
 #[test]
@@ -286,6 +330,114 @@ fn a_name_is_cut_between_characters_and_has_no_control_characters() {
     assert!(long.len() <= NAME && long.len() > NAME - 4 && "é☺".repeat(100).starts_with(&long));
 }
 
+fn lists(names: impl Iterator<Item = String>) -> Ui {
+    let mut ui = Ui::default();
+    ui.playlists
+        .set_lists(names.map(|name| playlist(&name, 0..3)).collect());
+    ui
+}
+
+#[test]
+fn a_short_folder_is_shown_as_it_is_and_a_longer_one_by_ranges() {
+    let m = model(songs(40));
+    let mut car = CarLists::new(1);
+    let few = lists((0..19).map(|i| format!("List {i:02}")));
+    assert_eq!(names(&mut car, &few, &m, 1).len(), 20);
+    let more = lists((0..41).map(|i| format!("List {i:02}")));
+    let mut car = CarLists::new(1);
+    let shown = names(&mut car, &more, &m, 1);
+    let ranges = ["List 00 – List 19", "List 20 – List 39", "List 40"];
+    assert_eq!(shown[0], "Smart Playlists");
+    assert_eq!(shown[1..], ranges);
+    let second = enter(&mut car, &more, &m, 1, ranges[1]);
+    assert_eq!(names(&mut car, &more, &m, second)[0], "List 20");
+    // Few rows, but their names are long: ranges all the same, each with its whole names.
+    let long = lists((0..12).map(|i| format!("{i:02} {}", "é".repeat(70))));
+    let mut car = CarLists::new(1);
+    let shown = all(&mut car, &long, &m, 1);
+    assert!(shown.len() < 6, "{shown:?}");
+    let first = wait(&mut car, &long, &m, |c| c.open(&long, &m, shown[1].uid));
+    let names = names(&mut car, &long, &m, first.folder);
+    assert_eq!(names.len(), 5);
+    assert!(names.iter().all(|n| n.len() == 143), "{names:?}");
+    // One name too long for any neighbour still opens.
+    let huge = lists((0..30).map(|i| format!("{i:02} {}", "x".repeat(400))));
+    let mut car = CarLists::new(1);
+    assert_eq!(all(&mut car, &huge, &m, 1).len(), 11);
+}
+
+#[test]
+fn a_long_playlist_is_counted() {
+    let mut ui = Ui::default();
+    let m = model(songs(300));
+    let of = |n: usize| (0..n).map(|i| i % 300);
+    ui.playlists.set_lists(vec![
+        playlist("A", of(200)),
+        playlist("B", of(201)),
+        playlist("C", of(20_000)),
+    ]);
+    let mut car = CarLists::new(1);
+    let [a, b, c] = ["A", "B", "C"].map(|name| enter(&mut car, &ui, &m, 1, name));
+    assert!(matches!(all(&mut car, &ui, &m, a)[199].kind, Kind::Song(_)));
+    assert_eq!(names(&mut car, &ui, &m, b), ["1 – 200", "201"]);
+    let parts = names(&mut car, &ui, &m, c);
+    assert_eq!(parts[0], "1 – 5000");
+    assert_eq!(parts[3], "15001 – 20000");
+    let part = enter(&mut car, &ui, &m, c, "5001 – 10000");
+    let rows = enter(&mut car, &ui, &m, part, "5001 – 5200");
+    let first = all(&mut car, &ui, &m, rows)[0].kind;
+    assert_eq!(first, Kind::Song(5000 % 300));
+    assert_eq!(flat(&mut car, &ui, &m, c).len(), 20_000);
+}
+
+#[test]
+fn ranges_name_what_the_list_is_ordered_by() {
+    let ui = Ui::default();
+    let artist = |i: usize| format!("The {}", ["Ants", "Bees", "Cats"][i / 10]);
+    let tracks = (0..30).map(|i| song(i, "T", &artist(i), &format!("A {:02}", 29 - i)));
+    let mut m = model(tracks.collect());
+    let mut car = CarLists::new(1);
+    assert_eq!(names(&mut car, &ui, &m, 3), ["00 – 19", "20 – 29"]);
+    m.settings.album_order = AlbumOrder::Artist;
+    assert_eq!(names(&mut car, &ui, &m, 3), ["Ants – Bees", "Cats"]);
+}
+
+#[test]
+fn alike_names_are_told_apart() {
+    let ui = Ui::default();
+    let mut tracks = vec![];
+    for i in 0..6 {
+        let artist = ["Ann", "Ben", "Cid"][i / 2];
+        tracks.push(song(i, "Intro", artist, "Greatest Hits"));
+    }
+    tracks.push(song(6, "Intro", "Dee", "Only"));
+    let m = model(tracks);
+    let mut car = CarLists::new(1);
+    let albums = names(&mut car, &ui, &m, 3);
+    let hits = ["Ann", "Ben", "Cid"].map(|who| format!("Greatest Hits – {who}"));
+    assert_eq!(albums[..3], hits);
+    assert_eq!(albums[3], "Only");
+    let ben = enter(&mut car, &ui, &m, 3, &hits[1]);
+    assert_eq!(names(&mut car, &ui, &m, ben), ["Intro", "Intro (2)"]);
+    // Playlists of one name in two folders, and one that is called like a number given here.
+    let same = lists(["Mix", "Mix", "Mix (2)"].map(String::from).into_iter());
+    let mut car = CarLists::new(1);
+    let shown = names(&mut car, &same, &m, 1);
+    assert_eq!(shown[1..], ["Mix", "Mix (3)", "Mix (2)"]);
+    // Many of one name: the ranges too.
+    let many = lists((0..90).map(|_| "Mix".into()));
+    let mut car = CarLists::new(1);
+    assert_eq!(
+        names(&mut car, &many, &m, 1)[1..4],
+        ["Mix", "Mix (2)", "Mix (3)"]
+    );
+    // Names alike as far as they go out.
+    let cut = lists((0..3).map(|i| format!("{}{i}", "x".repeat(NAME))));
+    let mut car = CarLists::new(1);
+    let shown = names(&mut car, &cut, &m, 1);
+    assert!(shown.iter().all(|n| n.len() <= NAME));
+}
+
 /// A page on the player makes its list in one go; a car's list takes no slice near that long.
 #[test]
 fn a_big_list_never_holds_the_loop_as_long_as_the_players_page() {
@@ -297,7 +449,6 @@ fn a_big_list_never_holds_the_loop_as_long_as_the_players_page() {
         let mut car = CarLists::new(1);
         let long = all(&mut car, &ui, &m, 1)[1].uid;
         for (folder, screen) in [
-            (5, Screen::Tracks),
             (3, Screen::Albums),
             (4, Screen::Artists),
             (9, Screen::Playlist),
@@ -341,8 +492,25 @@ fn a_big_list_never_holds_the_loop_as_long_as_the_players_page() {
             let Answer::Ready(opened) = ready else {
                 panic!("{ready:?}")
             };
-            let (_, paged) = cpu_time(|| car.page(&ui, &m, opened.folder, opened.rows - 64, 64));
-            slices.extend([took, paged]);
+            slices.push(took);
+            let (mut folder, mut paged) = (opened.folder, 0.0_f64);
+            loop {
+                let (page, took) = cpu_time(|| car.page(&ui, &m, folder, 0, 64));
+                paged = paged.max(took);
+                let Answer::Ready(page) = page else {
+                    panic!("{page:?}")
+                };
+                if page[0].kind != Kind::Folder {
+                    break;
+                }
+                let (range, took) = cpu_time(|| car.open(&ui, &m, page[page.len() - 1].uid));
+                paged = paged.max(took);
+                let Answer::Ready(range) = range else {
+                    panic!("{range:?}")
+                };
+                folder = range.folder;
+            }
+            slices.push(paged);
             let total: f64 = slices.iter().sum();
             let count = slices.len();
             assert!(count > n / SLICE, "{count} slices");
@@ -355,7 +523,7 @@ fn a_big_list_never_holds_the_loop_as_long_as_the_players_page() {
             assert!(longest < page / 4.0, "{screen:?}: {longest} of {page}");
         }
         let bytes: usize = (car.kept.iter())
-            .map(|(_, list)| match list {
+            .map(|k| match &k.list {
                 List::Tracks(rows) | List::Albums(rows) => rows.capacity() * 4,
                 List::Artists(rows) => {
                     rows.capacity() * 16 + rows.iter().map(|r| r.len()).sum::<usize>()
