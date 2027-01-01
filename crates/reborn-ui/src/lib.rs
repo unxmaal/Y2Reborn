@@ -8,6 +8,7 @@ pub mod art;
 mod boot;
 mod buttons_page;
 mod canvas;
+pub mod car_lists;
 mod catalog;
 pub mod charge;
 pub mod clocks;

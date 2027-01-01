@@ -17,11 +17,15 @@ type Resolved = ((u64, i64), Vec<Option<usize>>);
 #[derive(Default)]
 pub struct Index {
     stamp: Option<crate::LibraryStamp>,
+    /// How many songs are read, of the library gone through twice (`read`).
+    done: usize,
     by_path: HashMap<String, u32>,
     /// Lower-case file name → tracks with that name, in `tail_key` order once asked for.
     by_name: HashMap<String, (bool, Vec<u32>)>,
     /// Resolved playlists: (path, file stamp) → entry → track.
     resolved: HashMap<PathBuf, Resolved>,
+    /// The playlist `find_some` is at, and what it found so far.
+    finding: Option<(PathBuf, Resolved)>,
 }
 
 /// `a/b/../c` → `a/c`, without asking the file system.
@@ -90,37 +94,71 @@ fn common_name(name: &str) -> bool {
 
 impl Index {
     fn ensure(&mut self, tracks: &[Track]) {
+        self.read(tracks, usize::MAX);
+    }
+    /// Reads up to `more` songs; whether all are read.
+    pub(crate) fn read(&mut self, tracks: &[Track], more: usize) -> bool {
         let stamp = crate::library_stamp(tracks);
-        if self.stamp == Some(stamp) {
-            return;
+        if self.stamp != Some(stamp) {
+            *self = Self {
+                stamp: Some(stamp),
+                // Growing would move every entry at once.
+                by_path: HashMap::with_capacity(tracks.len()),
+                by_name: HashMap::with_capacity(tracks.len()),
+                ..Default::default()
+            };
         }
-        *self = Self {
-            stamp: Some(stamp),
-            ..Default::default()
-        };
+        let from = self.done;
+        self.done = from.saturating_add(more).min(tracks.len() * 2);
         // Songs on the player first: when the library holds a path twice
         // (a card recorded under an earlier source id as well), the copy that
         // can play is the one an entry finds, and the stale copy is no second
         // candidate for a name.
-        for online in [true, false] {
-            for (i, t) in tracks.iter().enumerate() {
-                if t.is_radio() || t.online != online {
-                    continue;
-                }
-                let Entry::Vacant(slot) = self.by_path.entry(key_of(&t.path.to_string_lossy()))
-                else {
-                    continue;
-                };
-                slot.insert(i as u32);
-                if let Some(name) = t.path.file_name() {
-                    self.by_name
-                        .entry(key_of(&name.to_string_lossy()))
-                        .or_default()
-                        .1
-                        .push(i as u32);
-                }
+        for at in from..self.done {
+            let (i, online) = (at % tracks.len(), at < tracks.len());
+            let t = &tracks[i];
+            if t.is_radio() || t.online != online {
+                continue;
+            }
+            let Entry::Vacant(slot) = self.by_path.entry(key_of(&t.path.to_string_lossy())) else {
+                continue;
+            };
+            slot.insert(i as u32);
+            if let Some(name) = t.path.file_name() {
+                self.by_name
+                    .entry(key_of(&name.to_string_lossy()))
+                    .or_default()
+                    .1
+                    .push(i as u32);
             }
         }
+        self.done == tracks.len() * 2
+    }
+    /// Finds up to `more` further entries of `playlist`; whether all are found.
+    pub(crate) fn find_some(&mut self, tracks: &[Track], playlist: &Playlist, more: usize) -> bool {
+        self.ensure(tracks);
+        let known = self.resolved.get(&playlist.path);
+        if known.is_some_and(|(stamp, list)| {
+            *stamp == playlist.stamp && list.len() == playlist.entries.len()
+        }) {
+            return true;
+        }
+        let (path, (stamp, mut list)) = self.finding.take().unwrap_or_default();
+        if path != playlist.path || stamp != playlist.stamp || list.len() > playlist.entries.len() {
+            list.clear();
+        }
+        let dir = playlist.path.parent().unwrap_or(Path::new("/"));
+        for e in playlist.entries.iter().skip(list.len()).take(more) {
+            list.push(self.lookup(tracks, dir, &e.location, e.info.as_deref()));
+        }
+        let all = list.len() == playlist.entries.len();
+        if all {
+            self.resolved
+                .insert(playlist.path.clone(), (playlist.stamp, list));
+        } else {
+            self.finding = Some((playlist.path.clone(), (playlist.stamp, list)));
+        }
+        all
     }
 
     /// The library track an entry names, if it is in the library.
@@ -222,23 +260,7 @@ impl Index {
     /// Every entry of a playlist resolved, cached until the file or the
     /// library changes.
     pub fn resolve_all(&mut self, tracks: &[Track], playlist: &Playlist) -> &[Option<usize>] {
-        self.ensure(tracks);
-        let fresh = self
-            .resolved
-            .get(&playlist.path)
-            .is_some_and(|(stamp, list)| {
-                *stamp == playlist.stamp && list.len() == playlist.entries.len()
-            });
-        if !fresh {
-            let dir = playlist.path.parent().unwrap_or(Path::new("/")).to_owned();
-            let list = playlist
-                .entries
-                .iter()
-                .map(|e| self.lookup(tracks, &dir, &e.location, e.info.as_deref()))
-                .collect();
-            self.resolved
-                .insert(playlist.path.clone(), (playlist.stamp, list));
-        }
+        self.find_some(tracks, playlist, usize::MAX);
         &self.resolved[&playlist.path].1
     }
 

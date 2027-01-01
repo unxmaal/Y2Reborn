@@ -474,6 +474,39 @@ impl Catalog {
         self.whole
             .push((key, std::mem::replace(&mut self.rows, shown)));
     }
+    /// A whole-library list already built for a page, if it still holds.
+    pub(crate) fn kept(
+        &self,
+        m: &AppModel,
+        tracks: &[Track],
+        screen: Screen,
+    ) -> Option<Rc<Vec<Row>>> {
+        let key = (
+            crate::library_stamp(tracks),
+            screen,
+            who_is_listed(m),
+            (m.settings.album_order, m.settings.artist_albums),
+        );
+        let kept = self.whole.iter().find(|(k, _)| *k == key);
+        kept.map(|(_, rows)| Rc::clone(rows))
+    }
+    /// The rows of one artist's or album's page; nothing on screen changes.
+    pub(crate) fn page(
+        m: &AppModel,
+        tracks: &[Track],
+        screen: Screen,
+        filter: &str,
+    ) -> Rc<Vec<Row>> {
+        let mut view = AppModel {
+            screen,
+            settings: m.settings.clone(),
+            ..Default::default()
+        };
+        view.navigation.filter = filter.into();
+        let mut page = Self::default();
+        page.build(&view, tracks);
+        page.rows
+    }
     fn build(&mut self, m: &AppModel, tracks: &[Track]) {
         match m.screen {
             Screen::Search => self.search_rows(m, tracks),
@@ -863,14 +896,14 @@ fn file_item(i: usize, t: &Track) -> Item {
 }
 /// A to Z keys (`reborn_core::sort::sort_key`): an artist skips a leading
 /// "The ", a title "The", "A" or "An". The name itself breaks ties.
-fn artist_key(name: &str) -> (String, String) {
+pub(crate) fn artist_key(name: &str) -> (String, String) {
     (sort_key(name, SortAs::Artist), name.to_owned())
 }
-fn title_key(name: &str) -> (String, String) {
+pub(crate) fn title_key(name: &str) -> (String, String) {
     (sort_key(name, SortAs::Title), name.to_owned())
 }
 /// The artist an album row shows: its album artist, else its first song's.
-fn shown_artist<'a>(album_artist: &'a str, t: &'a Track) -> &'a str {
+pub(crate) fn shown_artist<'a>(album_artist: &'a str, t: &'a Track) -> &'a str {
     if album_artist.is_empty() {
         &t.artist
     } else {
@@ -904,7 +937,7 @@ fn album_item(album: &str, artist: &str, index: usize, t: &Track, year: u16) -> 
 /// Sorts years oldest first and unknown ones last.
 /// Where an album stands among one artist's albums (Y2Reborn #75): by year either way, albums
 /// without a year last, or A to Z.
-fn within_artist(
+pub(crate) fn within_artist(
     order: reborn_core::ArtistAlbums,
     year: u16,
     album: &str,

@@ -293,7 +293,12 @@ impl Ui {
     }
 
     /// The songs that can play now in the order the page shows them.
-    fn playable_shown(&self, m: &AppModel, tracks: &[Track], playlist: &Playlist) -> Vec<usize> {
+    pub(crate) fn playable_shown(
+        &self,
+        m: &AppModel,
+        tracks: &[Track],
+        playlist: &Playlist,
+    ) -> Vec<usize> {
         let facts = self.facts(tracks, playlist);
         self.shown_order(m, tracks, playlist)
             .into_iter()
