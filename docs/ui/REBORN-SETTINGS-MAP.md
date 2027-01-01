@@ -123,7 +123,7 @@ Pictures: the ones that came with Reborn (`skin-pictures/`, made by `tools/skins
 
 **The app drawer** (`crates/reborn-ui/src/app_drawer.rs`, `Screen::SettingsSystem` with "apps:drawer") is the one
 place for apps, outside the music player's own menus. Holding Back on Home opens it (elsewhere that goes Home), so
-does leaving an app the same way, and so does the button command **App Drawer**; a first start says so once. Pages
+does leaving an app the same way, and so does the button command **App Drawer** (offered only where there are apps); a first start says so once. Pages
 of eight tiles, the wheel going along the top row, the bottom row and on to the next page: Reborn, the installed
 apps in the listener's order, apps on a storage that are not installed yet (dimmed), **Get Apps** (with how many
 updates there are) and **Manage**. Holding Select on an app: Open, Update, Move, About This App, Remove. Manage:

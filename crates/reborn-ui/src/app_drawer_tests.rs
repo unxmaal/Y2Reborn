@@ -214,3 +214,42 @@ fn a_letter_reads_on_its_tile_in_both_looks() {
         }
     }
 }
+
+/// The commands offered for Next in the menus, and what the page says of Home.
+fn offered_for_next(m: &mut AppModel) -> (Vec<String>, String) {
+    m.screen = Screen::Customize;
+    m.navigation.filter = "buttons:menus:next:press".into();
+    let ui = Ui::default();
+    let labels: Vec<String> = ui.rows(m, &[]).into_iter().map(|r| r.label).collect();
+    m.navigation.focus = labels.iter().position(|l| l == "Home").unwrap();
+    let shown = crate::tests::drawn_text(&ui.draw(m, &[], false));
+    (
+        labels,
+        shown.split_whitespace().collect::<Vec<_>>().join(" "),
+    )
+}
+
+#[test]
+fn a_button_gets_the_app_drawer_only_where_there_are_apps() {
+    use reborn_core::buttons::{Command, Control, Gesture, Layer, Layout};
+    let mut m = model(2);
+    let (labels, shown) = offered_for_next(&mut m);
+    assert!(labels.contains(&"App Drawer".to_owned()), "{labels:?}");
+    assert!(shown.contains("app drawer"));
+
+    m.platform.snapshot.apps = None;
+    let (labels, shown) = offered_for_next(&mut m);
+    assert!(!labels.contains(&"App Drawer".to_owned()), "{labels:?}");
+    assert!(!shown.contains("app drawer"));
+
+    // A layout that has it is read as before, and the button rests.
+    let saved = r#"{"bindings":[{"layer":"menus","control":"next","gesture":"press","command":"open_apps"}]}"#;
+    let layout: Layout = serde_json::from_str(saved).unwrap();
+    assert_eq!(
+        layout.resolve(Layer::Menus, Control::Next, Gesture::Press),
+        Command::OpenApps
+    );
+    Ui::go(&mut m, Screen::Home, "");
+    let effect = Ui::default().run_command(&mut m, &[], Command::OpenApps);
+    assert_eq!((effect, m.screen), (Effect::None, Screen::Home));
+}

@@ -240,7 +240,7 @@ impl Ui {
                     None if layer == Layer::NowPlaying => 0,
                     _ => {
                         let current = layout.resolve(layer, control, gesture);
-                        offered(layer)
+                        offered(m, layer)
                             .iter()
                             .position(|&c| c == current)
                             .map_or(0, |i| i + first)
@@ -710,22 +710,29 @@ fn pick_page(
         rows.push(row("As in Menus", &set("same"), "").with_kind(RowKind::Check(own.is_none())));
     }
     let current = layout.resolve(layer, control, gesture);
-    for command in offered(layer) {
+    for command in offered(m, layer) {
         let chosen = command == current && (layer != Layer::NowPlaying || own.is_some());
         rows.push(row(command.label(), &set(command.key()), "").with_kind(RowKind::Check(chosen)));
     }
     let first = usize::from(layer == Layer::NowPlaying);
     let hint = match m.navigation.focus.checked_sub(first) {
         None => "Use the same action as in menus.",
-        Some(i) => offered(layer).get(i).map_or("", |c| c.hint()),
+        Some(i) => match offered(m, layer).get(i) {
+            Some(Command::Home) if m.platform.snapshot.apps.is_some() => {
+                "Go to Home. On Home, open the app drawer."
+            }
+            command => command.map_or("", |c| c.hint()),
+        },
     };
     (rows, Some(hint.into()))
 }
 
-/// The commands a picker offers in a layer.
-fn offered(layer: Layer) -> Vec<Command> {
+/// The commands a picker offers in a layer; the app drawer only where there are apps.
+fn offered(m: &AppModel, layer: Layer) -> Vec<Command> {
+    let apps = m.platform.snapshot.apps.is_some();
     Command::OFFERED
         .into_iter()
+        .filter(|c| apps || *c != Command::OpenApps)
         .filter(|c| layer != Layer::ScreenOff || c.in_the_dark())
         .collect()
 }

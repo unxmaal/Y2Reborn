@@ -338,7 +338,7 @@ impl Command {
             Self::Nothing => "No action. Useful in a pocket.",
             Self::Select => "Select the highlighted item.",
             Self::Back => "Go back one page.",
-            Self::Home => "Go to Home. On Home, open the app drawer.",
+            Self::Home => "Go to Home.",
             Self::Options => "Show options for the selected item or song.",
             Self::ScrollForward | Self::ScrollBack => {
                 concat!(
