@@ -10,7 +10,7 @@ its GitHub Pages: there is no server, no account but GitHub's, and no secret on 
 ## From a maker to a player
 
 1. **The website** checks the folder or zip in the browser, packs it and opens GitHub's
-   [form](../.github/ISSUE_TEMPLATE/10-skin.yml) filled in. The maker drags the zip in. Nothing leaves their
+   [form](https://github.com/SchulzCode/Y2Reborn/blob/main/.github/ISSUE_TEMPLATE/10-skin.yml) filled in. The maker drags the zip in. Nothing leaves their
    computer before that.
 2. **[`skin.yml`](../.github/workflows/skin.yml)** checks the zip and opens a pull request with the skin in
    `community-skins/<id>/`, or answers in the issue what to fix. A new zip in a comment by the same person is a
