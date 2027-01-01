@@ -1,0 +1,11 @@
+{
+ "license": "CC-BY-4.0",
+ "needs": "",
+ "submitter": "SpencerDeMera",
+ "issue": 412,
+ "credits": "The original pond wallpaper was generated for FrutigerFlavor with OpenAI ImageGen. Codex drew the gloss, selection, and meter textures programmatically. The skin uses Reborn’s built-in fonts and icons.",
+ "tags": [
+  "light"
+ ],
+ "revision": 1
+}

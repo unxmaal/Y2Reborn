@@ -1,15 +1,20 @@
 //! Programs: what a manifest says (`manifest.json`), which one is in front (`front.json`), the
-//! owner's choice of home, and what `y2-platform app` answers (docs/planning/PROGRAMS-PLAN.md).
+//! owner's choice of home, and what `y2-platform app` answers (docs/design/programs.md).
 // SPDX-License-Identifier: MIT
 use crate::lenient;
 use crate::power::ProcessIdentity;
 use serde::{Deserialize, Serialize};
 
 /// The version of the program interface: a manifest asking for a newer one is refused.
-pub const API: u32 = 2;
+pub const API: u32 = 5;
+
+/// Where a home that keeps a listening history leaves its copy for an app with
+/// [`Permission::Listening`], as it ends (the format: docs/developer/PROGRAMS.md). In memory, so it
+/// is gone with the power; the home deletes it when it starts again.
+pub const LISTENING: &str = "/run/y2/listening";
 
 /// What an app may use beyond the screen, the buttons and its own folder. The owner reads it before
-/// installing; the session enforces it (docs/planning/APP-PLATFORM-PLAN.md).
+/// installing; the session enforces it (docs/design/app-isolation.md).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Permission {
@@ -18,6 +23,11 @@ pub enum Permission {
     /// Reading Internal Storage and the SD card.
     Files,
     Vibration,
+    /// Adding, listing and removing music in its own folder on each storage (since interface 3).
+    Music,
+    /// Reading which songs there are and what was played, from the home's copy (since interface 5).
+    /// Never together with [`Self::Network`]: the history stays on the player.
+    Listening,
     /// Runs as root with everything: never in the store.
     FullAccess,
 }
@@ -25,6 +35,15 @@ pub enum Permission {
 impl Permission {
     /// What a program written for interface 1, which had no permissions, gets.
     pub const ORDINARY: [Self; 4] = [Self::Sound, Self::Network, Self::Files, Self::Vibration];
+
+    /// The first interface that has it.
+    pub fn since(self) -> u32 {
+        match self {
+            Self::Music => 3,
+            Self::Listening => 5,
+            _ => 2,
+        }
+    }
 }
 
 /// What a program is for.
@@ -55,6 +74,23 @@ pub enum ProgramUser {
     Player,
 }
 
+/// Who gets the buttons of an app.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Buttons {
+    /// Holding Back leaves the app.
+    #[default]
+    Standard,
+    /// Every button is the app's, also held. Holding Power asks it for its menu (since interface 4).
+    Game,
+}
+
+impl Buttons {
+    fn is_standard(&self) -> bool {
+        *self == Self::Standard
+    }
+}
+
 /// `manifest.json`: strict, so a mistake is told to its author instead of being ignored.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -76,6 +112,9 @@ pub struct Manifest {
     /// Since interface 2.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub permissions: Vec<Permission>,
+    /// Since interface 4.
+    #[serde(default, skip_serializing_if = "Buttons::is_standard")]
+    pub buttons: Buttons,
     // The rest is for programs of the image only.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub default: bool,

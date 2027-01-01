@@ -462,7 +462,7 @@ mod tests {
             .filter(|dir| dir.join("skin.json").is_file())
             .map(Some)
             .collect();
-        assert!(looks.len() >= 26);
+        assert!(looks.len() >= 16);
         looks.push(None);
         for look in looks {
             let mut m = app(Screen::NowPlaying);

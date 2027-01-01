@@ -28,6 +28,9 @@ PICTURES = 6
 BUILD_SECONDS = 180
 ID = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])")
 PART = re.compile(r"[A-Za-z0-9_][A-Za-z0-9 ._-]*(?<![. ])")
+# Where an app stands in Get Apps, as the form names it. `listing.json` and the catalogue hold the key; Reborn
+# (`reborn_core::apps::Category`) and the website know the same keys.
+CATEGORIES = {"Games": "games", "Music & Sync": "music", "News & Books": "reading", "Tools": "tools"}
 SHOT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}")
 # Characters that make code look different from what the compiler reads.
 HIDDEN = re.compile("[\u202a-\u202e\u2066-\u2069\u200b-\u200f\u2060\ufeff]")
@@ -221,7 +224,7 @@ def build(files: dict[str, bytes], pictures: bool = True) -> Built:
             code, said = sandboxed(["/usr/bin/python3", "-I", str(SDK / "y2app"), *command], work, compiler)
             if code:
                 said = said.replace(str(work), "").replace("`", "'").strip()
-                raise Problem(f"`y2app {command[0]}` failed:\n{said[-2500:]}")
+                raise Problem(f"`y2app {command[0]}` failed. It said:\n\n```\n{said[-2500:]}\n```")
 
         tool("build", str(app))
         out = app / "build" / about["id"]

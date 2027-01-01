@@ -7,19 +7,16 @@ Colours
 -------
 Based on the KDE Breeze Dark colour scheme from the KDE Breeze project
 (https://invent.kde.org/plasma/breeze).
-  Window background: #202326
-  View background:   #141618
+  Window background: #232629
+  View background:   #1B1E20
   Text:              #FCFCFC
   Inactive text:     #A1A9B1
   Highlight:         #3DAEE9
 
 Icons
 -----
-The PNG files in images/ are rasterised from the KDE Breeze icon theme
-(https://invent.kde.org/frameworks/breeze-icons), recoloured white so the
-skin can tint them.  Breeze icons are licensed under the GNU Lesser
-General Public License, version 3 or later, not under CC0.  KDE's notice
-and the full licence text are in images/COPYING-ICONS.txt.
+All icons are Reborn's own.  The only picture, images/tick.png, is an
+invisible two-frame picture made for this skin (CC0).
 
 Fonts
 -----

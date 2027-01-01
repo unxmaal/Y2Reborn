@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 pub mod benchmark;
 mod files;
+pub mod history;
 #[cfg(test)]
 mod music_owner_tests;
 #[cfg(test)]
@@ -11,6 +12,7 @@ use platform_tests::scan_sources;
 pub mod photo_helper;
 pub mod tag_helper;
 pub mod unplayable;
+mod unread;
 pub mod unwritable;
 #[cfg(test)]
 mod unwritable_tests;
@@ -60,6 +62,9 @@ pub struct ScanMetrics {
     /// Playlists need not walk a 120 000-song card again (Beta 8.39).
     #[serde(skip)]
     pub playlists: Vec<(PathBuf, Vec<PathBuf>)>,
+    /// The files behind `unreadable`, those of folders not opened again too. Not in logs or reports.
+    #[serde(skip)]
+    pub unread_files: Vec<PathBuf>,
     pub discovered: u64,
     pub reused: u64,
     pub rescanned: u64,
@@ -137,6 +142,34 @@ enum DbCommand {
     Stop,
     PrepareSleep(SyncSender<Result<(), String>>),
     Shutdown(SyncSender<Result<(), String>>),
+}
+/// A database command that takes longer is written down: the list it fills is waited for.
+const SLOW_QUERY_MS: f64 = 1000.;
+
+impl DbCommand {
+    fn name(&self) -> &'static str {
+        match self {
+            DbCommand::EndScan(..) => "scan_end",
+            DbCommand::DoubtUnreadable(..) => "doubt_unreadable",
+            DbCommand::Sources(..) => "sources",
+            DbCommand::List(..) => "list",
+            DbCommand::Catalog(..) => "catalog",
+            DbCommand::Begin(..) => "scan_begin",
+            DbCommand::Probe(..) => "scan_probe",
+            DbCommand::Batch(..) => "scan_batch",
+            DbCommand::Retain(..) => "scan_retain",
+            DbCommand::Finish(..) => "scan_finish",
+            DbCommand::Folders(..) => "folders",
+            DbCommand::SeenFolders(..) => "seen_folders",
+            DbCommand::SaveFolders(..) => "save_folders",
+            DbCommand::Test(..) => "test",
+            #[cfg(test)]
+            DbCommand::TestSql(..) => "test_sql",
+            DbCommand::Stop => "stop",
+            DbCommand::PrepareSleep(..) => "prepare_sleep",
+            DbCommand::Shutdown(..) => "shutdown",
+        }
+    }
 }
 #[derive(Clone)]
 pub struct Database {
@@ -304,6 +337,9 @@ fn open(path: &Path) -> Result<Connection, OpenFailure> {
         CREATE TABLE IF NOT EXISTS scan_volumes(source_id TEXT PRIMARY KEY,free_bytes INTEGER NOT NULL,revision INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS scan_folder_unplayable(source_id TEXT NOT NULL,path TEXT
         NOT NULL,mtime INTEGER NOT NULL,counts TEXT NOT NULL,PRIMARY KEY(source_id,path))
+        WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS scan_folder_unread(source_id TEXT NOT NULL,path TEXT
+        NOT NULL,mtime INTEGER NOT NULL,files TEXT NOT NULL,PRIMARY KEY(source_id,path))
         WITHOUT ROWID;")
         .map_err(|error| classify_open_error(error, OpenStage::Migration))?;
     c.execute_batch("CREATE TEMP TABLE scan_seen(id INTEGER PRIMARY KEY);
@@ -411,14 +447,16 @@ fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Track> {
         series: r.get(21)?,
         series_part: r.get(22)?,
         book: false,
-        own_album_artist: None,
         added: r.get(23)?,
+        podcast: false,
+        own_album_artist: None,
         composer: r.get(24)?,
         compilation: r.get(25)?,
         tag_rating: r.get(26)?,
         shared_folder: false,
+        album_covers: None,
     };
-    track.book = reborn_core::books::is_book(&track);
+    reborn_core::books::mark(&mut track);
     Ok(track)
 }
 const SELECT:&str="SELECT t.id,t.source_id,t.path,t.filename,t.size,t.mtime,t.title,t.artist,t.album,t.album_artist,t.track,t.disc,t.duration_ms,t.codec,t.sample_rate,t.channels,t.bitrate,t.artwork,s.online,t.genre,t.year,t.series,t.series_part,t.added,t.composer,t.compilation,t.tag_rating FROM tracks t JOIN sources s ON s.id=t.source_id";
@@ -626,6 +664,8 @@ struct Folder {
     /// Supported files directly inside, and how many of them were unreadable.
     files: u64,
     unreadable: u64,
+    /// Those files' names; None: not recorded, read the folder again.
+    unread: Option<Vec<String>>,
     playlists: Vec<String>,
     /// Unplayable audio directly inside (`unplayable`); None: not counted, read the folder again.
     unplayable: Option<unplayable::Counts>,
@@ -645,7 +685,7 @@ fn folders(c: &Connection, source: &str, free: u64) -> Result<Option<Vec<Folder>
         return Ok(None);
     }
     let mut q = c
-        .prepare_cached("SELECT f.path,f.parent,f.mtime,f.files,f.unreadable,f.playlists,u.counts FROM scan_folders f LEFT JOIN scan_folder_unplayable u ON u.source_id=f.source_id AND u.path=f.path AND u.mtime=f.mtime WHERE f.source_id=?1")
+        .prepare_cached("SELECT f.path,f.parent,f.mtime,f.files,f.unreadable,f.playlists,u.counts,r.files FROM scan_folders f LEFT JOIN scan_folder_unplayable u ON u.source_id=f.source_id AND u.path=f.path AND u.mtime=f.mtime LEFT JOIN scan_folder_unread r ON r.source_id=f.source_id AND r.path=f.path AND r.mtime=f.mtime WHERE f.source_id=?1")
         .map_err(err)?;
     let rows = q
         .query_map([source], |r| {
@@ -657,6 +697,7 @@ fn folders(c: &Connection, source: &str, free: u64) -> Result<Option<Vec<Folder>
                 unreadable: r.get::<_, i64>(4)? as u64,
                 playlists: serde_json::from_str(&r.get::<_, String>(5)?).unwrap_or_default(),
                 unplayable: unplayable::parse(r.get(6)?),
+                unread: unread::parse(r.get(7)?),
             })
         })
         .map_err(err)?;
@@ -696,6 +737,7 @@ fn save_folders(
     tx.execute("DELETE FROM scan_volumes WHERE source_id=?1", [source])
         .map_err(err)?;
     unplayable::forget(&tx, source)?;
+    unread::forget(&tx, source)?;
     if let Some((free, folders)) = walked {
         {
             let mut q = tx
@@ -715,6 +757,7 @@ fn save_folders(
                 if let Some(counts) = &f.unplayable {
                     unplayable::record(&tx, source, &f.path, f.mtime, counts)?;
                 }
+                unread::record(&tx, source, f)?;
             }
         }
         tx.execute(
@@ -1143,9 +1186,12 @@ impl Database {
                 log.health_set("database", HealthState::Ok, true, "schema ready");
                 loop {
                     let idle = log.idle("database", 15);
-                    let Ok(msg) = rx.recv() else { break };
+                    let Ok(msg): Result<DbCommand, _> = rx.recv() else {
+                        break;
+                    };
                     drop(idle);
                     let now = Instant::now();
+                    let command = msg.name();
                     let result: Result<(), String> = match msg {
                         DbCommand::Stop => break,
                         DbCommand::PrepareSleep(reply) => {
@@ -1190,6 +1236,7 @@ impl Database {
                             if let Ok(tracks) = &mut tracks {
                                 reborn_core::albums::unify_album_artists(tracks);
                                 reborn_core::albums::mark_shared_folders(tracks);
+                                reborn_core::albums::mark_covers(tracks);
                             }
                             let _ = reply.try_send(tracks);
                             Ok(())
@@ -1294,10 +1341,18 @@ impl Database {
                             r
                         }
                     };
-                    log.gauge(
-                        "database_query_latency_ms",
-                        now.elapsed().as_secs_f64() * 1000.,
-                    );
+                    let took = now.elapsed().as_secs_f64() * 1000.;
+                    log.gauge("database_query_latency_ms", took);
+                    if took > SLOW_QUERY_MS {
+                        log.emit(
+                            Level::Warn,
+                            "database",
+                            "slow_query",
+                            command,
+                            None,
+                            json!({"ms":took.round()}),
+                        );
+                    }
                     if let Err(e) = result {
                         log.health_set("database", HealthState::Failed, true, &e);
                         log.emit(
@@ -1923,7 +1978,7 @@ struct ScanBatch<'a, 'b> {
     /// Files that failed in this scan: remembered once the storage is known to be still there.
     failed: &'a mut Vec<UnreadableKey>,
     /// Unreadable files per folder, for the folder records (`Folder`).
-    unreadable_in: &'a mut HashMap<PathBuf, u64>,
+    unreadable_in: &'a mut HashMap<PathBuf, Vec<String>>,
     reader: &'a mut tag_helper::TagReader<'b>,
 }
 impl ScanBatch<'_, '_> {
@@ -2031,8 +2086,13 @@ impl ScanBatch<'_, '_> {
         Ok(())
     }
     fn count_unreadable(&mut self, path: &Path) {
+        self.stats.unread_files.push(path.to_path_buf());
         if let Some(folder) = path.parent() {
-            *self.unreadable_in.entry(folder.to_path_buf()).or_default() += 1;
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            self.unreadable_in
+                .entry(folder.to_path_buf())
+                .or_default()
+                .push(name.into_owned());
         }
     }
     /// Account for one file's `read_tags` result and turn it into a track.
@@ -2106,9 +2166,11 @@ impl ScanBatch<'_, '_> {
                     tag_rating: m.tag_rating,
                     // Not stored: `from_row` derives it when the catalog loads.
                     book: false,
+                    podcast: false,
                     own_album_artist: None,
                     added: 0,
                     shared_folder: false,
+                    album_covers: None,
                 }
             }
             Err(e) => {
@@ -2119,7 +2181,10 @@ impl ScanBatch<'_, '_> {
                     "file_failed",
                     &e,
                     Some(self.id),
-                    json!({"path":logical_path.to_string_lossy(),"recovery":"retain_source_rows"}),
+                    json!({"path":logical_path.to_string_lossy(),"recovery":"retain_source_rows",
+                        // The path never leaves the player; the kind of file may.
+                        "extension":Path::new(&logical_path).extension()
+                            .map(|e| e.to_string_lossy().to_lowercase())}),
                 );
                 return Ok(Decoded::Unreadable);
             }
@@ -2219,7 +2284,9 @@ impl FolderWalk {
         let mtime = file_mtime(&fs::metadata(physical).ok()?)?;
         let path = logical.to_string_lossy().into_owned();
         let folder = self.walked.len();
-        let counted = |known: &&Folder| known.mtime == mtime && known.unplayable.is_some();
+        let counted = |known: &&Folder| {
+            known.mtime == mtime && known.unplayable.is_some() && known.names_unread()
+        };
         if let Some(known) = self.known.get(&path).filter(counted) {
             if let Some(counts) = &known.unplayable {
                 unplayable::add(&mut stats.unplayable, counts);
@@ -2227,6 +2294,8 @@ impl FolderWalk {
             stats.discovered += known.files;
             stats.reused += known.files.saturating_sub(known.unreadable);
             stats.unreadable += known.unreadable;
+            let unread = known.unread.iter().flatten();
+            stats.unread_files.extend(unread.map(|f| logical.join(f)));
             stats.folders_skipped += 1;
             for playlist in &known.playlists {
                 if playlists.len() < reborn_platform::playlists::MAX_PLAYLISTS {
@@ -2590,10 +2659,10 @@ fn scan_with(
         // Only a complete walk is a base for the next quick scan.
         let walked = free.filter(|_| complete).map(|free| {
             for record in &mut walk.walked {
-                record.unreadable += unreadable_in
-                    .get(Path::new(&record.path))
-                    .copied()
-                    .unwrap_or(0);
+                if let Some(names) = unreadable_in.remove(Path::new(&record.path)) {
+                    record.unreadable += names.len() as u64;
+                    record.unread = Some(names);
+                }
             }
             (free, std::mem::take(&mut walk.walked))
         });
@@ -4638,6 +4707,9 @@ mod quick_scan_tests {
         assert_eq!(again.playlists, first.playlists);
         assert_eq!(again.playlists[0].1, vec![lib.media.join("Other/mix.m3u")]);
         assert_eq!(lib.paths().len(), 3, "rows of skipped folders are kept");
+        // The unread file is named by each scan, not only by the one that met it (Y2Reborn #304).
+        assert_eq!(first.unread_files.len(), 1);
+        assert_eq!(again.unread_files, first.unread_files);
         // And the record carries over to the scan after.
         assert_eq!(lib.scan(ScanMode::Quick, Some(7)).folders_skipped, 4);
         lib.db.stop();

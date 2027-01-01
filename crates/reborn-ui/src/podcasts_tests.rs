@@ -31,6 +31,7 @@ fn tea() -> (Ui, AppModel) {
             online: true,
             duration_ms: 1_800_000,
             book: true,
+            podcast: true,
             ..Default::default()
         });
     }
@@ -73,7 +74,7 @@ fn a_feeds_episodes_stand_between_the_files_by_date() {
     let (mut ui, mut m) = tea();
     go(&mut m, PODCASTS);
     let list = rows(&ui, &m);
-    assert_eq!(list[0], "Tea|2 new · 5 episodes");
+    assert_eq!(list[1], "Tea|2 new · 5 episodes");
     assert_eq!(select(&mut ui, &mut m, "Tea"), Effect::None);
     assert_eq!(
         rows(&ui, &m),

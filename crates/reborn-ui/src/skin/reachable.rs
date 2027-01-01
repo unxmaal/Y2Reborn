@@ -8,12 +8,9 @@ use crate::{
 use reborn_core::Screen;
 use reborn_graphics::{Quad, Tex};
 
-/// Home, Settings, Display & Skin and the skin picker.
+/// Home and Settings; the skin picker is Reborn's own in every skin.
 pub(crate) fn leads_to_the_picker(screen: Screen) -> bool {
-    matches!(
-        screen,
-        Screen::Home | Screen::Settings | Screen::SettingsDisplay | Screen::Theme
-    )
+    matches!(screen, Screen::Home | Screen::Settings)
 }
 
 /// How far a colour must be from what is under it, of 255, to be read or only to be noticed.

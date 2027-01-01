@@ -5,28 +5,6 @@ pub(crate) fn emit(tx: &SyncSender<PlaybackEvent>, e: Event) {
     let _ = tx.send(PlaybackEvent::Core(e));
 }
 
-pub(crate) fn emit_artwork(
-    tx: &SyncSender<PlaybackEvent>,
-    generation: u64,
-    entry_id: QueueEntryId,
-    track_id: i64,
-    bytes: Vec<u8>,
-) {
-    let event = PlaybackEvent::Artwork {
-        generation,
-        entry_id,
-        track_id,
-        bytes,
-    };
-    // "No picture" never waits on a full queue: the audio thread sends it, and a cover held on
-    // screen goes after `ART_HOLD` without it.
-    if matches!(&event, PlaybackEvent::Artwork { bytes, .. } if bytes.is_empty()) {
-        let _ = tx.try_send(event);
-    } else {
-        let _ = tx.send(event);
-    }
-}
-
 pub(crate) fn send_before_deadline<T>(
     sender: &SyncSender<T>,
     mut item: T,

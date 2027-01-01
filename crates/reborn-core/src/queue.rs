@@ -385,6 +385,21 @@ impl AppModel {
         true
     }
 
+    /// Keep Playing: songs that go on after the last one, as part of what plays. Returns how many
+    /// were added.
+    pub fn go_on_with(&mut self, tracks: Vec<Track>) -> usize {
+        let mut added = 0;
+        for track in tracks {
+            let Ok(id) = self.insert_queue_entry(self.queue.len(), track) else {
+                break;
+            };
+            self.queue_order.push(id);
+            self.queue_similar.push(id);
+            added += 1;
+        }
+        added
+    }
+
     /// The last song ended with Repeat off: the queue stays as it is, at that song's end.
     pub fn run_out(&mut self) {
         self.queue_ran_out = self.current_entry_id().map(|id| (id, self.position_ms));
@@ -1063,6 +1078,23 @@ mod tests {
         assert!(!m.continue_after_run_out());
         assert_eq!((m.queue_position, m.position_ms), (2, 100_000));
     }
+    #[test]
+    fn songs_that_go_on_are_part_of_the_source_until_another_queue() {
+        let mut m = album(3);
+        let before = m.queue_entry_ids.clone();
+        let more: Vec<Track> = album(2).queue;
+        assert_eq!(m.go_on_with(more.clone()), 2);
+        assert_eq!(m.queue.len(), 5);
+        assert_eq!(m.queue_similar.len(), 2);
+        assert!(m
+            .queue_similar
+            .iter()
+            .all(|id| !before.contains(id) && !m.is_queued(*id)));
+        assert_eq!(m.queue_order, m.queue_entry_ids);
+        m.replace_queue(more, 0).unwrap();
+        assert!(m.queue_similar.is_empty());
+    }
+
     #[test]
     fn gapless_wrap_lands_on_the_first_song() {
         let mut m = album(3);

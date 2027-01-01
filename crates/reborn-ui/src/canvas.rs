@@ -69,6 +69,10 @@ pub enum Icon {
     Sliders,
     /// An audiobook without a cover (Y2Reborn #162).
     Book,
+    /// A podcast episode without a cover (Y2Reborn #414).
+    Podcast,
+    /// A film without a picture.
+    Film,
 }
 
 impl Icon {
@@ -130,6 +134,8 @@ impl Icon {
             Self::Palette => mask::PALETTE,
             Self::Sliders => mask::SLIDERS,
             Self::Book => mask::BOOK,
+            Self::Podcast => mask::PODCAST_32,
+            Self::Film => mask::FILM_32,
         }
     }
 
@@ -149,12 +155,13 @@ impl Icon {
                 mask::NOTE_80,
             ],
             Self::Book => &[mask::BOOK_36, mask::BOOK_40, mask::BOOK_48, mask::BOOK_64],
-            Self::Broadcast => &[
-                mask::BROADCAST_36,
-                mask::BROADCAST_40,
-                mask::BROADCAST_48,
-                mask::BROADCAST_64,
+            Self::Podcast => &[
+                mask::PODCAST_36,
+                mask::PODCAST_40,
+                mask::PODCAST_48,
+                mask::PODCAST_64,
             ],
+            Self::Film => &[mask::FILM_36, mask::FILM_40, mask::FILM_48, mask::FILM_64],
             Self::HeartOn => &[mask::HEART_ON_48],
             Self::Bolt => &[mask::BOLT_40],
             Self::Warning => &[mask::WARNING_36],
@@ -168,7 +175,7 @@ impl Icon {
     /// a tenth of a sprite's edge snaps to that edge (drawn 1:1, sharp); a size between sprites uses the
     /// smallest that is not smaller (resampled down, never stretched up); past the biggest, the biggest.
     /// Sizes up to the 32 px grid draw as asked.
-    fn fit(self, size: f32) -> ([u16; 4], f32) {
+    pub(crate) fn fit(self, size: f32) -> ([u16; 4], f32) {
         let native = self.src();
         let larger = self.larger();
         if size <= f32::from(native[2]) {
@@ -201,6 +208,13 @@ enum Corner {
     TopRight = 1,
     BottomLeft = 2,
     BottomRight = 3,
+}
+
+/// The table radius nearest to `r` and its quarter sprites: top left, top right, bottom left,
+/// bottom right.
+pub(crate) fn corner_sprites(r: f32) -> (f32, &'static [[u16; 4]; 4]) {
+    let slot = radius_slot(r);
+    (f32::from(mask::CORNER_RADII[slot]), &mask::CORNERS[slot])
 }
 
 fn radius_slot(r: f32) -> usize {
@@ -251,6 +265,8 @@ pub struct Canvas {
     /// The list rows a skin drew, and the last row's name (`skin::reachable`).
     pub(crate) rows: Vec<RowMark>,
     pub(crate) label: std::ops::Range<usize>,
+    /// Where the screen drew what Home and Now Playing share (`morph`).
+    pub(crate) parts: crate::morph::Parts,
 }
 
 /// The quads of one list row of a skin, and those of its name.
@@ -364,6 +380,7 @@ impl Canvas {
             flow_caption: None,
             rows: Vec::new(),
             label: 0..0,
+            parts: Default::default(),
         }
     }
     pub fn from_quads(draw: Vec<Quad>) -> Self {
@@ -380,6 +397,7 @@ impl Canvas {
             flow_caption: None,
             rows: Vec::new(),
             label: 0..0,
+            parts: Default::default(),
         }
     }
     /// A skin's `native` element: whether the skin writes Cover Flow's captions itself, with

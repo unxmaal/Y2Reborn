@@ -2,6 +2,8 @@ use super::click::LINGER;
 use super::*;
 use reborn_audio::Parameters;
 use reborn_core::{AudioOutput, PcmFormat};
+use reborn_graphics::ART_SIZE;
+use reborn_media::external_artwork;
 
 #[test]
 fn an_opened_sink_fades_for_a_rise_and_otherwise_continues_an_unfinished_fade() {
@@ -269,82 +271,6 @@ fn pinned_file_probe_preserves_fixture_metadata_and_pcm_without_extension() {
         );
     }
 }
-#[test]
-fn pinned_sidecars_keep_case_fallback_and_parent_identity_without_following_links() {
-    use std::os::unix::fs::symlink;
-    let root = std::env::temp_dir().join(format!("reborn-pinned-art-{}", std::process::id()));
-    let moved = root.with_extension("moved");
-    let _ = std::fs::remove_dir_all(&root);
-    let _ = std::fs::remove_dir_all(&moved);
-    std::fs::create_dir(&root).unwrap();
-    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/fixtures");
-    std::fs::copy(fixtures.join("tone.flac"), root.join("song.flac")).unwrap();
-    std::fs::write(root.join("CoVeR.jpg"), b"corrupt cover").unwrap();
-    std::fs::copy(
-        fixtures.join("artwork-external.png"),
-        root.join("FoLdEr.PNG"),
-    )
-    .unwrap();
-    symlink(
-        fixtures.join("artwork-external.jpg"),
-        root.join("album.jpg"),
-    )
-    .unwrap();
-    let track = Track {
-        source_id: "internal".into(),
-        path: root.join("song.flac"),
-        ..Default::default()
-    };
-    let pinned = reborn_platform::storage::pin_track(&track, &root).unwrap();
-    let expected = external_artwork(&root.join("FoLdEr.PNG"), ART_SIZE as u32).unwrap();
-    assert_eq!(pinned_folder_artwork(&pinned).unwrap(), expected);
-    assert!(pinned.open_sidecar("album.jpg").is_err());
-    std::fs::rename(&root, &moved).unwrap();
-    std::fs::create_dir(&root).unwrap();
-    std::fs::copy(
-        fixtures.join("artwork-external.jpg"),
-        root.join("cover.jpg"),
-    )
-    .unwrap();
-    assert_eq!(pinned_folder_artwork(&pinned).unwrap(), expected);
-    std::fs::remove_file(moved.join("FoLdEr.PNG")).unwrap();
-    assert!(pinned_folder_artwork(&pinned).is_err());
-    std::fs::remove_dir_all(root).unwrap();
-    std::fs::remove_dir_all(moved).unwrap();
-}
-#[test]
-fn now_playing_shows_a_damaged_cover_only_when_there_is_no_whole_one() {
-    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/fixtures");
-    let root = std::env::temp_dir().join(format!("reborn-now-cover-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).unwrap();
-    let cover = std::fs::read(fixtures.join("covers/baseline.jpg")).unwrap();
-    std::fs::write(root.join("cover.jpg"), &cover[..cover.len() / 2]).unwrap();
-    let part = damaged_external_artwork(&root.join("cover.jpg"), ART_SIZE as u32).unwrap();
-    let shown = |song: &str| {
-        std::fs::copy(fixtures.join(song), root.join(song)).unwrap();
-        let track = Track {
-            source_id: "internal".into(),
-            path: root.join(song),
-            ..Default::default()
-        };
-        let output = OutputSpec {
-            rate: 48_000,
-            format: PcmFormat::S16LE,
-        };
-        let cancel = Cancel::new().unwrap();
-        let mut decoder =
-            BoundDecoder::open(&track, &root, output, DspConfig::default(), cancel).unwrap();
-        publish_artwork(&root.join(song.replace('.', "-")), &track, &mut decoder)
-    };
-    assert!(shown("tone.flac").as_ref() == Some(&part), "the only cover");
-    let own = shown("artwork-jpeg.flac");
-    assert!(
-        own.is_some() && own.as_ref() != Some(&part),
-        "the song's own"
-    );
-    std::fs::remove_dir_all(root).unwrap();
-}
 fn spec(output: AudioOutput, rate: u32) -> SinkSpec {
     SinkSpec {
         output,
@@ -443,7 +369,6 @@ fn live_volume_changes_queued_pcm_without_reopening_or_losing_frames() {
     let log = Observer::new(&root).unwrap();
     let mut playback = Playback::with_sink(
         log.clone(),
-        root.clone(),
         Box::new(move |_, _, _| {
             o.fetch_add(1, Ordering::Relaxed);
             Ok(Box::new(VolumeTestSink {
@@ -574,7 +499,6 @@ fn a_wired_dac_that_takes_the_volume_gets_the_stream_unscaled() {
     );
     let mut playback = Playback::with_sink(
         Observer::new(&root).unwrap(),
-        root.clone(),
         Box::new(move |_, _, _| {
             Ok(Box::new(DacTestSink {
                 inner: VolumeTestSink {
@@ -658,38 +582,6 @@ fn a_wired_dac_that_takes_the_volume_gets_the_stream_unscaled() {
     playback.shutdown(92).unwrap();
 }
 
-#[test]
-fn boundary_event_precedes_its_queue_entry_artwork() {
-    let (tx, rx) = sync_channel(4);
-    let entry_id = QueueEntryId(22);
-    emit(
-        &tx,
-        Event::TrackBoundary {
-            generation: 7,
-            next_entry_id: Some(entry_id),
-            next_track_id: Some(4),
-            output_position_ms: 0,
-        },
-    );
-    emit_artwork(&tx, 7, entry_id, 4, vec![1, 2, 3]);
-
-    assert!(matches!(
-        rx.recv().unwrap(),
-        PlaybackEvent::Core(Event::TrackBoundary {
-            next_entry_id: Some(id),
-            ..
-        }) if id == entry_id
-    ));
-    assert!(matches!(
-        rx.recv().unwrap(),
-        PlaybackEvent::Artwork {
-            entry_id: id,
-            track_id: 4,
-            bytes,
-            ..
-        } if id == entry_id && bytes == [1, 2, 3]
-    ));
-}
 fn indexed_pcm(first: usize, frames: usize, rate: u32) -> Pcm {
     let mut data = Vec::with_capacity(frames * 8);
     for frame in first..first + frames {
@@ -947,7 +839,6 @@ fn async_open_failure_is_reported_without_waiting_or_starting_decode() {
     let (release_tx, release_rx) = sync_channel(1);
     let mut playback = Playback::with_sink(
         log,
-        root,
         Box::new(move |_, _, _| {
             let _ = entered_tx.try_send(());
             let _ = release_rx.recv();
@@ -1119,7 +1010,6 @@ fn full_event_queue_cannot_extend_the_release_deadline() {
     let sink_attempted = attempted.clone();
     let mut playback = Playback::with_sink(
         log,
-        root,
         Box::new(move |_, _, _| Ok(Box::new(SignalingFailureSink(sink_attempted.clone())))),
     )
     .unwrap();
@@ -1213,7 +1103,6 @@ fn a_held_pause_stops_writing_and_resumes_without_reopening() {
     let log = Observer::new(&root).unwrap();
     let mut p = Playback::with_sink(
         log,
-        root,
         Box::new(move |_, _, _| {
             o.fetch_add(1, Ordering::Relaxed);
             Ok(Box::new(HoldSink {
@@ -1322,7 +1211,6 @@ fn stop_invalidates_pending_pcm_and_output_switch_reopens() {
     let log = Observer::new(&root).unwrap();
     let mut p = Playback::with_sink(
         log,
-        root,
         Box::new(move |requested, _, _| {
             let previous = calls.fetch_add(1, Ordering::Relaxed);
             let rate = requested.rate;
@@ -1508,7 +1396,6 @@ fn consecutive_streams_with_one_spec_open_the_sink_once() {
     let log = Observer::new(&root).unwrap();
     let mut p = Playback::with_sink(
         log,
-        root,
         Box::new(move |requested, _, _| {
             factory_opens.fetch_add(1, Ordering::Relaxed);
             let now = factory_open.fetch_add(1, Ordering::AcqRel) + 1;
@@ -1609,7 +1496,6 @@ fn decoder_and_sink_agree_on_both_baseline_rates() {
         let log = Observer::new(&root).unwrap();
         let mut p = Playback::with_sink(
             log,
-            root,
             Box::new(move |requested, _, _| {
                 assert_eq!(requested.rate, rate);
                 Ok(Box::new(Sink {
@@ -1654,7 +1540,6 @@ fn sink_failure_reaches_authoritative_model() {
     let log = Observer::new(&root).unwrap();
     let mut p = Playback::with_sink(
         log,
-        root,
         Box::new(|requested, _, _| {
             Ok(Box::new(Sink {
                 frames: Arc::new(AtomicU64::new(0)),
@@ -1700,7 +1585,6 @@ fn gapless_queue_is_contiguous_when_crossfade_is_off() {
     let log = Observer::new(&root).unwrap();
     let mut p = Playback::with_sink(
         log,
-        root,
         Box::new(move |requested, _, _| {
             Ok(Box::new(Sink {
                 frames: count.clone(),
@@ -1754,7 +1638,6 @@ fn a_new_upcoming_list_changes_the_next_song_without_a_restart() {
     let log = Observer::new(&root).unwrap();
     let mut p = Playback::with_sink(
         log,
-        root,
         Box::new(move |requested, _, _| {
             Ok(Box::new(Sink {
                 frames: count.clone(),
@@ -1821,7 +1704,6 @@ fn failed_next_track_is_skipped_to_the_following_decodable_track() {
     let log = Observer::new(&root).unwrap();
     let mut p = Playback::with_sink(
         log,
-        root,
         Box::new(move |requested, _, _| {
             Ok(Box::new(Sink {
                 frames: count.clone(),
@@ -1873,7 +1755,6 @@ fn crossfade_is_separate_from_gapless_and_reduces_the_overlap_window() {
     let log = Observer::new(&root).unwrap();
     let mut p = Playback::with_sink(
         log,
-        root,
         Box::new(move |requested, _, _| {
             Ok(Box::new(Sink {
                 frames: count.clone(),
@@ -2032,12 +1913,8 @@ fn played_with(name: &str, during: impl FnOnce(&mut Playback, &ClickDevice)) -> 
     let opened = device.clone();
     let root = std::env::temp_dir().join(format!("reborn-click-{name}-{}", std::process::id()));
     let log = Observer::new(&root).unwrap();
-    let mut p = Playback::with_sink(
-        log,
-        root,
-        Box::new(move |_, _, _| Ok(Box::new(opened.clone()))),
-    )
-    .unwrap();
+    let mut p =
+        Playback::with_sink(log, Box::new(move |_, _, _| Ok(Box::new(opened.clone())))).unwrap();
     let spec = spec(AudioOutput::Wired, 44100);
     p.load(track(), vec![], 0, spec, 1, DspConfig::with_volume(100), 1)
         .unwrap();
@@ -2179,12 +2056,8 @@ fn every_wheel_click_sounds_after_a_stop() {
     let sink = device.clone();
     let root = std::env::temp_dir().join(format!("reborn-click-stop-{}", std::process::id()));
     let log = Observer::new(&root).unwrap();
-    let mut p = Playback::with_sink(
-        log,
-        root,
-        Box::new(move |_, _, _| Ok(Box::new(sink.clone()))),
-    )
-    .unwrap();
+    let mut p =
+        Playback::with_sink(log, Box::new(move |_, _, _| Ok(Box::new(sink.clone())))).unwrap();
     p.stop(7);
     let wired = spec(AudioOutput::Wired, 44100);
     // A click's start: a non-zero sample after at least 64 silent ones (its wave crosses zero).
@@ -2221,7 +2094,6 @@ fn wheel_clicks_without_a_song_open_the_output_once_and_a_song_plays_in_it() {
     let log = Observer::new(&root).unwrap();
     let mut p = Playback::with_sink(
         log,
-        root,
         Box::new(move |_, _, _| {
             opens.fetch_add(1, Ordering::Relaxed);
             Ok(Box::new(sink.clone()))
@@ -2347,4 +2219,17 @@ fn a_bluetooth_sink_is_topped_up_with_silence_not_left_to_run_dry() {
         super::output::top_up_silence(&mut unknown, PcmFormat::S16LE, 48_000),
         0
     );
+}
+
+/// F102: headphones switched off end their output (ENODEV); that alone is no failed player.
+#[test]
+fn a_headset_that_takes_its_output_away_is_no_failure() {
+    let headset = spec(AudioOutput::Bluetooth("00:11:22:33:44:55".into()), 44100);
+    let wired = spec(AudioOutput::Wired, 44100);
+    let gone = "ALSA -19: No such device";
+    let degraded = |error, spec| health_after(error, spec) == HealthState::Degraded;
+    assert!(degraded(gone, Some(&headset)));
+    assert!(!degraded("ALSA -5: Input/output error", Some(&headset)));
+    assert!(!degraded(gone, Some(&wired)));
+    assert!(!degraded(gone, None));
 }

@@ -121,12 +121,9 @@ fn waiting(name: &str) -> Player {
 /// The same with a start behind it, whose output can't be opened.
 fn opening(name: &str) -> Player {
     let mut p = waiting(name);
-    p.rt.listening.playback = playback::Playback::with_sink(
-        p.rt.log.clone(),
-        p.root.join("cache"),
-        Box::new(|_, _, _| Err(FAILED.into())),
-    )
-    .unwrap();
+    p.rt.listening.playback =
+        playback::Playback::with_sink(p.rt.log.clone(), Box::new(|_, _, _| Err(FAILED.into())))
+            .unwrap();
     let start = playback::LoadRequest {
         track: p.rt.model.queue[0].clone(),
         music_root: p.root.join("music"),

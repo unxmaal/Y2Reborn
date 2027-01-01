@@ -91,7 +91,7 @@ impl Runtime {
         self.model = failed_reconfiguration_model(previous, error, true, transition_generation);
         self.listening.playback.stop(self.model.generation);
         self.listening.active_transport_generation = None;
-        self.blank_art();
+        self.drop_art();
         self.dirty.mark_both();
         self.log_output_rolled_back(&from, error);
         self.checkpoint();

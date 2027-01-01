@@ -230,7 +230,7 @@ mod tests {
         };
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skins");
         let found = scan(&[root]);
-        assert_eq!(found.len(), 23);
+        assert_eq!(found.len(), 15);
         for info in found {
             let skin = load(&info.dir, &info.id, &png).unwrap();
             assert!(skin.warnings.is_empty(), "{}: {:?}", info.id, skin.warnings);
@@ -325,7 +325,7 @@ mod tests {
         use reborn_core::{AppModel, Screen};
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let found = scan(&[base.join("skins"), base.join("docs/skin-example")]);
-        assert_eq!(found.len(), 26);
+        assert_eq!(found.len(), 18);
         for info in found {
             let skin = load(&info.dir, &info.id, &|f, w, h| {
                 reborn_media::decode_image(f, w, h)
@@ -333,12 +333,7 @@ mod tests {
             .unwrap();
             let mut ui = reborn_ui::Ui::default();
             ui.skin = Some(std::rc::Rc::new(skin));
-            for screen in [
-                Screen::Home,
-                Screen::Settings,
-                Screen::SettingsDisplay,
-                Screen::Theme,
-            ] {
+            for screen in [Screen::Home, Screen::Settings, Screen::SettingsDisplay] {
                 let m = AppModel {
                     screen,
                     ..Default::default()
@@ -366,7 +361,7 @@ mod tests {
                 online: true,
                 ..Default::default()
             };
-            t.book = books::is_book(&t);
+            books::mark(&mut t);
             t
         };
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

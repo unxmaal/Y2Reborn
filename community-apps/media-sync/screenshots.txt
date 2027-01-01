@@ -1,0 +1,10 @@
+wait 500
+shot 1-servers
+wheel 1
+wait 150
+select
+wait 400
+select
+wait 400
+shot 2-address
+end

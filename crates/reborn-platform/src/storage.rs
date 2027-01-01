@@ -17,6 +17,8 @@ use y2p_contract::usb::Receipt;
 pub struct PinnedTrack {
     _file: fs::File,
     _parent: fs::File,
+    /// The folder above it; none when the file's folder is the storage itself.
+    _above: Option<fs::File>,
     path: PathBuf,
     source: Source,
     logical_path: PathBuf,
@@ -44,6 +46,14 @@ impl PinnedTrack {
     pub fn sidecar_directory(&self) -> PathBuf {
         PathBuf::from(format!("/proc/self/fd/{}", self._parent.as_raw_fd()))
     }
+    /// The folder above, as `sidecar_directory`.
+    pub fn directory_above(&self) -> Option<PathBuf> {
+        let above = self._above.as_ref()?;
+        Some(PathBuf::from(format!(
+            "/proc/self/fd/{}",
+            above.as_raw_fd()
+        )))
+    }
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -64,19 +74,27 @@ impl PinnedTrack {
         self.claim().is_current()
     }
     pub fn open_sidecar(&self, name: &str) -> Result<PinnedSidecar, String> {
-        let mut components = Path::new(name).components();
-        let Some(std::path::Component::Normal(name)) = components.next() else {
-            return Err("invalid sidecar name".into());
-        };
-        if components.next().is_some() {
-            return Err("invalid sidecar name".into());
-        }
-        let file = source_file(&self._parent, name)?;
-        Ok(PinnedSidecar {
-            path: PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd())),
-            _file: file,
-        })
+        open_in(&self._parent, name)
     }
+    /// `open_sidecar` in the folder above.
+    pub fn open_above(&self, name: &str) -> Result<PinnedSidecar, String> {
+        open_in(self._above.as_ref().ok_or("no folder above")?, name)
+    }
+}
+/// The plain file `name` in the pinned folder `parent`.
+fn open_in(parent: &fs::File, name: &str) -> Result<PinnedSidecar, String> {
+    let mut components = Path::new(name).components();
+    let Some(std::path::Component::Normal(name)) = components.next() else {
+        return Err("invalid sidecar name".into());
+    };
+    if components.next().is_some() {
+        return Err("invalid sidecar name".into());
+    }
+    let file = source_file(parent, name)?;
+    Ok(PinnedSidecar {
+        path: PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd())),
+        _file: file,
+    })
 }
 /// A file's modification time in nanoseconds, as the library keeps it; before 1970 counts backwards.
 pub fn file_mtime(meta: &fs::Metadata) -> Option<i64> {
@@ -200,6 +218,7 @@ fn pin_source_path(track: &Track, source: &Source) -> Result<PinnedTrack, String
     }
     let device = root.metadata().map_err(|e| e.to_string())?.dev();
     let components = relative.components().collect::<Vec<_>>();
+    let mut above = None;
     for component in &components[..components.len() - 1] {
         let path = PathBuf::from(format!("/proc/self/fd/{}", root.as_raw_fd()))
             .join(component.as_os_str());
@@ -213,7 +232,7 @@ fn pin_source_path(track: &Track, source: &Source) -> Result<PinnedTrack, String
         {
             return Err("track crosses source filesystem".into());
         }
-        root = next;
+        above = Some(std::mem::replace(&mut root, next));
     }
     let file = source_file(&root, components.last().unwrap().as_os_str())?;
     Ok(PinnedTrack {
@@ -221,6 +240,7 @@ fn pin_source_path(track: &Track, source: &Source) -> Result<PinnedTrack, String
         path: PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd())),
         _file: file,
         _parent: root,
+        _above: above,
         source: source.clone(),
         logical_path: track.path.clone(),
     })

@@ -40,7 +40,8 @@ pub fn output_label(output: &AudioOutput) -> String {
 
 /// A stable identity for the cover shared by every track of one album. A song
 /// without an album is its own cover (#43): songs of one folder or one artist
-/// can each carry a different picture.
+/// can each carry a different picture. So is a podcast episode or a film, whatever album or
+/// show its tags name.
 pub fn art_key(track: &Track) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let mut feed = |bytes: &[u8]| {
@@ -51,7 +52,7 @@ pub fn art_key(track: &Track) -> u64 {
         hash ^= 0xff;
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     };
-    if track.album.is_empty() {
+    if track.album.is_empty() || track.podcast || track.is_video() {
         feed(track.source_id.as_bytes());
         feed(track.path.to_string_lossy().as_bytes());
     } else {
@@ -430,9 +431,14 @@ fn ribbon(c: &mut Canvas, corners: [[f32; 2]; 4], colors: [u32; 4]) {
 
 // ------------------------------------------------------------------- covers
 
+/// The corner radius of a cover, `size` wide.
+pub fn cover_radius(size: f32) -> f32 {
+    (size * 0.11).max(4.)
+}
+
 /// Where the cover of a track comes from for the current frame.
 pub fn cover(c: &mut Canvas, ui: &Ui, track: Option<(usize, &Track)>, x: f32, y: f32, size: f32) {
-    cover_rounded(c, ui, track, x, y, size, (size * 0.11).max(4.));
+    cover_rounded(c, ui, track, x, y, size, cover_radius(size));
 }
 
 pub fn cover_rounded(
@@ -464,6 +470,11 @@ pub fn cover_rounded(
         });
     } else {
         placeholder_of(c, x, y, size, radius, key, Some(t));
+        if size < SIGN_FROM && ui.cover_missing(key) {
+            // A list's small tile: its sign only once there is no cover, or every row flickered
+            // through one while its cover loads.
+            sign(c, x, y, size, 0.5, media_icon(t));
+        }
         ui.want_thumb(key, index);
     }
 }
@@ -503,7 +514,37 @@ pub fn placeholder(c: &mut Canvas, x: f32, y: f32, size: f32, radius: f32, key: 
     placeholder_of(c, x, y, size, radius, key, None);
 }
 
-/// The placeholder for `track`'s cover: the podcasts sign, a book, or a note.
+/// A placeholder's icon: its share of the tile and how strongly it shows.
+pub const PLACEHOLDER_ICON: (f32, f32) = (0.34, 0.35);
+
+/// A tile from this size on shows its sign while the cover loads too.
+const SIGN_FROM: f32 = 40.;
+
+/// The sign of what `track` is, where it has no cover.
+pub fn media_icon(track: &Track) -> Icon {
+    if track.podcast {
+        Icon::Podcast
+    } else if track.book {
+        Icon::Book
+    } else if track.is_video() {
+        Icon::Film
+    } else {
+        Icon::Note
+    }
+}
+
+/// `icon` in the middle of a tile, over `share` of it.
+fn sign(c: &mut Canvas, x: f32, y: f32, size: f32, share: f32, icon: Icon) {
+    c.icon(
+        icon,
+        x + size / 2.,
+        y + size / 2.,
+        (size * share).round(),
+        fade(color::TEXT, PLACEHOLDER_ICON.1),
+    );
+}
+
+/// The placeholder for `track`'s cover, with its sign (`media_icon`); a note for no song.
 pub fn placeholder_of(
     c: &mut Canvas,
     x: f32,
@@ -514,18 +555,9 @@ pub fn placeholder_of(
     track: Option<&Track>,
 ) {
     c.rrect(x, y, size, size, radius, placeholder_color(key));
-    if size >= 40. {
-        c.icon(
-            match track {
-                Some(t) if t.book && reborn_core::books::is_episode(t) => Icon::Broadcast,
-                Some(t) if t.book => Icon::Book,
-                _ => Icon::Note,
-            },
-            x + size / 2.,
-            y + size / 2.,
-            (size * 0.34).round(),
-            fade(color::TEXT, 0.35),
-        );
+    if size >= SIGN_FROM {
+        let icon = track.map_or(Icon::Note, media_icon);
+        sign(c, x, y, size, PLACEHOLDER_ICON.0, icon);
     }
 }
 
@@ -887,13 +919,32 @@ pub fn scroll_rail(
     visible: usize,
     accent: u32,
 ) {
+    scroll_rail_at(
+        c,
+        WIDTH - 14.,
+        [top, height],
+        position,
+        (count, visible),
+        accent,
+    );
+}
+
+/// The rail of a list that ends at `x`.
+pub fn scroll_rail_at(
+    c: &mut Canvas,
+    x: f32,
+    [top, height]: [f32; 2],
+    position: usize,
+    (count, visible): (usize, usize),
+    accent: u32,
+) {
     if count <= visible {
         return;
     }
     let thumb = (height * visible as f32 / count as f32).clamp(18., height);
     let y = top + (height - thumb) * position as f32 / (count - visible).max(1) as f32;
-    c.rrect(WIDTH - 14., top, 2., height, 1., color::TRACK);
-    c.rrect(WIDTH - 14., y.round(), 2., thumb.round(), 1., accent);
+    c.rrect(x, top, 2., height, 1., color::TRACK);
+    c.rrect(x, y.round(), 2., thumb.round(), 1., accent);
 }
 
 /// The red of a live broadcast (the LIVE badge).
@@ -1027,7 +1078,7 @@ pub fn count(n: usize, one: &str, many: &str) -> String {
     }
 }
 
-/// Settings → Library's line on what the last scan left out: files of types Reborn cannot play
+/// Settings → Music & Storage's line on what the last scan left out: files of types Reborn cannot play
 /// (`unplayable_note`) and files it could not read (Y2Linux #84: a 118-hour audiobook in one file
 /// is too long to open, and it vanished without a word).
 pub(crate) fn left_out_note(scan: &reborn_core::ScanSummary) -> Option<String> {
@@ -1054,7 +1105,7 @@ pub(crate) fn left_out_note(scan: &reborn_core::ScanSummary) -> Option<String> {
     }
 }
 
-/// Settings → Library's line on audio the scan left out (Y2Reborn #104): "43 files can't be
+/// Settings → Music & Storage's line on audio the scan left out (Y2Reborn #104): "43 files can't be
 /// played here (WMA, DSD), so they aren't in your library." The three commonest types, by count.
 pub(crate) fn unplayable_note(counts: &std::collections::BTreeMap<String, u64>) -> Option<String> {
     let mut kinds: Vec<(u64, String)> = vec![];

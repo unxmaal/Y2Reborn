@@ -1,8 +1,10 @@
 //! The app store's work (docs/APP-STORE.md): the signed list, and an app on its way to the platform,
 //! which installs it. Each on a thread of its own; the main loop collects the results.
 use super::skin_store::{answer, no_older, replace, thread, words, LIST_BROKEN};
+use super::store_pictures::{APPS, RETRY};
 use crate::*;
-use reborn_core::apps::{AppRequest, Permission, StoreApp};
+use reborn_core::apps::{AppRequest, Category, Permission, StoreApp};
+use reborn_core::clock::day_named;
 use reborn_core::skin_store::{StoreList, StoreWork};
 use reborn_store::apps::{self, AppCatalog, AppEntry};
 use reborn_store::{catalog::Key, fetch};
@@ -16,6 +18,8 @@ const LIST: &str = "app-store.signed";
 const SERIAL: &str = "state/app-store.json";
 /// Where a download is unpacked for the platform.
 const WORK: &str = "cache/app-store";
+/// An app is new in the store for this many days.
+const NEW_DAYS: i64 = 30;
 /// What the player's own storage has to keep beside a download (the platform keeps 64 MB too).
 const KEEP_FREE: u64 = 80 * 1024 * 1024;
 
@@ -30,6 +34,13 @@ pub(crate) struct AppStore {
     /// The list of the last time was looked for at this start.
     read: bool,
     work: Option<Work>,
+    /// Update All: the ones still to come.
+    waiting: std::collections::VecDeque<String>,
+    /// An icon or picture on its way to the cache, by the store's path.
+    file: Option<Receiver<(String, Option<PathBuf>)>>,
+    /// Those that couldn't be had, until `RETRY` after the last of them.
+    without: Vec<String>,
+    missed: Option<Instant>,
 }
 
 struct Work {
@@ -42,7 +53,20 @@ struct Work {
 impl AppStore {
     /// Something is on its way: the player stays awake for it.
     pub(crate) fn busy(&self) -> bool {
-        self.work.is_some()
+        self.work.is_some() || !self.waiting.is_empty()
+    }
+
+    /// A picture of the app `id` as the list names it; `None`: its icon.
+    pub(super) fn picture_of(
+        &self,
+        id: &str,
+        index: Option<usize>,
+    ) -> Option<&reborn_store::Picture> {
+        let entry = self.catalog.as_ref()?.app(id)?;
+        match index {
+            Some(index) => entry.pictures.get(index),
+            None => entry.icon.as_ref(),
+        }
     }
 }
 
@@ -89,7 +113,13 @@ fn bring(entry: &AppEntry, root: &Path, progress: &fetch::Progress) -> Result<Pa
     Ok(folder)
 }
 
-fn offered(entry: &AppEntry) -> StoreApp {
+/// Today, in days since 1970.
+fn today() -> i64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    now.map_or(0, |now| (now.as_secs() / 86_400) as i64)
+}
+
+fn offered(entry: &AppEntry, today: i64) -> StoreApp {
     let known: Vec<Permission> = entry
         .permissions
         .iter()
@@ -106,6 +136,13 @@ fn offered(entry: &AppEntry) -> StoreApp {
         // One this player can't name can't be shown to the owner either.
         too_new: entry.api > client::APP_INTERFACE || known.len() != entry.permissions.len(),
         permissions: known,
+        category: Category::named(&entry.category),
+        license: entry.license.clone(),
+        updated: entry.updated.clone(),
+        // A player whose clock isn't set finds nothing new.
+        new: day_named(&entry.added).is_some_and(|day| (-1..=NEW_DAYS).contains(&(today - day))),
+        icon: entry.icon.as_ref().map(|p| p.path.clone()),
+        pictures: entry.pictures.iter().map(|p| p.path.clone()).collect(),
     }
 }
 
@@ -123,17 +160,49 @@ impl Runtime {
     }
 
     pub(crate) fn cancel_app(&mut self) {
+        self.app_store.waiting.clear();
+        self.ui.app_store.waiting = 0;
         if let Some(work) = &self.app_store.work {
             work.progress.cancel.store(true, Ordering::Relaxed);
         }
     }
 
+    /// Update All: the first now, each next one once the one before it is installed.
+    pub(crate) fn update_apps(&mut self, ids: Vec<String>) -> Result<(), String> {
+        if self.app_store.busy() {
+            return Err("Another app is on its way. Wait for it.".into());
+        }
+        let mut ids = std::collections::VecDeque::from(ids);
+        let Some(first) = ids.pop_front() else {
+            return Ok(());
+        };
+        self.get_app(first)?;
+        self.app_store.waiting = ids;
+        self.ui.app_store.waiting = self.app_store.waiting.len();
+        Ok(())
+    }
+
+    /// What Update All does after one app; whether another is on its way.
+    fn next_update(&mut self) -> bool {
+        let next = self.app_store.waiting.pop_front();
+        self.ui.app_store.waiting = self.app_store.waiting.len();
+        let Some(id) = next else { return false };
+        match self.get_app(id) {
+            Ok(()) => true,
+            Err(why) => {
+                self.cancel_app();
+                self.ui.flash(why);
+                true
+            }
+        }
+    }
+
     pub(crate) fn get_app(&mut self, id: String) -> Result<(), String> {
-        if self.app_store.busy() || self.model.platform.apps_busy {
+        if self.app_store.work.is_some() || self.model.platform.apps_busy {
             return Err("Another app is on its way. Wait for it.".into());
         }
         let entry = self.app_store.catalog.as_ref().and_then(|c| c.app(&id));
-        let Some(entry) = entry.filter(|e| !offered(e).too_new).cloned() else {
+        let Some(entry) = entry.filter(|e| !offered(e, 0).too_new).cloned() else {
             return Err("This app is no longer in the store.".into());
         };
         let (root, size) = (self.root.clone(), entry.size);
@@ -163,7 +232,16 @@ impl Runtime {
     }
 
     fn show_apps_list(&mut self, list: AppCatalog) {
-        self.ui.app_store.apps = list.apps.iter().map(offered).collect();
+        let today = today();
+        let apps = list.apps.iter().map(|entry| offered(entry, today));
+        self.ui.show_app_list(&mut self.model, apps.collect());
+        let cache = self.root.join("cache");
+        let pictures = list
+            .apps
+            .iter()
+            .flat_map(|e| e.icon.iter().chain(&e.pictures));
+        let files = pictures.map(|p| (p.path.clone(), APPS.file(&cache, p)));
+        self.ui.app_store.files = files.filter(|(_, file)| file.is_file()).collect();
         let taken = list.withdrawn.iter();
         self.ui.app_store.withdrawn = taken
             .map(|w| (w.id.clone(), w.revision, w.reason.clone()))
@@ -223,6 +301,46 @@ impl Runtime {
             }
         }
         self.poll_app_work();
+        self.poll_app_files();
+    }
+
+    /// Fetch the icons and pictures the open page shows, one after the other.
+    fn poll_app_files(&mut self) {
+        let store = &mut self.app_store;
+        if let Some(Ok((path, file))) = answer(&mut store.file) {
+            match file {
+                Some(file) => {
+                    self.ui.app_store.files.insert(path, file);
+                    self.dirty.mark_render();
+                }
+                None => {
+                    store.without.push(path);
+                    store.missed = Some(Instant::now());
+                }
+            }
+        }
+        if store.missed.is_some_and(|at| at.elapsed() >= RETRY) {
+            store.without.clear();
+            store.missed = None;
+        }
+        let online = self.ui.online() || self.headless;
+        if store.file.is_some() || !online || !self.ui.on_app_store_page(&self.model) {
+            return;
+        }
+        let store = &self.app_store;
+        let wanted = self.ui.app_files_wanted(&self.model).into_iter();
+        let picture = wanted
+            .filter_map(|file| store.picture_of(&file.app, file.picture))
+            .find(|picture| !store.without.contains(&picture.path));
+        let Some(picture) = picture.cloned() else {
+            return;
+        };
+        let cache = self.root.join("cache");
+        let load = thread(move || {
+            let file = APPS.keep(&cache, &picture);
+            (picture.path, file)
+        });
+        self.app_store.file = load.ok();
     }
 
     fn poll_app_work(&mut self) {
@@ -236,6 +354,8 @@ impl Runtime {
             Err(TryRecvError::Disconnected) => Err("Something went wrong. Try again.".into()),
         };
         let id = work.id.clone();
+        // Update All stands over the list and goes with its last update.
+        let row = self.ui.app_row(&self.model);
         self.app_store.work = None;
         self.show_app_work();
         self.dirty.mark_render();
@@ -243,17 +363,24 @@ impl Runtime {
             Ok(apps) => {
                 let snapshot = &mut self.model.platform.snapshot;
                 snapshot.apps = apps.or(snapshot.apps.take());
-                self.ui.flash("Installed");
+                let fields = json!({"app": id});
+                self.log
+                    .emit(Level::Info, "apps", "app_installed", "", None, fields);
+                if !self.next_update() {
+                    self.ui.flash("Installed");
+                }
             }
             Err(why) => {
                 // The list may name a file that was replaced since: ask for it again next time.
                 self.app_store.asked = None;
+                self.cancel_app();
                 if why != words(&fetch::Error::Cancelled) {
                     self.app_warning("app_work", &why, &id);
                 }
                 self.ui.flash(why);
             }
         }
+        self.ui.keep_app_row(&mut self.model, row);
     }
 
     fn app_warning(&self, event: &str, why: &str, id: &str) {

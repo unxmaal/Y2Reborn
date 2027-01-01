@@ -133,25 +133,27 @@ pub fn centre_x(d: f32) -> f32 {
 }
 
 pub fn cover_corners(d: f32) -> [[f32; 2]; 4] {
-    let near = d.abs().min(1.);
-    let x = centre_x(d) - CENTRE_X;
-    // Left covers face right: their outer (left) edge comes toward the viewer.
-    let angle = -d.clamp(-1., 1.) * MAX_ANGLE;
-    let (sin, cos) = angle.sin_cos();
-    let z_off = DEPTH * near;
-    let half = SIZE / 2.;
-    let project = |lx: f32, ly: f32| {
-        let px = lx * cos;
-        let pz = lx * sin + z_off;
-        let k = F / (F + pz);
-        [CENTRE_X + x + px * k, CENTRE_Y + ly * k]
-    };
+    square_corners(d, SIZE)
+}
+
+/// A square of side `side` in the middle of that cover, turned and pushed back with it.
+pub fn square_corners(d: f32, side: f32) -> [[f32; 2]; 4] {
+    let half = side / 2.;
     [
-        project(-half, -half),
-        project(half, -half),
-        project(half, half),
-        project(-half, half),
+        on_cover(d, -half, -half),
+        on_cover(d, half, -half),
+        on_cover(d, half, half),
+        on_cover(d, -half, half),
     ]
+}
+
+/// Where the point `lx`, `ly` from the middle of that cover stands, turned and pushed back with it.
+pub fn on_cover(d: f32, lx: f32, ly: f32) -> [f32; 2] {
+    let near = d.abs().min(1.);
+    // Left covers face right: their outer (left) edge comes toward the viewer.
+    let (sin, cos) = (-d.clamp(-1., 1.) * MAX_ANGLE).sin_cos();
+    let k = F / (F + lx * sin + DEPTH * near);
+    [centre_x(d) + lx * cos * k, CENTRE_Y + ly * k]
 }
 
 /// The mirror image below a cover: texture top maps to the reflection's

@@ -390,6 +390,23 @@ def ic_book(p):
     p.poly([(28.5, 7.5), (17.4, 9.6), (17.4, 26.5), (28.5, 24.4)])
 
 
+# A podcast episode without a cover (Y2Reborn #414): a microphone on its stand.
+def ic_podcast(p):
+    p.rrect(11.5, 3.5, 20.5, 19, 4.5)
+    p.arc(16, 15, 9, 0, 180, 2.4)
+    p.line([(16, 23), (16, 27.5)], 2.4, cap=False)
+    p.line([(11, 28), (21, 28)], 2.4)
+
+
+# A film without a picture: a strip of film, its holes along both edges, one frame in the middle.
+def ic_film(p):
+    p.rrect(3.5, 6, 28.5, 26, 2.6)
+    for y in (8.6, 13, 17.4, 21.8):
+        p.erase_rrect(5.6, y, 8.2, y + 2.2, 0.6)
+        p.erase_rrect(23.8, y, 26.4, y + 2.2, 0.6)
+    p.erase_rrect(10.6, 8.6, 21.4, 23.4, 1)
+
+
 def ic_speaker(p):
     p.poly([(5, 12), (11, 12), (18, 6), (18, 26), (11, 20), (5, 20)])
     p.arc(18, 16, 6.5, -48, 48, 2.2)
@@ -631,14 +648,15 @@ def scaled(draw, size):
 # Icons the UI draws above 32 px (empty-cover tiles, the charging bolt, skins' big icons). A bitmap
 # drawn at any other size than its own is resampled and soft, so each size the UI uses has a sprite
 # of exactly that size (Canvas::icon snaps a size within 10% of one to it). Sizes: the empty-cover
-# tiles draw their note or book at 34% of the tile, Now Playing's at 60 px, skins ask for up to 80.
+# tiles draw their sign at 34% of the tile, Now Playing's at 60 px, skins ask for up to 80.
 # Kept after every other sprite, so the rectangles of the ones above do not move.
 LARGE_ICONS = (
     [(f'note_{n}', n, scaled(ic_note, n)) for n in (36, 40, 48, 64, 80)]
     + [(f'book_{n}', n, scaled(ic_book, n)) for n in (36, 40, 48, 64)]
     + [('heart_on_48', 48, scaled(ic_heart_on, 48)), ('bolt_40', 40, scaled(ic_bolt, 40)),
        ('warning_36', 36, scaled(ic_warning, 36)), ('info_36', 36, scaled(ic_info, 36))]
-    + [(f'broadcast_{n}', n, scaled(ic_broadcast, n)) for n in (36, 40, 48, 64)]
+    + [(f'{name}_{n}', n, scaled(draw, n))
+       for name, draw in (('podcast', ic_podcast), ('film', ic_film)) for n in (32, 36, 40, 48, 64)]
 )
 ARC_FRAMES = 48
 ARC_SIZE = 96

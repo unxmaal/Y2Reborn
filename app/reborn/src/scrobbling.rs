@@ -124,8 +124,14 @@ fn announce_due(
 }
 
 impl Runtime {
-    fn online(&self) -> bool {
+    pub(crate) fn online(&self) -> bool {
         self.wifi_connected()
+    }
+    pub(crate) fn lastfm_client(&self) -> Option<lastfm::Client> {
+        self.lastfm.client.clone()
+    }
+    pub(crate) fn lastfm_user(&self) -> Option<String> {
+        self.lastfm.session.as_ref().map(|s| s.name.clone())
     }
     /// What Settings > Last.fm shows.
     pub(crate) fn lastfm_view(&mut self) {
@@ -141,6 +147,7 @@ impl Runtime {
         };
         let view = reborn_ui::LastFmView {
             available: l.client.is_some(),
+            reads: l.client.as_ref().is_some_and(|c| c.credentials.reads),
             user: l
                 .session
                 .as_ref()
@@ -158,7 +165,7 @@ impl Runtime {
     }
     /// The wall clock now, when Y2Linux says it can be trusted (checked at
     /// most every 30 s).
-    fn trusted_unix(&mut self) -> Option<i64> {
+    pub(crate) fn trusted_unix(&mut self) -> Option<i64> {
         let fresh = self
             .clock_trusted
             .filter(|(at, _)| at.elapsed() < Duration::from_secs(30));
@@ -222,6 +229,7 @@ impl Runtime {
                 self.scrobbles_unstamped.push(counted);
             }
         }
+        self.listening_tick(now_ms, unix);
         if self.scrobbles_unstamped.is_empty() || unix.is_none() {
             return;
         }

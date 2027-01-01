@@ -76,6 +76,8 @@ impl MainLoop {
                     }
                 } else {
                     rt.graphics_recovery.presented();
+                    let took = frame_started.elapsed();
+                    self.frames.shown(&rt.model.screen, took, &self.log);
                     if self.performance.enabled() {
                         self.performance.record(
                             "frame",

@@ -19,7 +19,7 @@ import signing  # noqa: E402
 from app_source import Problem  # noqa: E402
 
 METRONOME = source.SDK / "metronome"
-LISTED = {"author": "Ann", "submitter": "ann", "license": "MIT", "repository": "", "commit": ""}
+LISTED = {"author": "Ann", "submitter": "ann", "license": "MIT", "category": "music", "repository": "", "commit": ""}
 FORM = """### Repository
 
 {repository}
@@ -35,6 +35,10 @@ FORM = """### Repository
 ### Licence
 
 MIT
+
+### Category
+
+{category}
 
 ### What does it do, and why does it need its permissions?
 
@@ -62,7 +66,7 @@ def about(**changes) -> bytes:
 
 
 def event(login="ann", **form) -> dict:
-    body = FORM.format(**{"repository": "https://github.com/ann/chess", "reference": "_No response_", "folder": "_No response_", **form})
+    body = FORM.format(**{"repository": "https://github.com/ann/chess", "reference": "_No response_", "folder": "_No response_", "category": "Tools", **form})
     return {"issue": {"number": 7, "body": body, "user": {"login": login}}}
 
 
@@ -135,6 +139,10 @@ int main(void) {
             self.assertEqual(store.publish(), [], "nothing changed")
             app = store.verify()["apps"][0]
             self.assertEqual((app["id"], app["permissions"], app["api"]), ("metronome", ["sound"], 2))
+            self.assertEqual(app["category"], "music")
+            self.assertRegex(app["icon"]["path"], r"metronome/1-icon-[0-9a-f]{8}\.webp")
+            self.assertEqual({len(p["sha256"]) for p in app["pictures"]}, {64})
+            self.published_before_there_were_icons(work / "store")
             with tarfile.open(work / "store" / app["package"]) as package:
                 self.assertEqual(package.getnames(), ["icon.png", "manifest.json", "metronome"])
             store.withdraw("metronome", "Too loud")
@@ -148,6 +156,16 @@ int main(void) {
             package = work / "store" / listed["apps"][0]["package"]
             package.write_bytes(package.read_bytes()[:-1] + b"x")
             self.assertRaisesRegex(ValueError, "not the signed file", store.verify)
+
+    def published_before_there_were_icons(self, folder: Path):
+        """An app of the old list gets its icon without a new revision."""
+        now = store.book()["apps"]["metronome"]
+        old = store.book()
+        del old["apps"]["metronome"]["icon"]
+        old["apps"]["metronome"]["pictures"] = [p["path"] for p in now["pictures"]]
+        (folder / "published.json").write_text(json.dumps(old))
+        self.assertEqual(store.publish(), [])
+        self.assertEqual(store.book()["apps"]["metronome"], now)
 
     def test_a_submission_from_a_repository_to_a_pull_request(self):
         with tempfile.TemporaryDirectory() as folder, OwnStore(Path(folder)) as work:
@@ -163,7 +181,7 @@ int main(void) {
                 self.assertEqual(sorted(p.name for p in (work / "result/source").iterdir()), ["icon.png", "manifest.json", "metronome.c", "screenshots.txt"])
                 done = proposed(sent, work / "result")
                 listed = json.loads((work / "apps/metronome/listing.json").read_text())
-                self.assertEqual((listed["submitter"], listed["commit"]), ("ann", commit))
+                self.assertEqual((listed["submitter"], listed["commit"], listed["category"]), ("ann", commit, "tools"))
                 text = done["body"]
                 self.assertIn("play sound", text)
                 self.assertNotIn("@everyone", text)
@@ -177,6 +195,10 @@ int main(void) {
                 (work / "result/source/assets").mkdir()
                 (work / "result/source/assets/a.bin").write_bytes(b"\x7fELF")
                 self.assertIn("no programs", proposed(sent, work / "result")["comment"])
+
+    def test_an_older_form_has_no_category(self):
+        self.assertEqual(submission.wishes(event(category="Music & Sync"))["category"], "music")
+        self.assertEqual(submission.wishes(event(category="_No response_"))["category"], "")
 
     def test_what_does_not_build_is_told(self):
         with self.assertRaisesRegex(Problem, "nothing_like_that"):
@@ -192,6 +214,31 @@ class Submissions(unittest.TestCase):
             with self.subTest(form), self.assertRaises(Problem):
                 submission.wishes(event(**form))
 
+    def test_a_source_that_cannot_be_fetched_says_why(self):
+        with tempfile.TemporaryDirectory() as work:
+            repository = Path(work) / "app"
+            repository.mkdir()
+            git = ["git", "-C", str(repository), "-c", "user.name=t", "-c", "user.email=t@example.org"]
+            subprocess.run([*git, "init", "-q"], check=True)
+
+            def said(where, reference: str) -> str:
+                with self.assertRaises(source.Problem) as problem:
+                    submission.fetch(str(where), reference, "")
+                return str(problem.exception)
+            self.assertIn("is empty", said(repository, ""))
+            subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "a"], check=True)
+            self.assertIn("no tags yet", said(repository, "V1.3"))
+            subprocess.run([*git, "tag", "v1.3"], check=True)
+            self.assertIn("no tag or commit `V1.3`. Its tags are: `v1.3`", said(repository, "V1.3"))
+            self.assertIn("40 characters", said(repository, "d2871339"))
+            self.assertIn("can't open the repository", said(repository.parent / "none", ""))
+
+    def test_the_maker_sees_which_check_stopped_it(self):
+        text = submission.progress({"problem": "x", "step": 1})
+        self.assertEqual([line[2] for line in text.strip().splitlines()], ["✅", "❌", "⬜", "⬜"])
+        for report in ({"problem": "", "step": 3}, {"problem": "x"}, {"problem": "x", "step": "1"}, {"problem": "x", "step": 9}):
+            self.assertEqual(submission.progress(report), "")
+
     def test_a_link_in_the_repository_is_no_way_out(self):
         with tempfile.TemporaryDirectory() as folder:
             repository = Path(folder, "chess")
@@ -202,6 +249,40 @@ class Submissions(unittest.TestCase):
                 submission.fetch(str(repository), "", "")
             with self.assertRaisesRegex(Problem, "no folder"):
                 submission.fetch(str(repository), "", "nothing")
+
+
+class Hints(unittest.TestCase):
+    def test_hints_reach_the_maker_and_the_reader_as_plain_words(self):
+        report = {"commit": "a" * 40, "size": 2048, "hints": ["Long files: a.c (900 lines).", "see https://x.dev @ann <b> [a](b) `c` | *d*"]}
+        wish = submission.wishes(event())
+        text = submission.request_text(json.loads(about()), wish, report, "ann", 7, None, [])
+        for said in (text, submission.advice(report)):
+            self.assertIn("- Long files: a.c (900 lines).", said)
+            self.assertNotRegex(said, r"@ann|<b>|\[a\]|https://x")
+        self.assertNotIn("Hints from the app standard", submission.request_text(json.loads(about()), wish, {**report, "hints": []}, "ann", 7, None, []))
+
+    def test_a_history_and_the_internet_never_meet(self):
+        with self.assertRaisesRegex(Problem, "go together"):
+            source.manifest({**files(), "manifest.json": about(api=5, permissions=["listening", "network"])})
+        report, wish = {"commit": "a" * 40, "size": 2048, "hints": []}, submission.wishes(event())
+        now = json.loads(about(permissions=["network"]))
+        for before, warned in ((["listening"], True), (["network", "listening"], False), ([], False), (None, False)):
+            text = submission.request_text(now, wish, report, "ann", 7, before, [])
+            self.assertEqual("It had `listening` before" in text, warned, before)
+
+    def test_no_or_odd_hints_say_nothing(self):
+        for hints in ([], None, "text", {"a": 1}):
+            self.assertEqual(submission.advice({"hints": hints}), "")
+        self.assertEqual(submission.advice({}), "")
+
+    def test_a_hint_never_refuses_an_app(self):
+        found = {**files(), "extra.c": b'const char *server = "https://api.ann.dev";'}
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(submission, "fetch", return_value=("a" * 40, found)), \
+                mock.patch.object(source, "build", return_value=source.Built(json.loads(about()), {})):
+            submission.examine(event(), Path(work) / "out")
+            report = json.loads((Path(work) / "out/report.json").read_text())
+        self.assertEqual(report["problem"], "")
+        self.assertIn("api.ann.dev", " ".join(report["hints"]))
 
 
 class Published(unittest.TestCase):

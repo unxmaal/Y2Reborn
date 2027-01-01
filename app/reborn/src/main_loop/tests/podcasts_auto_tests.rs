@@ -122,7 +122,9 @@ fn nothing_begins_while_one_condition_is_missing() {
         ("sleep", |p| p.rt.sleep_prepared = true),
         ("night", |p| p.rt.power_sleep_at = Some(Instant::now())),
         ("other work", |p| {
-            p.rt.model.platform.busy = Some(reborn_core::PlatformTask::ReportSend);
+            p.rt.model.platform.busy = Some(reborn_core::PlatformTask::ReportSend(
+                reborn_core::platform::ReportTopic::Other,
+            ));
         }),
         ("scan", |p| p.rt.model.library.scanning = true),
         ("own", |_| here_already(998)),

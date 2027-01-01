@@ -1,6 +1,7 @@
 //! The skin store as the screen knows it (docs/SKIN-STORE.md). The player's worker fills it from the
 //! signed catalogue and the Skins folders; the pages only read it.
 use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, path::PathBuf};
 
 /// A skin the store offers.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -64,6 +65,10 @@ pub struct SkinStore {
     pub held_back: Option<String>,
     /// The picture ready to draw: a skin and which of its pictures.
     pub picture: Option<(String, usize)>,
+    /// Each skin's first picture that is on the player already (the whole screen, 4 to 3).
+    pub files: BTreeMap<String, PathBuf>,
+    /// The order Get Skins shows them in (`arrange`).
+    pub order: Vec<String>,
 }
 
 /// What can be done about a skin of the store.
@@ -80,6 +85,29 @@ impl SkinStore {
     }
     pub fn own(&self, id: &str) -> Option<&OwnSkin> {
         self.own.iter().find(|s| s.id == id)
+    }
+    /// Put Get Skins in order: the chosen skin that is missing, updates, what can be had, what is
+    /// here already. It stays while the page is open, so that nothing moves under the wheel when a
+    /// skin arrives.
+    pub fn arrange(&mut self, chosen: &str) {
+        let mut skins: Vec<&StoreSkin> = self.skins.iter().collect();
+        skins.sort_by_key(|s| {
+            let missing = s.id == chosen && self.own(&s.id).is_none();
+            let kind = match self.offer(s) {
+                Offer::Update => 0,
+                Offer::Get => 1,
+                Offer::Have => 2,
+            };
+            (!missing, kind)
+        });
+        self.order = skins.into_iter().map(|s| s.id.clone()).collect();
+    }
+    /// The store's skins in their order; one that came since then at the end.
+    pub fn arranged(&self) -> Vec<&StoreSkin> {
+        let mut skins: Vec<&StoreSkin> = self.skins.iter().collect();
+        let place = |s: &StoreSkin| self.order.iter().position(|id| *id == s.id);
+        skins.sort_by_cached_key(|s| place(s).unwrap_or(usize::MAX));
+        skins
     }
     /// A folder copied by hand has no revision: it is the owner's, and no update is offered.
     pub fn offer(&self, skin: &StoreSkin) -> Offer {

@@ -76,6 +76,11 @@ impl PlayStats {
     pub fn generation(&self) -> u64 {
         self.generation
     }
+    /// Forgets every play (Clear Listening History).
+    pub fn clear(&mut self) {
+        self.songs.clear();
+        self.generation = self.generation.wrapping_add(1);
+    }
     /// One counted play of `track`.
     pub fn record(&mut self, track: &Track) {
         if !counts(track) {

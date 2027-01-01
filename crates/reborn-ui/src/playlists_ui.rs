@@ -423,7 +423,7 @@ impl Ui {
                 }
                 let mut rows = vec![
                     Item::new("New Playlist", "pl_new")
-                        .with_secondary("Name it, then add songs from anywhere"),
+                        .with_secondary("Name your playlist, then add songs"),
                     Item::new("Smart Playlists", "pl_smart")
                         .with_secondary("Lists that fill themselves"),
                 ];
@@ -938,7 +938,7 @@ impl Ui {
         self.flash(match (entries.len(), songs.len() - new.len()) {
             (1, 0) => format!("Added to {name}"),
             (n, 0) => format!("{n} songs added to {name}"),
-            (n, kept) => format!("{n} added to {name}, {kept} already in it"),
+            (n, kept) => format!("{n} added to {name} · {kept} already there"),
         });
         Effect::Playlist(Box::new(PlaylistRequest::Edit {
             path,

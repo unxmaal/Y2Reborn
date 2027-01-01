@@ -1,5 +1,5 @@
 //! What the cover worker is asked to decode for a song: a list thumbnail, Cover Flow's centre cover
-//! and Now Playing's picture for the song a restart brings back.
+//! and Now Playing's picture.
 use super::*;
 use crate::runtime::{art_owner_of, ArtOwner};
 
@@ -12,66 +12,87 @@ pub(crate) fn job(model: &AppModel, track: &Track, thumb: u64, cache: PathBuf) -
         .and_then(|s| s.mount_id);
     artwork::Job {
         thumb,
-        art: artwork::Key::new(track, mount, &model.settings.music_directory).into(),
+        art: cover::Key::new(track, mount, &model.settings.music_directory).into(),
         cache,
     }
 }
 
-/// Tells the restored song's request from Cover Flow's, which is filed under the album's key
-/// (`art_key`) too: a reply is told apart by its key alone.
-const RESTORED: u64 = 1 << 62;
-
-pub(super) fn restored_key(track: &Track) -> u64 {
-    reborn_ui::art_key(track) ^ RESTORED
+/// What Now Playing's request for `owner`'s picture is filed under: the queue entry and its song,
+/// not the album, whose songs can each carry a picture of their own.
+pub(super) fn playing_key((entry, track): ArtOwner) -> u64 {
+    entry.0.rotate_left(32) ^ track as u64
 }
 
-/// The job for Now Playing's picture of the song a restart brings back, once. The player starts
-/// paused with no decoder open, and the decoder is what publishes a song's picture, so it only
-/// showed after Play. `asked` keeps the key, so a song without a cover is not asked for again.
-/// Not while the song is still the session's reference (`current_is_stub`): asked then, its file
-/// did not match the reference's empty size and time, and the cover never came (Y2Linux #181).
-pub(super) fn restored_job(
+/// The job for Now Playing's picture, once per song: on every start, at every song change and for
+/// the song a restart brings back. `shown`: whose cover is on screen; `asked` keeps the key, so a
+/// song without a cover is not asked for again.
+///
+/// Not while the song is still opening (`Buffering`): its first audio is read from the same card
+/// and comes first (reports 2026-11-06, F69). Not while it is still the session's reference
+/// (`current_is_stub`): asked then, its file did not match the reference's empty size and time,
+/// and the cover never came (Y2Linux #181).
+pub(super) fn playing_job(
     model: &AppModel,
-    art: bool,
+    shown: Option<ArtOwner>,
     asked: &mut Option<u64>,
     cache: &Path,
 ) -> Option<artwork::Job> {
     let track = model.current().filter(|t| !t.is_radio())?;
-    if art
-        || asked.is_some()
-        || model.generation != 0
-        || model.playback != PlaybackState::Paused
+    let owner = art_owner_of(model)?;
+    let key = playing_key(owner);
+    if shown == Some(owner)
+        || *asked == Some(key)
+        || model.playback == PlaybackState::Buffering
         || model.current_is_stub()
     {
         return None;
     }
-    let key = restored_key(track);
     *asked = Some(key);
     Some(job(model, track, key, cache.to_path_buf()))
 }
 
-/// A source came or went: the restored song is asked for again. On a cold start the first request
-/// runs before the SD card is mounted, when its song cannot be read, and without this the cover
-/// stayed away until Play.
-pub(super) fn sources_changed(asked: &mut Option<u64>) {
-    *asked = None;
+/// Whose picture a reply is: the current song's, or nobody's any more.
+pub(super) fn answered(model: &AppModel, thumb: u64) -> Option<ArtOwner> {
+    model.current().filter(|t| !t.is_radio())?;
+    art_owner_of(model).filter(|owner| playing_key(*owner) == thumb)
 }
 
-/// The restored song's picture when it still belongs on screen: playback has not started (Play
-/// moves the generation on and the decoder publishes its own), nothing else was shown, and it is
-/// still the current song. It comes with its song as the owner (`ArtOwner`), so that Play, which
-/// opens the same song again, keeps it on screen until the decoder publishes the same picture.
-pub(super) fn restored_picture(
-    model: &AppModel,
-    art: bool,
-    thumb: u64,
-    rgba: Option<Vec<u8>>,
-) -> Option<(Vec<u8>, ArtOwner)> {
-    let current = model.current()?;
-    if art || model.generation != 0 || restored_key(current) != thumb {
-        return None;
+impl Runtime {
+    /// Asks for the current song's picture when it is not on screen (`playing_job`), also with the
+    /// screen off: it is there when the screen comes on.
+    pub(super) fn ask_playing_picture(&mut self) {
+        if self.sleep_prepared || self.graphics.is_none() {
+            return;
+        }
+        let Some(worker) = &mut self.thumbs else {
+            return;
+        };
+        let shown = self.art_owner.filter(|_| self.art);
+        let cache = self.root.join("cache");
+        if let Some(job) = playing_job(&self.model, shown, &mut self.asked_art, &cache) {
+            worker.want_playing(job);
+        }
     }
-    Some((rgba?, art_owner_of(model)?))
+
+    /// The worker's answer for Now Playing: the station's logo, the song's cover, or none.
+    pub(super) fn playing_picture(&mut self, reply: artwork::Reply) {
+        let logo = self.radio_art == Some(reply.thumb);
+        let owner = answered(&self.model, reply.thumb);
+        if logo && reply.rgba.is_some() {
+            self.radio_art_pending = None;
+        }
+        match (reply.rgba, owner) {
+            // Playback moved on while it was decoded.
+            (_, None) if !logo => {}
+            (Some(rgba), _) if self.graphics.is_some() => {
+                self.ui.accent = reborn_ui::art::accent_from_rgba(&rgba);
+                self.show_art(rgba, owner);
+            }
+            // The last song's cover, held on screen for this one, goes at once (Y2Linux #181).
+            (None, Some(owner)) => self.no_art(owner),
+            _ => {}
+        }
+    }
 }
 
 #[cfg(test)]

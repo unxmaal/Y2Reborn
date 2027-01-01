@@ -113,6 +113,16 @@ pub(crate) fn keeps_queued_audio(spec: &SinkSpec) -> bool {
     matches!(spec.output, AudioOutput::Bluetooth(_))
 }
 
+/// How the audio part is after a write failed: the headphones taking their output away (they were
+/// switched off, ENODEV) is no fault of the player (F102, report bde7a7ce).
+pub(crate) fn health_after(error: &str, spec: Option<&SinkSpec>) -> HealthState {
+    if spec.is_some_and(keeps_queued_audio) && error.starts_with("ALSA -19:") {
+        HealthState::Degraded
+    } else {
+        HealthState::Failed
+    }
+}
+
 /// The kept sink as the next stream's, `true` for reused. A Bluetooth sink
 /// kept with its audio may have run empty meanwhile (the end of a song): it
 /// is prepared again here, not by an underrun on the first write.

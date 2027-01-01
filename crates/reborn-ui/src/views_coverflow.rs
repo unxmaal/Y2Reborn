@@ -2,10 +2,11 @@
 //! listener and the others turn toward it. The wheel glides the row; Select
 //! turns the centre cover over to its songs, or flies it into the album page.
 use crate::{
-    canvas::Canvas,
+    canvas::{self, Canvas, Icon},
     components::{self, art_key},
     cover_turn,
     flow::{self, TransitionKind},
+    play_options,
     screens::{screen_title, title_for},
     text::{self, Face},
     theme::{alpha, color, fade, mix, HEIGHT, WIDTH},
@@ -46,6 +47,92 @@ fn warp(tex: Tex, src: [u16; 4], corners: [[f32; 2]; 4], colors: [u32; 4]) -> Qu
         warp: Some(Warp { corners, colors }),
         ..Quad::rect(0., 0., 1., 1., colors[0])
     }
+}
+
+/// The icon on a card without a picture: what it is (`components::media_icon`), and Play All's or
+/// Shuffle All's own.
+fn card_icon(track: Option<&Track>, key: &str) -> Icon {
+    match play_options::header_choice(key) {
+        Some(play_options::Choice::Play) => Icon::Play,
+        Some(_) => Icon::Shuffle,
+        None => track.map_or(Icon::Note, components::media_icon),
+    }
+}
+
+/// `icon` lying on the card `d` places from the middle, or on its way from the album page's cover
+/// box (`landing`, 0 to 1).
+fn icon_on_card(icon: Icon, d: f32, landing: Option<f32>, color: u32) -> Quad {
+    let (share, _) = components::PLACEHOLDER_ICON;
+    // Shuffle has no larger sprite: at its own size it stays sharp.
+    let side = if icon == Icon::Shuffle {
+        f32::from(icon.fit(1.).0[2])
+    } else {
+        flow::SIZE * share
+    };
+    let (src, side) = icon.fit(side.round());
+    let mut corners = flow::square_corners(d, side);
+    if let Some(t) = landing {
+        let (x, y, s) = PAGE_COVER;
+        let page = icon.fit((s * share).round()).1;
+        let inset = (s - page) / 2.;
+        corners = lerp_corners(box_corners(x + inset, y + inset, page), corners, t);
+    }
+    warp(Tex::Mask, src, corners, [color; 4])
+}
+
+/// A card without a picture, its corners round as a cover's: nine pieces of the card `d` places
+/// from the middle (or landing, as `icon_on_card`), and before them its reflection, whose colour
+/// fades from `top` at the card's edge. The place of its middle among the quads.
+fn blank_card(c: &mut Canvas, d: f32, landing: Option<f32>, tint: u32, top: u32) -> usize {
+    let half = flow::SIZE / 2.;
+    let (r, sprites) = canvas::corner_sprites(components::cover_radius(flow::SIZE));
+    // The sprites without the texel at their inner sides: turned, it blended with what lies beyond
+    // it in the atlas, a dark dot at each joint.
+    let r = r - 1.;
+    let inner = |i: usize| {
+        let [x, y, w, h] = sprites[i];
+        [x + (i % 2) as u16, y + (i / 2) as u16, w - 1, h - 1]
+    };
+    let lines = [-half, r - half, half - r, half];
+    let at = |column: usize, row: usize| {
+        let (lx, ly) = (lines[column], lines[row]);
+        let place = flow::on_cover(d, lx, ly);
+        landing.map_or(place, |t| {
+            let (x, y, s) = PAGE_COVER;
+            let scale = s / flow::SIZE;
+            let page = [x + (lx + half) * scale, y + (ly + half) * scale];
+            [0, 1].map(|k| page[k] + (place[k] - page[k]) * t)
+        })
+    };
+    let mirrored = |column: usize, row: usize| {
+        let ([x, y], edge) = (at(column, row), at(column, 3)[1]);
+        [x, 2. * edge - y]
+    };
+    // How much of `top` is left at each line of the reflection.
+    let left = |row: usize| {
+        let share = (lines[row] + half) / flow::SIZE;
+        alpha(top, (share * (top & 0xff) as f32).round() as u8)
+    };
+    // The plain pieces together, then the corners: two textures, not nine changes between them.
+    let pieces = [(1, 1), (1, 0), (0, 1), (2, 1), (1, 2)].map(|p| (p, Tex::Solid, [0; 4]));
+    let corners = [(0, 0), (2, 0), (0, 2), (2, 2)];
+    let pieces: Vec<_> = pieces
+        .into_iter()
+        .chain((0..4).map(|i| (corners[i], Tex::Mask, inner(i))))
+        .collect();
+    for &((x, y), tex, src) in &pieces {
+        let box_ = [(x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)];
+        let colors = [left(y), left(y), left(y + 1), left(y + 1)];
+        c.draw
+            .push(warp(tex, src, box_.map(|(x, y)| mirrored(x, y)), colors));
+    }
+    let middle = c.draw.len();
+    for &((x, y), tex, src) in &pieces {
+        let box_ = [(x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)];
+        c.draw
+            .push(warp(tex, src, box_.map(|(x, y)| at(x, y)), [tint; 4]));
+    }
+    middle
 }
 
 /// The covers in a row: `rows` from the list's `first` on, `pos` in the middle.
@@ -141,20 +228,35 @@ fn covers(c: &mut Canvas, ui: &Ui, tracks: &[Track], row: &Row, centre: Centre) 
             }
         };
         // Reflection first: the cover's own bottom edge sits on it.
-        let r = flow::reflection_corners(corners);
         let shine = match centre {
             Centre::Turned(t) if index == row.focus => fade * (1. - 2. * t),
             _ => fade,
         };
         let top = alpha(tint, (0x50 as f32 * shine) as u8);
-        c.draw
-            .push(warp(tex, src, r, [tint & !0xff, tint & !0xff, top, top]));
-        let at = c.draw.len();
-        c.draw.push(warp(tex, src, corners, [tint; 4]));
-        if let (Tex::Solid, Some(icon)) = (tex, row_sign(&item.key)) {
-            let ink = mix(ui.accent() & !0xff | u32::from(a), color::BG, 1. - level);
-            sign_on(c, icon, corners, ink);
-        }
+        let icon =
+            || row_sign(&item.key).unwrap_or_else(|| card_icon(art.map(|(_, t)| t), &item.key));
+        let shown = components::PLACEHOLDER_ICON.1 * level * fade;
+        let ink = alpha(color::TEXT, (255. * shown).round() as u8);
+        let turning = matches!(centre, Centre::Turned(_)) && index == row.focus;
+        let at = if tex == Tex::Solid && !turning {
+            let landing = match centre {
+                Centre::Landing(t) if index == row.focus => Some(t),
+                _ => None,
+            };
+            let at = blank_card(c, d, landing, tint, top);
+            c.draw.push(icon_on_card(icon(), d, landing, ink));
+            at
+        } else {
+            let r = flow::reflection_corners(corners);
+            c.draw
+                .push(warp(tex, src, r, [tint & !0xff, tint & !0xff, top, top]));
+            let at = c.draw.len();
+            c.draw.push(warp(tex, src, corners, [tint; 4]));
+            if tex == Tex::Solid {
+                sign_on(c, icon(), corners, ink);
+            }
+            at
+        };
         if index == row.focus {
             focus_quad = Some(at);
         }
@@ -266,7 +368,11 @@ pub fn albums(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interacti
         0 => String::new(),
         _ => format!(" · {} of {count}", focus + 1),
     };
-    components::counted_bar(c, ui, m, &screen_title(m), &at, true);
+    let (title, at) = match ui.selecting(m) {
+        Some(_) => (ui.list_title(m), String::new()),
+        None => (screen_title(m), at),
+    };
+    components::counted_bar(c, ui, m, &title, &at, true);
     // The glide is stamped by screen and filter only, so a list that shrank (a card pulled,
     // a rescan) can leave it past the new end: keep it inside the list.
     let pos = ui
@@ -334,6 +440,20 @@ pub fn albums(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interacti
             let line = text::fit(face, &line, 440.);
             c.text_center(x, y + face.mid_offset(), &line, face, fade(colour, shown));
         }
+    }
+    // Selecting: whether the album in the middle is one of those chosen, on its corner.
+    if let Some(on) = ui
+        .row_at(m, tracks, focus)
+        .and_then(|row| ui.selection_mark(m, &row.key))
+    {
+        let half = flow::SIZE / 2.;
+        components::select_mark(
+            c,
+            x + half - 18.,
+            flow::CENTRE_Y - half + 18.,
+            on,
+            ui.accent(),
+        );
     }
     // Once the row rests, ask for the centre cover at full resolution.
     if let Some((at, t)) = ui

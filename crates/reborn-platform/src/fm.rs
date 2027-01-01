@@ -473,15 +473,12 @@ mod tests {
             fs::write(p.hardware.join(n), [1; 8]).unwrap();
         }
         fs::write(&p.pcm, "00-02: Y2 FM Capture x :  : capture 1\n").unwrap();
-        // A stand-in arecord: records its arguments, writes a few bytes.
+        // A checked-in stand-in: one written here could be "text file busy" (lastfm's fake_curl).
         let args = dir.path().join("args");
-        crate::tests::write_program(
-            &p.arecord,
-            &format!(
-                "#!/bin/sh\necho \"$@\" > {}\nprintf RIFF\nsleep 30\n",
-                args.display()
-            ),
-        );
+        assert_eq!(p.arecord.parent(), Some(dir.path()));
+        let stand_in =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/stand-ins/arecord");
+        std::os::unix::fs::symlink(stand_in, &p.arecord).unwrap();
         let stream = Stream::start_with(p.clone(), "fm:98100").unwrap();
         let mut head = [0u8; 4];
         let mut file = fs::File::from(stream.reader().try_clone_to_owned().unwrap());

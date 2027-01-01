@@ -29483,7 +29483,6 @@
      "trigger": "kernel_crash",
      "triggers": [
       "kernel_crash",
-      "kernel_warning",
       "unclean_restart",
       "reborn_crash",
       "reborn_failure",
@@ -29491,7 +29490,8 @@
       "sleep_failure",
       "radio_failure",
       "display_failure",
-      "storage_error"
+      "storage_error",
+      "kernel_warning"
      ]
     }
    ]
@@ -29527,7 +29527,6 @@
      "trigger": "kernel_crash",
      "triggers": [
       "kernel_crash",
-      "kernel_warning",
       "unclean_restart",
       "reborn_crash",
       "reborn_failure",
@@ -29535,7 +29534,8 @@
       "sleep_failure",
       "radio_failure",
       "display_failure",
-      "storage_error"
+      "storage_error",
+      "kernel_warning"
      ]
     }
    ]
@@ -29559,7 +29559,6 @@
      "trigger": "kernel_crash",
      "triggers": [
       "kernel_crash",
-      "kernel_warning",
       "unclean_restart",
       "reborn_crash",
       "reborn_failure",
@@ -29567,7 +29566,8 @@
       "sleep_failure",
       "radio_failure",
       "display_failure",
-      "storage_error"
+      "storage_error",
+      "kernel_warning"
      ]
     }
    ]
@@ -29614,7 +29614,6 @@
      "trigger": "kernel_crash",
      "triggers": [
       "kernel_crash",
-      "kernel_warning",
       "unclean_restart",
       "reborn_crash",
       "reborn_failure",
@@ -29622,7 +29621,8 @@
       "sleep_failure",
       "radio_failure",
       "display_failure",
-      "storage_error"
+      "storage_error",
+      "kernel_warning"
      ]
     }
    ]
@@ -29789,7 +29789,6 @@
      "trigger": "kernel_crash",
      "triggers": [
       "kernel_crash",
-      "kernel_warning",
       "unclean_restart",
       "reborn_crash",
       "reborn_failure",
@@ -29797,7 +29796,8 @@
       "sleep_failure",
       "radio_failure",
       "display_failure",
-      "storage_error"
+      "storage_error",
+      "kernel_warning"
      ]
     }
    ]
@@ -29909,7 +29909,8 @@
    "last": null,
    "queued": [],
    "schema": 1,
-   "upload": false
+   "upload": false,
+   "weekly": false
   }
  },
  {
@@ -29931,7 +29932,8 @@
     "20261021T100000Z-0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b.tar.gz"
    ],
    "schema": 1,
-   "upload": false
+   "upload": false,
+   "weekly": false
   }
  },
  {
@@ -29953,7 +29955,8 @@
     "20261021T100000Z-<uuid>.tar.gz"
    ],
    "schema": 1,
-   "upload": false
+   "upload": false,
+   "weekly": false
   }
  },
  {
@@ -29975,7 +29978,8 @@
     "20261021T100000Z-<uuid>.tar.gz"
    ],
    "schema": 1,
-   "upload": false
+   "upload": false,
+   "weekly": false
   }
  },
  {
@@ -29997,7 +30001,8 @@
     "20261021T100000Z-<uuid>.tar.gz"
    ],
    "schema": 1,
-   "upload": false
+   "upload": false,
+   "weekly": false
   }
  },
  {
@@ -30021,7 +30026,8 @@
     "20261021T100000Z-<uuid>.tar.gz"
    ],
    "schema": 1,
-   "upload": false
+   "upload": false,
+   "weekly": false
   }
  },
  {
@@ -30043,7 +30049,8 @@
     "20261021T100000Z-<uuid>.tar.gz"
    ],
    "schema": 1,
-   "upload": false
+   "upload": false,
+   "weekly": false
   }
  },
  {
@@ -30274,7 +30281,8 @@
     "20261021T100000Z-0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b.tar.gz"
    ],
    "schema": 1,
-   "upload": false
+   "upload": false,
+   "weekly": false
   }
  },
  {
@@ -30305,7 +30313,8 @@
     "20261021T100000Z-0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b.tar.gz"
    ],
    "schema": 1,
-   "upload": true
+   "upload": true,
+   "weekly": false
   }
  },
  {
@@ -30327,7 +30336,8 @@
     "20261021T100000Z-0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b.tar.gz"
    ],
    "schema": 1,
-   "upload": false
+   "upload": false,
+   "weekly": false
   }
  },
  {
@@ -30349,7 +30359,8 @@
     "20261021T100000Z-0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b.tar.gz"
    ],
    "schema": 1,
-   "upload": false
+   "upload": false,
+   "weekly": false
   }
  },
  {

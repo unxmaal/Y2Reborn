@@ -18,7 +18,7 @@ fn a_refusal_reads_as_before() {
         ("The signature is wrong", "The update couldn't be verified"),
         (
             "update_needs_charger_or_half_battery",
-            "Connect the charger or charge to half first",
+            "Connect a charger or charge to at least 50%",
         ),
     ] {
         assert_eq!(install_refusal(error), text);
@@ -30,12 +30,12 @@ fn a_refusal_keeps_its_reason_on_the_way_to_the_owner() {
     for (code, text) in [
         (
             "update_needs_charger_or_half_battery",
-            "Connect the charger or charge to half first",
+            "Connect a charger or charge to at least 50%",
         ),
         ("signature_invalid", "The update couldn't be verified"),
         (
             "update_maintenance_required",
-            "This player needs a computer to update",
+            "Use a computer to update this player",
         ),
         (
             "something_new",

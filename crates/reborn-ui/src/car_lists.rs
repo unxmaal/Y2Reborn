@@ -119,17 +119,16 @@ pub struct Opened {
 }
 
 /// Whatever moves a row when it changes.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq)]
 struct Stamp(
     crate::LibraryStamp,
-    crate::ListedArtists,
-    (reborn_core::AlbumOrder, reborn_core::ArtistAlbums),
+    catalog::Sorting,
     (u64, bool, u64),
     Vec<String>,
     BTreeMap<String, reborn_core::PlaylistSort>,
 );
 
-/// A whole-library list under way. Names are sorted as one text, its parts set apart by a zero byte.
+/// A whole-library list under way. Names are sorted as one text, a zero byte between its parts.
 struct Making {
     place: Place,
     next: usize,
@@ -216,8 +215,7 @@ impl CarLists {
     pub fn counter(&mut self, ui: &Ui, m: &AppModel) -> u16 {
         let stamp = Stamp(
             crate::library_stamp(&m.library.tracks),
-            catalog::who_is_listed(m),
-            (m.settings.album_order, m.settings.artist_albums),
+            catalog::Sorting::of(m),
             (
                 ui.playlists.generation(),
                 ui.playlists.loaded,
@@ -573,7 +571,7 @@ impl Making {
     fn read(&mut self, m: &AppModel, t: &Track, i: u32) {
         match self.place {
             Place::Songs => {
-                let key = joined(catalog::title_key(track_title(t)));
+                let key = joined(catalog::title_key(track_title(t), m.settings.sort_articles));
                 self.sorted.push(key, i);
             }
             Place::Albums => {
@@ -599,20 +597,27 @@ impl Making {
         first: u32,
         mark: u16,
     ) -> Option<String> {
+        let articles = m.settings.sort_articles;
         if self.place == Place::Artists {
-            return (mark != 0).then(|| joined(catalog::artist_key(name)));
+            let first = !m.settings.favorite_artists.iter().any(|f| f == name);
+            let key = |n| joined(catalog::artist_key(n, articles));
+            return (mark != 0).then(|| format!("{}{}", u8::from(first), key(name)));
         }
         let (album, artist) = name.split_once('\0')?;
         Some(match m.settings.album_order {
             reborn_core::AlbumOrder::Title => {
-                let (title, artist) = (catalog::title_key(album), catalog::artist_key(artist));
+                let (title, artist) = (
+                    catalog::title_key(album, articles),
+                    catalog::artist_key(artist, articles),
+                );
                 format!("{}\0{}", joined(title), joined(artist))
             }
             reborn_core::AlbumOrder::Artist => {
                 let shown = catalog::shown_artist(artist, &tracks[first as usize]);
                 let order = m.settings.artist_albums;
-                let (year, title) = catalog::within_artist(order, mark, album);
-                let shown = joined(catalog::artist_key(shown));
+                let (year, title) =
+                    catalog::within_artist(order, mark, catalog::title_key(album, articles));
+                let shown = joined(catalog::artist_key(shown, articles));
                 format!("{shown}\0{year:05}{}\0{artist}", joined(title))
             }
         })

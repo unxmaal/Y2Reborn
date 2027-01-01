@@ -57,7 +57,8 @@ impl Ui {
 
     /// Keep the row of the list being left.
     fn remember(m: &mut AppModel) {
-        if !Self::remembers(m.screen) {
+        // A shelf's start page opens on its first row, Continue.
+        if !Self::remembers(m.screen) || shelves::is_start(m) {
             return;
         }
         let nav = &mut m.navigation;

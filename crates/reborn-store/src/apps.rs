@@ -3,7 +3,7 @@
 //! checked here is that it is the one offered, asking for what the owner was shown.
 use crate::catalog::{plain, signed, valid_id, valid_path, Key, Withdrawn};
 use crate::catalog::{PACKAGE_MAX, UNPACKED_MAX};
-use crate::{package, sha256, unhex};
+use crate::{package, sha256, unhex, Picture};
 use serde::Deserialize;
 use std::{fs, path::Path};
 
@@ -53,6 +53,42 @@ pub struct AppEntry {
     pub sha256: String,
     pub size: u64,
     pub unpacked: u64,
+    /// The key of its category; Reborn shows only those it knows.
+    #[serde(default)]
+    pub category: String,
+    /// The days it came and last changed, "2026-12-29".
+    #[serde(default)]
+    pub added: String,
+    #[serde(default)]
+    pub updated: String,
+    #[serde(default, deserialize_with = "one_picture")]
+    pub icon: Option<Picture>,
+    #[serde(default, deserialize_with = "pictures")]
+    pub pictures: Vec<Picture>,
+}
+
+/// More than these are left out.
+const PICTURES: usize = 6;
+
+fn sound_picture(value: serde_json::Value) -> Option<Picture> {
+    let picture: Picture = serde_json::from_value(value).ok()?;
+    let sound = valid_path(&picture.path) && unhex::<32>(&picture.sha256).is_some();
+    sound.then_some(picture)
+}
+
+/// An icon that can't be read is none: the app is still there.
+fn one_picture<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<Picture>, D::Error> {
+    serde_json::Value::deserialize(from).map(sound_picture)
+}
+
+/// The pictures that can be read (a list from before 1.0 Beta 10.4.7 has only their paths).
+fn pictures<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<Picture>, D::Error> {
+    let all = match serde_json::Value::deserialize(from)? {
+        serde_json::Value::Array(all) => all,
+        _ => vec![],
+    };
+    let sound = all.into_iter().filter_map(sound_picture);
+    Ok(sound.take(PICTURES).collect())
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -101,6 +137,9 @@ impl AppEntry {
         self.description = plain(&self.description, 200);
         self.version = plain(&self.version, 32);
         self.license = plain(&self.license, 60);
+        self.category = plain(&self.category, 20);
+        self.added = plain(&self.added, 10);
+        self.updated = plain(&self.updated, 10);
         self.permissions.sort();
         self.permissions.dedup();
         (sound && !self.name.is_empty()).then_some(self)

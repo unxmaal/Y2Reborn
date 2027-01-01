@@ -155,6 +155,7 @@ pub(crate) fn apply(ui: &crate::Ui, m: &AppModel, c: &mut Canvas) {
     let mut band: Option<(f32, usize)> = None;
     // Smooth Scrolling off (Y2Reborn #114): lists and their highlight jump; the rest still moves.
     let glide = m.settings.smooth_scrolling;
+    let mut skin_lists = 0;
     for mark in &marks {
         match *mark {
             Moving::Focus { .. } if !glide => {}
@@ -183,9 +184,12 @@ pub(crate) fn apply(ui: &crate::Ui, m: &AppModel, c: &mut Canvas) {
                 ..
             } => {
                 // One spring per list: a skin's sheet list (layer 3) and the list under it
-                // (layer 2) scroll apart (Y2Reborn #237).
+                // (layer 2) scroll apart (Y2Reborn #237), and so do two lists of one screen (Y2Linux #223).
                 let key = match *mark {
-                    Moving::Rows { layer, .. } => format!("list:{layer}:{screen}"),
+                    Moving::Rows { layer, .. } => {
+                        skin_lists += 1;
+                        format!("list:{skin_lists}:{layer}:{screen}")
+                    }
                     _ => format!("list:{screen}"),
                 };
                 let target = match *mark {
@@ -322,7 +326,11 @@ pub(crate) fn apply(ui: &crate::Ui, m: &AppModel, c: &mut Canvas) {
             off,
         } = *mark
         {
-            for q in &mut c.draw[start..end] {
+            // Those of a row outside the list stay hidden: they stood over the title.
+            for q in c.draw[start..end]
+                .iter_mut()
+                .filter(|q| q.color & 0xFF != 0)
+            {
                 let mid = q.y + q.h / 2.;
                 let covered = pill.is_some_and(|(top, bottom)| mid > top && mid < bottom);
                 q.color = if covered { on } else { off };

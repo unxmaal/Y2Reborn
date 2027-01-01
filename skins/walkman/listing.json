@@ -1,9 +1,9 @@
 {
  "license": "MIT, fonts OFL-1.1",
- "needs": "",
+ "needs": "1.0.0-beta.9.3.65",
  "tags": [
-  "retro",
-  "dark"
+  "cute",
+  "light"
  ],
- "revision": 1
+ "revision": 2
 }

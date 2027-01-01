@@ -302,10 +302,12 @@ impl Runtime {
             guest.then(|| Need::open(AwakeReason::Playing)),
             (self.model.platform.busy.is_some() || self.working())
                 .then(|| Need::open(AwakeReason::Busy)),
-            (self.skin_store.busy() || self.app_store.busy()).then(|| Need {
-                keep_wifi: true,
-                ..Need::open(AwakeReason::Busy)
-            }),
+            (self.skin_store.busy() || self.app_store.busy() || self.importing_plays()).then(
+                || Need {
+                    keep_wifi: true,
+                    ..Need::open(AwakeReason::Busy)
+                },
+            ),
             self.listening.headset_paused.map(|since| Need {
                 until: Some(since + hold),
                 ..Need::open(AwakeReason::HeadsetPause)
@@ -318,6 +320,14 @@ impl Runtime {
         .flatten()
         .filter(move |need| need.holds(now))
         .chain(self.parties.needs(now))
+    }
+
+    /// Old plays come from Last.fm, asked for under Listening History; it takes minutes.
+    fn importing_plays(&self) -> bool {
+        matches!(
+            self.model.for_you.importing,
+            reborn_core::recommend::Importing::Running(_)
+        )
     }
 
     /// The need that is told: `AwakeReason` lists them in order.

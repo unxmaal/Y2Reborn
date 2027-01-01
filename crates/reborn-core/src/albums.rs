@@ -6,8 +6,12 @@
 //! differ; a song without an album title files under its own artist (a
 //! Reddit user's 720 albums, 2026-11-13). Applied to the songs when the
 //! library loads; the library file keeps every song's own tags.
-use crate::Track;
-use std::{collections::HashMap, path::Path};
+use crate::{books, Track};
+use std::{
+    collections::{HashMap, HashSet},
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 /// The album artist of a compilation (the name players and taggers use).
 pub const VARIOUS_ARTISTS: &str = "Various Artists";
@@ -70,11 +74,15 @@ pub fn unify_album_artists(tracks: &mut [Track]) {
 
 /// Which songs share their folder with another album's (`Track::shared_folder`). A picture in such a
 /// folder can't be the cover of them all: one `folder.jpg` showed for every song (Y2Reborn #323).
-/// Songs without an album title say nothing about how many albums there are.
+/// Songs without an album title say nothing about how many albums there are; a whole book in one
+/// file without one (`.m4b`) is a book of its own.
 pub fn mark_shared_folders(tracks: &mut [Track]) {
     let mut folders: HashMap<(&str, Option<&Path>), Option<String>> = HashMap::new();
     for t in tracks.iter().filter(|t| !t.is_radio()) {
-        let album = fold(&t.album);
+        let mut album = fold(&t.album);
+        if album.is_empty() && books::is_m4b(&t.path) {
+            album.clone_from(&t.filename);
+        }
         if album.is_empty() {
             continue;
         }
@@ -95,6 +103,92 @@ pub fn mark_shared_folders(tracks: &mut [Track]) {
     for (t, shared) in tracks.iter_mut().zip(shared) {
         t.shared_folder = shared;
     }
+}
+
+/// A song whose picture, or whose folder's, may stand for its whole album.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CoverSong {
+    pub path: PathBuf,
+    pub size: u64,
+    pub mtime: i64,
+    /// It carries a picture itself.
+    pub artwork: bool,
+}
+
+/// How many songs of an album are looked at for a picture, at most.
+const COVER_SONGS: usize = 4;
+
+/// Where an album whose songs do not all carry a picture finds one (Y2Reborn #414: some songs of an
+/// album had it, others showed the note): the first song with a picture, then one song of each of
+/// its other folders, whose `cover.jpg` counts for the whole album. The same for a book's parts.
+/// Podcast episodes and films are things of their own and never borrow another's picture.
+pub fn mark_covers(tracks: &mut [Track]) {
+    #[derive(Hash, PartialEq, Eq)]
+    enum Whole<'a> {
+        Album(&'a str, &'a str, &'a str),
+        Book(String),
+    }
+    let mut wholes: HashMap<Whole, Vec<usize>> = HashMap::new();
+    for (i, t) in tracks.iter().enumerate() {
+        if t.is_radio() || t.podcast || t.is_video() {
+            continue;
+        }
+        let whole = if t.book {
+            Whole::Book(books::book_key(t))
+        } else if t.album.is_empty() {
+            continue;
+        } else {
+            let artist = match t.album_artist.as_str() {
+                "" => &t.artist,
+                named => named,
+            };
+            Whole::Album(&t.source_id, &t.album, artist)
+        };
+        wholes.entry(whole).or_default().push(i);
+    }
+    let found: Vec<(Vec<usize>, Arc<[CoverSong]>)> = wholes
+        .into_values()
+        .filter_map(|songs| Some((cover_songs(tracks, &songs)?, songs)))
+        .map(|(covers, songs)| (songs, covers))
+        .collect();
+    for (songs, covers) in found {
+        for i in songs {
+            tracks[i].album_covers = Some(covers.clone());
+        }
+    }
+}
+
+/// The songs to take an album's picture from; none when every song has its own, or there is
+/// nothing but the one folder the song itself is in.
+fn cover_songs(tracks: &[Track], songs: &[usize]) -> Option<Arc<[CoverSong]>> {
+    if songs.iter().all(|&i| tracks[i].artwork) {
+        return None;
+    }
+    let pictured = songs.iter().copied().find(|&i| tracks[i].artwork);
+    let mut folders = HashSet::new();
+    let first_of_folders = songs
+        .iter()
+        .copied()
+        .filter(|&i| folders.insert(tracks[i].path.parent()))
+        .collect::<Vec<_>>();
+    if pictured.is_none() && first_of_folders.len() < 2 {
+        return None;
+    }
+    let others = first_of_folders
+        .into_iter()
+        .filter(|i| Some(*i) != pictured);
+    let covers = pictured.into_iter().chain(others).take(COVER_SONGS);
+    Some(
+        covers
+            .map(|i| &tracks[i])
+            .map(|t| CoverSong {
+                path: t.path.clone(),
+                size: t.size,
+                mtime: t.mtime,
+                artwork: t.artwork,
+            })
+            .collect(),
+    )
 }
 
 /// The song's first artist, if it names one.
@@ -340,6 +434,75 @@ mod tests {
             tracks.iter().all(|t| t.album_artist == VARIOUS_ARTISTS),
             "{:?}",
             tracks.iter().map(|t| &t.album_artist).collect::<Vec<_>>()
+        );
+    }
+
+    /// The files a song may take its picture from.
+    fn covers(t: &Track) -> Vec<&str> {
+        let songs = t.album_covers.as_deref().unwrap_or_default();
+        songs.iter().map(|s| s.path.to_str().unwrap()).collect()
+    }
+    fn file(path: &str, album: &str, artwork: bool) -> Track {
+        Track {
+            source_id: "sd".into(),
+            path: path.into(),
+            filename: path.rsplit('/').next().unwrap().into(),
+            album: album.into(),
+            artist: "U2".into(),
+            artwork,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn songs_without_a_picture_borrow_their_albums() {
+        // Y2Reborn #414: the first song had no picture, the third had.
+        let mut tracks = [
+            file("/m/A/CD1/1.mp3", "A", false),
+            file("/m/A/CD1/2.mp3", "A", false),
+            file("/m/A/CD2/1.mp3", "A", true),
+            file("/m/B/1.mp3", "B", true),
+            file("/m/C/1.mp3", "C", false),
+            file("/m/x.mp3", "", false),
+        ];
+        mark_covers(&mut tracks);
+        assert_eq!(covers(&tracks[0]), ["/m/A/CD2/1.mp3", "/m/A/CD1/1.mp3"]);
+        assert_eq!(tracks[0].album_covers, tracks[2].album_covers);
+        assert!(covers(&tracks[3]).is_empty(), "every song has its own");
+        assert!(covers(&tracks[4]).is_empty(), "nowhere else to look");
+        assert!(covers(&tracks[5]).is_empty(), "no album");
+    }
+
+    #[test]
+    fn a_books_parts_share_a_picture_episodes_and_films_do_not() {
+        let mut tracks = [
+            file("/m/Audiobooks/Dune/1.mp3", "", true),
+            file("/m/Audiobooks/Dune/2.mp3", "", false),
+            file("/m/Podcasts/Show/1.mp3", "Show", true),
+            file("/m/Podcasts/Show/2.mp3", "Show", false),
+            file("/m/Series/1.mkv", "Series", true),
+            file("/m/Series/2.mkv", "Series", false),
+        ];
+        tracks[4].codec = "h264/aac".into();
+        tracks[5].codec = "hevc/aac".into();
+        tracks.iter_mut().for_each(books::mark);
+        mark_covers(&mut tracks);
+        assert_eq!(covers(&tracks[1]), ["/m/Audiobooks/Dune/1.mp3"]);
+        assert!(tracks[2..].iter().all(|t| t.album_covers.is_none()));
+    }
+
+    #[test]
+    fn books_of_one_file_share_their_folder() {
+        let mut tracks = [
+            file("/m/Audiobooks/Dune.m4b", "", true),
+            file("/m/Audiobooks/Emma.m4b", "", true),
+            file("/m/Books/Emma/Emma.m4b", "", true),
+        ];
+        mark_shared_folders(&mut tracks);
+        assert_eq!(
+            tracks.map(|t| t.shared_folder),
+            [true, true, false],
+            "another book's cover.jpg is not theirs"
         );
     }
 }

@@ -121,3 +121,25 @@ fn an_app_that_is_not_the_one_offered_leaves_nothing() {
     gzip[20] ^= 1;
     assert!(unpack(&entry, &gzip, &place("changed")).is_err());
 }
+
+#[test]
+fn pictures_that_cannot_be_read_cost_only_themselves() {
+    let hash = "cd".repeat(32);
+    let good = serde_json::json!({"path": "tool/2-icon.webp", "sha256": hash});
+    let wrong = serde_json::json!({"path": "../2-icon.webp", "sha256": hash});
+    let mut new = entry("tool");
+    new["icon"] = good.clone();
+    new["pictures"] = serde_json::json!([good, wrong, "tool/2-old.webp", 7]);
+    new["category"] = "games".into();
+    // As published before there were icons.
+    let mut old = entry("past");
+    old["pictures"] = serde_json::json!(["past/1-a.webp"]);
+    old["icon"] = wrong;
+    let body = serde_json::json!({"schema": 1, "serial": 1, "apps": [new, old]}).to_string();
+    let (bytes, keys) = sign(MAGIC, &body);
+    let list = AppCatalog::read(&bytes, &keys).unwrap();
+    let (new, old) = (list.app("tool").unwrap(), list.app("past").unwrap());
+    assert_eq!((new.pictures.len(), &*new.category), (1, "games"));
+    assert_eq!(new.icon.as_ref().unwrap().path, "tool/2-icon.webp");
+    assert!(old.icon.is_none() && old.pictures.is_empty());
+}

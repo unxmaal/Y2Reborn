@@ -1,17 +1,20 @@
-//! The skin picker and the skin store's pages (`skin_store`).
+//! The skin picker and the skin store's pages (`skin_store`): both are the same gallery.
 use crate::{
     canvas::{Canvas, Icon},
-    components,
+    components, motion,
     pages::Page,
-    screens::wrap_lines,
     skin_store::{self, ABOUT, PICTURES},
     text::{self, Face},
-    theme::{color, HEIGHT, WIDTH},
+    theme::{color, fade, HEIGHT, WIDTH},
     views_settings::{group_page, group_rows, hint},
     Item, RowKind, Ui,
 };
-use reborn_core::AppModel;
+use reborn_core::{
+    skin_store::{Offer, StoreWork},
+    AppModel,
+};
 use reborn_graphics::{Quad, Tex};
+use std::path::Path;
 
 pub(crate) fn screen(
     c: &mut Canvas,
@@ -32,88 +35,204 @@ pub(crate) fn screen(
     } else if page.hero.is_some() {
         group_page(c, ui, m, page, focus, interactive, 38.);
     } else {
-        themes(c, ui, m, page, focus, interactive);
+        gallery(c, ui, page, focus, filter);
     }
 }
 
-const THEME_H: f32 = 50.;
-const THEME_ROWS: usize = 6;
+/// The picture in the middle of the gallery; the ones beside it are smaller.
+const LARGE: [f32; 2] = [280., 210.];
+const SMALL: f32 = 0.62;
+const MIDDLE: f32 = 146.;
+const ASIDE: f32 = 186.;
 
-/// The theme picker: each look's colours as a swatch, its name and a check;
-/// how to add skins follows the last one.
-pub(crate) fn themes(
-    c: &mut Canvas,
-    ui: &Ui,
-    m: &AppModel,
-    page: &Page,
-    focus: usize,
-    interactive: bool,
-) {
-    let accent = ui.accent();
-    let first = components::list_window(m, focus, THEME_ROWS);
-    for (slot, row) in page.rows.iter().skip(first).take(THEME_ROWS).enumerate() {
-        let i = first + slot;
-        let y = 40. + slot as f32 * THEME_H;
-        let cy = y + THEME_H / 2.;
-        if interactive && i == focus && row.enabled {
-            components::focus_row(c, 10., y + 1., WIDTH - 24., THEME_H - 2.);
-        }
-        mark(c, ui, row, cy);
-        let face = if interactive && i == focus {
-            Face::S15
-        } else {
-            Face::R15
-        };
-        let ink = if row.enabled { color::TEXT } else { color::DIM };
-        if row.secondary.is_empty() {
-            c.text_mid(66., cy, 340., &row.label, face, ink);
-        } else {
-            c.text_mid(66., cy - 8., 340., &row.label, face, ink);
-            c.text_mid(66., cy + 10., 340., &row.secondary, Face::R11, color::MUTED);
-        }
-        if row.kind == RowKind::Check(true) {
-            components::check(c, WIDTH - 40., cy, accent);
-        } else if row.kind == RowKind::Chevron {
-            c.icon(Icon::Chevron, WIDTH - 34., cy, 14., color::DIM);
-        }
+/// Skins and Get Skins: each look as a picture, turned through with the wheel.
+fn gallery(c: &mut Canvas, ui: &Ui, page: &Page, focus: usize, name: &str) {
+    let at = ui.ease(
+        &format!("skins:{name}"),
+        None,
+        focus as f32,
+        motion::CALM,
+        0.002,
+    );
+    let near = at.round().max(0.) as usize;
+    let last = page.rows.len().saturating_sub(1);
+    // From the outside in: the one in the middle lies over its neighbours.
+    let mut shown: Vec<usize> = (near.saturating_sub(2)..=(near + 2).min(last)).collect();
+    shown.sort_by(|a, b| {
+        let far = |i: usize| (i as f32 - at).abs();
+        far(*b).total_cmp(&far(*a))
+    });
+    for index in shown {
+        let aside = index as f32 - at;
+        let part = aside.abs().min(1.);
+        let size = 1. - (1. - SMALL) * part;
+        let (w, h) = (LARGE[0] * size, LARGE[1] * size);
+        let x = WIDTH / 2. + aside * ASIDE - w / 2.;
+        let y = MIDDLE - h / 2.;
+        look(c, ui, &page.rows[index], [x, y, w, h], index == focus);
+        c.rect(x, y, w, h, fade(color::BG, 0.55 * part));
     }
-    let shown = page.rows.len().saturating_sub(first).min(THEME_ROWS);
-    let below = 40. + shown as f32 * THEME_H;
-    if first + shown == page.rows.len() && below < HEIGHT - 30. {
-        if let Some(status) = &page.status {
-            for (n, line) in wrap_lines(status, 400., Face::R11, 2).iter().enumerate() {
-                c.text_center(
-                    240.,
-                    below + 20. + n as f32 * 15.,
-                    line,
-                    Face::R11,
-                    color::DIM,
-                );
-            }
-        }
-    }
-    if page.rows.len() > THEME_ROWS {
-        components::scroll_rail(c, 44., 286., first, page.rows.len(), THEME_ROWS, accent);
-    }
-}
-
-/// A row's look as a small picture: its background with its accent.
-fn mark(c: &mut Canvas, ui: &Ui, row: &Item, cy: f32) {
-    let store = row.key.strip_prefix(ABOUT);
-    let own = row.key.strip_prefix("theme_set:");
-    let Some(id) = store.or(own) else {
-        let icon = if row.key == "wifi" {
-            Icon::Wifi
-        } else {
-            Icon::Download
-        };
-        c.icon(icon, 37., cy, 22., ui.accent());
+    let Some(row) = page.rows.get(focus) else {
         return;
     };
-    let (bg, tint) = swatch(ui, id);
-    c.rrect(22., cy - 15., 30., 30., 8., bg);
-    c.rrect_outline(22., cy - 15., 30., 30., 8., 1., color::GLASS);
-    c.rrect(28., cy + 3., 18., 5., 2.5, tint);
+    let name = text::fit(Face::S20, &row.label, 400.);
+    c.text_mid_center(WIDTH / 2., 274., &name, Face::S20, color::TEXT);
+    let (line, ink) = caption(ui, row);
+    let line = text::fit(Face::R13, &line, 420.);
+    c.text_mid_center(WIDTH / 2., 298., &line, Face::R13, ink);
+    let hint = page.status.clone().unwrap_or_else(|| {
+        let own = ["theme_set:", "theme_set:reborn-light", skin_store::STORE];
+        let keys = match row.key.as_str() {
+            key if key == skin_store::STORE => "Select to browse",
+            "wifi" => "Select to connect",
+            key if key.starts_with(ABOUT) => "Select to view",
+            key if own.contains(&key) => "Select to apply",
+            _ => "Select to apply · Hold Select for options",
+        };
+        format!("{keys} · {} of {}", focus + 1, page.rows.len())
+    });
+    let hint = text::fit(Face::R11, &hint, WIDTH - 40.);
+    c.text_mid_center(WIDTH / 2., 338., &hint, Face::R11, color::DIM);
+}
+
+/// The line under a look's name, and its colour.
+fn caption(ui: &Ui, row: &Item) -> (String, u32) {
+    if row.key == skin_store::STORE {
+        return (store_line(ui), color::MUTED);
+    }
+    if let Some(id) = row.key.strip_prefix(ABOUT) {
+        let author = skin_store::author(ui, id);
+        let line = match author.is_empty() {
+            true => row.secondary.clone(),
+            false => format!("by {author} · {}", row.secondary),
+        };
+        let news = offer(ui, id) == Some(Offer::Update) || working(ui, id).is_some();
+        return (line, if news { ui.accent() } else { color::MUTED });
+    }
+    if let Some(id) = row.key.strip_prefix("theme_set:") {
+        if !row.secondary.is_empty() {
+            return (row.secondary.clone(), color::DANGER);
+        }
+        if row.kind == RowKind::Check(true) {
+            return ("In use".to_owned(), ui.accent());
+        }
+        let author = skin_store::author(ui, id);
+        let by = (!author.is_empty()).then(|| format!("by {author}"));
+        return (by.unwrap_or_default(), color::MUTED);
+    }
+    (row.secondary.clone(), color::MUTED)
+}
+
+/// What the store has for this skin.
+fn offer(ui: &Ui, id: &str) -> Option<Offer> {
+    Some(ui.store.offer(ui.store.skin(id)?))
+}
+
+fn working<'a>(ui: &'a Ui, id: &str) -> Option<&'a StoreWork> {
+    ui.store.work.as_ref().filter(|work| work.id == id)
+}
+
+fn store_line(ui: &Ui) -> String {
+    match ui.store.skins.len() {
+        0 => "Download more skins over Wi-Fi".to_owned(),
+        n => components::count(n, "skin in the store", "skins in the store"),
+    }
+}
+
+/// One look of the gallery.
+fn look(c: &mut Canvas, ui: &Ui, row: &Item, place: [f32; 4], centre: bool) {
+    let [x, y, w, h] = place;
+    let store = row.key.strip_prefix(ABOUT);
+    match store.or_else(|| row.key.strip_prefix("theme_set:")) {
+        Some(id) if centre => skin_picture(c, ui, id, place),
+        Some(id) => small_picture(c, ui, id, place),
+        None => {
+            c.rect(x, y, w, h, color::SHEET);
+            let icon = match row.key.as_str() {
+                "wifi" => Icon::Wifi,
+                _ => Icon::Download,
+            };
+            c.icon(icon, x + w / 2., y + h / 2., h * 0.3, ui.accent());
+        }
+    }
+    if let Some(id) = store {
+        badge(c, ui, id, place);
+    }
+    c.rrect_outline(x, y, w, h, 2., 1., color::GLASS_STRONG);
+    if let Some(quad) = c.draw.last_mut() {
+        quad.focus_target = centre;
+    }
+}
+
+/// On a skin of the store: whether it is on this player or has an update, and its download.
+fn badge(c: &mut Canvas, ui: &Ui, id: &str, [x, y, w, h]: [f32; 4]) {
+    let accent = ui.accent();
+    if let Some(work) = working(ui, id) {
+        let part = skin_store::part(work) as f32 / 100.;
+        c.rect(x, y + h - 6., w, 6., 0x000000A0);
+        c.rect(x, y + h - 6., (w * part).round(), 6., accent);
+        return;
+    }
+    let (tint, icon) = match offer(ui, id) {
+        Some(Offer::Have) => (color::SUCCESS, Icon::Check),
+        Some(Offer::Update) => (accent, Icon::Download),
+        _ => return,
+    };
+    let size = (h * 0.13).round();
+    let (cx, cy) = (x + w - size * 0.8, y + size * 0.8);
+    c.disc(cx, cy, size / 2. + 2., 0x000000A0);
+    c.disc(cx, cy, size / 2., tint);
+    c.icon(icon, cx, cy, size * 0.66, color::INK);
+}
+
+/// A skin on the player as it looks: its large picture, until that is there the small one.
+pub(crate) fn skin_picture(c: &mut Canvas, ui: &Ui, id: &str, place: [f32; 4]) {
+    let ready = ui.store.picture.as_ref();
+    match ready.filter(|(skin, _)| skin == id) {
+        Some((_, index)) => picture(c, ui, id, *index, place),
+        None => small_picture(c, ui, id, place),
+    }
+}
+
+/// The picture of a store in `file`, 4 to 3, as a thumbnail; false until it is there. `boxed`: it
+/// lies in the middle of its square, with an eighth free above and below (in 4096ths); Reborn's own
+/// were squeezed into theirs and get their shape back.
+pub(crate) fn small_file(
+    c: &mut Canvas,
+    ui: &Ui,
+    file: &Path,
+    [x, y, w, h]: [f32; 4],
+    boxed: bool,
+) -> bool {
+    let Some(file) = file.to_str() else {
+        return false;
+    };
+    let key = reborn_core::logo_key(file);
+    if !ui.thumb_resident(key) {
+        ui.want_icon(key, file);
+        return false;
+    }
+    let src = match boxed {
+        true => [0, 512, 4096, 3072],
+        false => [0; 4],
+    };
+    c.draw.push(Quad {
+        tex: Tex::Thumb(key),
+        src,
+        ..Quad::rect(x, y, w, h, color::TEXT)
+    });
+    true
+}
+
+/// The small picture that came with Reborn, the store's when it is on the player, or the skin's
+/// colours.
+fn small_picture(c: &mut Canvas, ui: &Ui, id: &str, place: [f32; 4]) {
+    let shipped = ui.skin_pictures.get(id);
+    let file = shipped.or_else(|| ui.store.files.get(id));
+    if file.is_some_and(|file| small_file(c, ui, file, place, shipped.is_none())) {
+        return;
+    }
+    picture(c, ui, id, usize::MAX - 1, place);
 }
 
 fn swatch(ui: &Ui, id: &str) -> (u32, u32) {
@@ -134,14 +253,22 @@ fn swatch(ui: &Ui, id: &str) -> (u32, u32) {
     }
 }
 
-/// A skin's picture in this place, or its colours until it is there.
-fn picture(c: &mut Canvas, ui: &Ui, id: &str, index: usize, [x, y, w, h]: [f32; 4]) {
-    let ready = ui.store.picture.as_ref();
-    if ready.is_some_and(|(skin, shown)| skin == id && *shown == index) {
+/// The large picture of a store, once it is there; whether it is.
+pub(crate) fn full_picture(c: &mut Canvas, [x, y, w, h]: [f32; 4], ready: bool) -> bool {
+    if ready {
         c.draw.push(Quad {
             tex: Tex::Video,
             ..Quad::rect(x, y, w, h, color::TEXT)
         });
+    }
+    ready
+}
+
+/// A skin's picture in this place, or its colours until it is there.
+fn picture(c: &mut Canvas, ui: &Ui, id: &str, index: usize, [x, y, w, h]: [f32; 4]) {
+    let ready = ui.store.picture.as_ref();
+    let ready = ready.is_some_and(|(skin, shown)| skin == id && *shown == index);
+    if full_picture(c, [x, y, w, h], ready) {
         return;
     }
     let (bg, tint) = swatch(ui, id);
@@ -169,7 +296,19 @@ fn about(
     const PICTURE: [f32; 4] = [24., 40., 184., 138.];
     const LEFT: f32 = 224.;
     let width = WIDTH - 24. - LEFT;
-    picture(c, ui, id, 0, PICTURE);
+    skin_picture(c, ui, id, PICTURE);
+    c.rrect_outline(
+        PICTURE[0],
+        PICTURE[1],
+        PICTURE[2],
+        PICTURE[3],
+        2.,
+        1.,
+        color::GLASS_STRONG,
+    );
+    if ui.store.skin(id).is_some() {
+        badge(c, ui, id, PICTURE);
+    }
     let Some(words) = &page.hero else { return };
     let mut y = 52.;
     for line in text::wrap(Face::S20, &words.title, width, 2) {
@@ -200,6 +339,11 @@ fn about(
 /// One picture on the whole screen; the wheel turns to the next.
 fn pictures(c: &mut Canvas, ui: &Ui, page: &Page, id: &str, focus: usize) {
     picture(c, ui, id, focus, [0., 0., WIDTH, HEIGHT]);
+    picture_words(c, page, focus);
+}
+
+/// What the picture on the whole screen shows, and which one it is.
+pub(crate) fn picture_words(c: &mut Canvas, page: &Page, focus: usize) {
     let Some(row) = page.rows.get(focus) else {
         return;
     };

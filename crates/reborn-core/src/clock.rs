@@ -247,6 +247,23 @@ pub fn twelve_hour(zone: &str) -> bool {
     TWELVE.iter().any(|p| zone.starts_with(p)) && !TWENTY_FOUR.iter().any(|p| zone.starts_with(p))
 }
 
+/// Year, month and day of a date such as "2026-12-29".
+pub fn date_named(date: &str) -> Option<(i32, u8, u8)> {
+    let mut parts = date.splitn(3, '-');
+    let year: i32 = parts.next()?.parse().ok()?;
+    let month: u8 = parts.next()?.parse().ok()?;
+    let day: u8 = parts.next()?.parse().ok()?;
+    let real = (1970..=2200).contains(&year)
+        && (1..=12).contains(&month)
+        && (1..=days_in_month(year, month)).contains(&day);
+    real.then_some((year, month, day))
+}
+
+/// That date in days since 1970.
+pub fn day_named(date: &str) -> Option<i64> {
+    date_named(date).map(|(year, month, day)| days_from(year, month, day))
+}
+
 // Howard Hinnant's civil-date algorithms.
 pub(crate) fn days_from(year: i32, month: u8, day: u8) -> i64 {
     let y = i64::from(year) - i64::from(month <= 2);
@@ -402,6 +419,15 @@ mod tests {
         }
         assert!(crate::zones::ZONES.len() > 300);
         assert_eq!(zone("UTC"), Some(Rule::UTC));
+    }
+
+    #[test]
+    fn a_named_day_is_a_real_one() {
+        assert_eq!(day_named("1970-01-02"), Some(1));
+        assert_eq!(day_named("2026-12-29"), Some(20_816));
+        for wrong in ["", "2026-12", "2026-02-30", "2026-13-01", "soon"] {
+            assert_eq!(day_named(wrong), None, "{wrong}");
+        }
     }
 
     #[test]

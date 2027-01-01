@@ -1,43 +1,63 @@
 # The app store
 
-People find apps under **Home → Apps → Get Apps** on the player and on the
+People find apps under **Get Apps** in the app drawer (hold Back on Home) on the player and on the
 [website](https://schulzcode.github.io/Y2Reborn/apps/), and share their own with
-[Submit an app](https://schulzcode.github.io/Y2Reborn/apps/submit.html), where every step is explained. It works like the
+[Submit an app](https://schulzcode.github.io/Y2Reborn/apps/submit.html); [Make](https://schulzcode.github.io/Y2Reborn/make/#app) explains every step before that. It works like the
 [skin store](SKIN-STORE.md): everything lies in this repository and on its GitHub Pages, with no server and no secret on
-GitHub. The store opened with Beta 9.3.80; its first app is [Pinwork](../community-apps/pinwork). How to make an app: [the guide](https://github.com/SchulzCode/Y2Linux/blob/main/docs/developer/APP-GUIDE.md).
+GitHub. The store opened with Beta 9.3.80; its first apps are [Pinwork](../community-apps/pinwork) and [Cartridge](../community-apps/cartridge), which plays the games people own themselves and comes without any. How to make an app: [the guide](https://github.com/SchulzCode/Y2Linux/blob/main/docs/developer/APP-GUIDE.md).
 
 A skin is data. **An app is a program**, so three things are different: it runs locked in, only its source is accepted, and
 a person reads that source.
 
 ## What an app has to be
 
+The rules in short. [What makes a good app](https://github.com/SchulzCode/Y2Linux/blob/main/docs/developer/APP-STANDARD.md) explains them
+and has a list to go through.
+
 - Something Reborn doesn't do already. **No music players:** playing the library is Reborn's own job, and an app ends when
   it is left and can't use Bluetooth headphones.
 - Made with the SDK, in C or C++, and built by `y2app build` alone. A `Makefile` or a finished program in it is ignored or
   refused; libraries you use go in as source. Libraries found on the player, such as its FFmpeg, are not part of the SDK
   and can change with any update: an app may not load them.
-- `"api": 2`, `"role": "app"`, a `description`, and no `full_access`.
+- `"api": 2` (3 for `music`, 5 for `listening`), `"role": "app"`, a `description`, and no `full_access`.
 - Source in a public repository on GitHub, GitLab or Codeberg, under one of the form's licences.
 - Only the permissions it needs. With `network`, the form says which servers it talks to and what it sends there.
+- An app with `listening` can't have `network`: what was played stays on the player.
 - At most 8 MB packed. `assets` may hold pictures, sounds, texts, fonts and data.
 - `screenshots.txt` with at least one `shot`: those are its pictures in the store.
+- An app that syncs music (`music`) serves everybody who has such a server or service: no fixed address, account or key in
+  it, set up on the player with a login that is tried at once, the owner chooses the storage, and nothing is deleted
+  without asking. [The guide](https://github.com/SchulzCode/Y2Linux/blob/main/docs/developer/SYNC-APPS.md) has the list and
+  an example to build on.
 - Nothing that hides what it does, copies someone's work, collects what people do, or needs a paid key in its code.
 
-`y2app check` finds the first two, and `y2app sim --shots pictures` shows the pictures.
+`y2app check` finds the first two and gives hints from the standard (`sdk/app_standard.py` in Y2Linux; the store writes the same
+hints into the issue and the pull request, and none refuses an app), and `y2app sim --shots pictures` shows the pictures.
 
 ## From a maker to a player
 
-1. **The [form](https://github.com/SchulzCode/Y2Reborn/issues/new?template=11-app.yml).** Repository, commit or tag, folder, licence, and what the app does.
+1. **The [form](https://github.com/SchulzCode/Y2Reborn/issues/new?template=11-app.yml).** Repository, commit or tag, folder, category, licence, and what the app does.
 2. **[`app.yml`](../.github/workflows/app.yml)** fetches the source, builds it and runs it in the simulator, then opens a pull
    request with the source in `community-apps/<id>/` and the pictures, or answers in the issue what to fix. After a fix the
    maker edits the issue or writes `/check`.
-3. **The maintainer** reads the code. The pull request lists the permissions, marks new ones, and has the list of what to
+3. **The maintainer** reads every line, so a short app with one job per file is through sooner. Questions come in the issue or the pull request.
+   An app that doesn't fit is declined with the reason; you can still share it yourself with `y2app pack`. The pull request lists the permissions, marks new ones, and has the list of what to
    check. Merging accepts the app; closing declines it. Merging alone puts nothing in the store.
 4. **`python3 tools/apps/apps.py publish`** on the maintainer's computer builds every new or changed app from
    `community-apps/`, signs it, and puts it into `site/apps/store/`. With the push of `main` it is on the players.
 
 A new version goes the same way: the form again, or the same issue while it is open. Only the person who submitted an app can
 send a new version of it.
+
+### Category, icon and pictures
+
+`listing.json` holds the **category**: `games`, `music`, `reading` or `tools`. The maker chooses it in the form; the maintainer may
+change it there, and that choice stays with new versions. Submissions from before there were categories have none: add one before
+merging, or the app is found under All only. A new category needs a line in `CATEGORIES` (`tools/apps/app_source.py`), the form,
+`Category` (`crates/reborn-core/src/apps.rs`) and `site/apps/apps.js`; an older Reborn shows its apps under All.
+
+`publish` makes the small icon from `icon.png` and names it and each picture with its SHA-256 in the list. That alone is no new
+revision. A Reborn before 1.0 Beta 10.4.7 ignores these parts.
 
 ## What protects the player
 
@@ -51,11 +71,24 @@ send a new version of it.
 | Player, running | The app is a user of its own with no rights, behind a system call filter, and gets the devices and files of its permissions only (Y2Linux [PROGRAMS.md](https://github.com/SchulzCode/Y2Linux/blob/main/docs/developer/PROGRAMS.md)). It can't write to the storages, the settings or the system, can't grab the buttons, and can't keep Back or Power from working. A player that can't do this opens no app. |
 | Taking back | `withdraw` removes an app; players that have it show why, and don't open it any more, from the next time they see the list. |
 
+With `music` an app can add, list and remove songs in `App Music/<id>` on each storage, nowhere else, and the player
+writes the files for it. They stay when the app is removed.
+
+With `listening` an app reads a copy of the songs and plays, made for it when it opens and deleted after it. Hearts, playlists and the
+wishlist are not in it. Such an app is refused if it also asks for `network`. **Look at new versions:** one that had `listening` may have
+kept what it read and ask for `network` now.
+
 What stays possible: an app with `network` **and** `files` could send files away. Reading the code is what finds that, and
 the player shows both permissions before it installs. A hole in the Linux kernel could let an app out.
 
 ## On the player
 
+- **Get Apps** opens on its first app; the search and the category are over it. Updates come first, then apps that came in the last
+  30 days, then the rest by name, and what is installed last. The order stays while the page is open, so nothing moves under the wheel.
+- The category is shown once apps are in two of them. Select on it opens the list: each category with its number of apps, and Updates.
+- The search looks at name, maker, category and description, and works without Wi-Fi once the list is there.
+- An app's page shows its pictures; **See Its Screens** has them on the whole screen, **More About This App** every word and detail.
+- Icons and pictures are fetched one at a time for what the open page shows, checked against the signed list, and kept (the newest 160).
 - What an app may use stands on its page before Install. An update that wants more says "New in this version".
 - The list is asked for when Get Apps opens, and when Apps opens with an app from the store on the player, at most every ten
   minutes. Nothing is fetched in the background. The last list is kept, so an app that was taken back stays closed offline.

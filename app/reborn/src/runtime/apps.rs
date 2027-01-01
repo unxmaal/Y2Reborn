@@ -1,6 +1,6 @@
 //! Apps: the platform installs, opens and removes them; each request runs on its own thread.
 use crate::*;
-use reborn_core::apps::{AppRequest, Apps};
+use reborn_core::apps::{AppRequest, Apps, Permission};
 use std::sync::mpsc::{sync_channel, Receiver};
 
 /// The last frame of an app's opening page reaches the panel within this.
@@ -11,7 +11,7 @@ const LISTED_WITHIN: Duration = Duration::from_millis(500);
 /// How a request went (`None`: only the list was asked for), and the apps there are after it.
 pub(crate) type AppReply = Receiver<(Option<(AppRequest, Result<(), String>)>, Option<Apps>)>;
 
-/// The apps at the start, before the first platform observation: Home shows its Apps row at once.
+/// The apps at the start, before the first platform observation: the drawer has them at once.
 pub(crate) fn list_apps() -> AppReply {
     let (tx, rx) = sync_channel(1);
     let _ = thread::Builder::new().name("apps".into()).spawn(move || {
@@ -25,13 +25,14 @@ impl Runtime {
         match &request {
             AppRequest::Store => return self.open_app_store(),
             AppRequest::Get(id) => return self.get_app(id.clone()),
+            AppRequest::Update(ids) => return self.update_apps(ids.clone()),
             AppRequest::Cancel => {
                 self.cancel_app();
                 return Ok(());
             }
             AppRequest::Open(id) => {
                 if let Some(why) = self.app_taken_back(id) {
-                    return Err(format!("Taken back from the store: {why}"));
+                    return Err(format!("Removed from the store: {why}"));
                 }
             }
             _ => {}
@@ -41,6 +42,7 @@ impl Runtime {
             return Err("Try again in a moment.".into());
         }
         let opens = matches!(request, AppRequest::Open(_));
+        self.listener.shares = self.sees_history(&request);
         if let AppRequest::Open(id) = &request {
             self.ui.start_launch(&self.model, id);
             self.dirty.mark_render();
@@ -64,6 +66,16 @@ impl Runtime {
         Ok(())
     }
 
+    /// Whether `request` opens an app that may see what was played.
+    fn sees_history(&self, request: &AppRequest) -> bool {
+        let AppRequest::Open(id) = request else {
+            return false;
+        };
+        let apps = self.model.platform.snapshot.apps.as_ref();
+        apps.and_then(|apps| apps.installed(id))
+            .is_some_and(|app| app.permissions.contains(&Permission::Listening))
+    }
+
     /// The owner left an app with Back held: its tile among the others, without a frame of Home.
     pub(crate) fn after_app(&mut self) {
         let Ok(left) = std::env::var("Y2_SESSION_APPS") else {
@@ -77,7 +89,25 @@ impl Runtime {
         self.ui.open_drawer(&mut self.model, Some(&left));
     }
 
+    /// Said once, on Home, on a player with apps: nothing on Home shows the way to them.
+    fn tell_of_drawer(&mut self) {
+        if self.model.settings.knows_drawer || self.headless {
+            return;
+        }
+        let opened = self.ui.on_drawer(&self.model);
+        if !opened && !self.ui.can_tell_of_drawer(&self.model) {
+            return;
+        }
+        if !opened {
+            self.ui.tell_of_drawer();
+            self.dirty.mark_render();
+        }
+        self.model.settings.knows_drawer = true;
+        self.checkpoint();
+    }
+
     pub(crate) fn poll_apps(&mut self) {
+        self.tell_of_drawer();
         if self.ui.end_launch(false) {
             self.dirty.mark_render();
         }
@@ -100,9 +130,11 @@ impl Runtime {
                 | AppRequest::Home(_)
                 | AppRequest::Store
                 | AppRequest::Get(_)
+                | AppRequest::Update(_)
                 | AppRequest::Cancel => {}
             },
             Err(why) => {
+                self.listener.shares = false;
                 self.ui.end_launch(true);
                 self.ui.flash(why)
             }

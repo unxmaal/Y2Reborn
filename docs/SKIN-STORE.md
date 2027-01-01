@@ -2,7 +2,7 @@
 
 Apps have [a store of their own](APP-STORE.md).
 
-People find skins under **Settings → Display & Skin → Skin → Get Skins** on the player and in the
+People find skins under **Settings → Skins → Get Skins** on the player and in the
 [gallery](https://schulzcode.github.io/Y2Reborn/skins/) on the website, and share their own with
 [Submit a skin](https://schulzcode.github.io/Y2Reborn/skins/submit.html). Everything lies in this repository and on
 its GitHub Pages: there is no server, no account but GitHub's, and no secret on GitHub.
@@ -19,6 +19,10 @@ its GitHub Pages: there is no server, no account but GitHub's, and no secret on 
    skin; closing declines it. Merging alone puts nothing in the store.
 4. **`python3 tools/skins/skins.py publish`**, on the maintainer's computer, cleans, packs, pictures and signs every
    new or changed skin into `site/skins/store/`. With the push of `main` it is in the gallery and on the players.
+
+The store offers three folders: `skins/` (also part of every Reborn), `store-skins/` (Reborn's own, only in the store;
+made by `tools/assets/store_skins/build.py`, as are four shipped ones; fonts from its `fonts.sh`) and `community-skins/`. A skin whose folder is
+gone is no longer offered at the next `publish`; players that have it keep it.
 
 ## What protects the player
 
@@ -43,9 +47,13 @@ is for.
   of its files: an update asks before it replaces files that were changed.
 - Hold Select on a skin in the picker for its page, with Update and Remove.
 - A skin of the store stands for the shipped one of the same id unless the shipped one is newer. The shipped skin in
-  use is copied to `Skins` once, so that it stays when Reborn stops shipping it.
-- The list is asked for when Get Skins opens, at most every ten minutes. Nothing is fetched in the background. The list
-  and up to 80 pictures are kept in the cache (Clear Cache removes them).
+  use is copied to `Skins` once, so that it stays when Reborn stops shipping it. A changed shipped skin therefore needs a
+  higher `revision` in its `listing.json` before the build, or that copy hides the change (a test checks it).
+- Get Skins is the same gallery of pictures as Skins: updates first, then the skins to get, then those already on the
+  player. The order stands while the page is open, so nothing moves when a download arrives.
+- The list is asked for when Get Skins opens, at most every ten minutes. Of the pictures, the one in the middle is
+  fetched first, then the two on each side of it, one at a time (about 10 KB each); nothing is fetched while the store
+  is closed. The list and up to 160 pictures are kept in the cache (Clear Cache removes them).
 
 ## The maintainer's commands
 

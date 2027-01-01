@@ -17,7 +17,7 @@ from files import Problem
 
 ROOT = check.ROOT
 STORE = ROOT / "site/skins/store"
-SOURCES = (ROOT / "skins", ROOT / "community-skins")
+SOURCES = (ROOT / "skins", ROOT / "store-skins", ROOT / "community-skins")
 KEYS_IN = ROOT / "crates/reborn-store/src/catalog.rs"
 # Raised when clean.py makes other bytes from the same skin on purpose: everything is published again.
 RECIPE = 1

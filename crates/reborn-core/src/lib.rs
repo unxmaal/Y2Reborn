@@ -14,6 +14,7 @@ mod entries_passed;
 pub mod eq;
 pub mod fast_scroll;
 pub mod feed;
+pub mod films;
 pub use fast_scroll::FastScroll;
 pub mod home;
 pub use home::{HOME_HIDEABLE, HOME_PINNABLE};
@@ -24,6 +25,7 @@ pub use spectrum::{Spectrum, BANDS, POINTS};
 /// Edge of the current track's and the browsed collection's artwork: the
 /// largest cover on screen (Home's card) shows it texel for texel.
 pub const ART_SIZE: usize = 180;
+pub mod listening;
 pub mod lyrics;
 mod names;
 pub mod output_eq;
@@ -36,6 +38,7 @@ pub mod play_stats;
 pub mod playlist;
 pub mod queue;
 mod radio;
+pub mod recommend;
 mod saver;
 pub use saver::{BatterySaver, SAVER_BRIGHTNESS, SAVER_PERCENT, SAVER_TIMEOUT_SECONDS};
 mod screens;
@@ -513,6 +516,9 @@ pub struct Track {
     /// stored, so the rule can change without a rescan.
     #[serde(default)]
     pub book: bool,
+    /// A book part that is a podcast episode (`books::is_podcast`). Set when the library loads.
+    #[serde(skip)]
+    pub podcast: bool,
     /// The song's own Album Artist tag when `album_artist` holds its album's
     /// (`albums::unify_album_artists`, #45): set when the library loads, never
     /// stored in the library. None: `album_artist` is the song's own.
@@ -525,6 +531,11 @@ pub struct Track {
     /// picture is not this album's cover. Set when the library loads, never stored.
     #[serde(skip)]
     pub shared_folder: bool,
+    /// Where its album's or book's picture may come from when neither this file nor its folder has
+    /// one (`albums::mark_covers`), one list for all of its songs. Set when the library loads,
+    /// never stored.
+    #[serde(skip)]
+    pub album_covers: Option<std::sync::Arc<[albums::CoverSong]>>,
 }
 
 /// The largest left/right balance in dB (Settings > Sound > Balance).
@@ -538,15 +549,20 @@ impl Track {
     pub fn is_radio(&self) -> bool {
         self.source_id == RADIO_SOURCE
     }
+    /// What Recently Added sorts by: the scan that first met the song, then its file's date.
+    pub fn arrival(&self) -> (i64, i64) {
+        (self.added, self.mtime)
+    }
     /// Shown in the music lists, counts and search: available, not part of
     /// an audiobook and not a film (books and videos have their own places).
     pub fn is_music(&self) -> bool {
         self.online && !self.book && !self.is_video()
     }
     /// A film: a file with moving pictures beside its sound. The scan names
-    /// both codecs for one, picture first ("h264/aac"); a song has one codec.
+    /// both codecs for one, picture first ("h264/aac"); a song has one codec. An `.m4b` is a book
+    /// whatever it carries: some keep their cover as a picture track.
     pub fn is_video(&self) -> bool {
-        self.codec.contains('/')
+        self.codec.contains('/') && !books::is_m4b(&self.path)
     }
     /// A film's picture codec as FFmpeg names it ("h264", "hevc"); none for a song.
     pub fn video_codec(&self) -> Option<&str> {
@@ -564,6 +580,21 @@ impl Track {
         self.own_album_artist
             .as_deref()
             .unwrap_or(&self.album_artist)
+    }
+    /// The album artists a song is listed under: each name of a joined tag ("A; B", Y2Reborn #300),
+    /// else its first artist.
+    pub fn album_artists(&self) -> Vec<&str> {
+        let names: Vec<&str> = self
+            .album_artist
+            .split(';')
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .collect();
+        if names.is_empty() {
+            self.artists().into_iter().take(1).collect()
+        } else {
+            names
+        }
     }
     /// The artists one by one, as the Artists list files the track.
     pub fn artists(&self) -> Vec<&str> {
@@ -823,6 +854,8 @@ pub enum DateField {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfirmAction {
+    /// Delete a song, an episode or a film (Y2Reborn #298).
+    DeleteFile,
     ClearQueue,
     RebuildLibrary,
     ForgetBluetooth,
@@ -834,6 +867,8 @@ pub enum ConfirmAction {
     ForgetAllBluetooth,
     SignOutTailnet,
     ClearCache,
+    /// Forget what was played (Listening History).
+    ClearHistory,
     DeletePlaylist,
     /// Take every song out of a playlist (Y2Linux #103).
     ClearPlaylist,
@@ -883,11 +918,13 @@ pub enum PlatformTask {
     SdDisk(bool),
     /// Error reports on (true) or off; off also drops the waiting reports.
     ReportEnable(bool),
+    /// The weekly health summary on (true) or off.
+    ReportWeekly(bool),
     /// A new random install ID.
     ReportNewId,
     /// Build a report now (about ten seconds) and send it, or queue it when it
     /// cannot go out yet.
-    ReportSend,
+    ReportSend(platform::ReportTopic),
     /// Build a report now and save it to storage for the owner to send.
     ReportSave(platform::ReportDestination),
     /// Set the system clock to this instant (unix seconds), the owner's own
@@ -942,6 +979,12 @@ pub struct LibraryState {
     /// the session and the library database).
     #[serde(skip)]
     pub shelf: books::Shelf,
+    /// Files the last scans could not read (`state/unread-files.json`, Y2Reborn #304).
+    #[serde(skip)]
+    pub unread: Vec<std::path::PathBuf>,
+    /// Where every film was left (`state/videos.json`, `state/videos-seen.json`).
+    #[serde(skip)]
+    pub films: films::Films,
     /// Chapter marks read from book files, by path (filled in the background).
     #[serde(skip)]
     pub chapters: HashMap<PathBuf, Vec<books::ChapterMark>>,
@@ -958,6 +1001,13 @@ pub struct ScanSummary {
     /// Audio left out because it cannot be played, per type ("wma" → 40, Y2Reborn #104).
     #[serde(default)]
     pub unplayable: std::collections::BTreeMap<String, u64>,
+}
+/// A switch of Settings > Library > Browsing (and its Sorting page).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BrowsingSwitch {
+    GenresBySize,
+    SortArticles,
+    HidePlayRows,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
@@ -1060,6 +1110,19 @@ pub struct Settings {
     /// Episodes the player downloaded go a day after they were heard.
     #[serde(default = "default_true")]
     pub podcasts_delete_played: bool,
+    /// Genres by how many songs they hold, not by name (Y2Reborn #285).
+    #[serde(default)]
+    pub genres_by_size: bool,
+    /// "The", "A" and "An" count when sorting (Y2Reborn #320).
+    #[serde(default)]
+    pub sort_articles: bool,
+    /// Lists start without Play All and Shuffle All, and the Play button plays the row chosen
+    /// (Y2Reborn #251, #252).
+    #[serde(default)]
+    pub hide_play_rows: bool,
+    /// The artists that stand first in Artists (Y2Linux #195).
+    #[serde(default)]
+    pub favorite_artists: Vec<String>,
     /// Lists glide to the next row, in Reborn's look and in skins; off: they jump (Y2Reborn #114).
     #[serde(default = "default_true")]
     pub smooth_scrolling: bool,
@@ -1101,6 +1164,12 @@ pub struct Settings {
     /// The Playlists list in the listener's order, by file; empty: Favorites, then A to Z.
     #[serde(default)]
     pub playlist_order: Vec<String>,
+    /// The app drawer in the listener's order, by app id; empty: as the platform lists them.
+    #[serde(default)]
+    pub app_order: Vec<String>,
+    /// The drawer was opened, or Home said once how: it is not said again.
+    #[serde(default)]
+    pub knows_drawer: bool,
     /// Also write every scrobble to `.scrobbler.log` on Internal Storage
     /// (Rockbox format, for upload tools); works without an account.
     #[serde(default)]
@@ -1113,6 +1182,18 @@ pub struct Settings {
     pub lastfm_scrobble: bool,
     #[serde(default = "default_true")]
     pub lastfm_now_playing: bool,
+    /// Write down what plays, for For You and Y2Wrapped (on the player only).
+    #[serde(default = "default_true")]
+    pub learn: bool,
+    /// Suggest music that is not on the player: artist and song names go to Last.fm.
+    #[serde(default)]
+    pub outside_music: bool,
+    /// After the queue's last song, songs that go with it.
+    #[serde(default)]
+    pub keep_playing: bool,
+    /// Look online for the lyrics of a song that brings none: its names go to LRCLIB.
+    #[serde(default)]
+    pub find_lyrics: bool,
     /// The one-time "Set Up Internal Storage?" question was shown.
     #[serde(default)]
     pub internal_setup_asked: bool,
@@ -1522,6 +1603,10 @@ impl Default for Settings {
             audiobooks_on_home: true,
             audiobook_series: true,
             podcasts_delete_played: true,
+            genres_by_size: false,
+            sort_articles: false,
+            hide_play_rows: false,
+            favorite_artists: Vec::new(),
             smooth_scrolling: true,
             buttons_wake: true,
             fast_scroll: FastScroll::default(),
@@ -1534,10 +1619,16 @@ impl Default for Settings {
             home_hidden: Vec::new(),
             home_order: Vec::new(),
             playlist_order: Vec::new(),
+            app_order: Vec::new(),
+            knows_drawer: false,
             scrobble_log: false,
             sync_stars: false,
             lastfm_scrobble: true,
             lastfm_now_playing: true,
+            learn: true,
+            outside_music: false,
+            keep_playing: false,
+            find_lyrics: false,
             internal_setup_asked: false,
             update_notifications: false,
             whats_new_after_update: false,
@@ -1618,12 +1709,25 @@ impl Settings {
             .collect();
         std::mem::swap(&mut self.home_pins, &mut pins);
     }
+    pub fn browsing(&mut self, switch: BrowsingSwitch) -> &mut bool {
+        match switch {
+            BrowsingSwitch::GenresBySize => &mut self.genres_by_size,
+            BrowsingSwitch::SortArticles => &mut self.sort_articles,
+            BrowsingSwitch::HidePlayRows => &mut self.hide_play_rows,
+        }
+    }
+    pub fn favorite_artist(&mut self, name: &str, on: bool) {
+        self.favorite_artists.retain(|a| a != name);
+        if on {
+            self.favorite_artists.push(name.to_owned());
+        }
+    }
     /// Whether one of Home's own places (`HOME_HIDEABLE`) stands on Home.
     pub fn home_shows(&self, key: &str) -> bool {
         !self.home_hidden.iter().any(|h| h == key)
     }
     /// Show or hide one of Home's own places; kept in `HOME_HIDEABLE`'s
-    /// order, unknown keys are ignored (Now Playing and Settings stay).
+    /// order, unknown keys are ignored (Settings stays).
     pub fn show_on_home(&mut self, key: &str, on: bool) {
         self.home_hidden = HOME_HIDEABLE
             .iter()
@@ -1794,6 +1898,12 @@ pub struct AppModel {
     /// The kernel offers the microphone.
     #[serde(skip)]
     pub microphone: bool,
+    /// For You's lists and suggestions, from its worker.
+    #[serde(skip)]
+    pub for_you: std::sync::Arc<recommend::ForYou>,
+    /// The entries Keep Playing added to this queue.
+    #[serde(skip)]
+    pub queue_similar: Vec<QueueEntryId>,
     #[serde(skip)]
     pub screen_off: bool,
     #[serde(skip)]
@@ -1909,6 +2019,11 @@ pub enum Effect {
     Radio(RadioRequest),
     Playlist(Box<PlaylistRequest>),
     LastFm(LastFmRequest),
+    ForYou(recommend::Request),
+    /// Settings → Music & Storage → Find Lyrics Online.
+    SetFindLyrics(bool),
+    /// The lyrics found online for the song playing are another song's.
+    WrongLyrics,
     SetScrobbleLog(bool),
     SetSyncStars(bool),
     /// Settings → System → Software Update → Update Notifications (Y2Reborn #97).
@@ -2019,11 +2134,23 @@ pub enum Effect {
     SetBookFinished(String, bool),
     /// Forget where the book was left.
     ForgetBook(String),
+    /// Mark the film with this path watched (it starts over) or not.
+    SetFilmWatched(String, bool),
+    /// Forget where the film was left.
+    ForgetFilm(String),
     /// Read the chapter marks of this book's files (its page opened).
     LoadChapters(String),
     SetAudiobooksOnHome(bool),
     /// Customize > Browsing > Audiobook Series.
     SetAudiobookSeries(bool),
+    /// How the library's lists read (Settings > Library > Browsing).
+    SetBrowsing(BrowsingSwitch, bool),
+    /// Put an artist first in Artists, or back among the others.
+    SetFavoriteArtist(String, bool),
+    /// Show a book's chapters, or each of its files as one piece (Y2Reborn #322).
+    SetBookChapters(String, bool),
+    /// Delete this file of the library from its storage (asked before).
+    DeleteFile(std::path::PathBuf),
     SetSmoothScrolling(bool),
     SetButtonsWake(bool),
     /// Dark now; with nothing playing, asleep once no third press of Power can follow.
@@ -2050,6 +2177,7 @@ pub enum Effect {
     /// Home's places (Y2Reborn #53) or the Playlists list (#33) in a new order.
     SetHomeOrder(Vec<String>),
     SetPlaylistOrder(Vec<String>),
+    SetAppOrder(Vec<String>),
     /// Show (true) or hide one of Home's own places (`HOME_HIDEABLE` key).
     SetHomeShown(String, bool),
     /// Stop the update download in progress (Cancel on the update screen).
@@ -2158,6 +2286,7 @@ impl AppModel {
             .map(|id| QueueEntryId(id as u64))
             .collect();
         self.queue_queued.clear();
+        self.queue_similar.clear();
         self.queue_order = self.queue_entry_ids.clone();
         self.queue_source.clear();
         self.queue_origin = None;
@@ -2612,6 +2741,9 @@ mod tests {
         assert!(!film("hevc/aac").video_playable());
         assert!(!film("hevc/aac").is_music());
         assert_eq!(film("av1/opus").video_codec(), Some("av1"));
+        let mut book = film("mpeg4/aac");
+        book.path = "/int/Audiobooks/Book.m4b".into();
+        assert!(!book.is_video(), "a cover kept as a picture track");
         assert!(!film("aac").is_video() && film("aac").video_codec().is_none());
     }
     /// The three wheel-click choices keep 9.2.4's names, so it and later versions read them after
@@ -3058,7 +3190,8 @@ mod tests {
         s.show_on_home("radio", false);
         s.show_on_home("settings", false);
         s.show_on_home("now_playing", false);
-        assert_eq!(s.home_hidden, ["radio", "search"]);
+        assert_eq!(s.home_hidden, ["now_playing", "radio", "search"]);
+        s.show_on_home("now_playing", true);
         assert!(!s.home_shows("radio") && s.home_shows("music"));
         s.show_on_home("radio", true);
         assert_eq!(s.home_hidden, ["search"]);

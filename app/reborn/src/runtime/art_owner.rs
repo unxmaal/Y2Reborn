@@ -1,11 +1,11 @@
 //! Whose cover Now Playing shows, so that opening the same song again (a seek, a resume after the
-//! pause released its sink) does not blank the picture until the decoder publishes it anew.
+//! pause released its sink) does not blank the picture and decode it anew.
 use crate::main_loop::track_art::job as cover_job;
 use crate::*;
 use std::collections::{HashMap, HashSet};
 
-/// A song in the queue as the decoder tags its picture (`PlaybackEvent::Artwork`): the queue entry
-/// and the library id. The entry tells two occurrences of one song apart.
+/// A song in the queue as its picture is asked for (`track_art::playing_key`): the queue entry and
+/// the library id. The entry tells two occurrences of one song apart.
 pub(crate) type ArtOwner = (QueueEntryId, i64);
 
 /// The song a `load` is about to open.
@@ -13,8 +13,8 @@ pub(crate) fn art_owner_of(model: &AppModel) -> Option<ArtOwner> {
     Some((model.current_entry_id()?, model.current()?.id))
 }
 
-/// How long the last song's cover stays on screen for the next song, whose picture the decoder
-/// publishes once its first audio is queued (Y2Linux #181).
+/// How long the last song's cover stays on screen for the next song, whose picture is decoded once
+/// its first audio plays (Y2Linux #181).
 pub(crate) const ART_HOLD: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Until when the cover on screen (`shown`, if `art`) is held for the song now current (`next`):
@@ -30,7 +30,7 @@ pub(crate) fn held_until(
 
 impl Runtime {
     /// Another song is current: the last one's cover stays on screen until the new picture comes
-    /// (`show_art`), the decoder says the song has none (`no_art`) or `ART_HOLD` has passed.
+    /// (`show_art`), the song turns out to have none (`no_art`) or `ART_HOLD` has passed.
     /// Blanked at once, every skin showed its "no cover" picture between two songs (Y2Linux #181).
     pub(crate) fn hold_art(&mut self) {
         let next = art_owner_of(&self.model);
@@ -44,15 +44,16 @@ impl Runtime {
         }
     }
 
-    /// Now Playing has no picture.
-    pub(crate) fn blank_art(&mut self) {
-        self.art = false;
-    }
-
     /// The station's logo, shown or asked for, is forgotten.
     pub(crate) fn forget_logo(&mut self) {
         self.radio_art = None;
         self.radio_art_pending = None;
+    }
+
+    /// No picture any more, whoever it belonged to: the current song's is asked for again.
+    pub(crate) fn drop_art(&mut self) {
+        self.art = false;
+        self.asked_art = None;
     }
 
     /// The song `owner` has no picture: a cover held for it goes.
@@ -73,11 +74,13 @@ impl Runtime {
         };
         worker.forget_failures();
         let centre = self.ui.collection_art.get();
-        let held: HashMap<(u64, bool), artwork::Made> = worker
+        let playing = self.model.current().map(|t| t.id);
+        let held: HashMap<(u64, artwork::Slot), artwork::Made> = worker
             .made()
             .into_iter()
-            .filter(|((thumb, full), _)| match &self.graphics {
-                _ if *full => centre == Some(*thumb),
+            .filter(|((thumb, slot), made)| match &self.graphics {
+                _ if *slot == artwork::Slot::Playing => self.art && playing == Some(made.id),
+                _ if *slot == artwork::Slot::Centre => centre == Some(*thumb),
                 Some(renderer) => renderer.thumb_resident(*thumb),
                 None => true,
             })
@@ -97,9 +100,9 @@ impl Runtime {
         let cache = self.root.join("cache");
         let jobs = held
             .iter()
-            .filter_map(|((thumb, full), made)| {
+            .filter_map(|((thumb, slot), made)| {
                 let track = songs.get(&(made.id, made.source.as_str()))?;
-                Some((cover_job(&self.model, track, *thumb, cache.clone()), *full))
+                Some((cover_job(&self.model, track, *thumb, cache.clone()), *slot))
             })
             .collect();
         worker.recheck(jobs);

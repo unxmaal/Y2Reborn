@@ -361,7 +361,7 @@ impl Runtime {
         self.listening.active_transport_generation = None;
         self.model.playback = PlaybackState::Error;
         self.model.last_error = Some(error.to_owned());
-        self.blank_art();
+        self.drop_art();
         self.dirty.mark_both();
         self.log.emit(
             Level::Error,

@@ -1,12 +1,12 @@
-//! `Screen::Customize`'s pages (Settings v2): Buttons & Wheel itself (no filter: the buttons, the
-//! hold time, the wheel's click, haptics and how lists end), Buttons (with its own pages in
-//! `buttons_page`) and Library's Browsing. They are Customize with the navigation filter naming the
+//! `Screen::Customize`'s pages: Buttons & Wheel itself (no filter: the buttons, the hold time, how
+//! lists scroll, the wheel's click and haptics), Buttons (with its own pages in `buttons_page`) and
+//! Home & Lists. They are Customize with the navigation filter naming the
 //! page, so a session saved here reads in older versions. A setting with three or more choices
 //! opens a picker ("choose:<setting>"); on/off is a switch; two named choices step on Select. The
 //! line under each page says what the setting in focus does (`settings_help`).
 use crate::buttons_page::parse;
-use crate::pages::{row, Page};
-use crate::{RowKind, Ui};
+use crate::pages::{home_summary, row, Page};
+use crate::{Item, RowKind, Ui};
 use reborn_core::{
     AlbumOrder, AlbumView, AppModel, ArtistAlbums, ArtistsList, Effect, Haptics, PlayingReturn,
     WheelClick, WrapAround,
@@ -14,6 +14,10 @@ use reborn_core::{
 
 /// The navigation filters of Customize's pages.
 pub(crate) const BROWSING: &str = "browsing";
+/// Home & Lists' page of orders.
+pub(crate) const SORTING: &str = "sorting";
+/// Buttons & Wheel's page about lists under the wheel.
+pub(crate) const SCROLLING: &str = "scrolling";
 /// Buttons' filter before Beta 9.3.29 (Wheel & Buttons): a saved session still opens it.
 pub(crate) const WHEEL: &str = "wheel";
 /// A picker's filter, and its rows' keys: "choose:<setting>", "set:<setting>:<index>".
@@ -32,10 +36,27 @@ pub(crate) fn page(ui: &Ui, m: &AppModel) -> Page {
     if filter == crate::fast_scrolling::FAST_SCROLLING {
         return crate::fast_scrolling::rows(m);
     }
-    let rows = match filter {
+    Page::rows(rows(m, filter))
+}
+
+/// The rows of Buttons & Wheel, Home & Lists and their pages of switches.
+pub(crate) fn rows(m: &AppModel, filter: &str) -> Vec<Item> {
+    match filter {
         BROWSING => vec![
+            row("Home Menu", "home_menu", home_summary(m)).with_kind(RowKind::Chevron),
             row("Cover Flow", "choose:album_view", current(m, "album_view"))
                 .with_kind(RowKind::Chevron),
+            row("Sorting", "customize:sorting", "").with_kind(RowKind::Chevron),
+            row("Play and Shuffle All", "play_rows", "")
+                .with_kind(RowKind::Toggle(!m.settings.hide_play_rows)),
+            row(
+                "Artists List",
+                "choose:artists_list",
+                current(m, "artists_list"),
+            )
+            .with_kind(RowKind::Chevron),
+        ],
+        SORTING => vec![
             row(
                 "Sort Albums",
                 "album_order",
@@ -48,14 +69,30 @@ pub(crate) fn page(ui: &Ui, m: &AppModel) -> Page {
             )
             .with_kind(RowKind::Chevron),
             row(
-                "Artists List",
-                "choose:artists_list",
-                current(m, "artists_list"),
-            )
-            .with_kind(RowKind::Chevron),
+                "Sort Genres",
+                "genres_by_size",
+                sort_genres(m.settings.genres_by_size),
+            ),
+            row("Ignore “The” and “A”", "sort_articles", "")
+                .with_kind(RowKind::Toggle(!m.settings.sort_articles)),
             row("Audiobook Series", "audiobook_series", "")
                 .with_kind(RowKind::Toggle(m.settings.audiobook_series)),
-            row("FM Radio", "fm_radio", "").with_kind(RowKind::Toggle(m.settings.fm_radio)),
+        ],
+        SCROLLING => vec![
+            row(
+                "Letters",
+                crate::fast_scrolling::OPEN,
+                crate::fast_scrolling::summary(m.settings.fast_scroll),
+            )
+            .with_kind(RowKind::Chevron),
+            row(
+                "Lists Wrap Around",
+                "choose:wrap_around",
+                current(m, "wrap_around"),
+            )
+            .with_kind(RowKind::Chevron),
+            row("Smooth Scrolling", "smooth_scrolling", "")
+                .with_kind(RowKind::Toggle(m.settings.smooth_scrolling)),
         ],
         // Buttons & Wheel: how the player answers your hands.
         _ => vec![
@@ -71,12 +108,7 @@ pub(crate) fn page(ui: &Ui, m: &AppModel) -> Page {
                 m.settings.buttons.hold.label(),
             )
             .with_kind(RowKind::Chevron),
-            row(
-                "Fast Scrolling",
-                crate::fast_scrolling::OPEN,
-                crate::fast_scrolling::summary(m.settings.fast_scroll),
-            )
-            .with_kind(RowKind::Chevron),
+            row("Scrolling", "customize:scrolling", "").with_kind(RowKind::Chevron),
             row(
                 "Wheel Click",
                 "choose:wheel_click",
@@ -84,15 +116,8 @@ pub(crate) fn page(ui: &Ui, m: &AppModel) -> Page {
             )
             .with_kind(RowKind::Chevron),
             row("Haptics", "choose:haptics", current(m, "haptics")).with_kind(RowKind::Chevron),
-            row(
-                "Lists Wrap Around",
-                "choose:wrap_around",
-                current(m, "wrap_around"),
-            )
-            .with_kind(RowKind::Chevron),
         ],
-    };
-    Page::rows(rows)
+    }
 }
 
 /// The title of a Customize page.
@@ -101,8 +126,10 @@ pub(crate) fn title(filter: &str) -> String {
         return crate::buttons_page::title(page);
     }
     match filter {
-        BROWSING => "Browsing",
-        crate::fast_scrolling::FAST_SCROLLING => "Fast Scrolling",
+        BROWSING => "Home & Lists",
+        SORTING => "Sorting",
+        SCROLLING => "Scrolling",
+        crate::fast_scrolling::FAST_SCROLLING => "Letters",
         f => f
             .strip_prefix(CHOOSE)
             .and_then(|setting| choices(&AppModel::default(), setting))
@@ -111,11 +138,12 @@ pub(crate) fn title(filter: &str) -> String {
     .into()
 }
 
-/// The name of how a two- or three-way setting came (`settings_help`'s "Out of the box").
+/// The default label for a two- or three-way setting.
 pub(crate) fn default_name(key: &str) -> Option<&'static str> {
     let d = AppModel::default();
     Some(match key {
         "album_order" => sort_albums(d.settings.album_order),
+        "genres_by_size" => sort_genres(d.settings.genres_by_size),
         k => {
             let setting = k.strip_prefix(CHOOSE)?;
             current(&d, setting)
@@ -127,6 +155,14 @@ fn sort_albums(order: AlbumOrder) -> &'static str {
     match order {
         AlbumOrder::Title => "By Title",
         AlbumOrder::Artist => "By Artist",
+    }
+}
+
+fn sort_genres(by_size: bool) -> &'static str {
+    if by_size {
+        "By Songs"
+    } else {
+        "By Name"
     }
 }
 
@@ -152,16 +188,20 @@ fn choices(m: &AppModel, setting: &str) -> Option<(&'static str, Vec<Choice>)> {
         "wrap_around" => (
             "Lists Wrap Around",
             [
-                (WrapAround::Off, "Off", "Every list stops at its ends."),
+                (
+                    WrapAround::Off,
+                    "Off",
+                    "Stop at the first and last item in each list.",
+                ),
                 (
                     WrapAround::Menus,
                     "Menus Only",
-                    "Home, Music and Settings go round; the library stops at its ends.",
+                    "Wrap around in Home, Music and Settings only.",
                 ),
                 (
                     WrapAround::Everywhere,
                     "Everywhere",
-                    "Every list goes round, the library too.",
+                    "Wrap around in all lists, including your library.",
                 ),
             ]
             .map(|(v, name, meaning)| {
@@ -256,12 +296,12 @@ fn choices(m: &AppModel, setting: &str) -> Option<(&'static str, Vec<Choice>)> {
                 (
                     ArtistAlbums::OldestFirst,
                     "Oldest First",
-                    "By release year, the first album at the top.",
+                    "Show the earliest releases first.",
                 ),
                 (
                     ArtistAlbums::NewestFirst,
                     "Newest First",
-                    "By release year, the latest album at the top.",
+                    "Show the latest releases first.",
                 ),
                 (ArtistAlbums::Title, "A to Z", "By album title."),
             ]
@@ -298,17 +338,9 @@ fn choices(m: &AppModel, setting: &str) -> Option<(&'static str, Vec<Choice>)> {
         "haptics" => (
             "Haptics",
             [
-                (Haptics::Off, "Off", "No buzz."),
-                (
-                    Haptics::Light,
-                    "Light",
-                    "A light tick on each button press.",
-                ),
-                (
-                    Haptics::Strong,
-                    "Strong",
-                    "A firm tick on each button press.",
-                ),
+                (Haptics::Off, "Off", "No vibration."),
+                (Haptics::Light, "Light", "Vibrate lightly with each press."),
+                (Haptics::Strong, "Strong", "Vibrate firmly with each press."),
             ]
             .map(|(v, name, meaning)| choice(name, meaning, s.haptics == v, Effect::SetHaptics(v)))
             .into(),

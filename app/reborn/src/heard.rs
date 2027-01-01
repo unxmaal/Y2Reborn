@@ -36,6 +36,11 @@ fn wait(path: PathBuf, skip: bool, at_ms: u64) {
     });
 }
 
+/// The history was cleared: nothing heard before may come back into it.
+pub(crate) fn forget() {
+    NOTES.with_borrow_mut(|n| n.waiting.clear());
+}
+
 impl Runtime {
     pub(crate) fn note_play(&mut self, path: PathBuf, now_ms: u64, unix: Option<i64>) {
         wait(path, false, now_ms);
