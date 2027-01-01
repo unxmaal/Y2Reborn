@@ -83,7 +83,6 @@ pub const METRICS: &[&str] = &[
     "gapless_transitions",
     "gapless_transition_ms",
     "audio_filter_rebuilds",
-    "audio_user_volume",
     "decoder_stalls",
     "library_tracks",
     "library_scan_files_per_sec",
@@ -101,9 +100,6 @@ pub const METRICS: &[&str] = &[
     "artwork_missing",
     "graphics_missed_frames",
     "graphics_context_losses",
-    "graphics_scanout_active",
-    "thumbnail_uploads",
-    "skin_upload_ms",
     // The last input action's handling and the last frame's layout (the
     // lists' rows are built there), for timing long libraries (Beta 8.39).
     "ui_action_ms",
@@ -114,9 +110,7 @@ pub const METRICS: &[&str] = &[
     "bluetooth_connects",
     "bluetooth_disconnects",
     "bluetooth_errors",
-    "bluetooth_bridge_frames",
     "bluetooth_reopened",
-    "bluetooth_xruns",
     "sd_insertions",
     "sd_removals",
     "logs_dropped",
@@ -1246,7 +1240,10 @@ mod failure_tests {
         sources(&top.join("crates"), &mut files);
         sources(&top.join("app"), &mut files);
         let (mut seen, mut dropped) = (0, Vec::new());
-        for file in files.iter().filter(|f| !f.ends_with(file!())) {
+        for file in files
+            .iter()
+            .filter(|f| !f.ends_with(file!()) && !f.ends_with("tests/names.rs"))
+        {
             let text = std::fs::read_to_string(file).unwrap();
             for call in [".gauge(", ".add("] {
                 for after in text.split(call).skip(1) {

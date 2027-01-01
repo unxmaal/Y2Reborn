@@ -47,6 +47,8 @@ subsystem that never logs, and on one without a line in the table below.
 | `apps` | Installs, and why one failed |
 | `skins` | Downloads and removals, and why one failed |
 | `lyrics` | Why a song's lyrics could not be read |
+| `photos` | A picture reader that ended, and a card still being read when it goes |
+| `memos` | When a voice memo begins and ends, how long it was and why it ended |
 | `playlists` | A playlist that could not be read or written |
 | `files` | A file that could not be deleted (the errno) |
 

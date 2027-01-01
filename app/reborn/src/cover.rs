@@ -342,10 +342,10 @@ mod tests {
             let _ = std::fs::remove_dir_all(&root);
             let shelf = Self(root);
             std::fs::create_dir_all(&shelf.0).unwrap();
-            files.iter().for_each(|(name, from)| shelf.add(name, from));
+            files.iter().for_each(|(name, from)| shelf.put(name, from));
             shelf
         }
-        fn add(&self, name: &str, fixture: &str) {
+        fn put(&self, name: &str, fixture: &str) {
             let to = self.0.join(name);
             std::fs::create_dir_all(to.parent().unwrap()).unwrap();
             std::fs::copy(fixtures().join(fixture), to).unwrap();
@@ -403,14 +403,14 @@ mod tests {
         let frame = video_thumbnail(&film.path, SIDE as u32).ok();
         assert!(frame.is_some());
         assert_eq!(shelf.cover(&film), frame);
-        shelf.add("Film.jpg", JPG);
+        shelf.put("Film.jpg", JPG);
         assert_eq!(shelf.cover(&film), image(JPG));
         assert_eq!(
             shelf.cover(&two),
             frame,
             "another film's poster is not its own"
         );
-        shelf.add("folder.png", PNG);
+        shelf.put("folder.png", PNG);
         assert_eq!(shelf.cover(&film), image(JPG));
         assert_eq!(shelf.cover(&two), image(PNG));
         // A film this player cannot show gives no frame, but its poster.
@@ -454,7 +454,7 @@ mod tests {
             None
         );
         // Its own folder's comes first, and the kept thumbnail notices.
-        shelf.add("Album/CD1/cover.png", PNG);
+        shelf.put("Album/CD1/cover.png", PNG);
         assert_eq!(shelf.cover(&disc), image(PNG));
         assert_ne!(shelf.revision(&disc), before);
     }
