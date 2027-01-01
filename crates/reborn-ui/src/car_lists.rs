@@ -539,9 +539,9 @@ impl Making {
     fn go(&mut self, m: &AppModel, tracks: &[Track]) -> bool {
         if self.next < tracks.len() {
             let to = tracks.len().min(self.next + SLICE);
-            for i in self.next..to {
-                if tracks[i].is_music() {
-                    self.read(m, &tracks[i], i as u32);
+            for (t, i) in tracks[self.next..to].iter().zip(self.next as u32..) {
+                if t.is_music() {
+                    self.read(m, t, i);
                 }
             }
             self.next = to;

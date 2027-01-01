@@ -25,7 +25,7 @@ pub struct Index {
     /// Resolved playlists: (path, file stamp) → entry → track.
     resolved: HashMap<PathBuf, Resolved>,
     /// The playlist `find_some` is at, and what it found so far.
-    finding: Option<((PathBuf, (u64, i64)), Vec<Option<usize>>)>,
+    finding: Option<(PathBuf, Resolved)>,
 }
 
 /// `a/b/../c` → `a/c`, without asking the file system.
@@ -143,9 +143,8 @@ impl Index {
         }) {
             return true;
         }
-        let (of, mut list) = self.finding.take().unwrap_or_default();
-        let key = (playlist.path.clone(), playlist.stamp);
-        if of != key || list.len() > playlist.entries.len() {
+        let (path, (stamp, mut list)) = self.finding.take().unwrap_or_default();
+        if path != playlist.path || stamp != playlist.stamp || list.len() > playlist.entries.len() {
             list.clear();
         }
         let dir = playlist.path.parent().unwrap_or(Path::new("/"));
@@ -154,9 +153,10 @@ impl Index {
         }
         let all = list.len() == playlist.entries.len();
         if all {
-            self.resolved.insert(key.0, (key.1, list));
+            self.resolved
+                .insert(playlist.path.clone(), (playlist.stamp, list));
         } else {
-            self.finding = Some((key, list));
+            self.finding = Some((playlist.path.clone(), (playlist.stamp, list)));
         }
         all
     }
