@@ -79,7 +79,7 @@ the player's own from then on, also No Rating and also the number the tags have.
 Playlists > Smart Playlists (`playlists_ui::SMART`, a filter of the Playlists screen) has the ready lists of
 `play_options::SMART`; each is Songs with a filter, built when opened and again when plays or stars change
 (`play_options::follows`). `play-stats.json` also keeps skips (Next between 2 and 20 s, as ponticello counts them) and
-the times of the last play and skip. `app/reborn/src/heard.rs` gives those only from a trusted clock, afterwards when it
+the times of the last play and skip. `app/reborn/src/heard.rs` gives those only from a clock that is set (by hand too), afterwards when it
 is set later in the same start; else they stay unknown (0). Songs that made room in the 5 000 records are remembered as
 played.
 
@@ -87,5 +87,5 @@ Own lists: `reborn-core::smart` has the rules (ponticello's names, so its lists 
 is kept as it was and says why) and finds the songs; `state/smart-lists.json` is written with the ratings
 (`app/reborn/src/marks.rs`). `reborn-ui::smart_ui` has their rows and the editor: pages of the Playlists screen whose
 filter (`smart:PAGE:RULE:FIELD:OP:ID`) says what is chosen so far. Songs opens one with the filter `own:ID`. Rules on
-days count only with a trusted clock (`SmartLists::clock_is_set`); songs played at an unknown time are left out and
+days count only with a clock that is set (`SmartLists::clock_is_set`); songs played at an unknown time are left out and
 counted. "At least three stars" is saved as more than two.

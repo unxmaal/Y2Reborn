@@ -619,6 +619,8 @@ pub enum HealthLevel {
 
 /// Keep network errors consistent in Wi-Fi settings and service notifications.
 pub const WIFI_DNS_HINT: &str = "Wi-Fi connected. Check your network's DNS settings.";
+pub const WIFI_GATEWAY_HINT: &str =
+    "Wi-Fi connected, but this network has no internet. Wi-Fi Share and Sync Music work in it.";
 pub const WIFI_ADDRESS_HINT: &str =
     "Connected to Wi-Fi, but the network didn't assign an IP address.";
 
@@ -628,6 +630,8 @@ pub enum WifiProblem {
     WrongPassword,
     NoAddress,
     NoInternetNames,
+    /// Connected; the network has no way to the internet.
+    NoGateway,
     NetworkNotFound,
     /// The saved network was already gone.
     NotSaved,

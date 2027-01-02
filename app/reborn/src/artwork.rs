@@ -5,6 +5,7 @@ use reborn_graphics::{ART_SIZE, THUMB_SIZE};
 use reborn_media::Cancel;
 use reborn_observability::isolated;
 use std::{
+    cell::RefCell,
     collections::{HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     sync::{
@@ -141,7 +142,48 @@ const TOUCH_AFTER: std::time::Duration = std::time::Duration::from_secs(24 * 360
 pub struct Worker {
     shared: Arc<(Mutex<Shared>, Condvar)>,
     replies: Receiver<Reply>,
+    /// Replies met while waiting for Now Playing's.
+    early: RefCell<VecDeque<Reply>>,
     failed: HashSet<u64>,
+}
+// Not in the benchmark build.
+#[allow(dead_code)]
+impl Worker {
+    /// Decode Now Playing's picture before anything else.
+    pub fn want_playing(&mut self, job: Job) {
+        let (lock, wake) = &*self.shared;
+        let Ok(mut shared) = lock.lock() else {
+            return;
+        };
+        if !shared.unread.contains_key(&(job.thumb, Slot::Playing)) {
+            shared.playing = Some(job);
+            wake.notify_one();
+        }
+    }
+    /// Now Playing's picture `thumb`, if it was asked for and comes within `wait`.
+    pub fn playing_within(&self, thumb: u64, wait: std::time::Duration) -> Option<Reply> {
+        let until = std::time::Instant::now() + wait;
+        let ours = |r: &Reply| r.slot == Slot::Playing && r.thumb == thumb;
+        loop {
+            {
+                let (lock, _) = &*self.shared;
+                let shared = lock.lock().ok()?;
+                let coming = shared.playing.as_ref().is_some_and(|j| j.thumb == thumb)
+                    || shared.current == Some(thumb)
+                    || shared.unread.contains_key(&(thumb, Slot::Playing));
+                if !coming {
+                    return None;
+                }
+            }
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            let reply = self.replies.recv_timeout(left).ok()?;
+            if ours(&reply) {
+                self.taken(&reply);
+                return Some(reply);
+            }
+            self.early.borrow_mut().push_back(reply);
+        }
+    }
 }
 impl Worker {
     pub fn spawn() -> Result<Self, std::io::Error> {
@@ -154,6 +196,7 @@ impl Worker {
         Ok(Self {
             shared,
             replies,
+            early: RefCell::default(),
             failed: HashSet::new(),
         })
     }
@@ -205,28 +248,18 @@ impl Worker {
             wake.notify_one();
         }
     }
-    /// Decode Now Playing's picture before anything else.
-    #[allow(dead_code)]
-    pub fn want_playing(&mut self, job: Job) {
-        let (lock, wake) = &*self.shared;
-        let Ok(mut shared) = lock.lock() else {
-            return;
-        };
-        if !shared.unread.contains_key(&(job.thumb, Slot::Playing)) {
-            shared.playing = Some(job);
-            wake.notify_one();
-        }
-    }
     /// The next reply, if one is waiting; its cover may be asked for again.
     pub fn try_reply(&self) -> Option<Reply> {
-        let reply = self.replies.try_recv().ok()?;
+        let early = self.early.borrow_mut().pop_front();
+        let reply = early.or_else(|| self.replies.try_recv().ok())?;
         self.taken(&reply);
         Some(reply)
     }
     /// Wait up to `wait` for the next reply.
     #[allow(dead_code)]
     pub fn reply_within(&self, wait: std::time::Duration) -> Option<Reply> {
-        let reply = self.replies.recv_timeout(wait).ok()?;
+        let early = self.early.borrow_mut().pop_front();
+        let reply = early.or_else(|| self.replies.recv_timeout(wait).ok())?;
         self.taken(&reply);
         Some(reply)
     }
@@ -236,7 +269,8 @@ impl Worker {
         let waiting = loop {
             if let Ok(shared) = self.shared.0.lock() {
                 let left = shared.queue.len() + shared.recheck.len();
-                if left == 0 && shared.cover.is_none() && shared.current.is_none() {
+                let asked = shared.cover.is_some() || shared.playing.is_some();
+                if left == 0 && !asked && shared.current.is_none() {
                     break shared.unread.values().sum();
                 }
             }
@@ -708,6 +742,33 @@ mod tests {
         drop(worker);
         std::fs::remove_dir_all(root).unwrap();
     }
+    #[test]
+    fn the_light_takes_now_playings_picture_past_waiting_thumbnails() {
+        let root = std::env::temp_dir().join(format!("reborn-light-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("cache")).unwrap();
+        std::fs::write(root.join("song.flac"), b"song").unwrap();
+        std::fs::write(root.join("cover.png"), RED).unwrap();
+        let track = fixture_track(&root, "song.flac", 1, false);
+        let mut worker = Worker::spawn().unwrap();
+        let minute = std::time::Duration::from_secs(60);
+        assert!(
+            worker.playing_within(5, minute).is_none(),
+            "never asked for"
+        );
+        worker.want(vec![job(&root, &track, 7)]);
+        while unread(&worker) == 0 {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        worker.want_playing(job(&root, &track, 5));
+        let playing = worker.playing_within(5, minute).unwrap();
+        assert!(playing.slot == Slot::Playing && playing.rgba.is_some());
+        let thumb = worker.try_reply().expect("the thumbnail is not lost");
+        assert!(thumb.slot == Slot::Thumb && thumb.thumb == 7);
+        assert!(worker.try_reply().is_none());
+        assert_eq!(unread(&worker), 0);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     #[test]
     fn missing_or_changed_covers_report_failure_and_are_not_retried() {
         let root = std::env::temp_dir().join(format!("reborn-thumbs-bad-{}", std::process::id()));

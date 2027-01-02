@@ -592,11 +592,17 @@ impl Runtime {
         }
         match battery.level {
             LowBattery::Low if before.level == LowBattery::Normal => {
-                self.ui.flash("Low battery. Connect a charger soon.")
+                self.ui.flash(match battery.cable {
+                    true => "Low battery",
+                    false => "Low battery. Connect a charger soon.",
+                })
             }
-            LowBattery::Critical if before.level != LowBattery::Critical => self
-                .ui
-                .flash("Battery critically low. Connect a charger now."),
+            LowBattery::Critical if before.level != LowBattery::Critical => {
+                self.ui.flash(match battery.cable {
+                    true => "Battery critically low",
+                    false => "Battery critically low. Connect a charger now.",
+                })
+            }
             _ => {}
         }
         let saver = self.model.battery_saver_active();
