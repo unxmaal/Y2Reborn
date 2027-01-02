@@ -534,3 +534,83 @@ fn the_held_light_keeps_screen_and_page_and_the_loop_ends_it() {
     t.p.rt.model.platform.busy = Some(reborn_core::PlatformTask::UpdateApply);
     assert!(!round(&mut t, 300).0, "an update stays visible");
 }
+
+/// What the owner reads after `effect`.
+fn told(n: &mut Near, effect: Effect) -> String {
+    n.p.rt.ui.notice.clear();
+    match n.p.rt.effect(effect) {
+        Ok(()) => n.p.rt.ui.notice.clone(),
+        Err(error) => friendly_error(&error),
+    }
+}
+
+/// y2r-ski8: the list is empty while Wi-Fi is off, and the passwords are all there.
+#[test]
+fn networks_are_not_called_forgotten_with_wifi_off() {
+    let mut n = near("forget-off");
+    n.p.rt.wifi_state.enabled = false;
+    n.p.rt.wifi_state.state = "OFF".into();
+    let said = told(&mut n, Effect::ForgetAllWifi);
+    assert_eq!(n.wifi.try_iter().count(), 0);
+    assert_eq!(said, "Turn on Wi-Fi first.");
+}
+
+#[test]
+fn networks_are_called_forgotten_once_that_is_confirmed() {
+    let mut n = near("forget-on");
+    for (run, all, said) in [
+        (1, false, "Some networks are still saved. Try again."),
+        (2, true, "Wi-Fi networks forgotten"),
+    ] {
+        assert_eq!(told(&mut n, Effect::ForgetAllWifi), "", "only asked so far");
+        let asked = n.wifi.try_iter().next();
+        assert!(matches!(asked, Some(wifi::Command::ForgetAll)));
+        let mut status = n.p.rt.wifi_state.clone();
+        status.forgot = Some(wifi::Forgot { run, all });
+        n.p.rt.wifi_told(status.clone());
+        assert_eq!(n.p.rt.ui.notice, said);
+        n.p.rt.ui.notice.clear();
+        n.p.rt.wifi_told(status);
+        assert_eq!(n.p.rt.ui.notice, "", "said once");
+    }
+}
+
+/// y2r-xztd.
+#[test]
+fn pairings_are_not_called_removed_while_nobody_knows_them() {
+    let mut n = near("forget-bt");
+    n.p.rt.bt_state.available = false;
+    n.p.rt.bt_state.service = "starting".into();
+    let said = told(&mut n, Effect::ForgetAllBluetooth);
+    assert_eq!(n.bluetooth.try_iter().count(), 0);
+    assert_eq!(said, "Bluetooth is starting. Try again in a moment.");
+}
+
+#[test]
+fn pairings_are_called_removed_once_the_list_has_none() {
+    let mut n = near("forget-bt-on");
+    let paired = |path: &str| bluetooth::Device {
+        path: path.into(),
+        paired: true,
+        ..Default::default()
+    };
+    n.p.rt.bt_state.devices = vec![paired("/a"), paired("/b")];
+    assert_eq!(told(&mut n, Effect::ForgetAllBluetooth), "", "only asked");
+    assert_eq!(n.bluetooth.try_iter().count(), 2);
+    n.p.rt.bt_state.devices.pop();
+    n.p.rt.pairings_told();
+    assert_eq!(n.p.rt.ui.notice, "");
+    // The list is empty while Bluetooth starts again.
+    let left = std::mem::take(&mut n.p.rt.bt_state.devices);
+    n.p.rt.bt_state.available = false;
+    n.p.rt.pairings_told();
+    assert_eq!(n.p.rt.ui.notice, "");
+    n.p.rt.bt_state.available = true;
+    n.p.rt.pairings_told();
+    assert_eq!(n.p.rt.ui.notice, "Bluetooth pairings removed");
+    n.p.rt.bt_state.devices = left;
+    n.p.rt.unpairing = Instant::now().checked_sub(S * 13);
+    n.p.rt.pairings_told();
+    assert_eq!(n.p.rt.ui.notice, "Some pairings remain. Try again.");
+    assert!(n.p.rt.unpairing.is_none());
+}
