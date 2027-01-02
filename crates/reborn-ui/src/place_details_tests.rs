@@ -172,3 +172,17 @@ fn an_update_is_explained_beside_what_can_be_done() {
     let notices = of_key(&update, "update_notifications");
     assert_eq!(notices.title, "Update Notifications");
 }
+
+#[test]
+fn a_network_without_a_gateway_is_connected_and_says_what_works() {
+    let (mut ui, mut m) = player();
+    ui.wifi.status = WifiStatus::NoInternet("Home".into());
+    ui.wifi.problem = Some(WifiProblem::NoGateway);
+    m.screen = Screen::Wifi;
+    let page = pages::page(&ui, &m, &[]);
+    let row = page.rows.iter().find(|r| r.label == "Home").unwrap();
+    assert_eq!(row.secondary, "Connected · No internet");
+    let said = page.status.unwrap();
+    assert!(said.contains("Wi-Fi Share") && said.contains("Sync Music"));
+    assert_eq!(of_key(&panels(&ui, &mut m), "wifi_power").foot, said);
+}

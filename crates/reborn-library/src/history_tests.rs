@@ -186,3 +186,46 @@ fn a_damaged_file_is_set_aside() {
     assert_eq!(h.plays().unwrap(), 0);
     assert!(path.with_extension("db.damaged").exists());
 }
+
+#[test]
+fn less_like_this_counts_while_the_clock_is_behind() {
+    let mut h = History::open(&file("less-behind")).unwrap();
+    let picked = Play {
+        began: Began::Picked,
+        ..play(NOW)
+    };
+    h.add(&song("One"), &picked, 0, clock(NOW)).unwrap();
+    // The battery went flat: the clock starts an hour behind.
+    h.mark(&song("One"), MarkKind::Less, "", NOW - 3_600)
+        .unwrap();
+    assert_eq!(h.record(NOW).unwrap().less.len(), 1);
+    // Chosen once more, it is wanted again.
+    let again = Play {
+        at: NOW + 60,
+        ..picked
+    };
+    h.add(&song("One"), &again, 0, clock(NOW)).unwrap();
+    assert!(h.record(NOW).unwrap().less.is_empty());
+}
+
+#[test]
+fn less_said_before_the_clock_is_set_stays_after_the_song() {
+    let mut h = History::open(&file("less-unset")).unwrap();
+    let picked = Play {
+        began: Began::Picked,
+        ..play(0)
+    };
+    let unset = |mono_ms| Clock {
+        unix: None,
+        mono_ms,
+    };
+    h.add(&song("One"), &picked, 1_000, unset(201_000)).unwrap();
+    h.mark(&song("One"), MarkKind::Less, "", 300).unwrap();
+    // The clock is set; the play gets its time.
+    let set = Clock {
+        unix: Some(NOW),
+        mono_ms: 901_000,
+    };
+    h.add(&song("Two"), &play(NOW - 300), 601_000, set).unwrap();
+    assert_eq!(h.record(NOW).unwrap().less.len(), 1);
+}

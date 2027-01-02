@@ -5,9 +5,11 @@
 //! counted play, written and fsynced the moment it counts, so sleep, a flat
 //! battery or an update lose nothing. A torn last line (power loss mid-write)
 //! is ignored and rewritten away. Sent entries leave by an atomic rewrite.
-use reborn_core::scrobble::{log_header, log_line, Scrobble};
+use reborn_core::scrobble::{log_header, log_line, Play, Scrobble};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::marker::PhantomData;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -22,23 +24,29 @@ pub const LOG_NAME: &str = ".scrobbler.log";
 /// rewrites the file while the player may append a play that just counted.
 static LOCK: Mutex<()> = Mutex::new(());
 
-fn parse(bytes: &[u8]) -> Vec<Scrobble> {
+fn parse<T: DeserializeOwned>(bytes: &[u8]) -> Vec<T> {
     bytes
         .split(|&b| b == b'\n')
-        .filter_map(|line| serde_json::from_slice::<Scrobble>(line).ok())
+        .filter_map(|line| serde_json::from_slice(line).ok())
         .collect()
 }
 
+/// The plays Last.fm is fed from.
+pub type Queue = Lines<Scrobble>;
+
+/// A file of JSON lines, oldest first.
 #[derive(Debug, Clone)]
-pub struct Queue {
+pub struct Lines<T> {
     path: PathBuf,
     max: usize,
+    of: PhantomData<T>,
 }
-impl Queue {
+impl<T: Serialize + DeserializeOwned + Clone + PartialEq> Lines<T> {
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self {
             path: path.into(),
             max: QUEUE_MAX,
+            of: PhantomData,
         }
     }
     /// A queue with another cap (tests).
@@ -46,6 +54,7 @@ impl Queue {
         Self {
             path: path.into(),
             max: max.max(1),
+            of: PhantomData,
         }
     }
     fn lock() -> std::sync::MutexGuard<'static, ()> {
@@ -59,7 +68,7 @@ impl Queue {
         }
     }
     /// Every complete entry, oldest first.
-    pub fn load(&self) -> Vec<Scrobble> {
+    pub fn load(&self) -> Vec<T> {
         let _guard = Self::lock();
         parse(&fs::read(&self.path).unwrap_or_default())
     }
@@ -70,14 +79,14 @@ impl Queue {
         self.len() == 0
     }
     /// Add one play durably (one read, one append; a rewrite only at the cap).
-    pub fn push(&self, s: &Scrobble) -> io::Result<()> {
+    pub fn push(&self, s: &T) -> io::Result<()> {
         let _guard = Self::lock();
         if let Some(dir) = self.path.parent() {
             fs::create_dir_all(dir)?;
         }
         let existing = fs::read(&self.path).unwrap_or_default();
         if existing.iter().filter(|&&b| b == b'\n').count() >= self.max {
-            let mut all = parse(&existing);
+            let mut all: Vec<T> = parse(&existing);
             all.push(s.clone());
             let keep = all.len().saturating_sub(self.max);
             return self.rewrite(&all[keep..]);
@@ -100,24 +109,29 @@ impl Queue {
     /// Remove the first `n` entries (they were sent or refused for good).
     pub fn drop_first(&self, n: usize) -> io::Result<()> {
         let _guard = Self::lock();
-        let all = parse(&self.stored()?);
+        let all: Vec<T> = parse(&self.stored()?);
         self.rewrite(&all[n.min(all.len())..])
     }
     /// Remove `sent` from the front, but only while the front still is
     /// exactly those plays: a send that finishes after a Disconnect (and a
     /// new account's first plays) must not remove anything it did not send.
     /// Returns whether they were removed.
-    pub fn drop_sent(&self, sent: &[Scrobble]) -> io::Result<bool> {
+    pub fn drop_sent(&self, sent: &[T]) -> io::Result<bool> {
         let _guard = Self::lock();
-        let all = parse(&self.stored()?);
+        let all: Vec<T> = parse(&self.stored()?);
         if !all.starts_with(sent) {
             return Ok(false);
         }
         self.rewrite(&all[sent.len()..])?;
         Ok(true)
     }
+    /// Exactly `entries` from now on.
+    pub fn replace(&self, entries: &[T]) -> io::Result<()> {
+        let _guard = Self::lock();
+        self.rewrite(entries)
+    }
     /// Called with the lock held.
-    fn rewrite(&self, entries: &[Scrobble]) -> io::Result<()> {
+    fn rewrite(&self, entries: &[T]) -> io::Result<()> {
         let tmp = self.path.with_extension("jsonl.tmp");
         {
             let mut file = OpenOptions::new()
@@ -140,6 +154,49 @@ impl Queue {
         }
         Ok(())
     }
+}
+
+/// A play counted while nobody knew the time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Undated {
+    #[serde(flatten)]
+    pub play: Play,
+    /// The start of the system it was heard in, and when (`boottime_ms`).
+    pub boot: String,
+    pub started_mono_ms: u64,
+    /// The Last.fm account it is for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+}
+
+/// `plays`, oldest first, with their times: those of this start of the system exactly. What is left
+/// of an earlier one is the latest time possible: one after the other, the last ending as this began.
+pub fn date(
+    plays: Vec<Undated>,
+    boot: &str,
+    now_mono_ms: u64,
+    now_unix: i64,
+) -> Vec<(Scrobble, Option<String>)> {
+    let began = now_unix - (now_mono_ms / 1000) as i64;
+    // The play after the one looked at: its start of the system, and when it began there and here.
+    let mut next: Option<(String, u64, i64)> = None;
+    let mut dated = Vec::with_capacity(plays.len());
+    for p in plays.into_iter().rev() {
+        let mono = p.started_mono_ms;
+        let timestamp = match &next {
+            _ if p.boot == boot => now_unix - (now_mono_ms.saturating_sub(mono) / 1000) as i64,
+            Some((same, then, at)) if *same == p.boot => {
+                at - (then.saturating_sub(mono) / 1000) as i64
+            }
+            Some((_, _, at)) => began.min(*at) - i64::from(p.play.duration_s),
+            None => began - i64::from(p.play.duration_s),
+        };
+        next = Some((p.boot, mono, timestamp));
+        let play = p.play;
+        dated.push((Scrobble { play, timestamp }, p.user));
+    }
+    dated.reverse();
+    dated
 }
 
 /// Append one play to `<root>/.scrobbler.log`, with the header on a new file.
@@ -193,6 +250,23 @@ pub fn clock_trusted(status: &Path) -> bool {
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
         .and_then(|v| v.get("tls_ready").and_then(|t| t.as_bool()))
         .unwrap_or(false)
+}
+
+/// The clock is good enough to date what was heard: trusted, or set by hand, or from the network or
+/// the kept clock longer ago. What goes over the network needs `clock_trusted`.
+pub fn clock_dates(status: &Path) -> bool {
+    #[derive(Default, Deserialize)]
+    #[serde(default)]
+    struct Told {
+        tls_ready: bool,
+        clock_sane: bool,
+        source: Option<String>,
+    }
+    let told = fs::read(status).ok();
+    let told = told.and_then(|b| serde_json::from_slice::<Told>(&b).ok());
+    let told = told.unwrap_or_default();
+    let set = ["manual", "ntp", "retained_rtc"].map(Some);
+    told.tls_ready || (told.clock_sane && set.contains(&told.source.as_deref()))
 }
 
 /// The clock shows a possible time, also one set by hand or long ago (`clock_sane`). None: not said.
@@ -333,6 +407,70 @@ mod tests {
         assert!(!clock_trusted(&p));
         fs::write(&p, r#"{"clock_sane":true,"tls_ready":true}"#).unwrap();
         assert!(clock_trusted(&p));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_clock_dates_plays_by_its_source() {
+        let root = dir("dates");
+        let p = root.join("time-status.json");
+        assert!(!clock_dates(&p));
+        for (sane, tls, source, dates) in [
+            (true, false, "\"manual\"", true),
+            (true, false, "\"ntp\"", true),
+            (true, false, "\"retained_rtc\"", true),
+            (true, true, "\"ntp\"", true),
+            (false, false, "\"manual\"", false),
+            (true, false, "\"build_floor\"", false),
+            (true, false, "null", false),
+        ] {
+            let text = format!(r#"{{"clock_sane":{sane},"tls_ready":{tls},"source":{source}}}"#);
+            fs::write(&p, &text).unwrap();
+            assert_eq!(clock_dates(&p), dates, "{text}");
+            assert_eq!(clock_trusted(&p), tls, "{text}");
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    fn undated(boot: &str, started_mono_ms: u64) -> Undated {
+        Undated {
+            play: s(1).play,
+            boot: boot.into(),
+            started_mono_ms,
+            user: None,
+        }
+    }
+
+    #[test]
+    fn plays_of_an_earlier_start_are_dated_in_order_before_this_one() {
+        let now = 1_800_000_000;
+        let plays = vec![
+            undated("a", 5_000),
+            undated("b", 10_000),
+            undated("b", 910_000),
+            undated("c", 40_000),
+        ];
+        let times: Vec<i64> = date(plays, "c", 100_000, now)
+            .iter()
+            .map(|(s, _)| s.timestamp)
+            .collect();
+        // This start was 100 s ago; a play lasts 200 s.
+        let b = now - 100 - 200;
+        assert_eq!(times, [b - 900 - 200, b - 900, b, now - 60]);
+    }
+
+    #[test]
+    fn undated_plays_are_kept_in_a_file_of_their_own() {
+        let root = dir("undated");
+        let lines = Lines::new(root.join("state/scrobbles-undated.jsonl"));
+        assert!(lines.is_empty());
+        let plays = [undated("a", 1), undated("b", 2)];
+        for play in &plays {
+            lines.push(play).unwrap();
+        }
+        assert_eq!(lines.load(), plays);
+        lines.replace(&plays[1..]).unwrap();
+        assert_eq!(lines.load(), plays[1..]);
         fs::remove_dir_all(root).unwrap();
     }
 
