@@ -98,3 +98,20 @@ fn joined_network_is_listed_first_and_saved_networks_keep_their_identity() {
     assert_eq!(view.networks[0].saved_id, Some(4));
     assert_eq!(view.networks.len(), 2, "saved and visible are merged");
 }
+
+#[test]
+fn a_network_without_a_gateway_is_connected_without_internet() {
+    let s = wifi::Status {
+        available: true,
+        enabled: true,
+        ssid: "Home".into(),
+        state: "COMPLETED".into(),
+        ip: "192.0.2.2".into(),
+        readiness: "Authenticated".into(),
+        readiness_reason: Some("no_default_route".into()),
+        ..Default::default()
+    };
+    let view = wifi_view(&s);
+    assert_eq!(view.status, WifiStatus::NoInternet("Home".into()));
+    assert!(view.problem.is_some(), "and the page says so");
+}

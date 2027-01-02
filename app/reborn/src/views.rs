@@ -11,9 +11,10 @@ pub(crate) fn wifi_view(s: &wifi::Status) -> WifiView {
         match (s.readiness.as_str(), s.state.as_str()) {
             ("Online", _) => WifiStatus::Connected(name),
             ("Authenticated", _)
-                if s.readiness_reason
-                    .as_deref()
-                    .is_some_and(|r| r.contains("dns")) =>
+                if wifi::without_gateway(s)
+                    || s.readiness_reason
+                        .as_deref()
+                        .is_some_and(|r| r.contains("dns")) =>
             {
                 WifiStatus::NoInternet(name)
             }

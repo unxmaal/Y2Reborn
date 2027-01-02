@@ -461,10 +461,12 @@ fn post(curl: &str, url: &str, body: &[u8]) -> Result<Vec<u8>, Error> {
 
 /// Last.fm's error for a request it can never accept as it is.
 const INVALID_PARAMETERS: i64 = 6;
+/// A play may be this far ahead of a clock that was set since.
+const AHEAD_S: i64 = 60;
 
 /// Send waiting plays oldest first, in batches, until the queue is empty or
-/// an error stops it. Too old plays (Last.fm would ignore them) and plays it
-/// calls invalid are dropped. Returns how many were accepted.
+/// an error stops it. Plays with a time Last.fm cannot take (too old, or to come: a clock was wrong)
+/// and plays it calls invalid are dropped. Returns how many were accepted.
 pub fn flush(
     client: &Client,
     session: &Session,
@@ -472,12 +474,12 @@ pub fn flush(
     now_unix: i64,
 ) -> Result<u32, Error> {
     let mut accepted = 0;
+    let possible = |s: &&reborn_core::scrobble::Scrobble| {
+        (-AHEAD_S..=crate::scrobble::MAX_AGE_S).contains(&(now_unix - s.timestamp))
+    };
     loop {
         let waiting = queue.load();
-        let stale = waiting
-            .iter()
-            .take_while(|s| now_unix - s.timestamp > crate::scrobble::MAX_AGE_S)
-            .count();
+        let stale = waiting.iter().take_while(|s| !possible(s)).count();
         if stale > 0 {
             if !queue
                 .drop_sent(&waiting[..stale])
@@ -490,7 +492,8 @@ pub fn flush(
         if waiting.is_empty() {
             return Ok(accepted);
         }
-        let batch = &waiting[..waiting.len().min(BATCH)];
+        let batch = waiting.iter().take(BATCH).take_while(possible).count();
+        let batch = &waiting[..batch];
         accepted += match client.scrobble(session, batch) {
             Ok((ok, _ignored)) => ok,
             // A play Last.fm calls invalid would block every later one:
@@ -718,6 +721,42 @@ mod tests {
             c.approval_url("abc"),
             format!("{AUTH_PAGE}?api_key=0123456789abcdef0123456789abcdef&token=abc")
         );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A clock set by hand may have been days ahead or behind.
+    #[test]
+    fn plays_with_an_impossible_time_are_not_sent() {
+        let root = dir("impossible");
+        let c = client_with(&fake_curl(
+            &root,
+            r#"{"scrobbles":{"@attr":{"accepted":2,"ignored":0}}}"#,
+        ));
+        let queue = crate::scrobble::Queue::new(root.join("q.jsonl"));
+        let now = 1_800_000_000;
+        for (title, timestamp) in [
+            ("Good1", now - 600),
+            ("Ahead", now + 86_400),
+            ("Good2", now - 300),
+            ("Behind", now - 90 * 86_400),
+        ] {
+            let play = Play {
+                artist: "A".into(),
+                title: title.into(),
+                duration_s: 200,
+                ..Default::default()
+            };
+            queue.push(&Scrobble { play, timestamp }).unwrap();
+        }
+        let session = Session {
+            name: "n".into(),
+            key: "k".into(),
+        };
+        // `fake_curl` keeps the last body: one batch for each.
+        assert_eq!(flush(&c, &session, &queue, now), Ok(4));
+        assert!(queue.is_empty());
+        let body = fs::read_to_string(root.join("body")).unwrap();
+        assert!(body.contains("Good2") && !body.contains("Ahead") && !body.contains("Behind"));
         fs::remove_dir_all(root).unwrap();
     }
 

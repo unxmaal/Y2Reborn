@@ -345,7 +345,7 @@ impl Runtime {
     /// see the history gets its copy, this song included.
     pub(crate) fn listening_stop(&mut self) {
         let clock = Clock {
-            unix: self.trusted_unix(),
+            unix: self.dated_unix(),
             mono_ms: disk::boottime_ms(),
         };
         if let Some(span) = self.scrobbles.span() {

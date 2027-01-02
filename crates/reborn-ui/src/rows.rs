@@ -293,12 +293,19 @@ impl Ui {
             .collect()
     }
 
-    pub(crate) fn bluetooth_summary(&self) -> String {
+    /// The connected device with the sound; if none has it, the one that would get it.
+    pub(crate) fn sounding_device(&self, m: &AppModel) -> Option<&crate::BluetoothDeviceView> {
+        let usable = || self.bluetooth.devices.iter().filter(|d| d.usable_audio());
+        usable()
+            .find(|d| m.output.is_on(&d.address))
+            .or_else(|| usable().next())
+    }
+    pub(crate) fn bluetooth_summary(&self, m: &AppModel) -> String {
         if !self.bluetooth.available {
             String::new()
         } else if !self.bluetooth.powered {
             "Off".into()
-        } else if let Some(device) = self.bluetooth.devices.iter().find(|d| d.usable_audio()) {
+        } else if let Some(device) = self.sounding_device(m) {
             device.name.clone()
         } else {
             "On".into()

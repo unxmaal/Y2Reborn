@@ -81,7 +81,7 @@ pub struct History {
     session: u32,
     session_end: (i64, Option<u64>),
     /// Plays written while the clock was not set, with their start since the start of the player.
-    unstamped: Vec<(i64, u64)>,
+    unstamped: Vec<(i64, u64, i64)>,
 }
 
 impl History {
@@ -148,7 +148,10 @@ impl History {
         .map_err(err)?;
         tx.commit().map_err(err)?;
         if unstamped {
-            self.unstamped.push((row, started_ms));
+            let marks = self
+                .c
+                .query_row("SELECT COALESCE(MAX(id),0) FROM marks", [], |r| r.get(0));
+            self.unstamped.push((row, started_ms, marks.map_err(err)?));
         }
         Ok(())
     }
@@ -175,24 +178,32 @@ impl History {
         let Some(unix) = clock.unix else {
             return Ok(());
         };
-        for (row, started_ms) in std::mem::take(&mut self.unstamped) {
+        for (row, started_ms, marks) in std::mem::take(&mut self.unstamped) {
             let ago = clock.mono_ms.saturating_sub(started_ms) / 1000;
+            let at = unix - ago as i64;
+            self.c
+                .execute("UPDATE plays SET at=?1 WHERE id=?2", params![at, row])
+                .map_err(err)?;
+            // What was said after it stays after it.
             self.c
                 .execute(
-                    "UPDATE plays SET at=?1 WHERE id=?2",
-                    params![unix - ago as i64, row],
+                    "UPDATE marks SET at=MAX(at,?1) WHERE id>?2",
+                    params![at, marks],
                 )
                 .map_err(err)?;
         }
         Ok(())
     }
 
-    /// What the listener said about a song: the heart, a playlist, Less Like This.
+    /// What the listener said about a song: the heart, a playlist, Less Like This. It was said after
+    /// every play there is, also by a clock that is behind.
     pub fn mark(&mut self, song: &Song, kind: MarkKind, name: &str, at: i64) -> Result<(), String> {
         let tx = self.c.transaction().map_err(err)?;
         let song = song_row(&tx, song, at)?;
         tx.execute(
-            "INSERT INTO marks(song,kind,at,name) VALUES(?1,?2,?3,?4)",
+            "INSERT INTO marks(song,kind,at,name)
+             VALUES(?1,?2,MAX(?3,(SELECT COALESCE(MAX(p.at),0) FROM plays p
+              JOIN songs s ON s.id=p.song WHERE s.work=(SELECT work FROM songs WHERE id=?1))),?4)",
             params![song, kind.code(), at, name],
         )
         .map_err(err)?;

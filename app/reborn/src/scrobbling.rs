@@ -7,7 +7,7 @@
 //! in the queue until the player is online anyway. No secret is ever logged.
 use crate::Runtime;
 use reborn_core::{
-    scrobble::{play_of, Scrobble},
+    scrobble::{play_of, Counted, Scrobble},
     LastFmRequest, PlaybackState,
 };
 use reborn_observability::Level;
@@ -23,8 +23,10 @@ const POLL_EVERY: Duration = Duration::from_secs(3);
 const SIGN_IN_FOR: Duration = Duration::from_secs(15 * 60);
 /// The player's own play history (Music's Recently Played and Most Played), under the root.
 pub(crate) const PLAY_STATS: &str = "state/play-stats.json";
-/// Plays counted before the clock was known, kept in memory at most.
-const UNSTAMPED_MAX: usize = 500;
+/// Plays counted before the clock was known, under the root.
+pub(crate) const UNDATED: &str = "state/scrobbles-undated.jsonl";
+/// That many at most.
+pub(crate) const UNDATED_MAX: usize = 500;
 /// Now Playing is announced again after a pause or a failed attempt, at most
 /// this often for the same play (Last.fm drops it once the song's length has
 /// passed since the announcement).
@@ -123,6 +125,11 @@ fn announce_due(
     }
 }
 
+fn unix() -> Option<i64> {
+    let now = std::time::UNIX_EPOCH.elapsed().ok()?;
+    Some(now.as_secs() as i64)
+}
+
 impl Runtime {
     pub(crate) fn online(&self) -> bool {
         self.wifi_connected()
@@ -166,25 +173,26 @@ impl Runtime {
     /// The wall clock now, when Y2Linux says it can be trusted (checked at
     /// most every 30 s).
     pub(crate) fn trusted_unix(&mut self) -> Option<i64> {
-        let fresh = self
-            .clock_trusted
-            .filter(|(at, _)| at.elapsed() < Duration::from_secs(30));
-        let trusted = match fresh {
-            Some((_, t)) => t,
-            None => {
-                let t = disk::clock_trusted(Path::new(disk::TIME_STATUS));
-                self.clock_trusted = Some((Instant::now(), t));
-                t
-            }
-        };
-        trusted
-            .then(|| {
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .ok()
-            })
+        self.clock_checked().then(unix).flatten()
+    }
+    /// The wall clock now when it can date what is heard: trusted, or set by hand, or set from the
+    /// network longer ago.
+    pub(crate) fn dated_unix(&mut self) -> Option<i64> {
+        (self.clock_checked() || self.clock_dates)
+            .then(unix)
             .flatten()
-            .map(|d| d.as_secs() as i64)
+    }
+    /// Whether the clock is trusted.
+    fn clock_checked(&mut self) -> bool {
+        if let Some((at, trusted)) = self.clock_trusted {
+            if at.elapsed() < Duration::from_secs(30) {
+                return trusted;
+            }
+        }
+        let trusted = disk::clock_trusted(&self.clock_status);
+        self.clock_trusted = Some((Instant::now(), trusted));
+        self.clock_dates = disk::clock_dates(&self.clock_status);
+        trusted
     }
     fn current_entry(&self) -> Option<(u64, &reborn_core::Track)> {
         let position = self.model.queue_position;
@@ -201,11 +209,9 @@ impl Runtime {
         self.listens_tick();
         let wanted = self.model.settings.scrobble_log
             || (self.model.settings.lastfm_scrobble && self.lastfm.connected());
-        if !wanted {
-            self.scrobbles_unstamped.clear();
-        }
+        self.drop_unwanted_undated();
         let now_ms = disk::boottime_ms();
-        let unix = self.trusted_unix();
+        let unix = self.dated_unix();
         self.stamp_heard(now_ms, unix);
         self.model.smart.clock_is_set(unix.is_some());
         let playing = self.model.playback == PlaybackState::Playing;
@@ -222,22 +228,84 @@ impl Runtime {
                 .observe(current, playing, self.model.position_ms, now_ms, unix)
         {
             self.count_play(now_ms, unix);
-            if wanted && counted.play.is_some() {
-                if self.scrobbles_unstamped.len() >= UNSTAMPED_MAX {
-                    self.scrobbles_unstamped.remove(0);
+            if wanted {
+                match counted.stamp(now_ms, unix) {
+                    Some(scrobble) => self.keep_scrobble(&scrobble, true),
+                    None => self.keep_undated(counted),
                 }
-                self.scrobbles_unstamped.push(counted);
             }
         }
         self.listening_tick(now_ms, unix);
-        if self.scrobbles_unstamped.is_empty() || unix.is_none() {
+        let Some(unix) = unix.filter(|_| !self.scrobbles_undated.is_empty()) else {
+            return;
+        };
+        let plays = std::mem::take(&mut self.scrobbles_undated);
+        let boot = reborn_platform::listens::boot_id();
+        let user = self.lastfm_user();
+        for (scrobble, whose) in disk::date(plays, &boot, now_ms, unix) {
+            self.keep_scrobble(&scrobble, whose.is_some() && whose == user);
+        }
+        let saved = self.undated_file.replace(&[]);
+        self.undated_saved(saved);
+    }
+    /// A play with no time yet is kept with what will date it, also over a restart.
+    fn keep_undated(&mut self, counted: Counted) {
+        let Some(play) = counted.play else {
+            return;
+        };
+        let undated = disk::Undated {
+            play,
+            boot: reborn_platform::listens::boot_id(),
+            started_mono_ms: counted.started_mono_ms,
+            user: self
+                .lastfm_user()
+                .filter(|_| self.model.settings.lastfm_scrobble),
+        };
+        if self.scrobbles_undated.len() >= UNDATED_MAX {
+            self.scrobbles_undated.remove(0);
+        }
+        let saved = self.undated_file.push(&undated);
+        self.undated_saved(saved);
+        self.scrobbles_undated.push(undated);
+    }
+    /// Without the log only plays for Last.fm wait.
+    fn drop_unwanted_undated(&mut self) {
+        let settings = &self.model.settings;
+        let (log, lastfm) = (settings.scrobble_log, settings.lastfm_scrobble);
+        let before = self.scrobbles_undated.len();
+        self.scrobbles_undated
+            .retain(|p| log || (lastfm && p.user.is_some()));
+        if self.scrobbles_undated.len() != before {
+            let saved = self.undated_file.replace(&self.scrobbles_undated);
+            self.undated_saved(saved);
+        }
+    }
+    /// The account is gone: what waited for it is no one's.
+    fn forget_undated_account(&mut self) {
+        if self.scrobbles_undated.iter().all(|p| p.user.is_none()) {
             return;
         }
-        for counted in std::mem::take(&mut self.scrobbles_unstamped) {
-            if let Some(scrobble) = counted.stamp(now_ms, unix) {
-                self.keep_scrobble(&scrobble);
-            }
+        for play in &mut self.scrobbles_undated {
+            play.user = None;
         }
+        let saved = self.undated_file.replace(&self.scrobbles_undated);
+        self.undated_saved(saved);
+        self.drop_unwanted_undated();
+    }
+    /// One line for a row of failures.
+    fn undated_saved(&mut self, saved: std::io::Result<()>) {
+        let failed = saved.is_err();
+        if let (Err(e), false) = (saved, self.undated_failed) {
+            self.log.emit(
+                Level::Warn,
+                "scrobble",
+                "undated_failed",
+                "Plays without a time not saved",
+                None,
+                json!({"error": e.to_string()}),
+            );
+        }
+        self.undated_failed = failed;
     }
     /// The song playing counted: its play count and place in Recently Played.
     fn count_play(&mut self, now_ms: u64, unix: Option<i64>) {
@@ -274,7 +342,8 @@ impl Runtime {
             );
         }
     }
-    fn keep_scrobble(&mut self, scrobble: &Scrobble) {
+    /// `send`: also to Last.fm.
+    fn keep_scrobble(&mut self, scrobble: &Scrobble, send: bool) {
         if self.model.settings.scrobble_log {
             let client = format!("Y2Reborn {}", env!("CARGO_PKG_VERSION"));
             if let Err(e) =
@@ -290,7 +359,7 @@ impl Runtime {
                 );
             }
         }
-        if self.model.settings.lastfm_scrobble && self.lastfm.connected() {
+        if send && self.model.settings.lastfm_scrobble && self.lastfm.connected() {
             match self.scrobble_queue.push(scrobble) {
                 Ok(()) => {
                     self.lastfm.waiting += 1;
@@ -402,6 +471,7 @@ impl Runtime {
             );
         }
         let _ = self.scrobble_queue.drop_first(usize::MAX);
+        self.forget_undated_account();
         self.lastfm.session = None;
         self.lastfm.token = None;
         self.lastfm.waiting = 0;
@@ -498,7 +568,8 @@ impl Runtime {
                     Instant::now(),
                 )
             })
-            .map(|(key, track)| (key, play_of(track)))
+            // A song without its tags yet is looked at again.
+            .and_then(|(key, track)| Some((key, play_of(track)?)))
         else {
             return;
         };
@@ -511,11 +582,9 @@ impl Runtime {
         self.lastfm.announce_failed = false;
         self.lastfm.paused_since = false;
         self.lastfm.announced = Some((key, Instant::now()));
-        let (Some(play), Some(client), Some(session)) = (
-            play,
-            self.lastfm.client.clone(),
-            self.lastfm.session.clone(),
-        ) else {
+        let (Some(client), Some(session)) =
+            (self.lastfm.client.clone(), self.lastfm.session.clone())
+        else {
             return;
         };
         let _ = self.lastfm_spawn("lastfm-now", move || {
@@ -550,6 +619,7 @@ impl Runtime {
                         if owner.is_some_and(|o| o != session.name) {
                             let _ = self.scrobble_queue.drop_first(usize::MAX);
                             self.lastfm.waiting = 0;
+                            self.forget_undated_account();
                         }
                         if let Err(e) = lastfm::save_session(&self.lastfm.session_path, &session) {
                             self.ui
@@ -688,5 +758,26 @@ mod tests {
         // ...and never more often than every 30 s.
         let soon = t0 + ANNOUNCE_AGAIN_AFTER - Duration::from_millis(1);
         assert!(!announce_due(Some(((1, 1), t0)), (1, 1), true, soon));
+    }
+
+    #[test]
+    fn a_song_resumed_before_the_library_is_read_is_announced_once_it_has_a_name() {
+        let off = reborn_core::RepeatMode::Off;
+        let mut p = crate::main_loop::tests::Player::new("announce-late", &[31], 0, off, false);
+        p.rt.clock_trusted = Some((Instant::now(), true));
+        let later = || Instant::now() + ANNOUNCE_AGAIN_AFTER * 4;
+        p.rt.announce_now_playing();
+        // The library is read: the queue learns the tags.
+        p.rt.model.queue[0].artist = "Nobody".into();
+        let key = (
+            p.rt.current_entry().unwrap().0,
+            p.rt.scrobbles.play_number(),
+        );
+        assert!(announce_due(p.rt.lastfm.announced, key, false, later()));
+        p.rt.announce_now_playing();
+        assert!(
+            !announce_due(p.rt.lastfm.announced, key, false, later()),
+            "once"
+        );
     }
 }

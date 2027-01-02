@@ -152,7 +152,7 @@ fn wifi(ui: &Ui, row: &Item) -> Option<Details> {
 fn bluetooth(ui: &Ui, m: &AppModel, row: &Item) -> Option<Details> {
     let status = pages::bluetooth_status(ui, m).unwrap_or_default();
     if row.key == "bt_power" {
-        let playing = ui.bluetooth.devices.iter().find(|d| d.usable_audio())?;
+        let playing = ui.sounding_device(m)?;
         return Some(Details {
             value: playing.name.clone(),
             facts: vec![fact("Status", "Connected")],
