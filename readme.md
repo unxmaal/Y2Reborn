@@ -27,16 +27,17 @@ Reborn has no installer of its own: it is part of the Y2Linux image.
 ## What this fork adds
 
 This repository is a fork of [SchulzCode/Y2Reborn](https://github.com/SchulzCode/Y2Reborn), based on its 1.0 Beta 10.6.
-The picture compares the two, together with the system each belongs to, as of 29 December 2026.
+The picture compares the two, together with the system each belongs to, as of 2 January 2027.
 
 <p align="center">
-  <img src="docs/images/fork-features.png" alt="Two boxes of features side by side, upstream and this fork. Both: Cover Flow, audiobooks, lyrics, internet and FM radio, Bluetooth, equalizer, sleep timer, Last.fm, skins, skin store. Only upstream: app store, app sandbox, app toolkit. Only this fork: star ratings, smart playlists, podcasts, visualizers, stopwatch and timer, Hold lock, Tailscale access, updates over SSH, a player without root, photos." width="100%">
+  <img src="docs/images/fork-features.png" alt="Two boxes of features side by side, upstream and this fork. Both: Cover Flow, audiobooks, podcasts, videos, For You mixes, lyrics, internet and FM radio, Bluetooth, equalizer, sleep timer, Last.fm, skins, skin store. Only upstream: app store, app sandbox, app toolkit. Only this fork: star ratings, smart playlists, podcast feeds, visualizers, photos, voice memos, alarm clock, stopwatch and timer, Hold lock, composers, Tailscale access, updates over SSH, a player without root." width="100%">
 </p>
 
 - [Star ratings](#star-ratings) and [smart playlists](#smart-playlists)
 - [Podcasts, subscribed to or from a folder](#podcasts)
 - [Visualizers](#visualizer)
 - [Photos](#photos)
+- [Voice memos](#voice-memos)
 - [A stopwatch and a timer](#stopwatch-and-timer), and [alarms](#alarms)
 - [A lock for the buttons](#lock)
 - Lists by composer and by compilation, and covers that turn over in [Cover Flow](#cover-flow)
@@ -195,6 +196,17 @@ after the last button, and does not run while the battery is low or Battery Save
 JPEG files up to 50 megapixels are shown (24 if progressive), PNG and WebP up to 12. HEIC photos, the iPhone's usual format,
 cannot be shown; export them as JPEG. The player only reads the pictures.
 
+### Voice Memos
+
+Voice Memos records with the player's own microphone. It is on Home when the image has the microphone's driver, as this
+fork's images do. New Recording starts at once; below it the page shows how much still fits and where.
+
+- Recordings are WAV files in the folder `Voice Memos` on the SD card or internal storage, and can be copied to a computer.
+- The screen may go dark while it records. Any button then shows the recording first. Back stops and saves.
+- A recording is also saved before the battery runs low, the storage fills up or the player switches off, and after 4 hours
+  in the dark.
+- While a memo plays, Previous and Next move 10 seconds. Delete asks first.
+
 ### Stopwatch and timer
 
 Both are under Settings › System › Date & Time, and can be put on Home. The timer runs from 1 minute to 24 hours. At its end
@@ -290,8 +302,9 @@ offline ([guide](https://github.com/unxmaal/Y2Linux/blob/main/docs/LASTFM.md)).
 ## Known issues
 
 They are listed in the [Y2Linux readme](https://github.com/unxmaal/Y2Linux#known-issues) and in
-[Reborn's current state](docs/CURRENT_REBORN_STATE.md). This fork has no issue tracker. Report a
-problem to [upstream](https://github.com/SchulzCode/Y2Reborn/issues) only if it also occurs with upstream's release.
+[Reborn's current state](docs/CURRENT_REBORN_STATE.md). Report a problem with this fork in
+[its issues](https://github.com/unxmaal/Y2Reborn/issues), and to
+[upstream](https://github.com/SchulzCode/Y2Reborn/issues) only if it also occurs with upstream's release.
 
 ## Development
 
