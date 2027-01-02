@@ -7,7 +7,7 @@ the song playing: from a `.lrc` file beside it, or, without one, from the song's
 lyrics are shown and the music plays, the screen stays on, as it does for a film; paused, it turns
 off after the usual time.
 
-Place a UTF-8 `.lrc` file beside the local song, with the same base name:
+Place a `.lrc` file beside the local song, with the same base name:
 
 ```text
 Music/Homeward.mp3
@@ -38,9 +38,9 @@ timestamp no line is highlighted. The final line remains until the track changes
 lines, and lines of only `♪`, are breaks: three dots fill until the words return.
 
 The parser accepts integer minutes, two-digit seconds from 00–59, and optional one-, two- or
-three-digit fractional seconds. UTF-8 BOM, LF/CRLF and Unicode text are supported. Metadata such
+three-digit fractional seconds. UTF-8, UTF-16 with a byte order mark and Windows-1252, LF/CRLF and Unicode text are supported. Metadata such
 as `[ar:]`, `[ti:]` and `[al:]` is ignored; the header uses the playing song's title. Malformed
-timestamps and untimed lines are ignored; a file without any timestamp shows as plain text. Invalid encoding or limits produce a readable error
+timestamps and untimed lines are ignored; a file without any timestamp shows as plain text. A file over a limit does not stop the search in tags and online; if nothing is found there, it produces a readable error
 without changing playback. Enhanced word timing and translation selection
 are outside this implementation. Missing glyphs use the existing font fallback.
 

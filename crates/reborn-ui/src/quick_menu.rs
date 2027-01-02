@@ -135,6 +135,9 @@ impl Ui {
         let line = match (b.percent, b.charging) {
             (Some(p), ChargingState::Charging) => format!("Battery {p}% · Charging"),
             (Some(p), ChargingState::Full) if b.cable => format!("Battery {p}% · Charged"),
+            (Some(p), ChargingState::OnBattery) if b.cable => {
+                format!("Battery {p}% · Not charging")
+            }
             (Some(p), _) => format!("Battery {p}%"),
             (None, _) => String::new(),
         };

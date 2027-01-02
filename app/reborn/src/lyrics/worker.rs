@@ -127,69 +127,112 @@ fn load(job: &Job, revision: &AtomicU64, online: &mut Online) -> State {
     if cancelled() {
         return State::Missing;
     }
-    match read(job, revision) {
-        Ok(Some(document)) if !document.lines.is_empty() => {
-            State::Ready(Arc::new(Prepared::new(document)))
+    let own = read(job, revision);
+    if cancelled() {
+        return State::Missing;
+    }
+    let unusable = match own {
+        Ok(document) if !document.lines.is_empty() => {
+            return State::Ready(Arc::new(Prepared::new(document)));
         }
-        Ok(_) if cancelled() => State::Missing,
-        Ok(_) => online.find(&job.track, job.ask, &cancelled),
-        Err(error) => State::Failed(error),
+        Ok(_) => None,
+        Err(Unread::Text(why)) => Some(why),
+        Err(Unread::Song(why)) => return State::Failed(why),
+    };
+    let found = online.find(&job.track, job.ask, &cancelled);
+    match (unusable, &found) {
+        (None, _) | (_, State::Ready(_) | State::Instrumental) => found,
+        (Some(why), _) => State::Failed(why),
     }
 }
 
-fn read(job: &Job, revision: &AtomicU64) -> Result<Option<lyrics::Lyrics>, String> {
-    let source = reborn_platform::storage::pin_track(&job.track, &job.music)?;
-    if !source.matches_revision(job.track.size, job.track.mtime) {
-        return Err("Song changed. Reopen Lyrics after the library updates.".into());
+/// Why there are no lyrics of the song's own.
+enum Unread {
+    /// The song is not what it was, or its storage.
+    Song(String),
+    /// Its lyrics cannot be used; others may.
+    Text(String),
+}
+impl From<String> for Unread {
+    fn from(why: String) -> Self {
+        Self::Text(why)
     }
+}
+impl From<lyrics::Error> for Unread {
+    fn from(why: lyrics::Error) -> Self {
+        Self::Text(why.message().into())
+    }
+}
+
+/// The lyrics beside the song or in its tags; without lines if there are none.
+fn read(job: &Job, revision: &AtomicU64) -> Result<lyrics::Lyrics, Unread> {
+    let source =
+        reborn_platform::storage::pin_track(&job.track, &job.music).map_err(Unread::Song)?;
+    if !source.matches_revision(job.track.size, job.track.mtime) {
+        let why = "Song changed. Reopen Lyrics after the library updates.";
+        return Err(Unread::Song(why.into()));
+    }
+    // Without times it is still the listener's own text, and comes before anything online.
+    let beside = beside(job, &source, revision);
+    if !source.is_current() {
+        return Err(Unread::Song("Storage changed while reading lyrics".into()));
+    }
+    if beside.as_ref().is_ok_and(|own| !own.lines.is_empty()) {
+        return beside;
+    }
+    // No .lrc beside it that says anything: the lyrics in the song's own tags, if any. A file
+    // whose tags cannot be read just has no lyrics to show.
+    let tagged = match reborn_media::embedded_lyrics(source.path(), lyrics::MAX_BYTES) {
+        Err(e) if e == "too_large" => Err(lyrics::Error::TooLarge.into()),
+        Ok(Some(bytes)) => lyrics::parse_tag(&bytes).map_err(Unread::from),
+        Err(_) | Ok(None) => return beside,
+    };
+    match (&beside, &tagged) {
+        (Err(_), Ok(own)) if own.lines.is_empty() => beside,
+        (Err(_), Err(_)) => beside,
+        _ => tagged,
+    }
+}
+
+/// The text of the `.lrc` file beside the song, as whatever program wrote it.
+fn beside(
+    job: &Job,
+    source: &reborn_platform::storage::PinnedTrack,
+    revision: &AtomicU64,
+) -> Result<lyrics::Lyrics, Unread> {
     let mut sidecar = None;
     for extension in ["lrc", "LRC"] {
         let path = job.track.path.with_extension(extension);
         let name = path
             .file_name()
             .and_then(|s| s.to_str())
-            .ok_or("Invalid lyrics filename")?;
+            .ok_or_else(|| "Invalid lyrics filename".to_owned())?;
         match std::fs::metadata(source.sidecar_directory().join(name)) {
             Ok(meta) if meta.is_file() => {
                 sidecar = Some(source.open_sidecar(name)?);
                 break;
             }
-            Ok(_) => return Err("Lyrics must be a regular local file".into()),
+            Ok(_) => return Err("Lyrics must be a regular local file".to_owned().into()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.to_string()),
+            Err(error) => return Err(error.to_string().into()),
         }
     }
-    // No .lrc beside it: the lyrics in the song's own tags, if any.
     let Some(sidecar) = sidecar else {
-        // A file whose tags cannot be read just has no lyrics to show.
-        let bytes = match reborn_media::embedded_lyrics(source.path(), lyrics::MAX_BYTES) {
-            Err(e) if e == "too_large" => return Err(lyrics::Error::TooLarge.message().into()),
-            Err(_) => None,
-            Ok(bytes) => bytes,
-        };
-        if revision.load(Ordering::Acquire) != job.revision || !source.is_current() {
-            return Ok(None);
-        }
-        return match bytes {
-            Some(bytes) => lyrics::parse_tag(&bytes)
-                .map(Some)
-                .map_err(|e| e.message().into()),
-            None => Ok(None),
-        };
+        return Ok(lyrics::Lyrics::default());
     };
     let mut file = File::open(sidecar.path()).map_err(|e| e.to_string())?;
     let length = file.metadata().map_err(|e| e.to_string())?.len();
     if length > lyrics::MAX_BYTES as u64 {
-        return Err(lyrics::Error::TooLarge.message().into());
+        return Err(lyrics::Error::TooLarge.into());
     }
     let mut bytes = Vec::new();
     bytes
         .try_reserve_exact(length as usize)
-        .map_err(|_| "Not enough memory for lyrics")?;
+        .map_err(|_| "Not enough memory for lyrics".to_owned())?;
     let mut chunk = [0u8; 8192];
     while bytes.len() <= lyrics::MAX_BYTES {
         if revision.load(Ordering::Acquire) != job.revision {
-            return Ok(None);
+            return Ok(lyrics::Lyrics::default());
         }
         let count = file.read(&mut chunk).map_err(|e| e.to_string())?;
         if count == 0 {
@@ -197,13 +240,8 @@ fn read(job: &Job, revision: &AtomicU64) -> Result<Option<lyrics::Lyrics>, Strin
         }
         bytes.extend_from_slice(&chunk[..count]);
     }
-    if !source.is_current() {
-        return Err("Storage changed while reading lyrics".into());
-    }
-    // Without times it is still the listener's own text, and comes before anything online.
-    lyrics::parse_tag(&bytes)
-        .map(Some)
-        .map_err(|e| e.message().into())
+    let (text, _) = reborn_platform::playlists::decode(&bytes);
+    Ok(lyrics::parse_tag(text.as_bytes())?)
 }
 
 #[cfg(test)]
