@@ -313,3 +313,38 @@ fn a_file_of_an_older_reborn_downloads_nothing_by_itself() {
     assert!(!back.any_auto());
     assert_eq!(back.downloads().count(), 3);
 }
+
+/// y2r-ktju: an older player reads what this one saves, and this one what that one saved.
+#[test]
+fn the_card_of_a_download_is_left_out_where_it_is_not_known() {
+    /// `Download` as image 24909 has it.
+    #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+    #[serde(default)]
+    struct Older {
+        path: PathBuf,
+        bytes: u64,
+        at: i64,
+        auto: bool,
+    }
+    let noted = Download {
+        path: "/media/sd/Podcasts/tea/1.mp3".into(),
+        bytes: 5,
+        at: 7,
+        auto: true,
+        card: Some("A".into()),
+    };
+    let saved = serde_json::to_string(&noted).unwrap();
+    assert_eq!(serde_json::from_str::<Download>(&saved).unwrap(), noted);
+    let older: Older = serde_json::from_str(&saved).unwrap();
+    let back = serde_json::to_string(&older).unwrap();
+    assert_eq!(
+        back,
+        r#"{"path":"/media/sd/Podcasts/tea/1.mp3","bytes":5,"at":7,"auto":true}"#
+    );
+    let unsaid = Download {
+        card: None,
+        ..noted
+    };
+    assert_eq!(serde_json::from_str::<Download>(&back).unwrap(), unsaid);
+    assert_eq!(serde_json::to_string(&unsaid).unwrap(), back);
+}
