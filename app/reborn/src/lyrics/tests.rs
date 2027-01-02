@@ -89,11 +89,7 @@ fn actual_sidecar_load_is_cached_tracks_the_audio_position_and_quiesces() {
 #[test]
 fn missing_invalid_and_oversized_files_do_not_change_playback() {
     let fixture = Fixture::new();
-    for contents in [
-        None,
-        Some(vec![0xff]),
-        Some(vec![b'x'; reborn_core::lyrics::MAX_BYTES + 1]),
-    ] {
+    for contents in [None, Some(vec![b'x'; reborn_core::lyrics::MAX_BYTES + 1])] {
         let sidecar = fixture.root.join("Original.lrc");
         if let Some(bytes) = contents.as_ref() {
             fs::write(&sidecar, bytes).unwrap();

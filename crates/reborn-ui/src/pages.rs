@@ -466,7 +466,7 @@ fn settings(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
     };
     let place = |label, key, value: String| row(label, key, value).with_kind(RowKind::Chevron);
     let mut page = Page::rows(vec![
-        place("Bluetooth", "bluetooth", ui.bluetooth_summary()),
+        place("Bluetooth", "bluetooth", ui.bluetooth_summary(m)),
         place("Wi-Fi", "wifi", ui.wifi_summary()),
         place("Sound", "audio", eq),
         place("Skins", "theme", skin_name(ui).into()),
@@ -1290,6 +1290,7 @@ pub fn battery_summary(m: &AppModel) -> String {
     let state = match b.charging {
         ChargingState::Charging => "Charging",
         ChargingState::Full => "Fully charged",
+        ChargingState::OnBattery if b.cable => "Not charging",
         ChargingState::OnBattery | ChargingState::Unknown => "",
     };
     match (b.percent, state) {
@@ -1301,8 +1302,17 @@ pub fn battery_summary(m: &AppModel) -> String {
 
 fn battery(m: &AppModel) -> Page {
     let b = m.platform.battery;
+    let cable = match b.charging {
+        ChargingState::OnBattery => "The cable is in, but the battery isn't charging.",
+        _ => "The battery is charging.",
+    };
     let page = match b.level {
+        LowBattery::Low if b.cable => Page::hero("Low Battery", cable),
         LowBattery::Low => Page::hero("Low Battery", "Connect a charger soon."),
+        LowBattery::Critical if b.cable => Page::hero(
+            "Battery Critically Low",
+            format!("{cable} The player is shutting down to protect the battery."),
+        ),
         LowBattery::Critical => Page::hero(
             "Battery Critically Low",
             "Connect a charger now. The player is shutting down to protect the battery.",
@@ -1327,6 +1337,7 @@ fn battery(m: &AppModel) -> Page {
         match b.charging {
             ChargingState::Charging => "Charging",
             ChargingState::Full => "Fully charged",
+            ChargingState::OnBattery if b.cable => "Not charging",
             ChargingState::OnBattery => "On battery",
             ChargingState::Unknown => "Checking…",
         },
