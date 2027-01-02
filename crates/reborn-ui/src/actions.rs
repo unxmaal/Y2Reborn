@@ -33,7 +33,8 @@ impl Ui {
             return Effect::None;
         }
         let before = (m.screen, m.navigation.filter.clone());
-        if m.screen == Screen::NowPlaying && m.current().is_some_and(Track::is_video) {
+        let film = crate::screens::film_playing(m);
+        if film {
             self.show_video_controls();
         }
         let effect = self
@@ -47,6 +48,9 @@ impl Ui {
                 action,
                 Action::WheelClockwise(_) | Action::WheelCounterClockwise(_)
             );
+        }
+        if film && Self::leaves_film(m, action) {
+            return Effect::TogglePlayback;
         }
         // Cover Flow and the album page hand the centre cover to each other.
         let moves = !cover_turn::turns(m) || (self.ui_motion && m.settings.smooth_scrolling);
@@ -295,6 +299,15 @@ impl Ui {
             return Effect::None;
         };
         self.select_row(m, tracks, &row.key.clone())
+    }
+
+    /// Back or Home led away from a running film: it pauses, a film is not listened to from the
+    /// menus (Y2Reborn #430). Its menu, and a page opened from there, leave it running.
+    fn leaves_film(m: &AppModel, action: Action) -> bool {
+        use reborn_core::PlaybackState::{Buffering, Playing};
+        matches!(action, Action::Back | Action::Home)
+            && m.screen != Screen::NowPlaying
+            && matches!(m.playback, Playing | Buffering)
     }
 
     pub(crate) fn open_context(&mut self, m: &mut AppModel, tracks: &[Track]) {

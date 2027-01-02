@@ -407,6 +407,14 @@ def ic_film(p):
     p.erase_rrect(10.6, 8.6, 21.4, 23.4, 1)
 
 
+# A song or a video an app keeps on the player.
+def ic_cloud(p):
+    p.ellipse(10, 19, 6)
+    p.ellipse(16.5, 14, 7.5)
+    p.ellipse(23, 19.5, 5.5)
+    p.rrect(4, 17, 28.5, 25, 5.5)
+
+
 def ic_speaker(p):
     p.poly([(5, 12), (11, 12), (18, 6), (18, 26), (11, 20), (5, 20)])
     p.arc(18, 16, 6.5, -48, 48, 2.2)
@@ -657,6 +665,7 @@ LARGE_ICONS = (
        ('warning_36', 36, scaled(ic_warning, 36)), ('info_36', 36, scaled(ic_info, 36))]
     + [(f'{name}_{n}', n, scaled(draw, n))
        for name, draw in (('podcast', ic_podcast), ('film', ic_film)) for n in (32, 36, 40, 48, 64)]
+    + [('cloud', 32, ic_cloud)]
 )
 ARC_FRAMES = 48
 ARC_SIZE = 96

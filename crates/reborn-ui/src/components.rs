@@ -143,6 +143,37 @@ pub fn section_label(c: &mut Canvas, x: f32, cy: f32, label: &str) {
     );
 }
 
+/// A song's or video's length at the end of its row, before it the cloud of one an app keeps here.
+pub(crate) fn song_end(c: &mut Canvas, t: &Track, right: f32, cy: f32, selected: bool) {
+    let length = time(t.duration_ms);
+    let tint = if selected { color::TEXT } else { color::DIM };
+    c.text_mid_right(right, cy, &length, Face::R11, tint);
+    if t.app().is_some() {
+        cloud(c, right - text::width(Face::R11, &length) - 6., cy);
+    }
+}
+
+/// The room `song_end` takes.
+pub(crate) fn song_end_width(t: &Track) -> f32 {
+    text::width(Face::R11, &time(t.duration_ms)) + cloud_width(t)
+}
+
+/// The room of a song's cloud with its gap; none for the owner's own.
+pub(crate) fn cloud_width(t: &Track) -> f32 {
+    if t.app().is_some() {
+        CLOUD + 6.
+    } else {
+        0.
+    }
+}
+
+const CLOUD: f32 = 16.;
+
+/// The sign of what an app keeps here, ending at `right`.
+pub(crate) fn cloud(c: &mut Canvas, right: f32, cy: f32) {
+    c.icon(Icon::Cloud, right - CLOUD / 2., cy, CLOUD, color::MUTED);
+}
+
 pub fn toggle(c: &mut Canvas, right: f32, cy: f32, on: bool) {
     let (w, h) = (44., 26.);
     let x = right - w;

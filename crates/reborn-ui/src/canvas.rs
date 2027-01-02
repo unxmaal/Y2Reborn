@@ -73,6 +73,8 @@ pub enum Icon {
     Podcast,
     /// A film without a picture.
     Film,
+    /// A song or video an app keeps here (`Track::app`).
+    Cloud,
 }
 
 impl Icon {
@@ -136,6 +138,7 @@ impl Icon {
             Self::Book => mask::BOOK,
             Self::Podcast => mask::PODCAST_32,
             Self::Film => mask::FILM_32,
+            Self::Cloud => mask::CLOUD,
         }
     }
 

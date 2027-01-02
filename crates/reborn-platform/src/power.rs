@@ -361,12 +361,34 @@ pub(crate) fn publish_awake_at(
     fs::rename(&next, path)
 }
 
+/// Leave the screen timeout (seconds, 0 for never) for the apps: the platform darkens their screen.
+pub fn publish_screen_timeout(seconds: u32) -> std::io::Result<()> {
+    publish_screen_timeout_at(Path::new(y2p_contract::programs::SCREEN_TIMEOUT), seconds)
+}
+
+fn publish_screen_timeout_at(path: &Path, seconds: u32) -> std::io::Result<()> {
+    let next = path.with_extension("next");
+    fs::write(&next, format!("{seconds}\n"))?;
+    fs::rename(&next, path)
+}
+
 #[cfg(test)]
 #[path = "power_request_tests.rs"]
 mod request_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_screen_timeout_is_replaced_whole() {
+        let dir = std::env::temp_dir().join(format!("reborn-timeout-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("screen-timeout");
+        publish_screen_timeout_at(&path, 300).unwrap();
+        publish_screen_timeout_at(&path, 0).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "0\n");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        fs::remove_dir_all(&dir).unwrap();
+    }
     #[test]
     fn the_awake_record_is_replaced_whole_and_reads_back() {
         let dir = std::env::temp_dir().join(format!("reborn-awake-{}", std::process::id()));

@@ -1,8 +1,61 @@
-y2reborn-apps/1 apps-2026-a bba012e83a43f2ab43fdcbe89d78c1f542247381c6218d222971e719119ff7819c87c650f97c4d795b7f2c24a5d66206d130969ddb86c4cf843a465475d9f00e
+y2reborn-apps/1 apps-2026-a f1cf0319ea76084305c4ac0bc3a45a34f5d29e3ed3e72988a9e67200126ce5d06b80a657224c0952c08e28fcb0267a85f5439181ecb90ecf2aad2b7a0faa2f09
 {
  "schema": 1,
- "serial": 1798816500,
+ "serial": 1798832223,
  "apps": [
+  {
+   "id": "book-reader",
+   "revision": 1,
+   "added": "2027-01-01",
+   "updated": "2027-01-01",
+   "package": "book-reader/1-app-0072d0bf.tar.gz",
+   "sha256": "0072d0bfff46a451417d23cb36ea6c5bdfc7eba6520c8b8fd1a784cd70c0bfee",
+   "size": 590550,
+   "unpacked": 1262569,
+   "zip": "book-reader/1-app-e1cc4a88.zip",
+   "pictures": [
+    {
+     "path": "book-reader/1-1-start-98d914b9.webp",
+     "sha256": "98d914b9bbd61dfbd7006fc4958b87c160228b1f2369714dc80b9dfc38ee6e50"
+    },
+    {
+     "path": "book-reader/1-2-books-a31f8081.webp",
+     "sha256": "a31f8081c5b708ff9c05181062f7c5a7634131bff13b345276ec394faffbd711"
+    },
+    {
+     "path": "book-reader/1-3-page-41bc6719.webp",
+     "sha256": "41bc67194e38a08cf9e406ad686b1ac31c3dc4434c83f6b7fe92c1c1c1d908b6"
+    },
+    {
+     "path": "book-reader/1-4-menu-72494a39.webp",
+     "sha256": "72494a390162f93fcab0d9ecb29614f50cdab43fa79424dd6f876f00ee4e930e"
+    },
+    {
+     "path": "book-reader/1-5-text-e6f500ee.webp",
+     "sha256": "e6f500ee8eb703f1cfe13533191c45b3a1d24c70e0786a03954d272128245df6"
+    },
+    {
+     "path": "book-reader/1-6-sepia-df697066.webp",
+     "sha256": "df69706636b9cba249253233864aafb48d3dc428f2c28ea8bd52e0bd222f8c8f"
+    }
+   ],
+   "icon": {
+    "path": "book-reader/1-icon-f3a1bd2a.webp",
+    "sha256": "f3a1bd2a649e91b98c1f1c8b8b7809c3baeb66b249700ba3ccf6e6b7c87980c5"
+   },
+   "name": "Books",
+   "author": "SchulzCode",
+   "description": "Reads the books on your player: EPUB, FB2, HTML, Markdown and plain text, with chapters and bookmarks.",
+   "version": "1",
+   "category": "reading",
+   "license": "MIT",
+   "api": 2,
+   "permissions": [
+    "files"
+   ],
+   "repository": "https://github.com/SchulzCode/Y2Reborn",
+   "commit": ""
+  },
   {
    "id": "cartridge",
    "revision": 2,
@@ -81,39 +134,98 @@ y2reborn-apps/1 apps-2026-a bba012e83a43f2ab43fdcbe89d78c1f542247381c6218d222971
    "category": "games"
   },
   {
-   "id": "media-sync",
+   "id": "listening-stats",
    "revision": 1,
    "added": "2027-01-01",
    "updated": "2027-01-01",
-   "package": "media-sync/1-app-8149c078.tar.gz",
-   "sha256": "8149c07820573d39c929bc8904335d2913b251bcca7f1d41dc3f6ccf30811b4f",
-   "size": 104494,
-   "unpacked": 375773,
-   "zip": "media-sync/1-app-2ebceea3.zip",
+   "package": "listening-stats/1-app-e2a6160e.tar.gz",
+   "sha256": "e2a6160e73973e99828aec44b6214d53163e19e6cdacb986406c4e2755cca7ea",
+   "size": 195245,
+   "unpacked": 560500,
+   "zip": "listening-stats/1-app-d36a507e.zip",
    "pictures": [
     {
-     "path": "media-sync/1-1-servers-8ed294ca.webp",
-     "sha256": "8ed294ca5c0a8030dd5ec45db02e8a1bfe77424f80f79d4b868199dc5d6f3b9c"
+     "path": "listening-stats/1-01-home-2dfd47f3.webp",
+     "sha256": "2dfd47f32db68fe33c792f73aba4a0b62d86a408a32f436bda342a5400e9cbd6"
     },
     {
-     "path": "media-sync/1-2-address-4e58479a.webp",
-     "sha256": "4e58479a3e432115ab637d73fb72f4e1fa6f4ed0abc80ae243b2ef4981a5bd5d"
+     "path": "listening-stats/1-02-time-listened-939cd327.webp",
+     "sha256": "939cd327ec7bfcb3be9bd00abd48fea6e0562fceb26083feb186dee935a7ad82"
+    },
+    {
+     "path": "listening-stats/1-03-when-a54c2faf.webp",
+     "sha256": "a54c2faf17260a57f511c70f76c97f789a9f94c97e2b4a2589d48de82ac7e52b"
+    },
+    {
+     "path": "listening-stats/1-04-artists-95793e64.webp",
+     "sha256": "95793e64707efee94da71c27b79496ab7a4e18ebbb887e68ecb758a6cf755730"
+    },
+    {
+     "path": "listening-stats/1-05-records-74ef875e.webp",
+     "sha256": "74ef875e9f6dbf1df22c8d0d3f92a33bcc44799387ff0437a82c1ff17204ee9e"
+    },
+    {
+     "path": "listening-stats/1-06-ransom-note-ee89e341.webp",
+     "sha256": "ee89e341d23ff569d5949106f6841839ae4633e9824ad24d76f7579d4c3835e6"
     }
    ],
    "icon": {
-    "path": "media-sync/1-icon-2003dd9b.webp",
+    "path": "listening-stats/1-icon-2f94270c.webp",
+    "sha256": "2f94270c87ea23b02eb074b833e473b908c6ff9f0671d53c1f175a02f51b5022"
+   },
+   "name": "Listening Stats",
+   "author": "CrypticNuts",
+   "description": "Your top songs, artists and genres, and when you listen, from the player's own listening history. Nothing leaves the player.",
+   "version": "5",
+   "category": "music",
+   "license": "MIT",
+   "api": 5,
+   "permissions": [
+    "files",
+    "listening"
+   ],
+   "repository": "https://github.com/CrypticNuts/listening-stats",
+   "commit": "ae5c661b6f379a54922899dde0c07a7ec9a42c8b"
+  },
+  {
+   "id": "media-sync",
+   "revision": 2,
+   "added": "2027-01-01",
+   "updated": "2027-01-01",
+   "package": "media-sync/2-app-f78b5f2b.tar.gz",
+   "sha256": "f78b5f2b07a10065c1d357e36aec04c636c86c7c2909222b3184f0054b2faf0b",
+   "size": 264680,
+   "unpacked": 625012,
+   "zip": "media-sync/2-app-6202d367.zip",
+   "pictures": [
+    {
+     "path": "media-sync/2-1-servers-1960f799.webp",
+     "sha256": "1960f799567009080547a1a15eee80d7a10a38052b1740acb9cdabaf376813cb"
+    },
+    {
+     "path": "media-sync/2-2-phone-1bacb03a.webp",
+     "sha256": "1bacb03a8c9add93875c2673650917740f84c263bbbafeac499cd56d984901b2"
+    },
+    {
+     "path": "media-sync/2-3-address-3fd298a4.webp",
+     "sha256": "3fd298a4d693a19fbdf3eab497ee841dd804b84d8f55d339c8ea56f78e1e313e"
+    }
+   ],
+   "icon": {
+    "path": "media-sync/2-icon-2003dd9b.webp",
     "sha256": "2003dd9b7075281970c7c978609e2dc86415d3db089e4434e0a5ef0a212ce241"
    },
    "name": "Media Sync",
    "author": "SchulzCode",
-   "description": "Brings music from your own servers, such as Jellyfin or Navidrome, onto the player.",
-   "version": "1",
+   "description": "Brings music, movies and shows from your own servers, such as Jellyfin or Navidrome, onto the player.",
+   "version": "3",
    "category": "music",
    "license": "MIT",
-   "api": 3,
+   "api": 6,
    "permissions": [
     "music",
-    "network"
+    "network",
+    "video"
    ],
    "repository": "https://github.com/SchulzCode/Y2Reborn",
    "commit": ""

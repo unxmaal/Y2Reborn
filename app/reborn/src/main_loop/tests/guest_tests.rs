@@ -530,3 +530,15 @@ fn a_book_goes_on_a_little_before_where_a_guest_stopped_it() {
     assert!(p.rt.listening.lost_peer.as_ref().unwrap().play.is_some());
     assert_eq!(p.rt.model.position_ms, 7_000);
 }
+
+/// The screen over a guest is this player's own; only the platform's apps read the time.
+#[test]
+fn the_screen_timeout_is_left_for_the_platforms_apps_alone() {
+    let (mut p, _guest) = with_guest("guest-screen-timeout");
+    p.rt.screen_timeout_tick();
+    assert_eq!(p.rt.timeout_published, None);
+    p.rt.model.platform.snapshot.apps = Some(Default::default());
+    p.rt.screen_timeout_tick();
+    let time = p.rt.model.effective_screen_timeout();
+    assert_eq!(p.rt.timeout_published, Some(time));
+}

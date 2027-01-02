@@ -93,16 +93,21 @@ static const char *sign_in(y2_program *p, account *a, const char *user, const ch
 
 /* ---- What there is ---- */
 
-static const char *all_of(const y2_json *one, const char *search, entries *to) {
-    for (; one; one = y2_json_next(one))
-        if (has_text(y2_json_text(one, "name"), search) && !entries_add(to, y2_json_text(one, "id"), y2_json_text(one, "name"))) return NO_MEMORY;
+/* `counted` names the number of what is in one, "songs" of a playlist; NULL: its artist stands under it. */
+static const char *all_of(const y2_json *one, const char *search, const char *counted, const char *what, entries *to) {
+    for (; one; one = y2_json_next(one)) {
+        char count[40] = "";
+        if (counted) count_text(count, sizeof(count), y2_json_number(one, counted), what);
+        entry found = an_entry(y2_json_text(one, "id"), y2_json_text(one, "name"), counted ? count : y2_json_text(one, "artist"), y2_json_text(one, "coverArt"));
+        if (has_text(found.name, search) && !entries_add(to, &found)) return NO_MEMORY;
+    }
     return NULL;
 }
 static const char *list_playlists(y2_program *p, const account *a, const char *search, entries *to) {
     y2_json *held;
     const char *problem;
     const y2_json *answer = ask(p, a, "getPlaylists", "", "", &held, &problem);
-    if (answer) problem = all_of(y2_json_first(y2_json_at(answer, "playlists.playlist")), search, to);
+    if (answer) problem = all_of(y2_json_first(y2_json_at(answer, "playlists.playlist")), search, "songCount", "song", to);
     y2_json_free(held);
     return problem;
 }
@@ -112,7 +117,7 @@ static const char *list_artists(y2_program *p, const account *a, const char *sea
     const char *problem;
     const y2_json *answer = ask(p, a, "getArtists", "", "", &held, &problem);
     for (const y2_json *letter = y2_json_first(y2_json_at(answer, "artists.index")); letter && !problem; letter = y2_json_next(letter))
-        problem = all_of(y2_json_first(y2_json_at(letter, "artist")), search, to);
+        problem = all_of(y2_json_first(y2_json_at(letter, "artist")), search, "albumCount", "album", to);
     y2_json_free(held);
     return problem;
 }
@@ -126,7 +131,7 @@ static const char *list_albums(y2_program *p, const account *a, const char *sear
     free(word);
     const y2_json *answer = ask(p, a, *search ? "search3" : "getAlbumList2", "", which, &held, &problem);
     const y2_json *first = y2_json_first(y2_json_at(answer, *search ? "searchResult3.album" : "albumList2.album"));
-    if (answer) problem = all_of(first, "", to);
+    if (answer) problem = all_of(first, "", NULL, NULL, to);
     *more = to->count >= PAGE;
     y2_json_free(held);
     return problem;
@@ -192,11 +197,15 @@ static char *song_address(const account *a, const char *id, int mp3, bool other_
     else if (other_way) snprintf(more, sizeof(more), "&format=raw");
     return address_of(a, mp3 || other_way ? "stream" : "download", id, more);
 }
-static char *cover_address(const account *a, const char *id) { return address_of(a, "getCoverArt", id, "&size=600"); }
+static char *cover_address(const account *a, const char *id, int side) {
+    char more[24];
+    snprintf(more, sizeof(more), "&size=%d", side);
+    return address_of(a, "getCoverArt", id, more);
+}
 static void header(const account *a, char *text, size_t size) { (void)a; (void)size; *text = 0; }
 
 const service subsonic = {
-    .id = "subsonic", .name = "Navidrome, Subsonic", .about = "Gonic, Airsonic…", .example = "192.168.1.20", .port = 4533,
+    .id = "subsonic", .name = "Navidrome", .about = "Also Gonic, Airsonic, LMS", .example = "192.168.1.20", .port = 4533,
     .reach = reach, .sign_in = sign_in, .key_name = "API key", .header = header, .answers = answers,
     .list = list, .songs = songs, .song = song_address, .cover = cover_address,
 };

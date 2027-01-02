@@ -4295,6 +4295,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     );
 
+    // Songs, an album, a playlist and a video a sync app keeps on the player.
+    let synced = |m: &mut AppModel| {
+        for t in &mut m.library.tracks[6..12] {
+            t.path = format!(
+                "/media/internal/music/App Music/media-sync/Home/{}",
+                t.filename
+            )
+            .into();
+        }
+    };
+    case!("78a-synced-songs", at(Screen::Tracks, ""), move |_, m| {
+        synced(m);
+        m.navigation.focus = 12;
+        m.navigation.scroll = 9;
+    });
+    case!("78b-synced-album", at(Screen::Albums, ""), move |ui, m| {
+        synced(m);
+        m.settings.album_view = reborn_core::AlbumView::Grid;
+        let rows = ui.rows(m, &m.library.tracks);
+        m.navigation.focus = rows.iter().position(|r| r.label == "Low Tide").unwrap_or(0);
+    });
+    case!(
+        "78c-synced-song-info",
+        at(Screen::TrackInfo, "6"),
+        move |_, m| synced(m)
+    );
+
     let mut manifest = vec![];
     // The skins' own pictures, for `render_previews.py`: the small ones by their thumbnail.
     let pictures = reborn_platform::skin_pictures::small(Path::new("skin-pictures"));

@@ -26,7 +26,7 @@ Reborn has no installer of its own: it is part of the Y2Linux image.
 
 ## What this fork adds
 
-This repository is a fork of [SchulzCode/Y2Reborn](https://github.com/SchulzCode/Y2Reborn), based on its 1.0 Beta 10.4.10.
+This repository is a fork of [SchulzCode/Y2Reborn](https://github.com/SchulzCode/Y2Reborn), based on its 1.0 Beta 10.6.
 The picture compares the two, together with the system each belongs to, as of 29 December 2026.
 
 <p align="center">

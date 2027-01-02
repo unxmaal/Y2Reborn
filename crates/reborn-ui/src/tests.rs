@@ -5622,17 +5622,16 @@ fn cover_flow_text_rides_under_its_cover_while_the_row_glides() {
 #[test]
 fn album_detail_shows_short_albums_in_seconds_and_follows_the_library() {
     let ui = radios();
-    let m = app(Screen::Albums);
     let mut tracks = library();
     let key = album_filter(&tracks[0]);
-    assert_eq!(ui.album_detail(&m, &tracks, &key), "3 songs · 10 min");
+    assert_eq!(ui.album_detail(&tracks, &key), "3 songs · 10 min");
     for t in &mut tracks {
         t.duration_ms = 14_000;
     }
     // A different library (a rescan) is never answered from the old line.
     let short: Vec<Track> = tracks.clone();
-    assert_eq!(ui.album_detail(&m, &short, &key), "3 songs · 0:42");
-    assert_eq!(ui.album_detail(&m, &short[..1], &key), "1 song · 0:14");
+    assert_eq!(ui.album_detail(&short, &key), "3 songs · 0:42");
+    assert_eq!(ui.album_detail(&short[..1], &key), "1 song · 0:14");
 }
 
 /// A genre's albums are named with that genre's songs (#50), counted once for the genre: its
@@ -5657,23 +5656,24 @@ fn a_genres_album_lines_are_counted_once_per_genre() {
         (&jazz_1, "1 song · 3 min"),
         (&rock_0, "1 song · 3 min"),
     ] {
-        assert_eq!(ui.album_detail(&m, &tracks, key), line, "{key}");
-        assert_eq!(views_library::album_detail(&m, &tracks, key), line, "{key}");
+        assert_eq!(ui.album_detail(&tracks, key), line, "{key}");
+        assert_eq!(
+            views_library::album_line(views_library::album_total(&tracks, key)),
+            line,
+            "{key}"
+        );
     }
     // Jazz again: a mark in its kept totals shows on its next album.
-    ui.album_detail(&m, &tracks, &jazz_0);
+    ui.album_detail(&tracks, &jazz_0);
     if let Some((_, _, totals)) = ui.genre_totals.borrow_mut().as_mut() {
         for total in totals.values_mut() {
             total.songs = 99;
         }
     }
-    assert_eq!(ui.album_detail(&m, &tracks, &jazz_1), "99 songs · 3 min");
+    assert_eq!(ui.album_detail(&tracks, &jazz_1), "99 songs · 3 min");
     // Another genre, and a new library, are counted again.
-    assert_eq!(ui.album_detail(&m, &tracks, &rock_0), "1 song · 3 min");
-    assert_eq!(
-        ui.album_detail(&m, &tracks.clone(), &jazz_1),
-        "1 song · 3 min"
-    );
+    assert_eq!(ui.album_detail(&tracks, &rock_0), "1 song · 3 min");
+    assert_eq!(ui.album_detail(&tracks.clone(), &jazz_1), "1 song · 3 min");
 }
 
 /// A counted song changes Recently Played and Most Played only: an album's page keeps its rows
@@ -10330,11 +10330,11 @@ fn profile_folder_group_120k() {
     }
     let key = crate::album_filter(&tracks[500]);
     let t = std::time::Instant::now();
-    let a = ui.album_detail(&m, &tracks, &key);
-    let b = ui.album_detail(&m, &tracks, &crate::album_filter(&tracks[900]));
+    let a = ui.album_detail(&tracks, &key);
+    let b = ui.album_detail(&tracks, &crate::album_filter(&tracks[900]));
     eprintln!("album_detail {a} / {b} in {:?}", t.elapsed());
     let t = std::time::Instant::now();
-    let _ = ui.album_detail(&m, &tracks, &crate::album_filter(&tracks[1900]));
+    let _ = ui.album_detail(&tracks, &crate::album_filter(&tracks[1900]));
     eprintln!("album_detail next album in {:?}", t.elapsed());
     let mut index = crate::search::Index::default();
     let t = std::time::Instant::now();
@@ -10854,10 +10854,7 @@ fn an_artists_albums_go_oldest_first_and_name_their_year() {
         "oldest first (an album's earliest song), unknown last"
     );
     let zenith = crate::album_filter(&tracks[0]);
-    assert_eq!(
-        ui.album_detail(&m, &tracks, &zenith),
-        "1979 · 2 songs · 6 min"
-    );
+    assert_eq!(ui.album_detail(&tracks, &zenith), "1979 · 2 songs · 6 min");
     // Album Order by artist: each artist's albums by year too.
     let mut m = app(Screen::Albums);
     m.settings.album_order = reborn_core::AlbumOrder::Artist;
@@ -10950,7 +10947,7 @@ fn profile_albums_150k() {
     eprintln!("artist page {n} rows in {:?}", t.elapsed());
     let key = crate::album_filter(&tracks[70_000]);
     let t = std::time::Instant::now();
-    let line = ui.album_detail(&m, &tracks, &key);
+    let line = ui.album_detail(&tracks, &key);
     eprintln!(
         "album line {line:?} (counts all albums once) in {:?}",
         t.elapsed()

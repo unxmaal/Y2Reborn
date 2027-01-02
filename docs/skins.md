@@ -194,6 +194,8 @@ And the row part, under `parts` next to `titlebar`:
 - `{label}` is the row's text and `{detail}` its value on the right ("24 songs", "Brightness 80%").
 - `row_art` is true for rows with a cover (albums, songs); `numbered` for songs on an album page, which show their
   track number instead. `!` means "not", `&` "and", `|` "or".
+- A song a sync app keeps on the player gets a small cloud after its `{label}` by itself. To put it elsewhere, draw it
+  with `"if": "synced"`.
 - `chevron` rows open another page; `toggle` rows switch something on and off (`on` when it is on); `checked`
   marks the current choice in a picker.
 
@@ -614,7 +616,7 @@ Write these in curly braces inside `text`, for example `"{artist} · {album}"`.
 | Screen | `back` (not Home) `empty` (an empty list) `has_status` `has_title` `has_body` `has_action` `has_facts` `interactive` `error` (an error toast) `danger` (a question that deletes or resets) |
 | Which screen | `screen_` and a name from [Screens](#screens) (not the overlays): `screen_now_playing`, `screen_home`, `screen_list` (any list screen), `screen_albums`… Also true in `volume`, `toast`, `sheet` and `dialog` for the screen under them, so the volume line can sit elsewhere on Now Playing |
 | Volume | `volume_wheel` (the wheel changed the volume last) `volume_buttons` (the volume buttons did): a horizontal line for the wheel and an upright one beside the buttons |
-| Inside list rows | `focused` `disabled` `toggle` `on` `check` `checked` `chevron` `has_detail` `row_art` `numbered` `current` (the song playing) `first` `last` `odd` `scrollbar` (the list shows its scrollbar) `play_all` `shuffle_all` (a list's Play All and Shuffle All rows) |
+| Inside list rows | `focused` `disabled` `toggle` `on` `check` `checked` `chevron` `has_detail` `row_art` `numbered` `current` (the song playing) `first` `last` `odd` `scrollbar` (the list shows its scrollbar) `play_all` `shuffle_all` (a list's Play All and Shuffle All rows) `synced` (a song, video, album or playlist a sync app keeps on the player) |
 
 ### Icons
 
@@ -625,7 +627,7 @@ them white to take the element's colour, or give that element `"#FFFFFF"` to kee
 `back` `chevron` `check` `close` `play` `pause` `prev` `next` `play_large` `pause_large` `prev_large` `next_large`
 `shuffle` `repeat` `repeat_one` `gapless` `eq` `normalise` `moon` `bluetooth` `wifi` `lock` `bolt` `folder` `note`
 `speaker` `headphones` `sd` `usb` `warning` `info` `sun` `drive` `power` `download` `refresh` `search` `vinyl`
-`person` `crossfade` `heart` `palette` `book`, and three that follow the player's state: `play_pause`, `play_pause_large`
+`person` `crossfade` `heart` `palette` `book` `cloud`, and three that follow the player's state: `play_pause`, `play_pause_large`
 (pause while playing, else play) and `repeat_mode` (repeat or repeat one).
 
 ### Limits

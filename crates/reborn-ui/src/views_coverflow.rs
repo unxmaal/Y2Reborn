@@ -485,7 +485,7 @@ pub(crate) fn captions(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Option<[Strin
         _ => row.secondary.clone(),
     };
     let detail = if album {
-        ui.album_detail(m, tracks, &row.key)
+        ui.album_detail(tracks, &row.key)
     } else {
         String::new()
     };

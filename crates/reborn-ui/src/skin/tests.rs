@@ -2621,3 +2621,30 @@ fn settings_come_from_the_list_and_not_from_an_old_page() {
     let native = r#"{"settings": [{"type": "native", "part": "screen"}]}"#;
     assert_eq!(key(&compile_test(native).unwrap()), Some("settings"));
 }
+
+/// A song a sync app keeps here is marked in every skin: after its label, or where the skin says.
+#[test]
+fn synced_songs_carry_a_cloud_in_every_skin() {
+    let mut tracks = library(3);
+    tracks[1].path = "/music/App Music/media-sync/Home/1.mp3".into();
+    let m = model(Screen::Tracks);
+    let clouds = |ui: &Ui, tracks: &[Track]| {
+        let quads = ui.draw(&m, tracks, false);
+        let sprite = Icon::Cloud.fit(16.).0;
+        quads.iter().filter(|q| q.src == sprite).count()
+    };
+    let row = |more: &str| {
+        let label = r##"{"type": "text", "x": 60, "y": 0, "w": 300, "h": 30, "text": "{label}"}"##;
+        let list = format!(
+            r##"{{"type": "list", "x": 0, "y": 0, "w": 480, "rows": 8, "row_height": 30, "row": [{label}{more}]}}"##
+        );
+        skinned(compile_test(&format!(r##"{{"list": [{list}]}}"##)).unwrap())
+    };
+    let plain = row("");
+    assert_eq!(clouds(&plain, &tracks), 1);
+    let own =
+        r##", {"type": "icon", "if": "synced", "x": 400, "y": 7, "size": 16, "icon": "cloud"}"##;
+    assert_eq!(clouds(&row(own), &tracks), 1, "not a second one");
+    tracks[1].path = "/music/1.mp3".into();
+    assert_eq!(clouds(&plain, &tracks), 0);
+}

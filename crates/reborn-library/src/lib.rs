@@ -49,10 +49,10 @@ const METADATA_REVISION: i64 = 7;
 /// still finds every row current; what it reads anew keeps an old time here and is read again.
 /// 1: composer, compilation, rating.
 const TAGS_REVISION: i64 = 1;
-/// Which files a walk takes (1: films too; 2: a folder's playlists beyond the cap). A quick scan trusts a volume's folder records only
+/// Which files a walk takes (1: films too; 2: a folder's playlists beyond the cap; 3: long films in pieces, refused before, again). A quick scan trusts a volume's folder records only
 /// when they were written under the same rules: `VOLUME_REVISION` is kept with them, so the
 /// first scan after this changes walks every folder once and finds the files left out before.
-const WALK_REVISION: i64 = 2;
+const WALK_REVISION: i64 = 3;
 const VOLUME_REVISION: i64 = METADATA_REVISION | WALK_REVISION << 16 | TAGS_REVISION << 32;
 pub const MAX_LIBRARY_TRACKS: usize = 250_000;
 pub const CATALOG_PAGE_SIZE: usize = 512;
@@ -4763,6 +4763,14 @@ mod quick_scan_tests {
         assert_eq!(first.unread_files.len(), 1);
         assert_eq!(again.unread_files, first.unread_files);
         // And the record carries over to the scan after.
+        assert_eq!(lib.scan(ScanMode::Quick, Some(7)).folders_skipped, 4);
+        // An update that reads more files looks into every folder once, also for the unread one.
+        lib.db
+            .execute_test_sql("UPDATE scan_volumes SET revision=revision-65536".into())
+            .unwrap();
+        let updated = lib.scan(ScanMode::Quick, Some(7));
+        assert_eq!((updated.quick, updated.folders_skipped), (false, 0));
+        assert_eq!((updated.reused, updated.unreadable), (3, 1));
         assert_eq!(lib.scan(ScanMode::Quick, Some(7)).folders_skipped, 4);
         lib.db.stop();
     }

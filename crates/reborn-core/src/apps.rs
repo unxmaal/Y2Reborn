@@ -5,6 +5,9 @@
 use crate::skin_store::{StoreList, StoreWork};
 use std::{collections::BTreeMap, path::PathBuf};
 
+/// The folders of a storage in which each app has one of its own, for songs and for videos.
+pub const FOLDERS: [&str; 2] = ["App Music", "App Videos"];
+
 /// What an app may use beyond the screen, the buttons and its own files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Permission {
@@ -13,6 +16,7 @@ pub enum Permission {
     Files,
     Vibration,
     Music,
+    Video,
     /// A copy of the songs and what was played.
     Listening,
     FullAccess,
@@ -27,6 +31,7 @@ impl Permission {
             "files" => Self::Files,
             "vibration" => Self::Vibration,
             "music" => Self::Music,
+            "video" => Self::Video,
             "listening" => Self::Listening,
             "full_access" => Self::FullAccess,
             _ => return None,
@@ -39,6 +44,7 @@ impl Permission {
             Self::Files => "read your files",
             Self::Vibration => "vibrate",
             Self::Music => "add music in its own folder",
+            Self::Video => "add videos in its own folder",
             Self::Listening => "see your songs and what you played",
             Self::FullAccess => "change everything on the player",
         }

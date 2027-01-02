@@ -37,16 +37,23 @@ pub(crate) fn picker() -> Vec<Item> {
 
 /// How wide a song row's end is (`row_end`).
 pub(crate) fn row_end_width(m: &AppModel, track: &Track) -> f32 {
+    words_width(m, track) + crate::components::cloud_width(track)
+}
+fn words_width(m: &AppModel, track: &Track) -> f32 {
     let time = crate::components::time(track.duration_ms);
     text::width(Face::R11, &time).max(text::width(Face::R11, &label(m, track)))
 }
-/// A song row's end, right-aligned at `x`: its length, and its stars under it.
+/// A song row's end, right-aligned at `x`: its length, its stars under it, and
+/// before both the cloud of one an app keeps here.
 pub(crate) fn row_end(c: &mut Canvas, m: &AppModel, track: &Track, x: f32, y: f32, tint: u32) {
     let time = crate::components::time(track.duration_ms);
     let stars = label(m, track);
     let up = if stars.is_empty() { 0. } else { 8. };
     c.text_mid_right(x, y - up, &time, Face::R11, tint);
     c.text_mid_right(x, y + 10., &stars, Face::R11, tint);
+    if track.app().is_some() {
+        crate::components::cloud(c, x - words_width(m, track) - 6., y);
+    }
 }
 
 impl Ui {

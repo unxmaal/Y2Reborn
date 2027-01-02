@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "id": "book-reader",
+  "name": "Books",
+  "version": "1",
+  "api": 2,
+  "role": "app",
+  "exec": "book-reader",
+  "description": "Reads the books on your player: EPUB, FB2, HTML, Markdown and plain text, with chapters and bookmarks.",
+  "permissions": ["files"]
+}

@@ -155,6 +155,10 @@ impl Shelf {
     /// Where the folder view starts for a file: inside the shelf's own folder, else at its storage.
     fn root(self, m: &AppModel, t: &Track) -> PathBuf {
         let own = match self {
+            // An app's own folder in App Videos.
+            Self::Videos if t.app().is_some() => {
+                books::named_folder(&t.path, &["app videos", "app music"]).map(|at| at + 1)
+            }
             Self::Videos => books::named_folder(&t.path, &VIDEO_FOLDERS),
             Self::Books => books::shelf_folder(&t.path, false),
             Self::Podcasts => books::shelf_folder(&t.path, true),

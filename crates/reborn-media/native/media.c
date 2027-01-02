@@ -1046,12 +1046,16 @@ static int local_read(void *opaque, uint8_t *buffer, int size) {
   RbMedia *m = opaque;
   if (interrupted(m->cancel)) return AVERROR_EXIT;
   /* A per-open byte budget bounds aggregate header/tag work as well as
-   * individual av_max_alloc allocations. Normal playback releases this
+   * individual av_max_alloc allocations. An MP4's grows with the file: a
+   * film a server converted lies there in pieces, and each one's header is
+   * read to learn its length (two hours: 45 MB). Normal playback releases this
    * analysis budget after initialization, retaining cancellation/deadlines. */
   if (m->io_limited) {
-    uint64_t remaining = 32 * 1024 * 1024ULL - m->io_read;
-    if (!remaining) return AVERROR(EFBIG);
-    if ((uint64_t)size > remaining) size = (int)remaining;
+    uint64_t budget = 32 * 1024 * 1024ULL;
+    if (m->f && m->f->iformat && strstr(m->f->iformat->name, "mp4"))
+      budget += (uint64_t)m->file_size / 4;
+    if (m->io_read >= budget) return AVERROR(EFBIG);
+    if ((uint64_t)size > budget - m->io_read) size = (int)(budget - m->io_read);
   }
   size_t n = fread(buffer, 1, (size_t)size, m->file);
   m->io_read += n;

@@ -1,0 +1,11 @@
+{
+ "license": "CC-BY-4.0",
+ "needs": "",
+ "submitter": "SpencerDeMera",
+ "issue": 433,
+ "credits": "LeopardAurora Smoked by Frostie6ix and Codex is a dark, glassy interpretation of Mac OS X Snow Leopard. Codex used OpenAI image generation to recreate the Aurora wallpaper, using Apple’s original wallpaper as a visual reference. We drew the glass window frames, playback controls, switches, music note and missing-cover artwork for this skin. It uses Reborn’s built-in fonts and status icons. No Apple logos or font files are included.",
+ "tags": [
+  "dark"
+ ],
+ "revision": 1
+}

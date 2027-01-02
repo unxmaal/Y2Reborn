@@ -49,6 +49,7 @@
       { "type": "text", "if": "numbered & !has_detail", "x": 332, "y": 0, "w": 110, "h": 42, "text": "{row_duration}", "font": "R13", "color": "muted", "align": "right" },
       { "type": "text", "if": "has_detail", "x": 332, "y": 0, "w": 110, "h": 42, "text": "{detail}", "font": "R13", "color": "muted", "align": "right" },
       { "type": "icon", "if": "current", "x": 446, "y": 13, "size": 16, "icon": "note", "color": "accent" },
+      { "type": "icon", "if": "synced & !current & !chevron", "x": 446, "y": 13, "size": 16, "icon": "cloud", "color": "accent" },
       { "type": "icon", "if": "chevron & !current", "x": 448, "y": 13, "size": 16, "icon": "chevron", "color": "dim" },
       { "type": "rect", "if": "toggle", "x": 436, "y": 13, "w": 28, "h": 16, "radius": 8, "stroke": 2, "color": "dim" },
       { "type": "rect", "if": "toggle & on", "x": 436, "y": 13, "w": 28, "h": 16, "radius": 8, "color": "accent" },
