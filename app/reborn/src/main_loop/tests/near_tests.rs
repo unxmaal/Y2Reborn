@@ -555,6 +555,26 @@ fn networks_are_not_called_forgotten_with_wifi_off() {
     assert_eq!(said, "Turn on Wi-Fi first.");
 }
 
+#[test]
+fn networks_are_called_forgotten_once_that_is_confirmed() {
+    let mut n = near("forget-on");
+    for (run, all, said) in [
+        (1, false, "Some networks are still saved. Try again."),
+        (2, true, "Wi-Fi networks forgotten"),
+    ] {
+        assert_eq!(told(&mut n, Effect::ForgetAllWifi), "", "only asked so far");
+        let asked = n.wifi.try_iter().next();
+        assert!(matches!(asked, Some(wifi::Command::ForgetAll)));
+        let mut status = n.p.rt.wifi_state.clone();
+        status.forgot = Some(wifi::Forgot { run, all });
+        n.p.rt.wifi_told(status.clone());
+        assert_eq!(n.p.rt.ui.notice, said);
+        n.p.rt.ui.notice.clear();
+        n.p.rt.wifi_told(status);
+        assert_eq!(n.p.rt.ui.notice, "", "said once");
+    }
+}
+
 /// y2r-xztd.
 #[test]
 fn pairings_are_not_called_removed_while_nobody_knows_them() {

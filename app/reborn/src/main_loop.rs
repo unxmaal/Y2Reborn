@@ -916,6 +916,14 @@ impl Runtime {
             self.ui.flash(friendly_error(wifi::NO_RADIO_SERVICE));
             self.dirty.mark_render();
         }
+        if let Some(forgot) = s.forgot.filter(|_| s.forgot != self.wifi_state.forgot) {
+            self.ui.flash(if forgot.all {
+                "Wi-Fi networks forgotten"
+            } else {
+                "Some networks are still saved. Try again."
+            });
+            self.dirty.mark_render();
+        }
         self.wifi_state = s;
     }
 }

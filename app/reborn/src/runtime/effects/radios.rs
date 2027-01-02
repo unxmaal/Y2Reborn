@@ -82,30 +82,16 @@ impl Runtime {
         Ok(())
     }
 
-    /// `Effect::ForgetAllWifi`.
+    /// `Effect::ForgetAllWifi`. What became of it is told by `wifi_told`.
     pub(crate) fn on_forget_all_wifi(&mut self) -> Result<(), String> {
-        let worker = self.wifi.as_ref().ok_or("Wi-Fi unavailable")?;
-        let ids: Vec<u32> = self
-            .wifi_state
-            .saved
-            .iter()
-            .filter_map(|n| n.saved_id)
-            .collect();
-        let queued = ids
-            .iter()
-            .filter(|id| {
-                worker
-                    .commands
-                    .try_send(wifi::Command::Forget(**id))
-                    .is_ok()
-            })
-            .count();
-        self.ui.flash(if queued == ids.len() {
-            "Wi-Fi networks forgotten"
-        } else {
-            "Some networks are still saved. Try again."
-        });
-        Ok(())
+        // The supplicant knows its networks only while the radio is on.
+        if !self.wifi_state.available {
+            return Err("Wi-Fi unavailable".into());
+        }
+        if !self.wifi_state.enabled {
+            return Err(WIFI_ON_FIRST.into());
+        }
+        self.send_wifi(wifi::Command::ForgetAll)
     }
 
     /// `Effect::ForgetAllBluetooth`.

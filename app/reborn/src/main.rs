@@ -816,7 +816,8 @@ const NO_BOOK: &str = "This book is not available";
 const UNPLUG_FIRST: &str = "Unplug from the computer first";
 const NO_FM_FIRMWARE: &str = "FM needs the tuner firmware";
 /// Refusals already in the owner's words.
-const PLAIN: [&str; 7] = [
+const WIFI_ON_FIRST: &str = "Turn on Wi-Fi first.";
+const PLAIN: [&str; 8] = [
     NOT_OFF,
     NOT_RESTARTED,
     NO_WIFI_RADIO,
@@ -824,6 +825,7 @@ const PLAIN: [&str; 7] = [
     NO_BOOK,
     UNPLUG_FIRST,
     NO_FM_FIRMWARE,
+    WIFI_ON_FIRST,
 ];
 
 fn friendly_error(error: &str) -> String {
