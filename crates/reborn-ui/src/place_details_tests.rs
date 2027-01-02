@@ -172,3 +172,53 @@ fn an_update_is_explained_beside_what_can_be_done() {
     let notices = of_key(&update, "update_notifications");
     assert_eq!(notices.title, "Update Notifications");
 }
+
+/// With two connected, both places name the one with the sound; if none has it, the one that
+/// would get it, the first that is ready.
+#[test]
+fn with_two_headphones_both_places_name_the_one_with_the_sound() {
+    use reborn_core::AudioOutput;
+    let (mut ui, mut m) = player();
+    for d in &mut ui.bluetooth.devices {
+        (d.paired, d.bonded, d.connected, d.audio_ready) = (true, true, true, true);
+    }
+    for (output, name) in [
+        (AudioOutput::Bluetooth("Speaker".into()), "Speaker"),
+        (AudioOutput::Bluetooth("SPEAKER".into()), "Speaker"),
+        (AudioOutput::Bluetooth("Buds".into()), "Buds"),
+        (AudioOutput::Bluetooth("Gone".into()), "Buds"),
+        (AudioOutput::Wired, "Buds"),
+    ] {
+        m.output = output;
+        m.screen = Screen::Bluetooth;
+        assert_eq!(of_key(&panels(&ui, &mut m), "bt_power").value, name);
+        m.screen = Screen::Settings;
+        let page = pages::page(&ui, &m, &[]);
+        let row = page.rows.iter().find(|r| r.key == "bluetooth").unwrap();
+        assert_eq!(row.secondary, name, "{:?}", m.output);
+    }
+}
+
+#[test]
+fn a_cable_that_does_not_charge_is_said_and_no_charger_is_asked_for() {
+    use reborn_core::platform::{ChargingState, LowBattery};
+    let (ui, mut m) = player();
+    m.screen = Screen::Battery;
+    m.platform.battery.percent = Some(9);
+    m.platform.battery.charging = ChargingState::OnBattery;
+    for level in [LowBattery::Normal, LowBattery::Low, LowBattery::Critical] {
+        m.platform.battery.level = level;
+        for cable in [true, false] {
+            m.platform.battery.cable = cable;
+            let page = format!("{:?}", pages::page(&ui, &m, &[]));
+            assert_eq!(page.contains("Not charging"), cable, "{page}");
+            assert_eq!(page.contains("On battery"), !cable, "{page}");
+            let asked = !cable && level != LowBattery::Normal;
+            assert_eq!(page.contains("Connect a charger"), asked, "{page}");
+            let quick = ui.quick_menu_copy(&m).1;
+            assert_eq!(quick.contains("Not charging"), cable, "{quick}");
+            let row = pages::battery_summary(&m);
+            assert_eq!(row.contains("Not charging"), cable, "{row}");
+        }
+    }
+}

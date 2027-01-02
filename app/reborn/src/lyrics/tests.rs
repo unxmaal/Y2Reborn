@@ -211,3 +211,56 @@ fn the_listeners_own_file_always_comes_before_lyrics_found_online() {
         "an empty file"
     );
 }
+
+/// What a file of these bytes beside the song shows, with `online` kept from before.
+fn shown(own: &[u8], online: Option<&str>) -> State {
+    let mut fixture = Fixture::new();
+    fixture.track.artist = "Ann".into();
+    fixture.track.title = "Home".into();
+    fixture.track.duration_ms = 60_000;
+    let folder = fixture.root.join("found");
+    if let Some(text) = online {
+        let question = reborn_platform::lrclib::Question::of(&fixture.track).unwrap();
+        let kept = folder.join(reborn_store::sha256(question.key().as_bytes()) + ".json");
+        let text = serde_json::json!({ "lyrics": text }).to_string();
+        reborn_core::atomic_write(&kept, text.as_bytes()).unwrap();
+    }
+    fs::write(fixture.root.join("Original.lrc"), own).unwrap();
+    let mut controller = Controller::new(folder);
+    let mut view = reborn_ui::lyrics::View::default();
+    wait(&mut controller, &fixture.model(), &mut view);
+    view.state
+}
+fn first_line(state: &State) -> Option<(bool, &str)> {
+    match state {
+        State::Ready(l) => Some((l.online, &*l.document.lines[0].text)),
+        _ => None,
+    }
+}
+
+#[test]
+fn files_of_older_windows_tools_are_read() {
+    let text = "[00:01]Déjà vu – ça va\n";
+    let wide: Vec<u16> = text.encode_utf16().collect();
+    let little = wide.iter().flat_map(|u| u.to_le_bytes());
+    let big = wide.iter().flat_map(|u| u.to_be_bytes());
+    for bytes in [
+        text.as_bytes().to_vec(),
+        b"[00:01]D\xe9j\xe0 vu \x96 \xe7a va\r\n".to_vec(),
+        [0xff, 0xfe].into_iter().chain(little).collect(),
+        [0xfe, 0xff].into_iter().chain(big).collect(),
+    ] {
+        let state = shown(&bytes, None);
+        let line = first_line(&state);
+        assert_eq!(line, Some((false, "Déjà vu – ça va")), "{state:?}");
+    }
+}
+
+#[test]
+fn a_file_that_cannot_be_used_does_not_hide_lyrics_found_online() {
+    let large = vec![b'x'; reborn_core::lyrics::MAX_BYTES + 1];
+    let state = shown(&large, Some("[00:01]From online"));
+    assert_eq!(first_line(&state), Some((true, "From online")), "{state:?}");
+    let state = shown(&large, None);
+    assert!(matches!(state, State::Failed(_)), "it is said: {state:?}");
+}

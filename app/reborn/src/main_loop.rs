@@ -2702,6 +2702,7 @@ impl MainLoop {
 pub(crate) mod tests {
     use super::*;
     mod alarms_tests;
+    mod battery_tests;
     mod book_places_tests;
     mod car_tests;
     mod clocks_tests;
