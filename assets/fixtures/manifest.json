@@ -165,6 +165,10 @@
       "bytes": 9531,
       "sha256": "eee3d2bef0f829de6135cea48d98ddd170005a5ed1e1ad503056f58bb88c02ee"
     },
+    "film-pieces.mp4": {
+      "bytes": 9167,
+      "sha256": "37004a523dfce62328938f044ae53ae7eb271cc93696ebdf4356cbfc5202615d"
+    },
     "flac-16-44100.flac": {
       "bytes": 11791,
       "sha256": "7f3848b1aef86a3223751263f99c0ae8a41c5b67f5e6440f000c4fd5c44a5a3e"
@@ -294,7 +298,8 @@
     "files": [
       "film-hevc.mp4",
       "film-h264.mp4",
-      "film-h264-offset.mkv"
+      "film-h264-offset.mkv",
+      "film-pieces.mp4"
     ],
     "generator_ffmpeg_version": "9.1"
   },

@@ -251,6 +251,46 @@ fn a_playing_film_has_no_album_artist_or_lyrics() {
 }
 
 #[test]
+fn a_film_pauses_when_back_or_home_leaves_it() {
+    use reborn_core::PlaybackState::{Buffering, Paused, Playing};
+    let leave = |track: usize, playback, action| {
+        let mut ui = Ui::default();
+        let mut m = model(Screen::Videos, "all");
+        let track = m.library.tracks[track].clone();
+        m.replace_queue(vec![track], 0).unwrap();
+        Ui::go(&mut m, Screen::NowPlaying, "");
+        m.playback = playback;
+        let effect = ui.model_action(&mut m, action);
+        assert_ne!(m.screen, Screen::NowPlaying);
+        effect
+    };
+    for action in [Action::Back, Action::Home] {
+        assert_eq!(leave(0, Playing, action), Effect::TogglePlayback);
+        assert_eq!(leave(0, Buffering, action), Effect::TogglePlayback);
+        assert_eq!(leave(0, Paused, action), Effect::None, "it stays paused");
+        assert_eq!(leave(5, Playing, action), Effect::None, "a podcast goes on");
+    }
+}
+
+#[test]
+fn a_films_menu_and_up_next_leave_it_running() {
+    let mut ui = Ui::default();
+    let mut m = model(Screen::NowPlaying, "");
+    m.replace_queue(vec![m.library.tracks[0].clone()], 0)
+        .unwrap();
+    m.playback = reborn_core::PlaybackState::Playing;
+    for close in [Action::Back, Action::Home] {
+        assert_eq!(menu(&mut ui, &mut m)[0], "Up Next");
+        assert_eq!(ui.model_action(&mut m, close), Effect::None);
+        assert_eq!(m.screen, Screen::NowPlaying, "only the menu closed");
+    }
+    assert_eq!(choose_in_menu(&mut ui, &mut m, "Up Next"), Effect::None);
+    assert_eq!(m.screen, Screen::Queue);
+    assert_eq!(ui.model_action(&mut m, Action::Back), Effect::None);
+    assert_eq!(m.screen, Screen::NowPlaying);
+}
+
+#[test]
 fn a_show_without_a_cover_has_the_podcast_sign_and_a_folder_its_own() {
     use crate::maskdata as mask;
     let drawn = |ui: &Ui, m: &AppModel, sprite: [u16; 4]| {
@@ -415,4 +455,62 @@ fn the_search_preview_says_podcast_and_video() {
         .map(|r| r.secondary.split(" · ").next().unwrap_or_default())
         .collect();
     assert_eq!(kinds, ["Podcast", "Video"]);
+}
+
+/// What a sync app keeps on the player lies in a folder of its own, and is marked everywhere.
+#[test]
+fn files_an_app_keeps_here_are_marked() {
+    let ui = Ui::default();
+    let mut m = model(Screen::Videos, "folders");
+    m.library.tracks = [
+        (
+            "/int/App Videos/media-sync/Home/Movies/One (2020).mp4",
+            "h264/aac",
+        ),
+        ("/sd/App Music/media-sync/Home/Ann/First/1.mp3", "mp3"),
+        ("/sd/App Music/media-sync/Home/Ann/First/2.mp3", "mp3"),
+        ("/sd/Music/Ann/Second/1.mp3", "mp3"),
+        ("/sd/App Music/loose.mp3", "mp3"),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, (path, codec))| file(i as i64 + 1, path, codec))
+    .collect();
+    let apps: Vec<_> = m.library.tracks.iter().map(Track::app).collect();
+    let own = Some("media-sync");
+    assert_eq!(apps, [own, own, own, None, None]);
+    // Videos' folders begin inside the app's.
+    assert_eq!(labels(&ui, &m), ["Home"]);
+
+    for t in &mut m.library.tracks[1..4] {
+        t.album = "First".into();
+    }
+    let key = crate::album_filter(&m.library.tracks[1]);
+    let marked = |tracks: &[Track]| ui.is_from_apps(tracks, &Item::new("First", key.clone()));
+    assert!(
+        !marked(&m.library.tracks),
+        "one of its songs is the owner's"
+    );
+    m.library.tracks.remove(3);
+    assert!(marked(&m.library.tracks));
+
+    m.screen = Screen::TrackInfo;
+    m.navigation.filter = "1".into();
+    let by = |m: &AppModel| {
+        let page = crate::pages::page(&ui, m, &m.library.tracks);
+        let fact = page.facts.into_iter().find(|f| f.0 == "Synced By");
+        fact.map(|f| f.1)
+    };
+    assert_eq!(by(&m).as_deref(), Some("An app"), "the app was removed");
+    m.platform.snapshot.apps = Some(reborn_core::apps::Apps {
+        apps: vec![reborn_core::apps::App {
+            id: "media-sync".into(),
+            name: "Media Sync".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    assert_eq!(by(&m).as_deref(), Some("Media Sync"));
+    m.navigation.filter = "3".into();
+    assert_eq!(by(&m), None);
 }

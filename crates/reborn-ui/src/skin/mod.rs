@@ -388,6 +388,8 @@ pub(crate) enum Flag {
     // A list's Play All and Shuffle All rows (Y2Reborn #253).
     PlayAll,
     ShuffleAll,
+    /// A song, video, album or playlist an app keeps here.
+    Synced,
 }
 
 const FLAGS: &[(&str, Flag, bool)] = &[
@@ -448,6 +450,7 @@ const FLAGS: &[(&str, Flag, bool)] = &[
     ("usb_copying", Flag::UsbCopying, false),
     ("play_all", Flag::PlayAll, true),
     ("shuffle_all", Flag::ShuffleAll, true),
+    ("synced", Flag::Synced, true),
 ];
 
 /// `screen_<name>`: a screen condition for one of the screens a skin can describe (not an overlay).
@@ -805,6 +808,9 @@ pub struct Skin {
     /// `images.shuffle_all`, Y2Reborn #253).
     pub(crate) play_all: Option<[u16; 4]>,
     pub(crate) shuffle_all: Option<[u16; 4]>,
+    /// The skin says itself where the cloud of a synced row goes (`synced`); in any other it follows
+    /// the row's `{label}`.
+    pub(crate) places_cloud: bool,
 
     pub atlas: Vec<u8>,
     pub atlas_width: usize,

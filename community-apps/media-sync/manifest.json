@@ -2,10 +2,10 @@
   "schema": 1,
   "id": "media-sync",
   "name": "Media Sync",
-  "version": "1",
-  "api": 3,
+  "version": "3",
+  "api": 6,
   "role": "app",
   "exec": "media-sync",
-  "description": "Brings music from your own servers, such as Jellyfin or Navidrome, onto the player.",
-  "permissions": ["network", "music"]
+  "description": "Brings music, movies and shows from your own servers, such as Jellyfin or Navidrome, onto the player.",
+  "permissions": ["network", "music", "video"]
 }

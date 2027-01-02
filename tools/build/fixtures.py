@@ -229,6 +229,9 @@ FILM_FILES = {
     # must still agree.
     "film-h264-offset.mkv": ["-c:v", "libx264", "-profile:v", "baseline", "-output_ts_offset", "1.4",
                              "-f", "matroska"],
+    # As a server sends a film while it converts it: in pieces, without one index of them all.
+    "film-pieces.mp4": ["-c:v", "libx264", "-profile:v", "baseline", "-g", "5",
+                        "-movflags", "frag_keyframe+empty_moov+default_base_moof"],
 }
 
 

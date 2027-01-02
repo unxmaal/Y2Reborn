@@ -8,7 +8,7 @@ use crate::{
     components::{self, cover},
     keyboard,
     screens::{is_current, row_track},
-    text::{self, Face},
+    text::Face,
     theme::{color, HEIGHT, WIDTH},
     Ui,
 };
@@ -229,9 +229,7 @@ pub fn page(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactive
                 let tail = if mark.is_some() {
                     34.
                 } else {
-                    song.map_or(0., |t| {
-                        text::width(Face::R11, &components::time(t.duration_ms)) + 16.
-                    })
+                    song.map_or(0., |t| components::song_end_width(t) + 16.)
                 };
                 lines(
                     c,
@@ -245,13 +243,7 @@ pub fn page(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactive
                 if let Some(on) = mark {
                     components::select_mark(c, WIDTH - 50., y + 26., on, accent);
                 } else if let Some(t) = song {
-                    c.text_mid_right(
-                        WIDTH - 40.,
-                        y + 26.,
-                        &components::time(t.duration_ms),
-                        Face::R11,
-                        if selected { color::TEXT } else { color::DIM },
-                    );
+                    components::song_end(c, t, WIDTH - 40., y + 26., selected);
                 }
             }
         }

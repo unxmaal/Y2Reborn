@@ -19,8 +19,8 @@ char *file_of(const server *s, const char *what, char name[40]) {
 }
 
 void save_settings(const app *a) {
-    char text[40];
-    y2_save(a->p, "settings", text, (size_t)snprintf(text, sizeof(text), "%s %d", *a->storage ? a->storage : "-", a->quality));
+    char text[60];
+    y2_save(a->p, "settings", text, (size_t)snprintf(text, sizeof(text), "%s %d %d", *a->storage ? a->storage : "-", a->quality, a->video_quality));
 }
 void save_servers(const app *a) {
     char *text = NULL;
@@ -37,6 +37,30 @@ void save_servers(const app *a) {
 void save_chosen(const app *a, const server *s) {
     char name[40];
     if (y2_save(a->p, file_of(s, "chosen", name), s->chosen, strlen(s->chosen))) perror("save chosen");
+}
+
+void save_sync(const app *a, const server *s) {
+    char name[40], text[60];
+    static uint32_t pixels[ART][ART_SIDE * ART_SIDE];        /* one of zeros is none */
+    memset(pixels, 0, sizeof(pixels));
+    for (int i = 0; i < ART; i++) if (s->art[i]) memcpy(pixels[i], s->art[i], sizeof(pixels[i]));
+    y2_save(a->p, file_of(s, "last", name), text, (size_t)snprintf(text, sizeof(text), "%lld %lld %d", (long long)s->synced, (long long)s->bytes, s->videos));
+    y2_save(a->p, file_of(s, "art", name), pixels, sizeof(pixels));
+}
+static bool empty(const char *data, size_t size) {
+    while (size && !*data) { data++; size--; }
+    return !size;
+}
+static void load_sync(const app *a, server *s) {
+    char name[40], *text = y2_load(a->p, file_of(s, "last", name), NULL);
+    long long when = 0, bytes = 0;
+    if (text && sscanf(text, "%lld %lld %d", &when, &bytes, &s->videos) >= 2) { s->synced = when; s->bytes = bytes; }
+    free(text);
+    size_t size = 0, one = ART_SIDE * ART_SIDE * sizeof(uint32_t);
+    text = y2_load(a->p, file_of(s, "art", name), &size);
+    for (size_t i = 0; text && i < ART && size == ART * one; i++)
+        if (!empty(text + i * one, one) && (s->art[i] = malloc(one))) memcpy(s->art[i], text + i * one, one);
+    free(text);
 }
 
 static bool take_line(app *a, char *line) {
@@ -60,12 +84,13 @@ static bool take_line(app *a, char *line) {
     s->kind = service_named(s->type);
     s->chosen = y2_load(a->p, file_of(s, "chosen", name), NULL);
     if (!s->chosen) s->chosen = strdup("");
+    load_sync(a, s);
     a->all[a->count++] = s;
     return s->chosen;
 }
 bool load_all(app *a) {
     char *text = y2_load(a->p, "settings", NULL);
-    if (text) sscanf(text, "%11s %d", a->storage, &a->quality);
+    if (text) sscanf(text, "%11s %d %d", a->storage, &a->quality, &a->video_quality);
     free(text);
     if (strcmp(a->storage, "sd") && strcmp(a->storage, "internal")) *a->storage = 0;
     text = y2_load(a->p, "servers", NULL);
@@ -111,6 +136,11 @@ server *add_server(app *a, const service *kind, const account *at, const char *n
     save_chosen(a, s);
     return s;
 }
+void free_server(server *s) {
+    explicit_bzero(&s->at, sizeof(s->at));
+    for (int i = 0; i < ART; i++) free(s->art[i]);
+    free(s->chosen); free(s);
+}
 void drop_server(app *a, server *s) {
     int i = 0;
     char name[40];
@@ -119,6 +149,7 @@ void drop_server(app *a, server *s) {
     save_servers(a);
     y2_save(a->p, file_of(s, "chosen", name), "", 0);
     y2_save(a->p, file_of(s, "index", name), "", 0);
-    explicit_bzero(&s->at, sizeof(s->at));
-    free(s->chosen); free(s);
+    y2_save(a->p, file_of(s, "last", name), "", 0);
+    y2_save(a->p, file_of(s, "art", name), "", 0);
+    free_server(s);
 }

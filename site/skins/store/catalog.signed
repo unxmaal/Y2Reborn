@@ -1,7 +1,7 @@
-y2reborn-skins/1 skins-2026-a d7a3fbe3dbade4cd6ec19157990d7eff963183e3ede228219a6e9e99f2b58086175d5960da94daeeffac010d2166f585c89c370acba3c84ed1ba18c4f64d1400
+y2reborn-skins/1 skins-2026-a d2d0066e0555adffd6b89a78d9891efb2bf76768c09e5128d9036cfc2006c77a2a6dd5fd06be8021b5aeee6571a58f3ae715b5a84c6a301907fef93b3a46d209
 {
  "schema": 1,
- "serial": 1798800459,
+ "serial": 1798835004,
  "skins": [
   {
    "id": "adwaita-blue",
@@ -262,44 +262,44 @@ y2reborn-skins/1 skins-2026-a d7a3fbe3dbade4cd6ec19157990d7eff963183e3ede228219a
   },
   {
    "id": "breeze-plasma-dark",
-   "revision": 3,
+   "revision": 4,
    "added": "2026-12-28",
-   "updated": "2026-12-31",
-   "package": "breeze-plasma-dark/3-skin-3f0e8856.tar.gz",
-   "sha256": "3f0e8856591e3ea1cf55834c2c05af7817a533bd3e30ab879ebdfda15d0eb24c",
-   "size": 375335,
-   "unpacked": 810465,
-   "zip": "breeze-plasma-dark/3-skin-7603f8b0.zip",
+   "updated": "2027-01-01",
+   "package": "breeze-plasma-dark/4-skin-8cfbd24f.tar.gz",
+   "sha256": "8cfbd24f549de1528a6d31ae6ea74bbef96c2409ecfaa2932f75c5623d4ee9e2",
+   "size": 377730,
+   "unpacked": 827198,
+   "zip": "breeze-plasma-dark/4-skin-a9470e63.zip",
    "pictures": [
     {
-     "path": "breeze-plasma-dark/3-now-playing-41631351.webp",
-     "sha256": "416313515b3b2b984fe6450b49bc98e3d568eefe8061634233258730b0a4f06c",
+     "path": "breeze-plasma-dark/4-now-playing-f77d7ee6.webp",
+     "sha256": "f77d7ee6f101984c658c45f140724d468fb84fdc0bcbbef486f05bce5e4dedd1",
      "label": "Now Playing"
     },
     {
-     "path": "breeze-plasma-dark/3-home-005ae736.webp",
-     "sha256": "005ae736a75bed8012035ed31e605500a18395bb646cfb904b78a0f3ecd46e44",
+     "path": "breeze-plasma-dark/4-home-b02ef7df.webp",
+     "sha256": "b02ef7dff670b1bf11584d6d8a51a307f36137c12ef273e7558cc0d8d99fa016",
      "label": "Home"
     },
     {
-     "path": "breeze-plasma-dark/3-songs-a73a81f5.webp",
-     "sha256": "a73a81f569ee62bd8a6452686903907de1599e07a9d45b35413ebd22f476673f",
+     "path": "breeze-plasma-dark/4-songs-f98c2a77.webp",
+     "sha256": "f98c2a77fdb431a727b58ee328fecd4a4ec4ca5af64386a16203f4b42911cf2b",
      "label": "Songs"
     },
     {
-     "path": "breeze-plasma-dark/3-cover-flow-629665ae.webp",
-     "sha256": "629665ae31ba807fff8abe5033101641c8d899e5f74ff81fc02de6b9cb72abdc",
+     "path": "breeze-plasma-dark/4-cover-flow-26e91661.webp",
+     "sha256": "26e916616e7abe3f518e35d6c6b3699c1222089a0416f2d8400a2e7e5e7c5a9e",
      "label": "Cover Flow"
     },
     {
-     "path": "breeze-plasma-dark/3-settings-9a7ba401.webp",
-     "sha256": "9a7ba401af05cdbf10548581f0fe3dcc855774c9e9265a0ee50c76a86781155d",
+     "path": "breeze-plasma-dark/4-settings-d9bbbb2b.webp",
+     "sha256": "d9bbbb2b96b98ae247668b1f2f90a01f37b0559c7f1492f873dc32726bfd1ccd",
      "label": "Settings"
     }
    ],
    "name": "Breeze Plasma Dark",
    "author": "remlap",
-   "description": "KDE Plasma Breeze Dark with Breeze icons and Noto Sans.",
+   "description": "A KDE Plasma Breeze Dark skin with Noto Sans text.",
    "version": "1.4",
    "license": "CC0-1.0, fonts OFL-1.1",
    "needs": "",
@@ -1550,6 +1550,108 @@ y2reborn-skins/1 skins-2026-a d7a3fbe3dbade4cd6ec19157990d7eff963183e3ede228219a
    ]
   },
   {
+   "id": "leopardaurora-frosted",
+   "revision": 1,
+   "added": "2027-01-01",
+   "updated": "2027-01-01",
+   "package": "leopardaurora-frosted/1-skin-c5d4d3ef.tar.gz",
+   "sha256": "c5d4d3ef566f81e110b1b252a918739da1ead616abb8ebfc83ab21a0a046ea08",
+   "size": 258928,
+   "unpacked": 365278,
+   "zip": "leopardaurora-frosted/1-skin-aecfd334.zip",
+   "pictures": [
+    {
+     "path": "leopardaurora-frosted/1-now-playing-20468946.webp",
+     "sha256": "204689460b070354bc3621a3426116ca3f1200fe00189e4bd6ce29b50b674b23",
+     "label": "Now Playing"
+    },
+    {
+     "path": "leopardaurora-frosted/1-home-518717bc.webp",
+     "sha256": "518717bce0bfaf7bd44083c416b421889be77e36a321b770d7099db62a9463af",
+     "label": "Home"
+    },
+    {
+     "path": "leopardaurora-frosted/1-songs-8cf99c0e.webp",
+     "sha256": "8cf99c0ecab53bb8364aeff108bfd1bd7fb6a4590aeed33bed9be46d9a5defda",
+     "label": "Songs"
+    },
+    {
+     "path": "leopardaurora-frosted/1-cover-flow-4dbeb8dc.webp",
+     "sha256": "4dbeb8dc672a2c14fad634ad0d76d30b7fcad4d876c838d9197cf1d420205517",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "leopardaurora-frosted/1-settings-563134db.webp",
+     "sha256": "563134db714b44ab24bafcf56b7d09a2a63749205513b71fc06e900916085558",
+     "label": "Settings"
+    }
+   ],
+   "name": "LeopardAurora Frosted",
+   "author": "Frostie6ix and Codex",
+   "description": "A light, glassy interpretation of Mac OS X Snow Leopard with frosted windows, Aqua controls, windowed Cover Flow and an AI-generated recreation of the Aurora wallpaper.",
+   "version": "1.2",
+   "license": "CC-BY-4.0",
+   "needs": "",
+   "tags": [
+    "light"
+   ],
+   "swatch": [
+    "#F2F6FE",
+    "#0056AB"
+   ]
+  },
+  {
+   "id": "leopardaurora-smoked",
+   "revision": 1,
+   "added": "2027-01-01",
+   "updated": "2027-01-01",
+   "package": "leopardaurora-smoked/1-skin-c23f6ed0.tar.gz",
+   "sha256": "c23f6ed042c07cded79f6affaba7af62becd2f343afcb54405d1e73c56299ad5",
+   "size": 271620,
+   "unpacked": 378062,
+   "zip": "leopardaurora-smoked/1-skin-ea027824.zip",
+   "pictures": [
+    {
+     "path": "leopardaurora-smoked/1-now-playing-50a61fcd.webp",
+     "sha256": "50a61fcd11e4b8a8e2ddeb727ed787243f4a824fbb1c32312b37b6523cc17baa",
+     "label": "Now Playing"
+    },
+    {
+     "path": "leopardaurora-smoked/1-home-fa4e85d4.webp",
+     "sha256": "fa4e85d4672cf160c5e4445a5affbe76089013fe0496dded7bce281a1e78b152",
+     "label": "Home"
+    },
+    {
+     "path": "leopardaurora-smoked/1-songs-fad63490.webp",
+     "sha256": "fad6349004cfbd12a96899d126bbb0b3a7aea857880741a1e95660a87cb88ab0",
+     "label": "Songs"
+    },
+    {
+     "path": "leopardaurora-smoked/1-cover-flow-a78f11c1.webp",
+     "sha256": "a78f11c17ec8d68698abc8f77cf5662541e210058343b2252603e6ec2b0c852f",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "leopardaurora-smoked/1-settings-2c560b14.webp",
+     "sha256": "2c560b1436ef5b87fffc1aa6027ec4e750e7a1e0cd2d6764ebdb382166598540",
+     "label": "Settings"
+    }
+   ],
+   "name": "LeopardAurora Smoked",
+   "author": "Frostie6ix and Codex",
+   "description": "A dark, glassy interpretation of Mac OS X Snow Leopard with smoked windows, Aqua controls, windowed Cover Flow and an AI-generated recreation of the Aurora wallpaper.",
+   "version": "1.2",
+   "license": "CC-BY-4.0",
+   "needs": "",
+   "tags": [
+    "dark"
+   ],
+   "swatch": [
+    "#141C2B",
+    "#78C9FF"
+   ]
+  },
+  {
    "id": "liquidy2",
    "revision": 1,
    "added": "2026-12-31",
@@ -2687,6 +2789,57 @@ y2reborn-skins/1 skins-2026-a d7a3fbe3dbade4cd6ec19157990d7eff963183e3ede228219a
    "swatch": [
     "#050805",
     "#3DFF6E"
+   ]
+  },
+  {
+   "id": "tigeraurora",
+   "revision": 1,
+   "added": "2027-01-01",
+   "updated": "2027-01-01",
+   "package": "tigeraurora/1-skin-417778b9.tar.gz",
+   "sha256": "417778b95e2122fa1708947b64dca54e6fb4086cf438d4f430237c198d2bc446",
+   "size": 103153,
+   "unpacked": 214501,
+   "zip": "tigeraurora/1-skin-335943c0.zip",
+   "pictures": [
+    {
+     "path": "tigeraurora/1-now-playing-73fe3726.webp",
+     "sha256": "73fe3726bafbf036f15a27b3d1ba5088354fe3a907cff14816d4aca375048b79",
+     "label": "Now Playing"
+    },
+    {
+     "path": "tigeraurora/1-home-1a421634.webp",
+     "sha256": "1a421634133f816a8f53d134258e72bbd4adf1c1da9ea88fe1bc32d69440cdec",
+     "label": "Home"
+    },
+    {
+     "path": "tigeraurora/1-songs-5828019f.webp",
+     "sha256": "5828019f8fc318926bb12497614f578ab5e80c7630eb7dabaed3b06b95f05356",
+     "label": "Songs"
+    },
+    {
+     "path": "tigeraurora/1-cover-flow-f387df97.webp",
+     "sha256": "f387df97c2d5c4b547a9da0eeae0df790e34bbf59701a638d5c80ad3a5336ae8",
+     "label": "Cover Flow"
+    },
+    {
+     "path": "tigeraurora/1-settings-8e6b4d81.webp",
+     "sha256": "8e6b4d81d0d55a24b91a86abf5302c14b6a673103a850f7c863aaa8dba9a171c",
+     "label": "Settings"
+    }
+   ],
+   "name": "TigerAurora",
+   "author": "Frostie6ix and Codex",
+   "description": "A Mac OS X Tiger look-alike with silver iTunes-style controls, a striped music library, windowed Cover Flow and a new, original blue Aqua-style wallpaper.",
+   "version": "1.2",
+   "license": "CC-BY-4.0",
+   "needs": "",
+   "tags": [
+    "light"
+   ],
+   "swatch": [
+    "#F1F3F6",
+    "#165FAE"
    ]
   },
   {

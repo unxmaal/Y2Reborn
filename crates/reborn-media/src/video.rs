@@ -297,6 +297,53 @@ mod tests {
         );
     }
 
+    /// A server that converts a film writes it in pieces, and only walking over all of them
+    /// tells how long it is: one of two hours was refused, because that read more than 32 MB.
+    #[test]
+    fn a_long_film_in_pieces_is_opened() {
+        use std::io::{Seek, Write};
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fixtures/film-pieces.mp4");
+        let short = std::fs::read(fixture).unwrap();
+        let boxed = |name: &[u8]| -> Vec<usize> {
+            let found = short.windows(4).enumerate();
+            found.filter(|(_, w)| *w == name).map(|(i, _)| i).collect()
+        };
+        let (first, end) = (boxed(b"moof")[0] - 4, boxed(b"mfra")[0] - 4);
+        let (times, tracks) = (boxed(b"tfdt"), boxed(b"tfhd"));
+        let name = format!("reborn-pieces-{}.mp4", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let mut long = std::fs::File::create(&path).unwrap();
+        long.write_all(&short[..first]).unwrap();
+        // The sample's second 1500 times, with room between as if the pictures were large.
+        for round in 0..1500u64 {
+            let mut pieces = short.clone();
+            for (time, track) in times.iter().zip(&tracks) {
+                let per_second = if short[track + 11] == 1 {
+                    10_240
+                } else {
+                    44_100
+                };
+                let at = time + 8..time + 16;
+                let begin = u64::from_be_bytes(short[at.clone()].try_into().unwrap());
+                pieces[at].copy_from_slice(&(begin + round * per_second).to_be_bytes());
+            }
+            for (i, moof) in boxed(b"moof").iter().enumerate() {
+                let next = boxed(b"moof").get(i + 1).map_or(end, |next| next - 4);
+                long.write_all(&pieces[moof - 4..next]).unwrap();
+                long.write_all(&200_000u32.to_be_bytes()).unwrap();
+                long.write_all(b"free").unwrap();
+                long.seek_relative(200_000 - 8).unwrap();
+            }
+        }
+        let size = long.stream_position().unwrap();
+        long.set_len(size).unwrap();
+        let file = crate::MediaFile::open(&path, crate::Cancel::new().unwrap());
+        std::fs::remove_file(&path).unwrap();
+        let seconds = file.unwrap().metadata.duration_ms / 1000;
+        assert!((1_499..=1_501).contains(&seconds), "{seconds}");
+    }
+
     /// The cue list used to stop at 4096 lines, so a long film lost its subtitles from there on.
     #[test]
     fn a_long_subtitle_file_is_read_to_its_last_line() {

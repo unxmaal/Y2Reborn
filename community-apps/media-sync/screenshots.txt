@@ -1,10 +1,11 @@
-wait 500
+wait 2800
 shot 1-servers
 wheel 1
 wait 150
 select
 wait 400
+shot 2-phone
 select
 wait 400
-shot 2-address
+shot 3-address
 end

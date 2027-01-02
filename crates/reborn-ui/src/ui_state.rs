@@ -380,34 +380,38 @@ impl Ui {
 
     /// "9 songs · 38 min" for the album with filter `key`, computed once per
     /// album and library rather than on every animation frame.
-    pub(crate) fn album_detail(&self, m: &AppModel, tracks: &[Track], key: &str) -> String {
+    pub(crate) fn album_detail(&self, tracks: &[Track], key: &str) -> String {
+        views_library::album_line(self.album_total(tracks, key))
+    }
+
+    /// The songs, length and year of the album with filter `key`, kept for the next frame.
+    pub(crate) fn album_total(&self, tracks: &[Track], key: &str) -> crate::AlbumTotal {
         let library = crate::library_stamp(tracks);
         let mut detail = self.detail.borrow_mut();
-        if let Some((l, k, text)) = detail.as_ref() {
+        if let Some((l, k, total)) = detail.as_ref() {
             if *l == library && k == key {
-                return text.clone();
+                return *total;
             }
         }
         // A plain album from the totals counted once; one opened from a
         // genre (only that genre's songs) from its genre's, also counted once.
-        let text = match album_parts(key) {
+        let total = match album_parts(key) {
             Some((artist, album, None)) => {
                 self.count_albums(tracks);
                 let totals = self.album_totals.borrow();
-                let total = totals
+                totals
                     .as_ref()
                     .and_then(|(_, map)| map.get(&(artist.to_owned(), album.to_owned())))
                     .copied()
-                    .unwrap_or_default();
-                views_library::album_line(total)
+                    .unwrap_or_default()
             }
             Some((artist, album, Some(genre))) => {
-                views_library::album_line(self.genre_album_total(tracks, genre, (artist, album)))
+                self.genre_album_total(tracks, genre, (artist, album))
             }
-            None => views_library::album_detail(m, tracks, key),
+            None => views_library::album_total(tracks, key),
         };
-        *detail = Some((library, key.to_owned(), text.clone()));
-        text
+        *detail = Some((library, key.to_owned(), total));
+        total
     }
 
     /// Cover Flow's fractional centre for this frame, advanced in time.
@@ -1026,12 +1030,9 @@ fn album_totals<'a>(
 ) -> HashMap<(String, String), crate::AlbumTotal> {
     let mut map: HashMap<(String, String), crate::AlbumTotal> = HashMap::new();
     for t in songs {
-        let entry = map
-            .entry((t.album_artist.clone(), t.album.clone()))
-            .or_default();
-        entry.songs += 1;
-        entry.ms += t.duration_ms;
-        entry.year = crate::earliest_year(entry.year, t.year);
+        map.entry((t.album_artist.clone(), t.album.clone()))
+            .or_default()
+            .count(t);
     }
     map
 }

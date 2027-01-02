@@ -400,6 +400,7 @@ pub(crate) const ICONS: &[(&str, Icon)] = &[
     ("heart", Icon::HeartOn),
     ("palette", Icon::Palette),
     ("book", Icon::Book),
+    ("cloud", Icon::Cloud),
 ];
 
 pub(crate) fn token(p: &Palette, name: &str) -> Option<u32> {
@@ -505,6 +506,8 @@ struct Compiler<'a> {
     elements: usize,
     stack: Vec<String>,
     used: HashSet<String>,
+    /// `Skin::places_cloud`.
+    places_cloud: bool,
     warnings: Vec<String>,
 }
 
@@ -616,6 +619,8 @@ impl Compiler<'_> {
             .as_deref()
             .map(|w| condition(w, &at, row, &mut self.warnings))
             .transpose()?;
+        let synced = |c: &Cond| c.iter().flatten().any(|(_, f)| *f == super::Flag::Synced);
+        self.places_cloud |= when.as_ref().is_some_and(synced);
         let slice_for = |src: [u16; 4], name: &str| -> Result<Option<[u16; 4]>, String> {
             if let Some(s) = e.slice {
                 // Added in 32 bits: two insets can each be up to 65535.
@@ -1200,6 +1205,7 @@ pub fn compile(id: &str, text: &str, files: &dyn Files) -> Result<Skin, String> 
         elements: 0,
         stack: vec![],
         used: HashSet::new(),
+        places_cloud: false,
         warnings: vec![],
     };
     let mut layouts = HashMap::new();
@@ -1252,6 +1258,7 @@ pub fn compile(id: &str, text: &str, files: &dyn Files) -> Result<Skin, String> 
         no_cover,
         play_all,
         shuffle_all,
+        places_cloud: compiler.places_cloud,
         atlas: atlas.rgba,
         atlas_width: atlas.width,
         atlas_height: atlas.height,

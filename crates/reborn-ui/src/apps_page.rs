@@ -59,6 +59,17 @@ pub(crate) fn of<'a>(m: &'a AppModel, filter: &str) -> Option<&'a App> {
     apps.installed(id)
 }
 
+/// What goes with an app, and what stays.
+fn removed_with(app: &App) -> &'static str {
+    let adds = |p| app.permissions.contains(&p);
+    match (adds(Permission::Music), adds(Permission::Video)) {
+        (true, true) => "This also deletes the app's data. Music and videos it added stay.",
+        (true, false) => "This also deletes the app's data. Music it added stays in App Music.",
+        (false, true) => "This also deletes the app's data. Videos it added stay in App Videos.",
+        (false, false) => "This also deletes all data the app saved on this player.",
+    }
+}
+
 pub(crate) fn page(ui: &Ui, m: &AppModel) -> Page {
     let filter = m.navigation.filter.as_str();
     if filter == DRAWER {
@@ -74,11 +85,7 @@ pub(crate) fn page(ui: &Ui, m: &AppModel) -> Page {
         match of(m, filter) {
             Some(app) if filter.starts_with(REMOVE) => Page::hero(
                 format!("Remove {}?", app.name),
-                if app.permissions.contains(&Permission::Music) {
-                    "This also deletes the app's data. Music it added stays in App Music."
-                } else {
-                    "This also deletes all data the app saved on this player."
-                },
+                removed_with(app),
             )
             .with_rows(vec![row("Remove", &format!("app_remove:{}", app.id), "")]),
             Some(app) if filter.starts_with(FULL) => full_access(app),

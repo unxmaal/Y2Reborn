@@ -469,6 +469,8 @@ struct Runtime {
     request_shutdown: fn(bool) -> Result<(), String>,
     /// Asked before sleep, power-off and stop; none yet.
     parties: reborn_platform::party::Parties,
+    /// The screen timeout last left for the apps.
+    timeout_published: Option<u32>,
 }
 
 fn sleep_control_allowed(command: &Command) -> bool {

@@ -1,0 +1,31 @@
+# Welcome to Books
+
+This short guide is a book itself. Turn the wheel for the next page.
+
+## Your Books
+
+Make a folder named **Books** on Internal Storage or the SD card, and copy your books into it, over USB or with Wi-Fi Share. Folders inside it are fine. Books looks there each time it opens.
+
+It reads **EPUB**, **FB2**, **HTML**, **Markdown** and **plain text**. Books with copy protection (DRM) open only in the shop’s own app.
+
+A book that lies somewhere else opens with *Browse Folders*.
+
+## Reading
+
+- **Wheel or volume buttons:** turn the page
+- **Next and Previous:** the next chapter, or back to the beginning of this one
+- **Play:** set a bookmark, and again to remove it
+- **Select:** contents, bookmarks, Go To and Text
+- **Back:** close the book
+
+Your place is kept, also when you move a book to the SD card.
+
+The screen goes dark after a minute without a button. Power brings the page back.
+
+## How Text Looks
+
+Press Select and choose *Text*. There are five sizes, two fonts, three line spacings, and a dark, a sepia and a light page. The text beside them changes at once.
+
+---
+
+That is all. When you have read to here, this guide makes room for your own books.

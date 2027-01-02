@@ -12,6 +12,7 @@
 #include <sys/random.h>
 
 #define NEARBY 10
+#define KINDS 16
 static const char NOBODY[] = "No server answers at this address. Check it, and that the player's Wi-Fi reaches it.";
 
 /* ---- The address ---- */
@@ -43,30 +44,32 @@ static bool find_url(app *a, const service *kind, account *at, const char *writt
 
 /* ---- Signing in ---- */
 
+static void draw_code(y2_program *p, const char *title, const char *code, const service *kind) {
+    char apart[20];                      /* "482 913" is easier to read */
+    int length = (int)strlen(code);
+    snprintf(apart, sizeof(apart), "%.*s %s", length / 2, code, code + length / 2);
+    y2_page(p, title, true);
+    y2_write(p, 40, 50, 400, "Enter this code on your phone", Y2_R13, Y2_MUTED, Y2_MIDDLE);
+    y2_write(p, 40, 70, 400, length == 6 ? apart : code, Y2_S46, Y2_TEXT, Y2_MIDDLE);
+    y2_round(p, 56, 152, 368, 104, 16, Y2_GLASS_FAINT);
+    for (int i = 0; i < 3; i++) {
+        char number[2] = {(char)('1' + i)};
+        y2_round(p, 72, 165 + i * 28, 22, 22, 11, Y2_GLASS);
+        y2_write(p, 72, 167 + i * 28, 22, number, Y2_S13, Y2_TEXT, Y2_MIDDLE);
+        y2_write(p, 106, 167 + i * 28, 306, kind->code_steps[i], Y2_R13, Y2_TEXT, Y2_LEFT);
+    }
+    y2_write(p, 40, 270, 400, "Waiting for you…", Y2_R13, Y2_MUTED, Y2_MIDDLE);
+    y2_button(p, 150, 308, 180, "Use Password", true);
+    y2_present(p);
+}
 /* The code is on the screen until the owner approved it. 0, Y2_WENT_BACK, Y2_MUST_END, or 1: another way. */
-static int code_page(app *a, const service *kind, account *at) {
-    char code[16], secret[200], text[400];
+static int code_page(app *a, const service *kind, account *at, const char *name) {
+    char code[16], secret[200];
     y2_working(a->p, "Asking for a code…", -1);
     const char *problem = kind->ask_code(a->p, at, code, secret);
     if (problem) return 1;
     for (int64_t asked = y2_ms(), draw = 1;;) {
-        if (draw) {
-            y2_fill(a->p, 0, 0, y2_width(a->p), y2_height(a->p), y2_style.background);
-            y2_text(a->p, 24, 16, "Approve this player", y2_style.text);
-            y2_text_sized(a->p, (y2_width(a->p) - y2_text_width(code, Y2_LARGE)) / 2, 74, code, y2_style.accent, Y2_LARGE);
-            snprintf(text, sizeof(text), "%s", kind->code_on);
-            int y = 74 + y2_line_height(Y2_LARGE) + 24;
-            for (const char *s = text; *s; y += y2_line_height(Y2_NORMAL)) {
-                char part[200];
-                size_t length = y2_text_fit(s, y2_width(a->p) - 48, Y2_NORMAL);
-                snprintf(part, sizeof(part), "%.*s", (int)length, s);
-                y2_text(a->p, 24, y, part, y2_style.text);
-                s += length;
-                if (*s == ' ') s++;
-            }
-            y2_text_sized(a->p, 24, y2_height(a->p) - 30, "Select: use a password instead", y2_style.dim, Y2_SMALL);
-            y2_present(a->p);
-        }
+        if (draw) draw_code(a->p, name, code, kind);
         y2_event e = y2_wait(a->p, 250);
         draw = e.kind == Y2_REDRAW;
         if (e.kind == Y2_END) return Y2_MUST_END;
@@ -76,7 +79,7 @@ static int code_page(app *a, const service *kind, account *at) {
         asked = y2_ms();
         approval now = kind->approved(a->p, at, secret);
         if (now == APPROVED) return 0;
-        if (now == REFUSED) return say(a, "Not signed in", "The code is no longer good. Get a new one, or use your password.") ? 1 : Y2_MUST_END;
+        if (now == REFUSED) return say(a, "Not Signed In", "The code is no longer good. Get a new one, or use your password.") ? 1 : Y2_MUST_END;
     }
 }
 static bool write_here(app *a, const service *kind, const y2_field *fields, int count) {
@@ -108,42 +111,19 @@ static bool password_page(app *a, const service *kind, account *at, bool with_ad
         const char *problem = with_address && !find_url(a, kind, at, url, name) ? NOBODY : kind->sign_in(a->p, at, user, secret);
         explicit_bzero(secret, sizeof(secret));
         good = !problem;
-        if (problem && !say(a, "Not signed in", problem)) break;
+        if (problem && !say(a, "Not Signed In", problem)) break;
     }
     explicit_bzero(secret, sizeof(secret));
     return good;
 }
 bool sign_in_page(app *a, const service *kind, account *at) {
     char name[100];
-    int said = kind->ask_code ? code_page(a, kind, at) : 1;
+    int said = kind->ask_code ? code_page(a, kind, at, kind->name) : 1;
     return said == 1 ? password_page(a, kind, at, false, name) : answered(a, said);
 }
 
 /* ---- Adding ---- */
 
-/* A server near by into `at`, or `*write`: its address has to be written. False: leave. */
-static bool choose_nearby(app *a, const service *kind, account *at, char name[100], bool *write) {
-    nearby found[NEARBY];
-    y2_item items[NEARBY + 1];
-    y2_working(a->p, "Looking for servers in your Wi-Fi…", -1);
-    int count = kind->search(a->p, found, NEARBY);
-    *write = !count;
-    if (!count) return true;
-    for (int i = 0; i < count; i++) items[i] = (y2_item){.label = found[i].name, .note = NULL};
-    items[count] = (y2_item){.label = "Another address", .note = NULL};
-    int at_row = y2_menu(a->p, "Which server?", items, count + 1, 0);
-    if (!answered(a, at_row)) return false;
-    *write = at_row == count;
-    if (*write) return true;
-    y2_working(a->p, "Connecting…", -1);
-    snprintf(at->url, sizeof(at->url), "%s", found[at_row].url);
-    if (kind->reach(a->p, at, name)) return true;
-    snprintf(at->url, sizeof(at->url), "%s", found[at_row].other_url);
-    if (kind->reach(a->p, at, name)) return true;
-    *at->url = 0;
-    *write = true;
-    return say(a, found[at_row].name, "This server was found, but doesn't answer. Write its address.");
-}
 /* Only the address; then the code is next. */
 static bool address_page(app *a, const service *kind, account *at, char name[100]) {
     char url[300] = "";
@@ -154,30 +134,69 @@ static bool address_page(app *a, const service *kind, account *at, char name[100
         if (!answered(a, said)) return false;
         y2_working(a->p, "Connecting…", -1);
         if (find_url(a, kind, at, url, name)) return true;
-        if (!say(a, "Not connected", NOBODY)) return false;
+        if (!say(a, "Not Connected", NOBODY)) return false;
     }
 }
-static bool set_up(app *a, const service *kind, account *at, char name[100]) {
-    bool write = true;
-    if (kind->search && !choose_nearby(a, kind, at, name, &write)) return false;
-    if (!kind->ask_code) return password_page(a, kind, at, write, name);
-    return (!write || address_page(a, kind, at, name)) && sign_in_page(a, kind, at);
+/* What can be added: a server found near by, or any of a kind. */
+typedef struct { const service *kind; const nearby *near; } offer;
+typedef struct { nearby near[NEARBY]; offer all[NEARBY + KINDS]; int count; } offers;
+
+static void offer_card(y2_program *p, void *with, int row) {
+    const offer *o = &((const offers *)with)->all[row];
+    int y = y2_write_lines(p, Y2_CARD_X, Y2_CARD_Y, Y2_CARD_W, 2, o->near ? o->near->name : o->kind->name, Y2_S15, Y2_TEXT, Y2_LEFT) + 4;
+    if (o->near) y = y2_write_lines(p, Y2_CARD_X, y, Y2_CARD_W, 2, o->near->url, Y2_R11, Y2_MUTED, Y2_LEFT) + 4;
+    const char *how = !o->kind->ask_code ? "The player shows a QR code. Scan it with your phone, and type the address, user and password there."
+                    : o->near ? "The player shows a code. Approve it on your phone, so there is no password to type."
+                              : "For a server that wasn't found in your Wi-Fi. You type its address on your phone, then approve a code.";
+    y2_write_lines(p, Y2_CARD_X, y + 6, Y2_CARD_W, 9, how, Y2_R13, Y2_MUTED, Y2_LEFT);
+}
+static void find_offers(app *a, offers *o) {
+    int found = 0;
+    y2_working(a->p, "Looking for servers in your Wi-Fi…", -1);
+    for (int i = 0; services[i]; i++) {
+        int count = services[i]->search ? services[i]->search(a->p, o->near + found, NEARBY - found) : 0;
+        for (int k = 0; k < count; k++) o->all[o->count++] = (offer){services[i], &o->near[found++]};
+    }
+    for (int i = 0; services[i] && i < KINDS; i++) o->all[o->count++] = (offer){services[i], NULL};
+}
+/* NULL: leave. */
+static const offer *choose_offer(app *a, offers *o) {
+    y2_row rows[NEARBY + KINDS];
+    for (int i = 0; i < o->count; i++) {
+        const offer *one = &o->all[i];
+        rows[i] = one->near ? (y2_row){one->near->name, "Found in your Wi-Fi", Y2_ICON_SERVER, Y2_TILE_PURPLE, true}
+                            : (y2_row){one->kind->name, one->kind->about, one->kind->search ? Y2_ICON_SEARCH : Y2_ICON_SERVER,
+                                       one->kind->search ? Y2_TILE_GREY : Y2_TILE_TEAL, true};
+    }
+    int row = y2_halves_menu(a->p, &(y2_halves){.title = "Add Server", .first_page = !a->count, .rows = rows, .count = o->count, .card = offer_card, .with = o}, 0);
+    return answered(a, row) ? &o->all[row] : NULL;
+}
+static bool set_up(app *a, const offer *o, account *at, char name[100]) {
+    bool there = false;
+    if (o->near) {
+        y2_working(a->p, "Connecting…", -1);
+        snprintf(at->url, sizeof(at->url), "%s", o->near->url);
+        there = o->kind->reach(a->p, at, name);
+        if (!there) { snprintf(at->url, sizeof(at->url), "%s", o->near->other_url); there = o->kind->reach(a->p, at, name); }
+        if (!there) *at->url = 0;
+        if (!there && !say(a, o->near->name, "This server was found, but doesn't answer. Enter its address.")) return false;
+    }
+    if (!o->kind->ask_code) return password_page(a, o->kind, at, !there, name);
+    return (there || address_page(a, o->kind, at, name)) && sign_in_page(a, o->kind, at);
 }
 void add_page(app *a) {
-    y2_item items[16];
-    int count = 0;
+    offers o = {0};
     char name[100] = "", text[240];
     account at = {0};
     unsigned char random[16];
-    for (; services[count] && count < 16; count++) items[count] = (y2_item){.label = services[count]->name, .note = services[count]->about};
-    if (a->count == SERVERS) { say(a, "Add server", "There are as many servers as this app can keep. Remove one first."); return; }
-    int row = y2_menu(a->p, "Which kind of server?", items, count, 0);
-    if (!answered(a, row)) return;
-    if (getrandom(random, sizeof(random), 0) != (ssize_t)sizeof(random)) return;
+    if (a->count == SERVERS) { say(a, "Add Server", "There are as many servers as this app can keep. Remove one first."); return; }
+    find_offers(a, &o);
+    const offer *chosen = choose_offer(a, &o);
+    if (!chosen || getrandom(random, sizeof(random), 0) != (ssize_t)sizeof(random)) return;
     for (int i = 0; i < 16; i++) snprintf(at.device + 2 * i, 3, "%02x", random[i]);
-    if (!set_up(a, services[row], &at, name)) return;
-    const server *s = add_server(a, services[row], &at, name);
-    if (!s) { say(a, "Add server", NO_MEMORY); return; }
+    if (!set_up(a, chosen, &at, name)) return;
+    const server *s = add_server(a, chosen->kind, &at, name);
+    if (!s) { say(a, "Add Server", NO_MEMORY); return; }
     snprintf(text, sizeof(text), "You are signed in to %s. Now choose the music you want on the player.", s->name);
     say(a, "Connected", text);
 }

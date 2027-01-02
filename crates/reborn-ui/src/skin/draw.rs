@@ -220,6 +220,7 @@ impl Scene<'_> {
             Flag::ShuffleAll => {
                 row.is_some_and(|r| header_row(r.item) == Some(HeaderRow::ShuffleAll))
             }
+            Flag::Synced => row.is_some_and(|r| self.ui.is_from_apps(self.tracks, r.item)),
         }
     }
 
@@ -621,6 +622,12 @@ impl Scene<'_> {
                 None => (vec![], 0, None, 0),
             },
         }
+    }
+
+    /// How big the cloud is that follows a row's label in a skin that doesn't place it itself.
+    fn cloud_after_label(&self, row: Option<&Row>, line: f32, room: f32) -> Option<f32> {
+        let synced = !self.skin.places_cloud && self.flag(Flag::Synced, row);
+        (synced && room > 60.).then(|| (line * 0.8).clamp(10., 18.).round())
     }
 
     /// The song a list row stands for.
@@ -1282,6 +1289,9 @@ fn scrollbar(
     shape(c, thumb, sc.w / 2., 0., s.paint(sc.thumb));
 }
 
+/// Between a row's label and its cloud.
+const CLOUD_GAP: f32 = 6.;
+
 fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Row>) {
     match el {
         El::Rect {
@@ -1357,6 +1367,15 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
                     b.x = end + 12.;
                 }
             }
+            let labels = text.contains(&Seg::Var(Var::Label));
+            let cloud = if labels && *lines <= 1 {
+                s.cloud_after_label(row, w.line(), b.w)
+            } else {
+                None
+            };
+            if let Some(size) = cloud {
+                b.w -= size + CLOUD_GAP;
+            }
             // "Compilations · 4 of 17" too long: the name is cut, its place in the list stays.
             if *lines <= 1 && *scroll == Moves::No && w.width(&value) > b.w {
                 if let Some((name, place)) = before_place(text) {
@@ -1369,6 +1388,7 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
             }
             let color = flow_glide(c, text, &mut b, s.paint(*paint));
             let from = c.draw.len();
+            let mut label_end = b.x;
             let named = row.is_some() && text.contains(&Seg::Var(Var::Label));
             let pitch = if *line > 0. { *line } else { w.line() };
             let shown = if *lines > 1 {
@@ -1387,9 +1407,7 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
                 // The last line holds all that is left: it slides, or is cut.
                 let last = i + 1 == shown.len();
                 if last && marquee(c, s, &w, l, Bx { y: cy, ..b }, *scroll, color) {
-                    if row.is_some() && only(Var::Label) {
-                        s.label_end.set(Some(b.x + b.w));
-                    }
+                    label_end = b.x + b.w;
                     continue;
                 }
                 let l = &if last { w.fit(l, b.w) } else { l.clone() };
@@ -1399,13 +1417,20 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
                     Align::Center => b.x + (b.w - width) / 2.,
                     Align::Right => b.x + b.w - width,
                 };
-                if row.is_some() && only(Var::Label) {
-                    s.label_end.set(Some(x + width));
-                }
+                label_end = x + width;
                 w.draw(c, x.round(), cy + w.mid(), l, color);
             }
             if named {
                 c.label = from..c.draw.len();
+            }
+            // After the name's own quads: the cloud is no letter of it.
+            if let Some(size) = cloud {
+                let middle = label_end + CLOUD_GAP + size / 2.;
+                icon_at(c, s, Icon::Cloud, middle, b.y + b.h / 2., size, *paint);
+                label_end += CLOUD_GAP + size;
+            }
+            if row.is_some() && only(Var::Label) {
+                s.label_end.set(Some(label_end));
             }
         }
         El::Icon {

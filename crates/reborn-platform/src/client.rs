@@ -634,6 +634,7 @@ fn permission(of: y2p_contract::programs::Permission) -> Permission {
         Platform::Files => Permission::Files,
         Platform::Vibration => Permission::Vibration,
         Platform::Music => Permission::Music,
+        Platform::Video => Permission::Video,
         Platform::Listening => Permission::Listening,
         Platform::FullAccess => Permission::FullAccess,
     }

@@ -501,6 +501,29 @@ impl Runtime {
         self.bluetooth_idle_restore();
     }
 
+    /// Apps go dark after the same time as Reborn; written only on a change. While the platform's
+    /// apps are not offered nobody reads it, and a player without root may not write there.
+    pub(crate) fn screen_timeout_tick(&mut self) {
+        if self.model.platform.snapshot.apps.is_none() {
+            return;
+        }
+        let seconds = self.model.effective_screen_timeout();
+        if self.timeout_published == Some(seconds) {
+            return;
+        }
+        self.timeout_published = Some(seconds);
+        if let Err(error) = power::publish_screen_timeout(seconds) {
+            self.log.emit(
+                Level::Warn,
+                "power",
+                "screen_timeout_not_shared",
+                "Apps don't know the screen timeout",
+                None,
+                json!({"error":error.to_string()}),
+            );
+        }
+    }
+
     pub(crate) fn wifi_idle_restore(&mut self) {
         if !self.wifi_idle_off {
             return;

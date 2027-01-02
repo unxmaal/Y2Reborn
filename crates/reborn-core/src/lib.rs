@@ -564,6 +564,13 @@ impl Track {
     pub fn is_video(&self) -> bool {
         self.codec.contains('/') && !books::is_m4b(&self.path)
     }
+    /// The app that keeps this file on the player: a sync app's songs lie in `App Music/<id>` and its
+    /// videos in `App Videos/<id>` on their storage.
+    pub fn app(&self) -> Option<&str> {
+        let mut folders = self.path.parent()?.components();
+        folders.find(|f| apps::FOLDERS.iter().any(|own| f.as_os_str() == *own))?;
+        folders.next()?.as_os_str().to_str()
+    }
     /// A film's picture codec as FFmpeg names it ("h264", "hevc"); none for a song.
     pub fn video_codec(&self) -> Option<&str> {
         self.codec.split_once('/').map(|(picture, _)| picture)

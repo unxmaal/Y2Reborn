@@ -141,7 +141,7 @@ type KindsCache = Option<(
     std::collections::HashMap<String, storage_use::Kinds>,
 )>;
 /// Library identity, album filter key and its detail line.
-type DetailCache = Option<(LibraryStamp, String, String)>;
+type DetailCache = Option<(LibraryStamp, String, AlbumTotal)>;
 /// A group menu's song count: (library, group key, songs).
 type GroupCount = Option<(LibraryStamp, String, usize)>;
 /// Songs and milliseconds per (album artist, album), for a library.
@@ -159,6 +159,22 @@ pub(crate) struct AlbumTotal {
     pub songs: usize,
     pub ms: u64,
     pub year: u16,
+    /// How many of the songs an app keeps here.
+    pub from_apps: usize,
+}
+
+impl AlbumTotal {
+    /// `t` is one of the album's songs.
+    fn count(&mut self, t: &Track) {
+        self.songs += 1;
+        self.ms += t.duration_ms;
+        self.year = earliest_year(self.year, t.year);
+        self.from_apps += usize::from(t.app().is_some());
+    }
+    /// Every song is one an app keeps here.
+    pub(crate) fn is_from_apps(self) -> bool {
+        self.songs > 0 && self.from_apps == self.songs
+    }
 }
 
 /// The earlier of two years, 0 meaning unknown.

@@ -111,3 +111,24 @@ fn stars_are_given_with_the_time_only_once_the_clock_is_set() {
         assert_eq!(near, set.then_some(true), "{mark}");
     }
 }
+
+#[test]
+fn a_rated_song_an_app_keeps_has_its_cloud_before_the_stars() {
+    let (ui, mut m) = (radios(), app(Screen::Tracks));
+    let sprite = crate::canvas::Icon::Cloud.fit(16.).0;
+    let clouds = |m: &AppModel| -> Vec<f32> {
+        let quads = ui.draw(m, &m.library.tracks, false);
+        let found = quads.iter().filter(|q| q.src == sprite);
+        found.map(|q| q.x + q.w).collect()
+    };
+    assert!(clouds(&m).is_empty());
+    for stars in [0, 5] {
+        m.library.tracks[1].path = "/sd/App Music/media-sync/1.flac".into();
+        let song = m.library.tracks[1].clone();
+        m.marks.rate(&song, stars);
+        let end = crate::theme::WIDTH - 40. - words_width(&m, &song);
+        let found = clouds(&m);
+        assert_eq!(found.len(), 1);
+        assert!(found[0] <= end, "{stars} stars: {found:?} and {end}");
+    }
+}

@@ -139,6 +139,9 @@ fn home(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactive: bo
         if crate::smart_ui::leads_on(&row.key) {
             c.icon(Icon::Chevron, WIDTH - 36., y + ROW_H / 2., 16., color::DIM);
         }
+        if playlist.is_some_and(|p| ui.facts(tracks, p).from_apps) {
+            components::cloud(c, WIDTH - 50., y + ROW_H / 2.);
+        }
     }
     c.mark_moving(Moving::List {
         start: rows_start,

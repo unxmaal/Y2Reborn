@@ -19,13 +19,13 @@ and has a list to go through.
 - Made with the SDK, in C or C++, and built by `y2app build` alone. A `Makefile` or a finished program in it is ignored or
   refused; libraries you use go in as source. Libraries found on the player, such as its FFmpeg, are not part of the SDK
   and can change with any update: an app may not load them.
-- `"api": 2` (3 for `music`, 5 for `listening`), `"role": "app"`, a `description`, and no `full_access`.
+- `"api": 2` (3 for `music`, 5 for `listening`, 6 for `video`), `"role": "app"`, a `description`, and no `full_access`.
 - Source in a public repository on GitHub, GitLab or Codeberg, under one of the form's licences.
 - Only the permissions it needs. With `network`, the form says which servers it talks to and what it sends there.
 - An app with `listening` can't have `network`: what was played stays on the player.
 - At most 8 MB packed. `assets` may hold pictures, sounds, texts, fonts and data.
 - `screenshots.txt` with at least one `shot`: those are its pictures in the store.
-- An app that syncs music (`music`) serves everybody who has such a server or service: no fixed address, account or key in
+- An app that syncs music or videos (`music`, `video`) serves everybody who has such a server or service: no fixed address, account or key in
   it, set up on the player with a login that is tried at once, the owner chooses the storage, and nothing is deleted
   without asking. [The guide](https://github.com/SchulzCode/Y2Linux/blob/main/docs/developer/SYNC-APPS.md) has the list and
   an example to build on.
@@ -72,7 +72,8 @@ revision. A Reborn before 1.0 Beta 10.4.7 ignores these parts.
 | Taking back | `withdraw` removes an app; players that have it show why, and don't open it any more, from the next time they see the list. |
 
 With `music` an app can add, list and remove songs in `App Music/<id>` on each storage, nowhere else, and the player
-writes the files for it. They stay when the app is removed.
+writes the files for it. `video` is the same for videos in `App Videos/<id>`. They stay when the app is removed, and Reborn marks them
+with a small cloud.
 
 With `listening` an app reads a copy of the songs and plays, made for it when it opens and deleted after it. Hearts, playlists and the
 wishlist are not in it. Such an app is refused if it also asks for `network`. **Look at new versions:** one that had `listening` may have

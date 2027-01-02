@@ -160,7 +160,7 @@
   ],
   "mask_atlas": [
     512,
-    1488
+    1664
   ],
   "supersample": 4,
   "runtime_font_files": false

@@ -1,0 +1,28 @@
+wait 1500
+shot 1-start
+select
+wait 500
+shot 2-books
+select
+wait 800
+next
+wait 300
+shot 3-page
+wheel 1
+wait 300
+select
+wait 300
+shot 4-menu
+wheel 3
+select
+wait 300
+wheel 3
+select
+wait 300
+shot 5-text
+back
+wait 200
+back
+wait 300
+shot 6-sepia
+end
