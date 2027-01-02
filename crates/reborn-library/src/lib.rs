@@ -49,10 +49,10 @@ const METADATA_REVISION: i64 = 7;
 /// still finds every row current; what it reads anew keeps an old time here and is read again.
 /// 1: composer, compilation, rating.
 const TAGS_REVISION: i64 = 1;
-/// Which files a walk takes (1: films too). A quick scan trusts a volume's folder records only
+/// Which files a walk takes (1: films too; 2: a folder's playlists beyond the cap). A quick scan trusts a volume's folder records only
 /// when they were written under the same rules: `VOLUME_REVISION` is kept with them, so the
 /// first scan after this changes walks every folder once and finds the files left out before.
-const WALK_REVISION: i64 = 1;
+const WALK_REVISION: i64 = 2;
 const VOLUME_REVISION: i64 = METADATA_REVISION | WALK_REVISION << 16 | TAGS_REVISION << 32;
 pub const MAX_LIBRARY_TRACKS: usize = 250_000;
 pub const CATALOG_PAGE_SIZE: usize = 512;
@@ -2506,17 +2506,16 @@ fn scan_with(
                             .join(path.strip_prefix(&pinned_root).map_err(|e| e.to_string())?);
                         (path, Some(logical))
                     } else {
-                        if file_type.is_file()
-                            && reborn_platform::playlists::is_playlist(&path)
-                            && playlists.len() < reborn_platform::playlists::MAX_PLAYLISTS
-                        {
+                        if file_type.is_file() && reborn_platform::playlists::is_playlist(&path) {
                             if let Ok(inside) = path.strip_prefix(&pinned_root) {
                                 let logical = source.root.join(inside);
                                 if reborn_platform::playlists::listed(&source.root, &logical) {
                                     walk.walked[folder]
                                         .playlists
                                         .push(logical.to_string_lossy().into_owned());
-                                    playlists.push(logical);
+                                    if playlists.len() < reborn_platform::playlists::MAX_PLAYLISTS {
+                                        playlists.push(logical);
+                                    }
                                 }
                             }
                             continue;
