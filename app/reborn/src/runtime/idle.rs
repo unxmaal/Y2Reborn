@@ -388,6 +388,7 @@ impl Runtime {
             || self.listening.pending_reconfiguration.is_some()
             || self.model.library.scanning
             || self.query.is_some()
+            || !self.deleting.is_empty()
     }
 
     /// Why a sleep must not begin now, asked before anything is stopped.

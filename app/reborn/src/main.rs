@@ -321,6 +321,7 @@ struct Runtime {
     apps_reply: Option<runtime::AppReply>,
     skin_store: runtime::SkinStore,
     card: files::Card,
+    deleting: Vec<files::Deletion>,
     large_picture: runtime::LargePicture,
     app_store: runtime::AppStore,
     /// The start with the chosen skin is still being watched (`skin_guard`).
