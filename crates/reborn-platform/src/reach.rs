@@ -3,7 +3,7 @@
 //! to exactly the address that was checked.
 use crate::podcasts::Failure;
 use reborn_core::feed::web_address;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs, UdpSocket};
 use std::process::{Command, Stdio};
 
 /// Redirects that are followed.
@@ -152,6 +152,15 @@ pub(crate) struct Trail {
     /// Once out in the internet nothing leads back home.
     outside: bool,
     secure: bool,
+    /// Http may follow on https: a station's sound, which the directory names without https too.
+    plain: bool,
+}
+/// Where `url` may be fetched from.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Place {
+    pub(crate) addresses: Vec<IpAddr>,
+    pub(crate) port: u16,
+    pub(crate) home: bool,
 }
 impl Trail {
     /// `typed`: the host the owner named; only its device may be at home.
@@ -161,46 +170,72 @@ impl Trail {
             ..Self::default()
         }
     }
-    /// A playlist names stations as the directory does: http may follow on https.
-    pub(crate) fn listed(mut self) -> Self {
-        self.secure = false;
+    pub(crate) fn plain(mut self) -> Self {
+        self.plain = true;
         self
     }
-    /// The address to connect to for `url`, and whether it is at home. `turn` counts the tries: a
-    /// host with several addresses gets another one each time.
+    /// The addresses `url` may be fetched from, in the order the name server gave them.
     pub(crate) fn step(
         &mut self,
         at_home: fn(IpAddr) -> bool,
         look_up: &dyn Fn(&str, u16) -> Found,
         url: &str,
-        turn: usize,
-    ) -> Result<(SocketAddr, bool), Failure> {
+    ) -> Result<Place, Failure> {
         let to = target(url).ok_or(Failure::BadAddress)?;
-        if self.secure && !to.secure {
+        if self.secure && !to.secure && !self.plain {
             return Err(Failure::Unprotected);
         }
-        let found = look_up(&to.host, to.port)?;
-        if found.is_empty() {
+        let mut addresses = look_up(&to.host, to.port)?;
+        if addresses.is_empty() {
             return Err(Failure::NotFound);
         }
         let typed = self.typed.as_deref() == Some(to.host.as_str());
         let own = |ip: IpAddr| !self.outside && (typed || self.device == Some(ip));
-        let mut good: Vec<IpAddr> = found
-            .into_iter()
-            .filter(|&ip| own(ip) || !at_home(ip))
-            .collect();
-        good.sort_by_key(IpAddr::is_ipv6);
-        let ip = match good.len() {
-            0 => return Err(Failure::Home),
-            n => good[turn % n],
-        };
-        let home = at_home(ip);
+        addresses.retain(|&ip| own(ip) || !at_home(ip));
+        let first = *addresses.first().ok_or(Failure::Home)?;
+        // Never both: afterwards it is known whether the way has left home.
+        let home = at_home(first);
+        addresses.retain(|&ip| at_home(ip) == home);
         self.secure = to.secure;
         self.outside |= !home;
         if typed && home {
-            self.device = Some(ip);
+            self.device = Some(first);
         }
-        Ok((SocketAddr::new(ip, to.port), home))
+        Ok(Place {
+            addresses,
+            port: to.port,
+            home,
+        })
+    }
+}
+
+/// The address of a `Location`, which may leave out what stays as in `from`. Curl itself takes the
+/// dots out of a path.
+pub(crate) fn follow(from: &str, location: &str) -> String {
+    let (path, query) = location.split_once('?').unwrap_or((location, ""));
+    let mut location = path.replace(' ', "%20");
+    if !query.is_empty() {
+        location = format!("{location}?{}", query.replace(' ', "+"));
+    }
+    let scheme = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.');
+    let absolute = location.split_once("://");
+    if absolute.is_some_and(|(s, _)| !s.is_empty() && s.bytes().all(scheme)) {
+        return location;
+    }
+    let Some((scheme, rest)) = from.split_once("://") else {
+        return location;
+    };
+    let rest = rest.split(['?', '#']).next().unwrap_or(rest);
+    let (server, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    if location.starts_with("//") {
+        format!("{scheme}:{location}")
+    } else if location.starts_with('/') {
+        format!("{scheme}://{server}{location}")
+    } else if location.starts_with('?') {
+        format!("{scheme}://{server}{path}{location}")
+    } else {
+        let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
+        format!("{scheme}://{server}{folder}/{location}")
     }
 }
 
@@ -230,11 +265,26 @@ fn setting(out: &mut String, name: &str, value: &str) -> Result<(), Failure> {
 }
 
 /// What must not stand in the list of processes.
-pub(crate) fn config(url: &str, to: SocketAddr, etag: &str) -> Result<String, Failure> {
+pub(crate) fn config(url: &str, to: &Place, etag: &str) -> Result<String, Failure> {
     let mut config = String::new();
     setting(&mut config, "url", url)?;
-    // Whatever the name says now: the address that was checked.
-    setting(&mut config, "connect-to", &format!("::{to}"))?;
+    // Whatever the name says now: the addresses that were checked. No name server knows this one.
+    let port = to.port;
+    setting(
+        &mut config,
+        "connect-to",
+        &format!("::checked.invalid:{port}"),
+    )?;
+    let ips = to.addresses.iter().map(|ip| match ip {
+        IpAddr::V4(ip) => ip.to_string(),
+        IpAddr::V6(ip) => format!("[{ip}]"),
+    });
+    let ips = ips.collect::<Vec<_>>().join(",");
+    setting(
+        &mut config,
+        "resolve",
+        &format!("checked.invalid:{port}:{ips}"),
+    )?;
     if !etag.is_empty() {
         setting(&mut config, "header", &format!("If-None-Match: {etag}"))?;
     }

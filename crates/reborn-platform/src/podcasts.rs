@@ -146,13 +146,13 @@ pub fn fetch(
     let mut url = wanted.url.to_owned();
     let mut trail = Trail::new(wanted.typed);
     for _ in 0..=MAX_HOPS {
-        let (to, home) = trail.step(net.at_home, &net.look_up, &url, 0)?;
+        let to = trail.step(net.at_home, &net.look_up, &url)?;
         body.restart().map_err(|_| Failure::Storage)?;
         let mut command = curl(net);
         settings(&mut command, wanted);
         let answer = ask(
             command,
-            &config(&url, to, wanted.etag)?,
+            &config(&url, &to, wanted.etag)?,
             wanted,
             &mut body,
             cancel,
@@ -164,7 +164,7 @@ pub fn fetch(
                     unchanged: false,
                     etag: answer.etag,
                     bytes: answer.bytes,
-                    home,
+                    home: to.home,
                 })
             }
             304 if !wanted.etag.is_empty() => {
@@ -173,7 +173,7 @@ pub fn fetch(
                     unchanged: true,
                     etag: wanted.etag.to_owned(),
                     bytes: 0,
-                    home,
+                    home: to.home,
                 });
             }
             301 | 302 | 303 | 307 | 308 if !answer.next.is_empty() => url = answer.next,

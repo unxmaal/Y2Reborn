@@ -340,7 +340,8 @@ fn an_address_is_in_no_argument_and_no_reason() {
         let input = read("input");
         assert!(input.contains(&url), "{input}");
         assert!(
-            input.contains("connect-to = \"::127.0.0.1:443\""),
+            input.contains("connect-to = \"::checked.invalid:443\"")
+                && input.contains("resolve = \"checked.invalid:443:127.0.0.1\""),
             "{input}"
         );
     }

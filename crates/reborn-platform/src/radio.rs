@@ -10,14 +10,13 @@
 //! gone for good.
 
 use crate::podcasts::{self, Body, Cancel, Failure, Wanted};
-use crate::reach::{self, Found, Net, Trail};
+use crate::reach::{self, Found, Net, Place, Trail};
 use reborn_core::copies;
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::SocketAddr;
 use std::os::fd::{AsFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdout};
+use std::process::{Child, ChildStdout, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex};
@@ -126,6 +125,7 @@ pub fn parse_playlist(text: &str) -> Vec<Station> {
                 .unwrap_or(&s.url)
                 .split('/')
                 .next()
+                .and_then(|place| place.rsplit('@').next())
                 .unwrap_or("")
                 .to_owned();
         }
@@ -329,6 +329,8 @@ pub struct Response {
     pub metaint: usize,
     pub name: String,
     pub bitrate: u32,
+    /// Where a redirect leads.
+    pub location: String,
 }
 
 /// Reads curl's `--dump-header -` output up to the response's body:
@@ -372,6 +374,7 @@ pub fn read_headers(reader: &mut impl BufRead) -> io::Result<Response> {
             let value = value.trim();
             match key.trim().to_ascii_lowercase().as_str() {
                 "content-type" => response.content_type = value.to_ascii_lowercase(),
+                "location" => response.location = value.to_owned(),
                 "icy-metaint" => response.metaint = value.parse().unwrap_or(0).min(1 << 20),
                 "icy-name" => response.name = value.chars().take(120).collect(),
                 "icy-br" => {
@@ -655,19 +658,19 @@ fn run(net: Net, url: &str, own: bool, mut pipe: std::fs::File, shared: &Shared)
         }
     };
     let host = reach::host(url).filter(|_| own);
-    let mut trail = Trail::new(host.as_deref());
+    let mut trail = Trail::new(host.as_deref()).plain();
     let mut url = url.to_owned();
     let mut failures = 0usize;
     let mut playlist_hops = 0;
     while !shared.stop.load(Ordering::SeqCst) {
-        let outcome = receive(net, &url, &trail, failures, &mut pipe, shared);
+        let outcome = receive(net, &url, &trail, &mut pipe, shared);
         if shared.stop.load(Ordering::SeqCst) {
             return;
         }
         match outcome {
             Receive::Playlist(next, way) if playlist_hops < 3 => {
                 playlist_hops += 1;
-                (url, trail) = (next, way.listed());
+                (url, trail) = (next, way);
                 continue;
             }
             Receive::Playlist(..) => {
@@ -716,8 +719,8 @@ fn finish(shared: &Shared) {
     }
 }
 
-/// `Net::look_up`, given up when the station is stopped: a name server that is silent would hold
-/// the player for many seconds.
+/// `Net::look_up`, given up when the station is stopped, and after the ten seconds that connecting
+/// may take.
 fn look_up(net: Net, shared: &Shared, host: &str, port: u16) -> Found {
     let (tell, answer) = std::sync::mpsc::channel();
     let host = host.to_owned();
@@ -725,7 +728,7 @@ fn look_up(net: Net, shared: &Shared, host: &str, port: u16) -> Found {
         .name("radio-name".into())
         .spawn(move || tell.send((net.look_up)(&host, port)))
         .map_err(|_| Failure::NoAnswer)?;
-    loop {
+    for _ in 0..100 {
         if shared.stop.load(Ordering::SeqCst) {
             return Err(Failure::Cancelled);
         }
@@ -734,17 +737,19 @@ fn look_up(net: Net, shared: &Shared, host: &str, port: u16) -> Found {
             answer => return answer.unwrap_or(Err(Failure::NotFound)),
         }
     }
+    Err(Failure::NoAnswer)
 }
 
-/// One request to the checked address. The headers come before the body; a redirect's address is on
-/// standard error when curl has ended.
-fn request(net: Net, url: &str, to: SocketAddr) -> Result<Child, Failure> {
+/// One request to the checked addresses. The headers come before the body.
+fn request(net: Net, url: &str, to: &Place) -> Result<Child, Failure> {
     let config = reach::config(url, to, "")?;
     let mut child = reach::curl(net)
         .args(["--header", "Icy-MetaData: 1", "--dump-header", "-"])
         // A live stream never ends; a stalled one is retried by the fetcher.
         .args(["--speed-limit", "1", "--speed-time", "15"])
-        .args(["--write-out", "%{stderr}%{redirect_url}"])
+        // "ICY 200 OK" of an old Shoutcast server is no HTTP to curl.
+        .arg("--http0.9")
+        .stderr(Stdio::null())
         .spawn()
         .map_err(|_| Failure::NoCurl)?;
     if let Some(mut stdin) = child.stdin.take() {
@@ -762,13 +767,7 @@ struct Reply {
     trail: Trail,
 }
 
-fn connect(
-    net: Net,
-    url: &str,
-    trail: &Trail,
-    turn: usize,
-    shared: &Shared,
-) -> Result<Reply, Receive> {
+fn connect(net: Net, url: &str, trail: &Trail, shared: &Shared) -> Result<Reply, Receive> {
     let refused = |why: Failure| match why {
         Failure::Home | Failure::Unprotected | Failure::TooManyHops | Failure::BadAddress => {
             Receive::Unsupported(why.text(true).into())
@@ -779,15 +778,13 @@ fn connect(
     let (mut url, mut trail) = (url.to_owned(), trail.clone());
     for _ in 0..=reach::MAX_HOPS {
         let names = |host: &str, port| look_up(net, shared, host, port);
-        let (to, _) = trail
-            .step(net.at_home, &names, &url, turn)
-            .map_err(refused)?;
-        let mut child = request(net, &url, to).map_err(refused)?;
-        let pipes = (child.stdout.take(), child.stderr.take());
+        let to = trail.step(net.at_home, &names, &url).map_err(refused)?;
+        let mut child = request(net, &url, &to).map_err(refused)?;
+        let stdout = child.stdout.take();
         if let Ok(mut slot) = shared.child.lock() {
             *slot = Some(child);
         }
-        let (Some(stdout), Some(told)) = pipes else {
+        let Some(stdout) = stdout else {
             finish(shared);
             return Err(NOTHING);
         };
@@ -808,15 +805,12 @@ fn connect(
                 trail,
             });
         }
-        // Nobody reads the page of a redirect; curl then ends and says where it leads.
-        drop(body);
-        let mut next = String::new();
-        let _ = told.take(64 * 1024).read_to_string(&mut next);
+        // Nobody needs the page of a redirect.
         finish(shared);
-        if next.is_empty() {
+        if response.location.is_empty() {
             return Err(NOTHING);
         }
-        url = next;
+        url = reach::follow(&url, &response.location);
     }
     Err(refused(Failure::TooManyHops))
 }
@@ -825,7 +819,6 @@ fn receive(
     net: Net,
     asked: &str,
     trail: &Trail,
-    turn: usize,
     pipe: &mut std::fs::File,
     shared: &Shared,
 ) -> Receive {
@@ -835,7 +828,7 @@ fn receive(
         body: mut reader,
         url,
         trail,
-    } = match connect(net, asked, trail, turn, shared) {
+    } = match connect(net, asked, trail, shared) {
         Ok(reply) => reply,
         Err(ended) => return ended,
     };
@@ -1281,7 +1274,8 @@ mod tests {
                 content_type: "audio/mpeg".into(),
                 metaint: 16000,
                 name: "Test FM".into(),
-                bitrate: 128
+                bitrate: 128,
+                ..Default::default()
             }
         );
         let mut rest = String::new();

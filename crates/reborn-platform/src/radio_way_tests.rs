@@ -93,6 +93,55 @@ fn a_silent_name_server_does_not_hold_the_stop() {
     drop(silent);
 }
 
+/// An old Shoutcast server, and redirects whose page is long or never ends.
+#[test]
+fn old_and_odd_servers_play() {
+    let _turn = STREAMS.lock().unwrap_or_else(|e| e.into_inner());
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for socket in listener.incoming() {
+            let mut socket = socket.unwrap();
+            std::thread::spawn(move || {
+                let mut request = [0; 2048];
+                let n = socket.read(&mut request).unwrap_or(0);
+                let answer = if request[..n].starts_with(b"GET /icy ") {
+                    // Curl passes sound on by the 4 KiB.
+                    let sound = "sound".repeat(4000);
+                    format!("ICY 200 OK\r\ncontent-type:audio/mpeg\r\n\r\n{sound}")
+                } else {
+                    "HTTP/1.1 302 Found\r\nLocation: icy\r\n\r\n".to_owned()
+                };
+                let _ = socket.write_all(answer.as_bytes());
+                // Open until the other side has enough; "/long" goes on sending.
+                let long = request.starts_with(b"GET /long ");
+                while long && socket.write_all(&[b'z'; 4096]).is_ok() {}
+                let _ = socket.read(&mut request);
+            });
+        }
+    });
+    for path in ["icy", "open", "long"] {
+        assert!(plays(&format!("http://out.test:{port}/{path}"), false));
+    }
+}
+
+/// A name and password stay with the server they are for, and are no station's name.
+#[test]
+fn a_login_goes_to_its_own_server_only() {
+    let _turn = STREAMS.lock().unwrap_or_else(|e| e.into_inner());
+    let (port, asked) = server(vec![
+        ("/a", to("b"), vec![]),
+        ("/b", to("http://other.test:PORT/live"), vec![]),
+        ("/live", sound(), b"sound".to_vec()),
+    ]);
+    let url = format!("http://me:geheim@out.test:{port}/a");
+    assert!(plays(&url, true));
+    let asked = asked.lock().unwrap();
+    let sent = |i: usize| asked[i].contains("Authorization: Basic");
+    assert_eq!([sent(0), sent(1), sent(2)], [true, true, false]);
+    assert_eq!(parse_playlist(&url)[0].name, format!("out.test:{port}"));
+}
+
 /// Kept in the queue, a station of the directory is still not the owner's.
 #[test]
 fn the_queue_knows_whose_a_station_is() {
