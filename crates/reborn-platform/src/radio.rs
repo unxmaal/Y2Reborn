@@ -1435,6 +1435,31 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    /// The directory names the logo, not the owner: an address of the player or of its network is
+    /// not asked.
+    #[test]
+    fn a_logo_at_home_is_not_asked_for() {
+        let root = std::env::temp_dir().join(format!("reborn-logo-home-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        for host in ["127.0.0.1", "localhost", "[::ffff:127.0.0.1]"] {
+            assert!(fetch_logo(&format!("http://{host}:{port}/a.png"), &root, 1).is_err());
+            assert!(listener.accept().is_err(), "{host} was asked");
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A station without the directory's number would count as one of the owner's own.
+    #[test]
+    fn a_directory_station_has_a_number() {
+        let entry =
+            |id: &str| serde_json::json!({"stationuuid": id, "name": "One", "url": "http://one/"});
+        let named = |id| stations(&serde_json::json!([entry(id)])).len();
+        assert_eq!((named("a-1"), named(""), named(" ")), (1, 0, 0));
+    }
+
     #[test]
     fn logos_are_kept_as_png_jpeg_or_webp_and_icons_give_their_largest_png() {
         let png: &[u8] = b"\x89PNG\r\n\x1a\nrest";
