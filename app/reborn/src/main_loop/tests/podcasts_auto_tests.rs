@@ -462,3 +462,78 @@ fn no_address_is_in_the_log() {
         assert!(!format!("{} {} {}", e.event, e.message, e.fields).contains(SECRET));
     }
 }
+
+/// Headphones and Wi-Fi share one radio: music that starts on them while one is under way.
+fn music_on_headphones(p: &mut Player, on: bool) {
+    p.rt.model.output = AudioOutput::Bluetooth("a".into());
+    p.rt.model.playback = if on {
+        PlaybackState::Playing
+    } else {
+        PlaybackState::Paused
+    };
+}
+
+/// Whether a download ends by itself although the server still sends.
+fn ends(p: &mut Player) -> bool {
+    let end = Instant::now() + Duration::from_secs(5);
+    while p.rt.ui.podcasts.busy.is_some() && Instant::now() < end {
+        p.rt.podcasts_tick();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    p.rt.ui.podcasts.busy.is_none()
+}
+
+#[test]
+fn music_on_bluetooth_stops_an_episode_that_comes_by_itself_and_it_comes_later() {
+    let (mut p, served) = automatic("auto-music");
+    begun(&mut p, &served);
+    music_on_headphones(&mut p, true);
+    let ended = ends(&mut p);
+    served.held.store(false, SeqCst);
+    settle(&mut p);
+    assert!(ended && files(&p).is_empty(), "it goes on: {:?}", files(&p));
+    assert!(!needs_wifi(&p));
+    assert!(saved(&p).feeds[0].failed.is_empty(), "no fault of its");
+    a_while(&mut p);
+    assert!(files(&p).is_empty(), "none begins under the music");
+    music_on_headphones(&mut p, false);
+    a_while(&mut p);
+    assert_eq!(files(&p).len(), 3, "later they come");
+    assert_eq!(p.rt.ui.notice, "");
+}
+
+#[test]
+fn music_on_the_plug_lets_an_episode_go_on() {
+    let (mut p, served) = automatic("auto-music-plug");
+    begun(&mut p, &served);
+    p.rt.model.playback = PlaybackState::Playing;
+    for _ in 0..100 {
+        p.rt.podcasts_tick();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    served.held.store(false, SeqCst);
+    settle(&mut p);
+    assert_eq!((files(&p).len(), served.count(".mp3")), (1, 1));
+}
+
+#[test]
+fn an_episode_the_owner_asked_for_goes_on_under_the_music() {
+    let (mut p, served) = automatic("auto-music-get");
+    served.held.store(true, SeqCst);
+    let wanted = number(&p, "five", "five 1");
+    ask(&mut p, PodcastRequest::Get("five".into(), wanted));
+    let end = Instant::now() + Duration::from_secs(20);
+    while served.count("five1.mp3") == 0 {
+        assert!(Instant::now() < end, "{:?}", p.rt.ui.podcasts);
+        p.rt.podcasts_tick();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    music_on_headphones(&mut p, true);
+    for _ in 0..100 {
+        p.rt.podcasts_tick();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    served.held.store(false, SeqCst);
+    settle(&mut p);
+    assert_eq!((files(&p).len(), served.count(".mp3")), (1, 1));
+}
