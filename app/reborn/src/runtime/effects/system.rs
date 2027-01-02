@@ -88,9 +88,11 @@ impl Runtime {
             if self.graphics.is_none() {
                 self.recreate_graphics()?;
             }
+            self.begin_picture_for_light();
             if let Some(graphics) = self.graphics.as_mut() {
                 graphics.sleep(false)?;
             }
+            self.finish_picture_for_light();
             self.present_before_light();
             if let Err(error) = power::blank(false) {
                 if let Some(graphics) = self.graphics.as_mut() {

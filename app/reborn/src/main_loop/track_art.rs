@@ -17,14 +17,17 @@ pub(crate) fn job(model: &AppModel, track: &Track, thumb: u64, cache: PathBuf) -
     }
 }
 
+/// The light waits this long for the picture, no longer; then the look's "no cover" shows first.
+const LIGHT_WAIT: Duration = Duration::from_millis(150);
+
 /// What Now Playing's request for `owner`'s picture is filed under: the queue entry and its song,
 /// not the album, whose songs can each carry a picture of their own.
 pub(super) fn playing_key((entry, track): ArtOwner) -> u64 {
     entry.0.rotate_left(32) ^ track as u64
 }
 
-/// The job for Now Playing's picture, once per song: on every start, at every song change and for
-/// the song a restart brings back. `shown`: whose cover is on screen; `asked` keeps the key, so a
+/// The job for Now Playing's picture, once per song shown on a lit screen: a decode brings back
+/// every core the kernel parked (y2r-dt9j). `shown`: whose cover is on screen; `asked` keeps the key, so a
 /// song without a cover is not asked for again.
 ///
 /// Not while the song is still opening (`Buffering`): its first audio is read from the same card
@@ -40,7 +43,8 @@ pub(super) fn playing_job(
     let track = model.current().filter(|t| !t.is_radio())?;
     let owner = art_owner_of(model)?;
     let key = playing_key(owner);
-    if shown == Some(owner)
+    if model.screen_off
+        || shown == Some(owner)
         || *asked == Some(key)
         || model.playback == PlaybackState::Buffering
         || model.current_is_stub()
@@ -58,12 +62,36 @@ pub(super) fn answered(model: &AppModel, thumb: u64) -> Option<ArtOwner> {
 }
 
 impl Runtime {
-    /// Asks for the current song's picture when it is not on screen (`playing_job`), also with the
-    /// screen off: it is there when the screen comes on.
+    /// Asks for the current song's picture when it is not on screen (`playing_job`).
     pub(super) fn ask_playing_picture(&mut self) {
-        if self.sleep_prepared || self.graphics.is_none() {
-            return;
+        if !self.sleep_prepared && self.graphics.is_some() {
+            self.want_playing_picture();
         }
+    }
+
+    /// The screen is about to light: another song's cover goes, this song's is asked for.
+    pub(crate) fn begin_picture_for_light(&mut self) {
+        if self.art && self.art_owner.is_some() && self.art_owner != art_owner_of(&self.model) {
+            self.drop_art();
+        }
+        let dark = std::mem::replace(&mut self.model.screen_off, false);
+        self.want_playing_picture();
+        self.model.screen_off = dark;
+    }
+
+    /// Takes the picture into the first frame if it comes within `LIGHT_WAIT`.
+    pub(crate) fn finish_picture_for_light(&mut self) {
+        let owner = art_owner_of(&self.model);
+        let shown = self.art && self.art_owner == owner;
+        let (Some(owner), Some(worker), false) = (owner, &self.thumbs, shown) else {
+            return;
+        };
+        if let Some(reply) = worker.playing_within(playing_key(owner), LIGHT_WAIT) {
+            self.playing_picture(reply);
+        }
+    }
+
+    fn want_playing_picture(&mut self) {
         let Some(worker) = &mut self.thumbs else {
             return;
         };
