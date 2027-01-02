@@ -585,3 +585,32 @@ fn pairings_are_not_called_removed_while_nobody_knows_them() {
     assert_eq!(n.bluetooth.try_iter().count(), 0);
     assert_eq!(said, "Bluetooth is starting. Try again in a moment.");
 }
+
+#[test]
+fn pairings_are_called_removed_once_the_list_has_none() {
+    let mut n = near("forget-bt-on");
+    let paired = |path: &str| bluetooth::Device {
+        path: path.into(),
+        paired: true,
+        ..Default::default()
+    };
+    n.p.rt.bt_state.devices = vec![paired("/a"), paired("/b")];
+    assert_eq!(told(&mut n, Effect::ForgetAllBluetooth), "", "only asked");
+    assert_eq!(n.bluetooth.try_iter().count(), 2);
+    n.p.rt.bt_state.devices.pop();
+    n.p.rt.pairings_told();
+    assert_eq!(n.p.rt.ui.notice, "");
+    // The list is empty while Bluetooth starts again.
+    let left = std::mem::take(&mut n.p.rt.bt_state.devices);
+    n.p.rt.bt_state.available = false;
+    n.p.rt.pairings_told();
+    assert_eq!(n.p.rt.ui.notice, "");
+    n.p.rt.bt_state.available = true;
+    n.p.rt.pairings_told();
+    assert_eq!(n.p.rt.ui.notice, "Bluetooth pairings removed");
+    n.p.rt.bt_state.devices = left;
+    n.p.rt.unpairing = Instant::now().checked_sub(S * 13);
+    n.p.rt.pairings_told();
+    assert_eq!(n.p.rt.ui.notice, "Some pairings remain. Try again.");
+    assert!(n.p.rt.unpairing.is_none());
+}
