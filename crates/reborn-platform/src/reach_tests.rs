@@ -3,9 +3,9 @@ use super::*;
 fn names(host: &str, _: u16) -> Result<Vec<IpAddr>, Failure> {
     let list: &[&str] = match host {
         "out.test" => &["9.9.9.9"],
-        "two.test" => &["2001:db8::1", "9.9.9.9", "192.168.8.1", "8.8.8.8"],
-        "nas.test" | "box.test" => &["192.168.8.2"],
-        "router.test" => &["192.168.8.1"],
+        "two.test" => &["2001:db8::1", "9.9.9.9", "192.168.1.1", "8.8.8.8"],
+        "nas.test" | "box.test" => &["192.168.1.2"],
+        "router.test" => &["192.168.1.1"],
         _ => return Err(Failure::NotFound),
     };
     Ok(list.iter().map(|ip| ip.parse().unwrap()).collect())
