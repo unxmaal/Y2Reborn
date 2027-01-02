@@ -7,7 +7,7 @@ use reborn_core::subscriptions::{episode_number, Download, Known, Subscriptions}
 use reborn_core::PodcastRequest;
 use reborn_platform::music_sync::{clock_trusted, CLOCK};
 use reborn_platform::party::{Answer, For, Need, Party};
-use reborn_platform::podcasts::{self, Body, Cancel, Failure, Net, Wanted};
+use reborn_platform::podcasts::{self, Body, Cancel, Failure, Here, Net, Wanted, Whose};
 use reborn_platform::power::AwakeReason;
 use reborn_platform::sd_window::{Ask, SdWindow};
 use reborn_ui::podcasts::{Episode, PodcastsView, Show};
@@ -22,6 +22,7 @@ use std::sync::mpsc::{channel, TryRecvError};
 mod auto;
 
 const FILE: &str = "state/podcasts.json";
+const OTHER_CARD: &str = "The SD card with this episode isn't in the player.";
 const MB: u64 = 1_000_000;
 /// The largest episode, what always stays free, and all downloads together.
 const MAX_EPISODE: u64 = 1000 * MB;
@@ -228,7 +229,12 @@ impl Runtime {
             PodcastRequest::Delete(path) => {
                 let file = self.subs(|s| s.downloads().find(|d| d.path == path).cloned());
                 if let Some(file) = file {
-                    self.podcast_want(Want::Delete(vec![file]));
+                    let here = self.podcasts_here();
+                    if here.has(&file) || here.whose(&file) == Whose::There {
+                        self.podcast_want(Want::Delete(vec![file]));
+                    } else {
+                        self.ui.flash(OTHER_CARD);
+                    }
                 }
             }
             PodcastRequest::Remove(show) => {
@@ -324,6 +330,21 @@ impl Runtime {
             _ => Err("The SD card isn't ready."),
         }
     }
+    /// The storages as the thread and the list take them.
+    fn podcasts_here(&self) -> Here {
+        let card = self.model.sources.iter().find_map(|s| match &s.kind {
+            reborn_core::MediaSource::SdCard(id) if s.online => {
+                // Without an identity it goes by the slot, which every card has.
+                let id = Some(id.clone()).filter(|id| !id.starts_with("device:"));
+                Some((s.root.clone(), id))
+            }
+            _ => None,
+        });
+        Here {
+            inside: self.model.settings.music_directory.clone(),
+            card,
+        }
+    }
     fn card_online(&self) -> bool {
         let card = |s: &reborn_core::Source| matches!(s.kind, reborn_core::MediaSource::SdCard(_));
         self.model.sources.iter().any(|s| s.online && card(s))
@@ -385,29 +406,44 @@ impl Runtime {
         // The card's in a job of their own: it alone waits for a write window. Out of the player or
         // with the computer it is left alone.
         let card_here = self.card_online() && !PODCASTS.with_borrow(|p| p.places.lent)();
+        let here = self.podcasts_here();
         let old = self.played_podcasts().into_iter();
+        let old = old.filter(|d| here.whose(d) != Whose::Away);
         let (card, inside): (Vec<_>, Vec<_>) = old.partition(|d| self.on_card(&d.path));
         let card = if card_here { card } else { vec![] };
         for old in [inside, card].into_iter().filter(|old| !old.is_empty()) {
             self.podcast_want(Want::Tidy(old));
         }
     }
-    /// Downloads somebody else deleted can be fetched again; a card that is out says nothing.
+    /// Downloads somebody else deleted can be fetched again, and one whose card was not noted is
+    /// told by its file which card it is on.
     fn forget_missing_podcasts(&self) {
-        let roots = self.storage_roots();
-        let gone = |d: &&Download| {
-            let missing = d.path.symlink_metadata();
-            missing.is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
-                && roots.iter().any(|root| {
-                    let there = fs::read_dir(root).is_ok_and(|mut d| d.next().is_some());
-                    d.path.starts_with(root) && there
-                })
+        let here = self.podcasts_here();
+        let (root, card) = here.card.clone().unwrap_or_default();
+        let pick = |want: &dyn Fn(&Download) -> bool| -> Vec<PathBuf> {
+            self.subs(|s| {
+                let these = s.downloads().filter(|d| want(d));
+                these.map(|d| d.path.clone()).collect()
+            })
         };
-        let gone: Vec<Download> = self.subs(|s| s.downloads().filter(gone).cloned().collect());
-        if !gone.is_empty() {
-            self.subs(|s| gone.iter().for_each(|d| s.let_go(&d.path)));
-            self.write_podcasts();
+        let gone = pick(&|d| here.lacks(d));
+        let known = pick(&|d| {
+            let unsaid = d.card.is_none() && card.is_some();
+            unsaid && d.path.starts_with(&root) && here.has(d)
+        });
+        if gone.is_empty() && known.is_empty() {
+            return;
         }
+        self.subs(|s| {
+            gone.iter().for_each(|path| s.let_go(path));
+            let files = s.feeds.iter_mut().flat_map(|f| &mut f.episodes);
+            for file in files.filter_map(|e| e.file.as_mut()) {
+                if known.contains(&file.path) {
+                    file.card.clone_from(&card);
+                }
+            }
+        });
+        self.write_podcasts();
     }
     fn podcast_lists(&self) -> Vec<PathBuf> {
         let mut found = Vec::new();
@@ -799,7 +835,10 @@ impl Runtime {
             }
             Want::Delete(files) | Want::Tidy(files) => {
                 let files = files.clone();
-                Some(Box::new(move || Told::Deleted(podcasts::delete(&files))))
+                let here = self.podcasts_here();
+                Some(Box::new(move || {
+                    Told::Deleted(podcasts::delete(&files, &here))
+                }))
             }
             Want::DeleteList(path) => {
                 let path = path.clone();
@@ -821,6 +860,9 @@ impl Runtime {
                         .then(|| (show.folder.clone(), home, e.clone()))
                 })?;
                 let root = self.podcast_root().ok()?;
+                let here = self.podcasts_here();
+                let card = here.card.as_ref().filter(|(at, _)| *at == root);
+                let card = card.and_then(|(_, id)| id.clone());
                 let free = PODCASTS.with_borrow(|p| p.places.free);
                 let used: u64 = self.subs(|s| s.downloads().map(|d| d.bytes).sum());
                 let auto = PODCASTS.with_borrow(|p| p.auto.contains(want));
@@ -830,22 +872,36 @@ impl Runtime {
                     u64::MAX
                 };
                 let need = e.bytes.unwrap_or(0).max(MB);
-                let old = if room(free, &root, used) < need {
-                    self.podcasts_for_room(&root)
-                } else {
+                let fits = free(&root).is_ok_and(|free| room(free, used) >= need);
+                let old = if fits || need > MAX_EPISODE {
                     vec![]
+                } else {
+                    self.podcasts_for_room(&root)
                 };
                 let (folder, name) = (
                     root.join("Podcasts").join(folder),
                     reborn_core::subscriptions::episode_file(&e),
                 );
                 Some(Box::new(move || {
-                    let (mut gone, mut most) = (vec![], room(free, &root, used));
-                    if most < need && !old.is_empty() {
-                        gone = podcasts::delete(&old);
+                    let refused = |why| Told::Saved(Err(why), vec![]);
+                    if need > MAX_EPISODE {
+                        return refused(Failure::TooBig);
+                    }
+                    let Ok(there) = free(&root) else {
+                        return refused(Failure::Storage);
+                    };
+                    let (mut gone, mut most) = (vec![], room(there, used));
+                    if most < need {
+                        // Nothing goes unless the episode fits then.
+                        let all: u64 = old.iter().map(|d| d.bytes).sum();
+                        let then = room(there.saturating_add(all), used.saturating_sub(all));
+                        if then.min(limit) < need {
+                            return refused(Failure::Full);
+                        }
+                        gone = podcasts::delete(&old, &here);
                         let less = old.iter().filter(|d| gone.contains(&d.path));
                         let less: u64 = less.map(|d| d.bytes).sum();
-                        most = room(free, &root, used.saturating_sub(less));
+                        most = room(free(&root).unwrap_or(0), used.saturating_sub(less));
                     }
                     most = most.min(limit);
                     if most < need {
@@ -872,11 +928,12 @@ impl Runtime {
                     };
                     let saved =
                         podcasts::save(net, &wanted, &folder, &name, &cancel, &mut progress);
+                    let saved = saved.map(|file| Download { card, ..file });
                     let saved = match saved {
                         Err(_) if full => Err(Failure::Full),
                         // It was whole before the stop was seen.
                         Ok(file) if full => {
-                            podcasts::delete(&[file]);
+                            podcasts::delete(&[file], &here);
                             Err(Failure::Full)
                         }
                         saved => saved,
@@ -892,8 +949,10 @@ impl Runtime {
         if !self.model.settings.podcasts_delete_played {
             return vec![];
         }
+        let here = self.podcasts_here();
         self.finished_podcasts(|finished, s| {
             let done = s.downloads().filter(|d| finished(&d.path).is_some());
+            let done = done.filter(|d| here.has(d));
             // The window that is open is for the card of `root`.
             done.filter(|d| d.path.starts_with(root)).cloned().collect()
         })
@@ -979,11 +1038,10 @@ impl Runtime {
     }
 }
 
-/// How large an episode may be, with `used` bytes of downloads there.
-fn room(free: fn(&Path) -> Result<u64, String>, root: &Path, used: u64) -> u64 {
-    let free = free(root).unwrap_or(0).saturating_sub(KEEP_FREE);
+/// How large an episode may be, with `free` bytes left and `used` ones of downloads.
+fn room(free: u64, used: u64) -> u64 {
     let most = MAX_DOWNLOADS.saturating_sub(used);
-    MAX_EPISODE.min(free).min(most)
+    MAX_EPISODE.min(free.saturating_sub(KEEP_FREE)).min(most)
 }
 
 fn ask_feed(

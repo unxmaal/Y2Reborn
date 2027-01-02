@@ -515,7 +515,52 @@ fn only_what_the_player_wrote_is_deleted() {
     std::os::unix::fs::symlink(folder.join("changed.mp3"), folder.join("link.mp3")).unwrap();
     let names = ["own.mp3", "changed.mp3", "dir.mp3", "link.mp3", "gone.mp3"];
     let files = names.map(|name| file(name, 5));
-    assert_eq!(delete(&files).len(), 5, "none is asked about again");
+    let here = Here {
+        inside: folder.clone(),
+        card: None,
+    };
+    let known = delete(&files, &here).len();
+    assert_eq!(known, 5, "none is asked about again");
     let left = |name: &str| folder.join(name).symlink_metadata().is_ok();
     assert_eq!(names.map(left), [false, true, true, true, false]);
+}
+
+#[test]
+fn only_the_card_it_is_on_says_that_an_episode_is_gone() {
+    let card = scratch("whose-card");
+    std::fs::write(card.join("here.mp3"), "12345").unwrap();
+    std::fs::write(card.join("changed.mp3"), "123456").unwrap();
+    let here = |card: Option<(&Path, Option<&str>)>| Here {
+        inside: "/nowhere".into(),
+        card: card.map(|(root, id)| (root.to_owned(), id.map(str::to_owned))),
+    };
+    let (a, b) = (
+        here(Some((&card, Some("A")))),
+        here(Some((&card, Some("B")))),
+    );
+    let unknown = here(Some((&card, None)));
+    let gone = |here: &Here, name: &str, card_of: Option<&str>| {
+        let file = Download {
+            path: card.join(name),
+            bytes: 5,
+            card: card_of.map(str::to_owned),
+            ..Default::default()
+        };
+        delete(&[file], here).len() == 1
+    };
+    for name in ["here.mp3", "changed.mp3", "gone.mp3"] {
+        for here in [&b, &unknown, &here(None)] {
+            assert!(!gone(here, name, Some("A")), "{name}");
+        }
+    }
+    // Not noted: a file that is not there, or not the same, may be on another card.
+    for here in [&a, &unknown, &here(None)] {
+        assert!(!gone(here, "gone.mp3", None) && !gone(here, "changed.mp3", None));
+    }
+    assert!(gone(&a, "gone.mp3", Some("A")) && gone(&a, "changed.mp3", Some("A")));
+    assert!(card.join("here.mp3").exists() && card.join("changed.mp3").exists());
+    assert!(gone(&a, "here.mp3", None) && !card.join("here.mp3").exists());
+    // Pulled: the place is empty.
+    std::fs::remove_file(card.join("changed.mp3")).unwrap();
+    assert!(!gone(&a, "gone.mp3", Some("A")));
 }

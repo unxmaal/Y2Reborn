@@ -1,6 +1,9 @@
 //! Wi-Fi and Bluetooth scans, devices and forgetting.
 use crate::*;
 
+/// How long BlueZ may take to remove a device.
+const UNPAIRED_WITHIN: Duration = Duration::from_secs(12);
+
 impl Runtime {
     /// One command to the Wi-Fi worker.
     pub(crate) fn send_wifi(&self, command: wifi::Command) -> Result<(), String> {
@@ -82,56 +85,46 @@ impl Runtime {
         Ok(())
     }
 
-    /// `Effect::ForgetAllWifi`.
+    /// `Effect::ForgetAllWifi`. What became of it is told by `wifi_told`.
     pub(crate) fn on_forget_all_wifi(&mut self) -> Result<(), String> {
-        let worker = self.wifi.as_ref().ok_or("Wi-Fi unavailable")?;
-        let ids: Vec<u32> = self
-            .wifi_state
-            .saved
-            .iter()
-            .filter_map(|n| n.saved_id)
-            .collect();
-        let queued = ids
-            .iter()
-            .filter(|id| {
-                worker
-                    .commands
-                    .try_send(wifi::Command::Forget(**id))
-                    .is_ok()
-            })
-            .count();
-        self.ui.flash(if queued == ids.len() {
-            "Wi-Fi networks forgotten"
-        } else {
-            "Some networks are still saved. Try again."
-        });
+        // The supplicant knows its networks only while the radio is on.
+        if !self.wifi_state.available {
+            return Err("Wi-Fi unavailable".into());
+        }
+        if !self.wifi_state.enabled {
+            return Err(WIFI_ON_FIRST.into());
+        }
+        self.send_wifi(wifi::Command::ForgetAll)
+    }
+
+    /// `Effect::ForgetAllBluetooth`. What became of it is told by `pairings_told`.
+    pub(crate) fn on_forget_all_bluetooth(&mut self) -> Result<(), String> {
+        let worker = self.bluetooth.as_ref().filter(|_| self.bt_state.available);
+        let worker = worker.ok_or("Bluetooth unavailable")?;
+        for device in self.bt_state.devices.iter().filter(|d| d.paired) {
+            let forget = bluetooth::Command::Forget(device.path.clone());
+            // One that is not taken stays on the list, and that is told.
+            let _ = worker.commands.try_send(forget);
+        }
+        self.unpairing = Some(Instant::now());
+        self.pairings_told();
         Ok(())
     }
 
-    /// `Effect::ForgetAllBluetooth`.
-    pub(crate) fn on_forget_all_bluetooth(&mut self) -> Result<(), String> {
-        let worker = self.bluetooth.as_ref().ok_or("Bluetooth unavailable")?;
-        let paths: Vec<String> = self
-            .bt_state
-            .devices
-            .iter()
-            .filter(|d| d.paired)
-            .map(|d| d.path.clone())
-            .collect();
-        let queued = paths
-            .iter()
-            .filter(|path| {
-                worker
-                    .commands
-                    .try_send(bluetooth::Command::Forget((*path).clone()))
-                    .is_ok()
-            })
-            .count();
-        self.ui.flash(if queued == paths.len() {
-            "Bluetooth pairings removed"
+    /// Say what became of the pairings: gone once the list has none, or not after a while.
+    pub(crate) fn pairings_told(&mut self) {
+        let Some(asked) = self.unpairing else {
+            return;
+        };
+        let gone = self.bt_state.available && !self.bt_state.devices.iter().any(|d| d.paired);
+        if gone {
+            self.ui.flash("Bluetooth pairings removed");
+        } else if asked.elapsed() >= UNPAIRED_WITHIN {
+            self.ui.flash("Some pairings remain. Try again.");
         } else {
-            "Some pairings remain. Try again."
-        });
-        Ok(())
+            return;
+        }
+        self.unpairing = None;
+        self.dirty.mark_render();
     }
 }
