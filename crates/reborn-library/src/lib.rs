@@ -4681,6 +4681,59 @@ mod quick_scan_tests {
         }
     }
 
+    /// Two folders with more playlists together than are listed; how many each has.
+    fn too_many_playlists(lib: &Library) -> usize {
+        let each = reborn_platform::playlists::MAX_PLAYLISTS * 6 / 10;
+        for folder in ["Mixes A", "Mixes B"] {
+            fs::create_dir_all(lib.media.join(folder)).unwrap();
+            for n in 0..each {
+                let file = format!("mix {n}.m3u");
+                fs::write(lib.media.join(folder).join(file), "#EXTM3U\n").unwrap();
+            }
+        }
+        each
+    }
+
+    #[test]
+    fn playlists_beyond_the_cap_come_back_when_there_is_room() {
+        let lib = Library::new("playlist-room");
+        let each = too_many_playlists(&lib);
+        let first = lib.scan(ScanMode::Quick, Some(7));
+        let named = &first.playlists[0].1;
+        assert_eq!(named.len(), reborn_platform::playlists::MAX_PLAYLISTS);
+        let count = |folder: &str, of: &[PathBuf]| {
+            let root = lib.media.join(folder);
+            of.iter().filter(|p| p.starts_with(&root)).count()
+        };
+        // The folder whose playlists are all listed is emptied; the other is not touched.
+        let a_is_whole = count("Mixes A", named) == each;
+        let (whole, other) = if a_is_whole {
+            ("Mixes A", "Mixes B")
+        } else {
+            ("Mixes B", "Mixes A")
+        };
+        for entry in fs::read_dir(lib.media.join(whole)).unwrap() {
+            fs::remove_file(entry.unwrap().path()).unwrap();
+        }
+        let again = lib.scan(ScanMode::Quick, Some(7));
+        assert_eq!(count(other, &again.playlists[0].1), each);
+    }
+
+    #[test]
+    fn folder_records_cut_at_the_cap_are_read_again_once() {
+        let lib = Library::new("playlist-records");
+        lib.scan(ScanMode::Quick, Some(7));
+        // As image 24909 leaves them.
+        let old = METADATA_REVISION | 1 << 16 | TAGS_REVISION << 32;
+        let c = Connection::open(lib.media.with_file_name("library.db")).unwrap();
+        c.execute("UPDATE scan_volumes SET revision=?1", [old])
+            .unwrap();
+        let again = lib.scan(ScanMode::Quick, Some(7));
+        assert_eq!(again.folders_skipped, 0, "walked whole");
+        let third = lib.scan(ScanMode::Quick, Some(7));
+        assert!(third.folders_skipped > 0, "only once");
+    }
+
     #[test]
     fn unchanged_folders_are_not_read_again_and_count_as_before() {
         let lib = Library::new("unchanged");
