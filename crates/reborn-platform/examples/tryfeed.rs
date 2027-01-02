@@ -11,6 +11,7 @@ fn main() {
                 etag: "",
                 most,
                 episode,
+                within: if episode { 0 } else { 60 },
             };
             let body = Body::Memory(&mut bytes);
             let got = fetch(

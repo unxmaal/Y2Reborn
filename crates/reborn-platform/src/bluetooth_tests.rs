@@ -497,3 +497,20 @@ fn only_the_listeners_search_lists_strangers() {
     state.devices[1].paired = true;
     assert_eq!(next(&state).0, both);
 }
+
+#[test]
+fn a_long_name_leaves_room_for_the_advice() {
+    let asked = Pairing {
+        device: String::new(),
+        display: String::new(),
+        question: None,
+        without_code: true,
+        service: None,
+    };
+    let text = asked.asks(&"Ü".repeat(248));
+    assert!(text.starts_with(&("Ü".repeat(40) + "… wants")), "{text}");
+    assert!(text.ends_with("Allow it only if this is your device."));
+    assert!(asked
+        .asks("My Car")
+        .starts_with("My Car wants to connect without a code."));
+}

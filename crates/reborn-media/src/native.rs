@@ -1186,6 +1186,39 @@ mod tests {
             Ok(None)
         );
     }
+    /// Lyrics come from a regular file in one of the formats that play, and at most 32 MiB of it
+    /// are read.
+    #[test]
+    fn lyrics_are_read_within_the_limits_of_a_song() {
+        let root = std::env::temp_dir().join(format!("reborn-lyrics-in-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir(&root).unwrap();
+        let other = root.join("other.mp3");
+        std::fs::write(&other, ";FFMETADATA1\nlyrics=from another format\n").unwrap();
+        assert!(embedded_lyrics(&other, 4096).is_err(), "another format");
+        assert!(embedded_lyrics(&root, 4096).is_err(), "a folder");
+
+        let long = root.join("long.flac");
+        let mut bytes = b"fLaC\x00\x00\x00\x22".to_vec();
+        bytes.extend([0; 34]);
+        for _ in 0..40 {
+            bytes.extend(b"\x04\x0f\x00\x00");
+            bytes.resize(bytes.len() + 0x0f_0000, 0);
+        }
+        std::fs::write(&long, bytes).unwrap();
+        let why = embedded_lyrics(&long, 4096).unwrap_err();
+        assert!(why.contains("File too large"), "{why}");
+
+        let fifo = root.join("fifo");
+        let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+        assert!(made.unwrap().success());
+        let (done, answer) = std::sync::mpsc::channel();
+        let path = fifo.clone();
+        std::thread::spawn(move || done.send(embedded_lyrics(&path, 4096)));
+        let answer = answer.recv_timeout(std::time::Duration::from_secs(20));
+        assert!(answer.expect("nobody waits for a writer").is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
     /// Some old MP3s have a WAVE header (format 0x55) between the ID3 tag and the first frame.
     #[test]
     fn an_mp3_in_a_wave_header_behind_its_tag_plays() {

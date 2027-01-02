@@ -100,3 +100,19 @@ fn a_bomb_stops_at_the_announced_size() {
     let whole = pack(&[("skin.json", b"{}"), ("a.png", b"abcdef")]);
     assert!(unpack_into("cut", &whole[..whole.len() / 2], 100).is_err());
 }
+
+/// Two sizes whose sum is past the largest number count as too large, not as small.
+#[test]
+fn sizes_that_add_up_past_the_largest_number_refuse_the_package() {
+    let mut gzip = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
+    for (name, size) in [("skin.json", 2), ("a.png", u64::MAX - 1)] {
+        let mut header = tar::Header::new_ustar();
+        header.set_entry_type(EntryType::Regular);
+        header.set_path(name).unwrap();
+        header.set_size(size);
+        header.set_cksum();
+        gzip.write_all(header.as_bytes()).unwrap();
+        gzip.write_all(&[b'{'; 512]).unwrap();
+    }
+    assert!(unpack_into("sum", &gzip.finish().unwrap(), 100).is_err());
+}

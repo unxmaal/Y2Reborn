@@ -1,15 +1,14 @@
 //! Fetching podcast feeds and episodes with curl. An address may carry a secret and may lead
 //! anywhere: it goes to curl on its standard input, stands in no error, and every redirect is
-//! checked here before it is followed.
-use reborn_core::{feed::web_address, subscriptions::Download};
+//! checked (`reach`) before it is followed.
+use crate::reach::{config, curl, Trail, MAX_HOPS};
+pub use crate::reach::{host, Net};
+use reborn_core::subscriptions::Download;
 use std::fs::File;
 use std::io::{self, Read, Seek, Write};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::sync::{Arc, Mutex, PoisonError};
-
-const MAX_HOPS: usize = 5;
 
 /// Why nothing came. It never holds the address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,6 +122,8 @@ pub struct Wanted<'a> {
     pub most: u64,
     /// All of it or nothing, however long it takes. Else a feed: its first `most` bytes do.
     pub episode: bool,
+    /// The seconds it may take in all; 0: as long as something comes.
+    pub within: u32,
 }
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Got {
@@ -134,114 +135,6 @@ pub struct Got {
     pub home: bool,
 }
 
-/// How names are looked up, which addresses are at home, and curl; replaced in tests.
-#[derive(Clone, Copy)]
-pub struct Net {
-    pub look_up: fn(&str, u16) -> Result<Vec<IpAddr>, Failure>,
-    pub at_home: fn(IpAddr) -> bool,
-    pub curl: Option<&'static str>,
-}
-impl Default for Net {
-    fn default() -> Self {
-        Self {
-            look_up,
-            at_home,
-            curl: None,
-        }
-    }
-}
-fn look_up(host: &str, port: u16) -> Result<Vec<IpAddr>, Failure> {
-    let host = host.trim_matches(['[', ']']);
-    let found = (host, port).to_socket_addrs();
-    Ok(found
-        .map_err(|_| Failure::NotFound)?
-        .map(|a| a.ip())
-        .collect())
-}
-
-/// Every address that is not one of the open internet: private, this device, the local link,
-/// a provider's inner network, multicast, reserved, and all of it wrapped in IPv6.
-pub fn at_home(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(ip) => {
-            let [a, b, c, _] = ip.octets();
-            matches!(a, 0 | 10 | 127 | 224..=255)
-                || (a, b) == (169, 254)
-                || (a, b) == (192, 168)
-                || (a, b, c) == (192, 0, 0)
-                || a == 172 && (16..32).contains(&b)
-                || a == 100 && (64..128).contains(&b)
-                || a == 198 && (18..20).contains(&b)
-        }
-        IpAddr::V6(ip) => {
-            let s = ip.segments();
-            let inner = |high: u16, low: u16| {
-                let [a, b] = high.to_be_bytes();
-                let [c, d] = low.to_be_bytes();
-                at_home(IpAddr::V4(Ipv4Addr::new(a, b, c, d)))
-            };
-            match s {
-                [0, 0, 0, 0, 0, 0xffff, h, l] | [0x64, 0xff9b, 0, 0, 0, 0, h, l] => inner(h, l),
-                [0x2002, h, l, ..] => inner(h, l),
-                // Only 2000::/3 is given out; Teredo hides an address of its own.
-                [0x2001, 0, ..] => true,
-                _ => s[0] & 0xe000 != 0x2000,
-            }
-        }
-    }
-}
-
-/// The parts of an address that decide where it leads. Anything curl could read otherwise is refused.
-#[derive(Debug, PartialEq, Eq)]
-struct Target {
-    secure: bool,
-    host: String,
-    port: u16,
-}
-fn target(url: &str) -> Option<Target> {
-    if !web_address(url) {
-        return None;
-    }
-    let (scheme, rest) = url.split_once("://")?;
-    let secure = scheme.eq_ignore_ascii_case("https");
-    let authority = rest.split(['/', '?', '#']).next()?;
-    let place = authority.rsplit_once('@').map_or(authority, |(_, p)| p);
-    let (host, port) = if place.starts_with('[') {
-        let end = place.find(']')? + 1;
-        let (host, port) = place.split_at(end);
-        host[1..end - 1].parse::<Ipv6Addr>().ok()?;
-        (
-            host,
-            port.strip_prefix(':').or(port.is_empty().then_some("")),
-        )
-    } else {
-        let (host, port) = place.split_once(':').unwrap_or((place, ""));
-        let plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_');
-        if host.is_empty() || host.starts_with('-') || !host.bytes().all(plain) {
-            return None;
-        }
-        (host, Some(port))
-    };
-    let port = match port? {
-        "" if secure => 443,
-        "" => 80,
-        port => port.parse().ok().filter(|&p| p != 0)?,
-    };
-    // A backslash or a second @ is where readers of addresses disagree.
-    if authority.contains('\\') || authority.matches('@').count() > 1 {
-        return None;
-    }
-    Some(Target {
-        secure,
-        host: host.to_ascii_lowercase(),
-        port,
-    })
-}
-/// The host of an address, as `Wanted::typed` takes it.
-pub fn host(url: &str) -> Option<String> {
-    target(url).map(|t| t.host)
-}
-
 /// Fetch `wanted` into `body`, telling `progress` the bytes so far.
 pub fn fetch(
     net: Net,
@@ -251,36 +144,15 @@ pub fn fetch(
     progress: &mut dyn FnMut(u64),
 ) -> Result<Got, Failure> {
     let mut url = wanted.url.to_owned();
-    let mut secure = false;
-    // Once out in the internet nothing leads back home.
-    let mut outside = false;
+    let mut trail = Trail::new(wanted.typed);
     for _ in 0..=MAX_HOPS {
-        let to = target(&url).ok_or(Failure::BadAddress)?;
-        if secure && !to.secure {
-            return Err(Failure::Unprotected);
-        }
-        secure = to.secure;
-        let found = (net.look_up)(&to.host, to.port)?;
-        let typed = wanted.typed == Some(to.host.as_str()) && !outside;
-        let allowed = |ip: &&IpAddr| typed || !(net.at_home)(**ip);
-        let mut good: Vec<&IpAddr> = found.iter().filter(allowed).collect();
-        good.sort_by_key(|ip| ip.is_ipv6());
-        let Some(&&ip) = good.first() else {
-            return Err(if found.is_empty() {
-                Failure::NotFound
-            } else {
-                Failure::Home
-            });
-        };
-        let home = (net.at_home)(ip);
-        outside |= !home;
+        let to = trail.step(net.at_home, &net.look_up, &url)?;
         body.restart().map_err(|_| Failure::Storage)?;
-        let mut command = Command::new(net.curl.map_or_else(crate::radio::curl, str::to_owned));
-        let to = SocketAddr::new(ip, to.port);
+        let mut command = curl(net);
         settings(&mut command, wanted);
         let answer = ask(
             command,
-            &config(&url, to, wanted.etag)?,
+            &config(&url, &to, wanted.etag)?,
             wanted,
             &mut body,
             cancel,
@@ -292,7 +164,7 @@ pub fn fetch(
                     unchanged: false,
                     etag: answer.etag,
                     bytes: answer.bytes,
-                    home,
+                    home: to.home,
                 })
             }
             304 if !wanted.etag.is_empty() => {
@@ -301,7 +173,7 @@ pub fn fetch(
                     unchanged: true,
                     etag: wanted.etag.to_owned(),
                     bytes: 0,
-                    home,
+                    home: to.home,
                 });
             }
             301 | 302 | 303 | 307 | 308 if !answer.next.is_empty() => url = answer.next,
@@ -318,47 +190,19 @@ struct Answer {
     bytes: u64,
 }
 
-/// A line of curl's own configuration. A value with a control character could become a second line.
-fn setting(out: &mut String, name: &str, value: &str) -> Result<(), Failure> {
-    if value.contains(char::is_control) {
-        return Err(Failure::BadAddress);
-    }
-    let value = value.replace('\\', "\\\\").replace('"', "\\\"");
-    out.push_str(&format!("{name} = \"{value}\"\n"));
-    Ok(())
-}
-
-/// What must not stand in the list of processes.
-fn config(url: &str, to: SocketAddr, etag: &str) -> Result<String, Failure> {
-    let mut config = String::new();
-    setting(&mut config, "url", url)?;
-    // Whatever the name says now: the address that was checked.
-    setting(&mut config, "connect-to", &format!("::{to}"))?;
-    if !etag.is_empty() {
-        setting(&mut config, "header", &format!("If-None-Match: {etag}"))?;
-    }
-    Ok(config)
-}
-
 fn settings(command: &mut Command, wanted: &Wanted) {
     let answer = "%{stderr}%{http_code}\\n%header{etag}\\n%{redirect_url}\\n";
-    command
-        .args(["-q", "--silent", "--globoff", "--fail", "--noproxy", "*"])
-        .args(["--proto", "=http,https", "--connect-timeout", "10"])
-        .args(["--user-agent", crate::radio::USER_AGENT])
-        .args(["--write-out", answer]);
+    command.args(["--fail", "--write-out", answer]);
+    if wanted.within > 0 {
+        command.args(["--max-time", &wanted.within.to_string()]);
+    }
     if wanted.episode {
         command
             .args(["--speed-limit", "500", "--speed-time", "30"])
             .args(["--max-filesize", &wanted.most.to_string()]);
     } else {
-        command.args(["--max-time", "60", "--compressed"]);
+        command.arg("--compressed");
     }
-    command
-        .args(["--config", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
 }
 
 /// One request to one address, without following anything.
@@ -594,4 +438,4 @@ pub fn ending(first: &[u8]) -> Option<&'static str> {
 
 #[cfg(test)]
 #[path = "podcasts_tests.rs"]
-mod tests;
+pub(crate) mod tests;

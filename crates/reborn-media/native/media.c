@@ -1878,7 +1878,7 @@ static int read_image_file(const char *path, AVPacket **out, enum AVCodecID *cod
  * FLAC LYRICS or UNSYNCEDLYRICS, MP4 ©lyr): the container's first, else a
  * stream's (Ogg comments). Copied into `out` without its NUL; returns the
  * length, 0 when there are none, AVERROR(E2BIG) beyond `cap`. Only the header
- * is read: no stream probing, no decoding. */
+ * is read, within the limits of open_input(): no stream probing, no decoding. */
 static const AVDictionaryEntry *lyrics_entry(const AVDictionary *d) {
   const AVDictionaryEntry *e = av_dict_get(d, "lyrics", NULL, AV_DICT_IGNORE_SUFFIX);
   while (e && !*e->value) e = av_dict_get(d, "lyrics", e, AV_DICT_IGNORE_SUFFIX);
@@ -1888,28 +1888,27 @@ static const AVDictionaryEntry *lyrics_entry(const AVDictionary *d) {
 int rb_media_lyrics_file(const char *path, uint8_t *out, int cap) {
   if (!path || !out || cap < 1)
     return AVERROR(EINVAL);
-  AVFormatContext *f = NULL;
-  int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
-  const AVInputFormat *format = fd < 0 ? NULL : wrapped_mp3(fd);
-  if (fd >= 0) close(fd);
-  int r = avformat_open_input(&f, path, format, NULL);
-  if (r < 0)
-    return r;
-  const AVDictionaryEntry *e = lyrics_entry(f->metadata);
-  for (unsigned i = 0; !e && i < f->nb_streams; i++)
-    e = lyrics_entry(f->streams[i]->metadata);
-  if (!e) {
-    r = 0;
-  } else {
-    size_t length = strlen(e->value);
+  RbCancel limit;
+  atomic_init(&limit.cancelled, 0);
+  atomic_init(&limit.deadline, 0);
+  RbMedia *m = calloc(1, sizeof(*m));
+  if (!m)
+    return AVERROR(ENOMEM);
+  m->stream = -1;
+  int r = open_input(m, path, &limit);
+  if (r >= 0) {
+    const AVDictionaryEntry *e = lyrics_entry(m->f->metadata);
+    for (unsigned i = 0; !e && i < m->f->nb_streams; i++)
+      e = lyrics_entry(m->f->streams[i]->metadata);
+    size_t length = e ? strlen(e->value) : 0;
     if (length > (size_t)cap) {
       r = AVERROR(E2BIG);
     } else {
-      memcpy(out, e->value, length);
+      if (e) memcpy(out, e->value, length);
       r = (int)length;
     }
   }
-  avformat_close_input(&f);
+  rb_media_close(m);
   return r;
 }
 

@@ -348,6 +348,35 @@ fn enabled_under(root: &Path) -> bool {
 pub struct Pairing {
     pub device: String,
     pub display: String,
+    /// Which question this is; an answer names it. An older platform has none.
+    pub question: Option<u64>,
+    /// There is no code to compare.
+    pub without_code: bool,
+    /// What a paired device asks to use; not a new pairing.
+    pub service: Option<String>,
+}
+impl Pairing {
+    /// The question for the listener about the device of this name. The dialog has four lines: a
+    /// long name, which the device chose, does not push the advice off it.
+    pub fn asks(&self, name: &str) -> String {
+        let short: String = name.chars().take(40).collect();
+        let name = if short.len() < name.len() {
+            short + "…"
+        } else {
+            short
+        };
+        // A platform from before `without_code` says it only in the text.
+        let without_code = self.without_code || self.display == "Allow audio device?";
+        let wants = match &self.service {
+            Some(service) => format!("asks for {service}"),
+            None if without_code => "wants to connect without a code".into(),
+            None => {
+                let code = &self.display;
+                return format!("{name} shows code {code}. Pair only if the code matches.");
+            }
+        };
+        format!("{name} {wants}. Allow it only if this is your device.")
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -363,7 +392,10 @@ pub enum Command {
     Connect(String),
     Disconnect(String),
     Forget(String),
-    Confirm(bool),
+    Confirm {
+        accept: bool,
+        question: Option<u64>,
+    },
     Refresh,
     Codec {
         address: String,
@@ -701,7 +733,7 @@ impl Client {
             Command::Forget(path) => Request::Forget {
                 address: address(&path)?,
             },
-            Command::Confirm(accept) => Request::Confirm { accept },
+            Command::Confirm { accept, question } => Request::Confirm { accept, question },
             Command::Codec { preference, .. } => Request::CodecPreference {
                 preference: preference.label().into(),
             },
@@ -775,6 +807,9 @@ fn status_from(state: &radiod::Bluetooth) -> Status {
         pending: state.pairing.as_ref().map(|p| Pairing {
             device: p.device.clone(),
             display: p.display.clone(),
+            question: p.question,
+            without_code: p.without_code,
+            service: p.service.clone(),
         }),
         error: state.failure.as_ref().map(|f| f.message.clone()),
         scan: match &state.scan {

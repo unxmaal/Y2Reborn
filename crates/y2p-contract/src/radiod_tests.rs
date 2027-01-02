@@ -27,6 +27,29 @@ fn a_state_without_the_name_still_reads() {
 }
 
 #[test]
+fn a_pairing_question_reads_with_and_without_its_newer_fields() {
+    let older = json!({"device": "/d", "display": "Confirm 000001"});
+    let pairing: Result<Pairing, _> = serde_json::from_value(older.clone());
+    let pairing = pairing.unwrap_or_default();
+    assert_eq!((pairing.question, pairing.without_code), (None, false));
+    assert_eq!(serde_json::to_value(&pairing).ok(), Some(older));
+    for (answer, line) in [
+        (None, json!({"op": "confirm", "accept": true})),
+        (
+            Some(7),
+            json!({"op": "confirm", "accept": true, "question": 7}),
+        ),
+    ] {
+        let request = Request::Confirm {
+            accept: true,
+            question: answer,
+        };
+        assert_eq!(serde_json::to_value(&request).ok(), Some(line.clone()));
+        assert_eq!(serde_json::from_value(line).ok(), Some(request));
+    }
+}
+
+#[test]
 fn a_device_with_any_name_is_one_line_and_reads_back() {
     let long = "\u{1f3b5}".repeat(62);
     for name in [
