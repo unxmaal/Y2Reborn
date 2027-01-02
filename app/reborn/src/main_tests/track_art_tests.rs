@@ -147,3 +147,22 @@ fn the_cover_stays_from_boot_through_play_and_seeks_and_goes_with_next() {
     // The first song's picture, decoded too late, is nobody's.
     assert_eq!(answered(&model, first), None);
 }
+
+#[test]
+fn songs_in_the_dark_ask_for_no_picture_until_the_screen_lights() {
+    // Each job takes a lease for which the kernel brings all four cores back (y2r-dt9j).
+    let mut model = restored();
+    model.playback = PlaybackState::Playing;
+    model.screen_off = true;
+    let (mut asked, mut jobs) = (None, 0);
+    for song in 1..=35 {
+        model.queue[0].id = song;
+        model.queue_entry_ids[0] = QueueEntryId(song as u64);
+        for _pass in 0..10 {
+            jobs += usize::from(ask(&model, None, &mut asked).is_some());
+        }
+    }
+    model.screen_off = false;
+    let lit = usize::from(ask(&model, None, &mut asked).is_some());
+    assert_eq!((jobs, lit), (0, 1), "(jobs in the dark, jobs on waking)");
+}
