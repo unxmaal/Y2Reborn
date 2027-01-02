@@ -843,13 +843,10 @@ pub const SD_ROOT: &str = "/media/sd";
 
 /// The SD card is read-only between writes (Y2Linux 8.27): open (or end)
 /// Reborn's write window around a change to a file on it. Off the platform,
-/// and on a damaged card (refused), the write is simply tried.
+/// and on a damaged card (refused), the write is simply tried. Only for `sd_window`, which counts
+/// the writers: an end asked for here closes the card under all of them.
 pub fn sd_write_window(open: bool) -> Result<(), String> {
     if !crate::storage::platform_manages_media() {
-        return Ok(());
-    }
-    // A long job still writes: its own end closes the window.
-    if !open && crate::sd_window::held() {
         return Ok(());
     }
     platform()

@@ -1,27 +1,32 @@
-//! The SD card's write window for a job of minutes: opened, renewed and closed by a thread of its own.
-use std::sync::atomic::{AtomicUsize, Ordering};
+//! The SD card's write window. The platform knows one for all of Reborn, so its writers are counted
+//! here (`SdWrite`); for a job of minutes a thread of its own renews it (`SdWindow`).
+use std::collections::BTreeMap;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 /// A window lasts 60 s.
 const RENEW: Duration = Duration::from_secs(20);
 const RENEW_AGAIN: Duration = Duration::from_secs(5);
 
-static HOLDERS: AtomicUsize = AtomicUsize::new(0);
-
-/// Somebody else's end of writing must not close the card under this job.
-pub(crate) fn held() -> bool {
-    HOLDERS.load(Ordering::SeqCst) > 0
-}
-
 pub type Ask = fn(bool) -> Result<(), String>;
 
-/// One writer's share of the window; dropped, it ends its writing.
+/// How many write now, for each `Ask`: the player has one, every test its own.
+static WRITERS: Mutex<BTreeMap<usize, usize>> = Mutex::new(BTreeMap::new());
+
+/// Held while the platform is asked: an opening must not be overtaken by another's end.
+fn writers() -> MutexGuard<'static, BTreeMap<usize, usize>> {
+    WRITERS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// One writer's share of the window; the last one dropped ends it.
 pub struct SdWrite(Ask);
 
 impl SdWrite {
     pub fn open(ask: Ask) -> Result<Self, String> {
+        let mut writers = writers();
         ask(true)?;
+        *writers.entry(ask as usize).or_default() += 1;
         Ok(Self(ask))
     }
     /// A window ends by itself after 60 s.
@@ -32,7 +37,14 @@ impl SdWrite {
 
 impl Drop for SdWrite {
     fn drop(&mut self) {
-        let _ = (self.0)(false);
+        let mut writers = writers();
+        let Some(left) = writers.get_mut(&(self.0 as usize)) else {
+            return;
+        };
+        *left -= 1;
+        if *left == 0 {
+            let _ = (self.0)(false);
+        }
     }
 }
 
@@ -53,22 +65,22 @@ impl SdWindow {
         std::thread::Builder::new()
             .name("sd-window".into())
             .spawn(move || {
-                HOLDERS.fetch_add(1, Ordering::SeqCst);
-                let first = ask(true);
-                let good = first.is_ok();
-                let _ = tell.send(first);
+                let write = match SdWrite::open(ask) {
+                    Ok(write) => write,
+                    Err(why) => {
+                        let _ = tell.send(Err(why));
+                        return;
+                    }
+                };
+                let _ = tell.send(Ok(()));
                 let mut wait = every;
-                while good && dropped.recv_timeout(wait) == Err(RecvTimeoutError::Timeout) {
+                while dropped.recv_timeout(wait) == Err(RecvTimeoutError::Timeout) {
                     // Refused: soon again, while the last one still holds.
-                    wait = if ask(true).is_ok() {
+                    wait = if write.renew().is_ok() {
                         every
                     } else {
                         RENEW_AGAIN
                     };
-                }
-                HOLDERS.fetch_sub(1, Ordering::SeqCst);
-                if good {
-                    let _ = ask(false);
                 }
             })?;
         Ok(Self {
@@ -90,7 +102,7 @@ impl SdWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Instant;
 
     static ASKED: Mutex<Vec<bool>> = Mutex::new(Vec::new());

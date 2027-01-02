@@ -255,6 +255,22 @@ fn every_logged_subsystem_is_allowed() {
     );
 }
 
+/// An end asked for by hand closes the card under every other writer: `SdWrite` counts them.
+#[test]
+fn only_the_counted_guard_opens_and_ends_the_cards_window() {
+    let mut files = vec![];
+    for dir in ["app/reborn/src", "crates"] {
+        sources(&root().join(dir), &mut files);
+    }
+    let asks = |path: &&PathBuf| {
+        let (_, code, _) = scan(&std::fs::read_to_string(path).unwrap());
+        let calls = code.matches("sd_write_window(").count();
+        calls > code.matches("fn sd_write_window(").count()
+    };
+    let by_hand: Vec<_> = files.iter().filter(asks).map(|p| relative(p)).collect();
+    assert!(files.len() > 100 && by_hand.is_empty(), "{by_hand:?}");
+}
+
 /// Starts of names only this hardware (or Y2Linux's drivers for it) has, lower case.
 const HARDWARE_NAMES: [&str; 15] = [
     "mt6",

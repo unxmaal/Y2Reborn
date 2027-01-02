@@ -2,6 +2,7 @@
 //! those a scan could not read (Y2Reborn #304, `state/unread-files.json`).
 use crate::Runtime;
 use reborn_core::Source;
+use reborn_platform::{client, sd_window::SdWrite};
 use std::{
     collections::HashSet,
     io::ErrorKind,
@@ -53,13 +54,9 @@ fn still_unread(
 /// Remove a file; one on the SD card inside a write window, as the card is read-only between writes
 /// (Y2Linux 8.27, Y2Reborn #298).
 fn remove(path: &Path) -> std::io::Result<()> {
-    let window = path.starts_with(reborn_platform::client::SD_ROOT)
-        && reborn_platform::client::sd_write_window(true).is_ok();
-    let removed = std::fs::remove_file(path);
-    if window {
-        let _ = reborn_platform::client::sd_write_window(false);
-    }
-    removed
+    let card = path.starts_with(client::SD_ROOT);
+    let _window = card.then(|| SdWrite::open(client::sd_write_window));
+    std::fs::remove_file(path)
 }
 
 impl Runtime {
