@@ -314,7 +314,10 @@ impl Runtime {
                 .as_ref()
                 .ok_or("Bluetooth unavailable")?
                 .commands
-                .try_send(bluetooth::Command::Confirm(ok))
+                .try_send(bluetooth::Command::Confirm {
+                    accept: ok,
+                    question: None,
+                })
                 .map_err(|_| "Bluetooth busy")?,
             Effect::ScreenSleep => self.on_screen_sleep()?,
             Effect::PowerSleep => self.on_power_sleep()?,

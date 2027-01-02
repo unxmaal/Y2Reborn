@@ -2743,6 +2743,7 @@ pub(crate) mod tests {
     mod music_owner_tests;
     mod near_tests;
     mod notices_tests;
+    mod pairing_tests;
     mod party_tests;
     mod playing_return_tests;
     mod podcasts_tests;

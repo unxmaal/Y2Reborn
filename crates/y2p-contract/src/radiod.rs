@@ -50,7 +50,13 @@ pub enum Request {
     /// Remove the pairing.
     Forget { address: String },
     /// The answer to the pairing question shown (`State::bluetooth.pairing`).
-    Confirm { accept: bool },
+    /// `question` is the [`Pairing::question`] answered: refused as `pairing_question_over` once
+    /// another one, or none, is shown. Without it the answer is for whatever is shown.
+    Confirm {
+        accept: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        question: Option<u64>,
+    },
     /// The owner's codec choice for every headset: "Auto", "SBC", "SBC-XQ", "AAC", "aptX", "aptX-HD",
     /// "LDAC". Applied when a headset connects, or at the next stop of its stream.
     CodecPreference { preference: String },
@@ -265,6 +271,15 @@ pub struct Codec {
 pub struct Pairing {
     pub device: String,
     pub display: String,
+    /// Which question this is, for [`Request::Confirm`] (an older daemon does not send it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<u64>,
+    /// There is no code to compare: `display` only says so for an older player.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub without_code: bool,
+    /// A paired device asks to use this, in plain words ("audio"); not a new pairing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<String>,
 }
 
 /// Looking for devices.
