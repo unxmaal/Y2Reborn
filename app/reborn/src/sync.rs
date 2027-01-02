@@ -11,7 +11,7 @@ use reborn_platform::party::{Answer, For, Need, Party};
 use reborn_platform::power::AwakeReason;
 use reborn_platform::scrobble::boottime_ms;
 use reborn_platform::sd_window::{Ask, SdWindow};
-use reborn_platform::stars::{read_soon, Came};
+use reborn_platform::stars::{read_soon, Brought};
 use reborn_ui::{SyncDone, SyncStep, SyncView};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -90,7 +90,7 @@ pub(crate) struct Sync {
     /// Where the answer of this run comes to, if it exchanges them.
     stars_to: Option<PathBuf>,
     /// Taken in once the songs that came are in the library.
-    stars_came: Option<(Receiver<Vec<Came>>, PathBuf)>,
+    stars_came: Option<(Receiver<Brought>, PathBuf)>,
 }
 
 impl Sync {
@@ -492,6 +492,7 @@ impl Runtime {
             stale: report.stale,
             scanning: changed,
             stars_failed: self.model.settings.sync_stars && stars.is_none(),
+            stars_cut: false,
         })
     }
 

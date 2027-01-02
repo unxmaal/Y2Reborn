@@ -49,10 +49,10 @@ const METADATA_REVISION: i64 = 7;
 /// still finds every row current; what it reads anew keeps an old time here and is read again.
 /// 1: composer, compilation, rating.
 const TAGS_REVISION: i64 = 1;
-/// Which files a walk takes (1: films too). A quick scan trusts a volume's folder records only
+/// Which files a walk takes (1: films too; 2: a folder's playlists beyond the cap). A quick scan trusts a volume's folder records only
 /// when they were written under the same rules: `VOLUME_REVISION` is kept with them, so the
 /// first scan after this changes walks every folder once and finds the files left out before.
-const WALK_REVISION: i64 = 1;
+const WALK_REVISION: i64 = 2;
 const VOLUME_REVISION: i64 = METADATA_REVISION | WALK_REVISION << 16 | TAGS_REVISION << 32;
 pub const MAX_LIBRARY_TRACKS: usize = 250_000;
 pub const CATALOG_PAGE_SIZE: usize = 512;
@@ -2506,17 +2506,16 @@ fn scan_with(
                             .join(path.strip_prefix(&pinned_root).map_err(|e| e.to_string())?);
                         (path, Some(logical))
                     } else {
-                        if file_type.is_file()
-                            && reborn_platform::playlists::is_playlist(&path)
-                            && playlists.len() < reborn_platform::playlists::MAX_PLAYLISTS
-                        {
+                        if file_type.is_file() && reborn_platform::playlists::is_playlist(&path) {
                             if let Ok(inside) = path.strip_prefix(&pinned_root) {
                                 let logical = source.root.join(inside);
                                 if reborn_platform::playlists::listed(&source.root, &logical) {
                                     walk.walked[folder]
                                         .playlists
                                         .push(logical.to_string_lossy().into_owned());
-                                    playlists.push(logical);
+                                    if playlists.len() < reborn_platform::playlists::MAX_PLAYLISTS {
+                                        playlists.push(logical);
+                                    }
                                 }
                             }
                             continue;
@@ -4679,6 +4678,59 @@ mod quick_scan_tests {
             paths.sort();
             paths
         }
+    }
+
+    /// Two folders with more playlists together than are listed; how many each has.
+    fn too_many_playlists(lib: &Library) -> usize {
+        let each = reborn_platform::playlists::MAX_PLAYLISTS * 6 / 10;
+        for folder in ["Mixes A", "Mixes B"] {
+            fs::create_dir_all(lib.media.join(folder)).unwrap();
+            for n in 0..each {
+                let file = format!("mix {n}.m3u");
+                fs::write(lib.media.join(folder).join(file), "#EXTM3U\n").unwrap();
+            }
+        }
+        each
+    }
+
+    #[test]
+    fn playlists_beyond_the_cap_come_back_when_there_is_room() {
+        let lib = Library::new("playlist-room");
+        let each = too_many_playlists(&lib);
+        let first = lib.scan(ScanMode::Quick, Some(7));
+        let named = &first.playlists[0].1;
+        assert_eq!(named.len(), reborn_platform::playlists::MAX_PLAYLISTS);
+        let count = |folder: &str, of: &[PathBuf]| {
+            let root = lib.media.join(folder);
+            of.iter().filter(|p| p.starts_with(&root)).count()
+        };
+        // The folder whose playlists are all listed is emptied; the other is not touched.
+        let a_is_whole = count("Mixes A", named) == each;
+        let (whole, other) = if a_is_whole {
+            ("Mixes A", "Mixes B")
+        } else {
+            ("Mixes B", "Mixes A")
+        };
+        for entry in fs::read_dir(lib.media.join(whole)).unwrap() {
+            fs::remove_file(entry.unwrap().path()).unwrap();
+        }
+        let again = lib.scan(ScanMode::Quick, Some(7));
+        assert_eq!(count(other, &again.playlists[0].1), each);
+    }
+
+    #[test]
+    fn folder_records_cut_at_the_cap_are_read_again_once() {
+        let lib = Library::new("playlist-records");
+        lib.scan(ScanMode::Quick, Some(7));
+        // As image 24909 leaves them.
+        let old = METADATA_REVISION | 1 << 16 | TAGS_REVISION << 32;
+        let c = Connection::open(lib.media.with_file_name("library.db")).unwrap();
+        c.execute("UPDATE scan_volumes SET revision=?1", [old])
+            .unwrap();
+        let again = lib.scan(ScanMode::Quick, Some(7));
+        assert_eq!(again.folders_skipped, 0, "walked whole");
+        let third = lib.scan(ScanMode::Quick, Some(7));
+        assert!(third.folders_skipped > 0, "only once");
     }
 
     #[test]
