@@ -63,7 +63,7 @@ pub fn unpack(
     let mut archive = tar::Archive::new(stream);
     let mut files = BTreeMap::new();
     let mut names = HashSet::new();
-    let mut total = 0;
+    let mut total = 0_u64;
     // Raw: a long-name or extension record is refused as the entry it is.
     for entry in archive.entries().map_err(|e| e.to_string())?.raw(true) {
         let mut entry = entry.map_err(|e| format!("damaged package ({e})"))?;
@@ -79,10 +79,10 @@ pub fn unpack(
             return Err("the package holds too many files or one twice".into());
         }
         let size = entry.header().size().map_err(|e| e.to_string())?;
-        total += size;
-        if total > limit {
-            return Err("the package is larger than announced".into());
-        }
+        total = total
+            .checked_add(size)
+            .filter(|&t| t <= limit)
+            .ok_or("the package is larger than announced")?;
         let mut bytes = Vec::with_capacity(size as usize);
         entry
             .read_to_end(&mut bytes)

@@ -913,6 +913,7 @@ impl Runtime {
                         etag: "",
                         most,
                         episode: true,
+                        within: 0,
                     };
                     // Others write to the same storage meanwhile.
                     let (mut checked, mut full) = (None, false);
@@ -1058,6 +1059,7 @@ fn ask_feed(
         etag,
         most: feed::MAX_BYTES as u64,
         episode: false,
+        within: 60,
     };
     let mut bytes = Vec::new();
     let got = podcasts::fetch(net, &wanted, Body::Memory(&mut bytes), cancel, &mut |_| {})?;

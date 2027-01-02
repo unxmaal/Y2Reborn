@@ -92,7 +92,7 @@ impl BoundDecoder {
         }
         if track.is_radio() {
             let url = track.path.to_string_lossy();
-            let stream = reborn_platform::radio::Stream::start(&url)
+            let stream = reborn_platform::radio::Stream::start(&url, track.is_own_station())
                 .map_err(|e| format!("radio station could not start: {e}"))?;
             let decoder = Decoder::open_stream(stream.reader(), spec, dsp, cancel).map_err(
                 |e| match stream.state() {
