@@ -8,6 +8,7 @@ mod files;
 mod http;
 
 use self::http::{Body, Request};
+use crate::sd_window::SdWrite;
 use serde_json::json;
 use std::fs::{self, File};
 use std::io::{self, BufReader, Read, Write};
@@ -82,8 +83,6 @@ struct Shared {
     changes: AtomicU64,
     received: AtomicU64,
     window: fn(bool) -> Result<(), String>,
-    /// Requests that hold the write window now: only the last one ends it.
-    holders: Mutex<usize>,
 }
 
 /// A running share. Dropping it stops the server.
@@ -137,7 +136,6 @@ impl Share {
             changes: AtomicU64::new(0),
             received: AtomicU64::new(0),
             window,
-            holders: Mutex::new(0),
         });
         let host = own_address().unwrap_or(Ipv4Addr::LOCALHOST);
         let address = match port {
@@ -341,30 +339,29 @@ fn enter(out: &mut TcpStream, request: &Request, shared: &Shared) {
 /// The SD card's write window, held while this lives and renewed during a long upload.
 struct Window<'a> {
     shared: &'a Shared,
-    held: bool,
+    write: Option<SdWrite>,
     renew_at: Instant,
 }
 
 impl<'a> Window<'a> {
     fn open(shared: &'a Shared, storage: &Storage) -> io::Result<Self> {
-        if storage.guarded {
-            let mut holders = shared.holders.lock().unwrap_or_else(|e| e.into_inner());
-            (shared.window)(true).map_err(|_| io::ErrorKind::ReadOnlyFilesystem)?;
-            *holders += 1;
-        }
+        let write = storage.guarded.then(|| SdWrite::open(shared.window));
+        let write = write.transpose();
+        let write = write.map_err(|_| io::ErrorKind::ReadOnlyFilesystem)?;
         Ok(Self {
             shared,
-            held: storage.guarded,
+            write,
             renew_at: Instant::now() + RENEW,
         })
     }
     fn renew(&mut self) {
         let now = Instant::now();
-        if self.held && now >= self.renew_at {
-            // Refused: soon again, while the last one still holds.
-            let renewed = (self.shared.window)(true).is_ok();
-            self.renew_at = now + if renewed { RENEW } else { RENEW_AGAIN };
-        }
+        let Some(write) = self.write.as_ref().filter(|_| now >= self.renew_at) else {
+            return;
+        };
+        // Refused: soon again, while the last one still holds.
+        let renewed = write.renew().is_ok();
+        self.renew_at = now + if renewed { RENEW } else { RENEW_AGAIN };
     }
 }
 
@@ -372,14 +369,6 @@ impl Drop for Window<'_> {
     fn drop(&mut self) {
         // Counted first: ending the window can take a while, and a stop looks at the count.
         self.shared.changes.fetch_add(1, Ordering::Relaxed);
-        if self.held {
-            let holders = self.shared.holders.lock();
-            let mut holders = holders.unwrap_or_else(|e| e.into_inner());
-            *holders -= 1;
-            if *holders == 0 {
-                let _ = (self.shared.window)(false);
-            }
-        }
     }
 }
 

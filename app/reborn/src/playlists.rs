@@ -6,7 +6,7 @@
 
 use reborn_core::playlist::{Playlist, PlaylistEdit, PlaylistEntry};
 use reborn_observability::isolated;
-use reborn_platform::playlists as files;
+use reborn_platform::{client::sd_write_window, playlists as files, sd_window::SdWrite};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -78,13 +78,10 @@ impl Worker {
                     };
                     // Y2Linux 8.27: the SD card is read-only between writes;
                     // a change to a playlist on it runs inside a write window.
-                    let window =
-                        on_card(&job) && reborn_platform::client::sd_write_window(true).is_ok();
+                    let window = on_card(&job).then(|| SdWrite::open(sd_write_window));
                     // A bug on one odd file costs that job, not the player.
                     let reply = isolated(|| run(job)).unwrap_or_else(Reply::Failed);
-                    if window {
-                        let _ = reborn_platform::client::sd_write_window(false);
-                    }
+                    drop(window);
                     known.follow(&reply);
                     let reply = match reply {
                         Reply::Failed(error) if error.contains("os error 30") => Reply::Failed(

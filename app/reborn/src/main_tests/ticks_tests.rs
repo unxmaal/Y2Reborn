@@ -47,6 +47,7 @@ fn the_ticks_run_in_the_old_order() {
         calls,
         [
             "receive_chapters",
+            "deletions_tick",
             "sleep_timer_tick",
             "clocks_tick",
             "podcasts_tick",

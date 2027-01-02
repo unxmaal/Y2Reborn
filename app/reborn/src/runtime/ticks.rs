@@ -13,6 +13,7 @@ impl Runtime {
     /// timer and the film's picture.
     pub(crate) fn background_ticks(&mut self) {
         self.receive_chapters();
+        self.deletions_tick();
         self.sleep_timer_tick();
         self.clocks_tick();
         self.podcasts_tick();

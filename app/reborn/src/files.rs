@@ -2,15 +2,41 @@
 //! those a scan could not read (Y2Reborn #304, `state/unread-files.json`).
 use crate::Runtime;
 use reborn_core::Source;
+use reborn_platform::{
+    client,
+    sd_window::{Ask, SdWrite},
+};
 use std::{
     collections::HashSet,
     io::ErrorKind,
     path::{Path, PathBuf},
+    sync::mpsc::{channel, Receiver, TryRecvError},
 };
 
 const UNREAD_FILE: &str = "state/unread-files.json";
 /// A list longer than this helps nobody.
 const UNREAD_MAX: usize = 500;
+
+/// The SD card: where it is, and who opens its write window.
+#[derive(Clone)]
+pub(crate) struct Card {
+    pub root: PathBuf,
+    pub window: Ask,
+}
+impl Default for Card {
+    fn default() -> Self {
+        Self {
+            root: client::SD_ROOT.into(),
+            window: client::sd_write_window,
+        }
+    }
+}
+
+/// A file on its way out.
+pub(crate) struct Deletion {
+    path: PathBuf,
+    done: Receiver<std::io::Result<()>>,
+}
 
 /// Whether `path` is a plain file of a storage that is in the player now: only such a file is
 /// deleted, never a folder or what a link points to.
@@ -52,14 +78,10 @@ fn still_unread(
 
 /// Remove a file; one on the SD card inside a write window, as the card is read-only between writes
 /// (Y2Linux 8.27, Y2Reborn #298).
-fn remove(path: &Path) -> std::io::Result<()> {
-    let window = path.starts_with(reborn_platform::client::SD_ROOT)
-        && reborn_platform::client::sd_write_window(true).is_ok();
-    let removed = std::fs::remove_file(path);
-    if window {
-        let _ = reborn_platform::client::sd_write_window(false);
-    }
-    removed
+fn remove(path: &Path, card: &Card) -> std::io::Result<()> {
+    let guarded = path.starts_with(&card.root);
+    let _window = guarded.then(|| SdWrite::open(card.window));
+    std::fs::remove_file(path)
 }
 
 impl Runtime {
@@ -85,12 +107,12 @@ impl Runtime {
         self.dirty.mark_render();
     }
 
-    /// Delete a file of the library (asked before) and take it out of the lists and the queue.
+    /// Delete a file of the library (asked before), beside the loop: a card can take seconds.
     pub(crate) fn delete_file(&mut self, path: &Path) -> Result<(), String> {
         let library = &self.model.library;
         let known = library.unread.iter().any(|p| p == path)
             || library.tracks.iter().any(|t| t.path == path);
-        if !known || !deletable(path, &self.model.sources) {
+        if !known {
             self.ui.flash("This file is not on the player any more");
             return Ok(());
         }
@@ -99,7 +121,44 @@ impl Runtime {
                 .flash("This file is playing. Play something else first.");
             return Ok(());
         }
-        if let Err(error) = remove(path) {
+        if self.deleting.iter().any(|d| d.path == path) {
+            return Ok(());
+        }
+        let (tell, done) = channel();
+        let (file, card) = (path.to_path_buf(), self.card.clone());
+        let sources = self.model.sources.clone();
+        std::thread::Builder::new()
+            .name("delete".into())
+            .spawn(move || {
+                let there = deletable(&file, &sources);
+                let gone = there.then(|| remove(&file, &card));
+                tell.send(gone.unwrap_or_else(|| Err(ErrorKind::NotFound.into())))
+            })
+            .map_err(|e| e.to_string())?;
+        let path = path.to_path_buf();
+        self.deleting.push(Deletion { path, done });
+        Ok(())
+    }
+
+    /// The files that are gone leave the lists and the queue; those that are not stay.
+    pub(crate) fn deletions_tick(&mut self) {
+        let mut ended = vec![];
+        self.deleting.retain(|d| match d.done.try_recv() {
+            Err(TryRecvError::Empty) => true,
+            told => {
+                let told = told.unwrap_or_else(|_| Err(ErrorKind::Other.into()));
+                ended.push((d.path.clone(), told));
+                false
+            }
+        });
+        for (path, told) in ended {
+            self.deleted(&path, told);
+        }
+    }
+
+    fn deleted(&mut self, path: &Path, told: std::io::Result<()>) {
+        self.dirty.mark_render();
+        if let Err(error) = told {
             // The errno alone: the message may name the file.
             let fields =
                 serde_json::json!({"errno":error.raw_os_error(),"kind":error.kind().to_string()});
@@ -113,9 +172,10 @@ impl Runtime {
             );
             self.ui.flash(match error.kind() {
                 ErrorKind::ReadOnlyFilesystem => "This storage can't be written to",
+                ErrorKind::NotFound => "This file is not on the player any more",
                 _ => "The file could not be deleted",
             });
-            return Ok(());
+            return;
         }
         let queued: Vec<_> = self
             .model
@@ -138,10 +198,8 @@ impl Runtime {
         self.write_films();
         self.checkpoint();
         self.ui.flash("Deleted");
-        self.dirty.mark_render();
         // The library forgets it with a scan of its folder; a scan that runs already sees that too.
         let _ = self.scanner.scan(self.model.sources.clone());
-        Ok(())
     }
 }
 

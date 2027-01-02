@@ -366,6 +366,8 @@ pub(crate) fn run() -> Result<(), String> {
         platform_refresh_pending: false,
         apps_reply: Some(crate::runtime::list_apps()),
         skin_store: Default::default(),
+        card: Default::default(),
+        deleting: vec![],
         large_picture: Default::default(),
         app_store: Default::default(),
         skin_on_trial: false,
@@ -2729,6 +2731,7 @@ pub(crate) mod tests {
     mod car_tests;
     mod clocks_tests;
     mod cover_tests;
+    mod delete_tests;
     mod fm_search_tests;
     mod guest_tests;
     mod heard_tests;
@@ -4032,6 +4035,8 @@ impl Runtime {
             apps_reply: None,
             cable_known_until: None,
             skin_store: Default::default(),
+            card: Default::default(),
+            deleting: vec![],
             skin_on_trial: false,
             queued_platform: None,
             bt_restoring: None,
