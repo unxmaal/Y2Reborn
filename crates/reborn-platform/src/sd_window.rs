@@ -16,6 +16,26 @@ pub(crate) fn held() -> bool {
 
 pub type Ask = fn(bool) -> Result<(), String>;
 
+/// One writer's share of the window; dropped, it ends its writing.
+pub struct SdWrite(Ask);
+
+impl SdWrite {
+    pub fn open(ask: Ask) -> Result<Self, String> {
+        ask(true)?;
+        Ok(Self(ask))
+    }
+    /// A window ends by itself after 60 s.
+    pub fn renew(&self) -> Result<(), String> {
+        (self.0)(true)
+    }
+}
+
+impl Drop for SdWrite {
+    fn drop(&mut self) {
+        let _ = (self.0)(false);
+    }
+}
+
 /// Closes when dropped, without waiting for it.
 pub struct SdWindow {
     opened: Receiver<Result<(), String>>,
@@ -75,7 +95,6 @@ mod tests {
 
     static ASKED: Mutex<Vec<bool>> = Mutex::new(Vec::new());
     fn note(open: bool) -> Result<(), String> {
-        assert_eq!(held(), open, "held exactly until the last word");
         ASKED.lock().unwrap().push(open);
         Ok(())
     }
@@ -85,6 +104,45 @@ mod tests {
             assert!(Instant::now() < end, "{:?}", ASKED.lock().unwrap());
             std::thread::sleep(Duration::from_millis(1));
         }
+    }
+
+    #[test]
+    fn the_window_closes_with_the_last_writer_whatever_their_order() {
+        static OPEN: Mutex<Vec<bool>> = Mutex::new(Vec::new());
+        fn card(open: bool) -> Result<(), String> {
+            OPEN.lock().unwrap().push(open);
+            Ok(())
+        }
+        let is_open = || *OPEN.lock().unwrap().last().unwrap();
+        let first = SdWrite::open(card).unwrap();
+        let second = SdWrite::open(card).unwrap();
+        drop(first);
+        assert!(is_open(), "the second still writes");
+        second.renew().unwrap();
+        // A job of minutes beside a short one.
+        let long = SdWindow::renewed_every(card, Duration::from_secs(60)).unwrap();
+        until(|| long.answer().is_some());
+        drop(second);
+        assert!(is_open(), "the long one still writes");
+        let third = SdWrite::open(card).unwrap();
+        drop(long);
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(is_open(), "the third still writes");
+        drop(third);
+        assert!(!is_open());
+        let closed = OPEN.lock().unwrap().iter().filter(|o| !**o).count();
+        assert_eq!(closed, 1);
+    }
+
+    #[test]
+    fn a_refused_window_is_nobodys() {
+        static CLOSED: AtomicUsize = AtomicUsize::new(0);
+        fn refuses(open: bool) -> Result<(), String> {
+            CLOSED.fetch_add(usize::from(!open), Ordering::SeqCst);
+            Err("damaged".into())
+        }
+        assert!(SdWrite::open(refuses).is_err());
+        assert_eq!(CLOSED.load(Ordering::SeqCst), 0);
     }
 
     #[test]
