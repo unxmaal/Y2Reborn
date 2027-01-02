@@ -510,15 +510,68 @@ pub fn save(
     saved
 }
 
+/// The storages there are now.
+#[derive(Clone, Debug, Default)]
+pub struct Here {
+    pub inside: PathBuf,
+    /// The card in the slot, and which one it is when that is known.
+    pub card: Option<(PathBuf, Option<String>)>,
+}
+/// Whether the storage of a download is there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whose {
+    /// It is: a file that is missing was deleted.
+    There,
+    /// Another card, or none.
+    Away,
+    /// No card was noted: only the file itself can say that this is the one.
+    Unsaid,
+}
+impl Here {
+    pub fn whose(&self, file: &Download) -> Whose {
+        if file.card.is_none() && file.path.starts_with(&self.inside) {
+            return Whose::There;
+        }
+        match &self.card {
+            Some((root, card)) if file.path.starts_with(root) => match (&file.card, card) {
+                (None, _) => Whose::Unsaid,
+                (noted, card) if noted == card => Whose::There,
+                _ => Whose::Away,
+            },
+            _ if file.card.is_none() => Whose::Unsaid,
+            _ => Whose::Away,
+        }
+    }
+    /// Whether `file` is what the player wrote, on its own storage.
+    pub fn has(&self, file: &Download) -> bool {
+        self.whose(file) != Whose::Away && is_own(file)
+    }
+    /// Whether somebody deleted `file`. An empty storage was pulled just now.
+    pub fn lacks(&self, file: &Download) -> bool {
+        let root = match &self.card {
+            Some((root, _)) if file.path.starts_with(root) => root,
+            _ => &self.inside,
+        };
+        let missing = file.path.symlink_metadata();
+        self.whose(file) == Whose::There
+            && missing.is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+            && std::fs::read_dir(root).is_ok_and(|mut d| d.next().is_some())
+    }
+}
+fn is_own(file: &Download) -> bool {
+    let now = file.path.symlink_metadata();
+    now.is_ok_and(|now| now.is_file() && now.len() == file.bytes)
+}
+
 /// Delete `files` as far as they are still what the player wrote; which are gone or belong to
 /// somebody else now, so all that need not be remembered.
-pub fn delete(files: &[Download]) -> Vec<PathBuf> {
-    let settled = |file: &&Download| match file.path.symlink_metadata() {
-        Ok(now) if now.is_file() && now.len() == file.bytes => {
-            std::fs::remove_file(&file.path).is_ok()
+pub fn delete(files: &[Download], here: &Here) -> Vec<PathBuf> {
+    let settled = |file: &&Download| {
+        if here.has(file) {
+            return std::fs::remove_file(&file.path).is_ok();
         }
-        Ok(_) => true,
-        Err(e) => e.kind() == io::ErrorKind::NotFound,
+        let others = here.whose(file) == Whose::There && file.path.symlink_metadata().is_ok();
+        others || here.lacks(file)
     };
     let settled = files.iter().filter(settled);
     settled.map(|file| file.path.clone()).collect()

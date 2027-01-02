@@ -960,6 +960,40 @@ fn another_card_does_not_forget_the_first_ones_episodes() {
     assert_eq!((&*p.rt.ui.notice, served.count("tea1.mp3")), ("", 1));
 }
 
+/// As an older player saved it: nobody knows the card until its file is seen.
+#[test]
+fn a_download_without_a_card_is_kept_until_its_card_is_seen() {
+    let (mut p, _served) = on_card_a("pod-no-card");
+    PODCASTS.with_borrow_mut(|s| {
+        let feeds = &mut s.subs.as_mut().unwrap().feeds;
+        let files = feeds.iter_mut().flat_map(|f| &mut f.episodes);
+        files
+            .filter_map(|e| e.file.as_mut())
+            .for_each(|d| d.card = None);
+    });
+    let path = saved(&p).downloads().next().unwrap().path.clone();
+    swap(&mut p, "a", "b", "B");
+    open(&mut p);
+    settle(&mut p);
+    // Nor does the owner's Delete lose it.
+    ask(&mut p, PodcastRequest::Delete(path.clone()));
+    settle(&mut p);
+    assert_eq!(
+        p.rt.ui.notice,
+        "The SD card with this episode isn't in the player."
+    );
+    assert_eq!(saved(&p).downloads().count(), 1);
+    swap(&mut p, "b", "a", "A");
+    open(&mut p);
+    settle(&mut p);
+    let card = |p: &Player| saved(p).downloads().next().map(|d| d.card.clone());
+    assert_eq!(card(&p), Some(Some("A".into())));
+    // Now its own card can say that it is gone.
+    fs::remove_file(&path).unwrap();
+    open(&mut p);
+    assert_eq!(card(&p), None);
+}
+
 /// y2r-b936.
 #[test]
 fn an_episode_that_can_never_fit_deletes_nothing() {
