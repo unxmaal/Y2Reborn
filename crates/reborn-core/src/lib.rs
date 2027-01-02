@@ -608,6 +608,10 @@ impl Track {
     pub fn composers(&self) -> Vec<&str> {
         split_composers(&self.composer)
     }
+    /// A station the owner typed or put into a file: one of the directory has its number here.
+    pub fn is_own_station(&self) -> bool {
+        self.is_radio() && self.filename.is_empty()
+    }
     pub fn radio(station: &RadioStation) -> Self {
         Self {
             id: -1,

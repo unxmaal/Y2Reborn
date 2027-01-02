@@ -1,6 +1,7 @@
 use super::*;
+use crate::reach::{at_home, look_up, target};
 use std::io::{BufRead, BufReader};
-use std::net::TcpListener;
+use std::net::{IpAddr, Ipv4Addr, TcpListener};
 use std::os::unix::fs::PermissionsExt;
 
 /// 127.0.0.1 stands for the internet, 127.0.0.2 for the home network.
@@ -8,21 +9,21 @@ fn names(host: &str, _: u16) -> Result<Vec<IpAddr>, Failure> {
     let ip = |last| IpAddr::V4(Ipv4Addr::new(127, 0, 0, last));
     match host {
         "out.test" | "other.test" => Ok(vec![ip(1)]),
-        "in.test" => Ok(vec![ip(2)]),
+        "in.test" | "twin.test" => Ok(vec![ip(2)]),
         "both.test" => Ok(vec![ip(2), ip(1)]),
         "empty.test" => Ok(vec![]),
         _ => Err(Failure::NotFound),
     }
 }
-const NET: Net = Net {
+pub(crate) const NET: Net = Net {
     look_up: names,
     at_home: |ip| ip == IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2)),
     curl: None,
 };
 
-type Asked = Arc<Mutex<Vec<String>>>;
+pub(crate) type Asked = Arc<Mutex<Vec<String>>>;
 /// Answers by path with (status and headers, body); what was asked, whole, and the port.
-fn server(pages: Vec<(&'static str, String, Vec<u8>)>) -> (u16, Asked) {
+pub(crate) fn server(pages: Vec<(&'static str, String, Vec<u8>)>) -> (u16, Asked) {
     let listener = TcpListener::bind("0.0.0.0:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let asked = Asked::default();
@@ -44,7 +45,7 @@ fn server(pages: Vec<(&'static str, String, Vec<u8>)>) -> (u16, Asked) {
     });
     (port, asked)
 }
-fn to(place: &str) -> String {
+pub(crate) fn to(place: &str) -> String {
     format!("302 Found\r\nLocation: {place}")
 }
 fn wanted(url: &str) -> Wanted<'_> {
@@ -54,6 +55,7 @@ fn wanted(url: &str) -> Wanted<'_> {
         etag: "",
         most: 1000,
         episode: true,
+        within: 0,
     }
 }
 fn get(net: Net, wanted: &Wanted) -> (Result<Got, Failure>, Vec<u8>) {

@@ -1,20 +1,25 @@
 //! Internet radio: stations, the community directory and the stream fetcher.
 //!
 //! FFmpeg in Y2Linux is built without network protocols, so the network side
-//! lives here: `curl` (TLS with certificate checks, redirects, timeouts)
-//! fetches a station, this module strips the in-stream ICY title blocks and
+//! lives here: `curl` (TLS with certificate checks, timeouts) fetches a
+//! station, `reach` says where its addresses and redirects may lead, this
+//! module strips the in-stream ICY title blocks and
 //! hands plain audio bytes to the decoder through a pipe
 //! (`reborn_media::Decoder::open_stream`). A dropped connection is retried
 //! with a back-off; the decoder only sees the stream end when the station is
 //! gone for good.
 
+use crate::podcasts::{self, Body, Cancel, Failure, Wanted};
+use crate::reach::{self, Found, Net, Trail};
 use reborn_core::copies;
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::net::SocketAddr;
 use std::os::fd::{AsFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdout};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -326,8 +331,8 @@ pub struct Response {
     pub bitrate: u32,
 }
 
-/// Reads curl's `--dump-header -` output up to the final response's body:
-/// redirects and informational responses come first as their own blocks.
+/// Reads curl's `--dump-header -` output up to the response's body:
+/// informational responses come first as their own blocks.
 pub fn read_headers(reader: &mut impl BufRead) -> io::Result<Response> {
     loop {
         let mut response = Response::default();
@@ -379,62 +384,45 @@ pub fn read_headers(reader: &mut impl BufRead) -> io::Result<Response> {
                 _ => {}
             }
         }
-        if (100..200).contains(&response.status) || (300..400).contains(&response.status) {
+        if (100..200).contains(&response.status) {
             continue;
         }
         return Ok(response);
     }
 }
 
-/// The player's curl for http(s) only: following redirects (at most five),
-/// never another protocol, its own user agent.
-fn curl_command() -> Command {
-    let mut command = Command::new(curl());
-    command
-        .args(["--silent", "--location", "--max-redirs", "5"])
-        .args(["--proto", "=http,https", "--proto-redir", "=http,https"])
-        .args(["--user-agent", USER_AGENT]);
-    command
+/// A small HTTP GET, all of it within so many seconds. Nothing in it was typed by the owner.
+fn get(net: Net, url: &str, most: usize, within: u32) -> Result<Vec<u8>, Failure> {
+    let wanted = Wanted {
+        url,
+        typed: None,
+        etag: "",
+        most: most as u64,
+        episode: true,
+        within,
+    };
+    let mut bytes = Vec::new();
+    let body = Body::Memory(&mut bytes);
+    podcasts::fetch(net, &wanted, body, &Cancel::default(), &mut |_| {})?;
+    Ok(bytes)
 }
 
-fn spawn_curl(url: &str, stream: bool) -> io::Result<Child> {
-    let mut command = curl_command();
-    command.args(["--show-error", "--connect-timeout", "10"]);
-    if stream {
-        // A live stream never ends; a stalled one is retried by the fetcher.
-        command
-            .args(["--header", "Icy-MetaData: 1", "--dump-header", "-"])
-            .args(["--speed-limit", "1", "--speed-time", "15"]);
-    } else {
-        command.args(["--fail", "--max-time", "20", "--max-filesize", "4000000"]);
-    }
-    command
-        .arg("--")
-        .arg(url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-}
-
-/// A small HTTP GET (directory queries, playlists), bounded in size and time.
+/// A small HTTP GET (directory queries), bounded in size and time.
 pub fn fetch(url: &str) -> Result<Vec<u8>, String> {
     if !http_url(url) {
         return Err("not an http(s) address".into());
     }
-    let output = spawn_curl(url, false)
-        .and_then(|child| child.wait_with_output())
-        .map_err(|e| format!("network tool unavailable: {e}"))?;
-    if !output.status.success() {
-        return Err(match output.status.code() {
-            Some(6) => "Couldn't find the server. Check Wi-Fi.".into(),
-            Some(7) | Some(28) => "The server didn't answer.".into(),
-            Some(22) => "The server refused the request.".into(),
-            Some(60) => "The server's certificate isn't trusted.".into(),
-            _ => "The request failed.".into(),
-        });
-    }
-    Ok(output.stdout)
+    get(Net::default(), url, 4_000_000, 20).map_err(|e| {
+        match e {
+            Failure::NotFound => "Couldn't find the server. Check Wi-Fi.",
+            Failure::NoAnswer => "The server didn't answer.",
+            Failure::Refused(_) => "The server refused the request.",
+            Failure::Certificate => "The server's certificate isn't trusted.",
+            Failure::NoCurl => "The network tool is missing.",
+            _ => "The request failed.",
+        }
+        .into()
+    })
 }
 
 // ---------------------------------------------------------------- logos
@@ -469,28 +457,28 @@ pub fn logo_settled(cache: &Path, key: u64) -> bool {
 /// PNG, JPEG or WebP as sent, the largest PNG inside an .ico. Anything else
 /// (SVG, GIF, BMP icons, web pages) is remembered as missing for a while; no answer is not.
 pub fn fetch_logo(url: &str, cache: &Path, key: u64) -> Result<PathBuf, String> {
+    fetch_logo_from(Net::default(), url, cache, key)
+}
+fn fetch_logo_from(net: Net, url: &str, cache: &Path, key: u64) -> Result<PathBuf, String> {
     let file = logo_file(cache, key);
     let mut answered = true;
     let result = (|| {
         if !http_url(url) {
             return Err("not an http(s) address".to_owned());
         }
-        let output = curl_command()
-            .args(["--fail", "--connect-timeout", "8", "--max-time", "15"])
-            .args(["--max-filesize", &LOGO_MAX_BYTES.to_string(), "--", url])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .map_err(|e| {
-                answered = false;
-                format!("network tool unavailable: {e}")
-            })?;
-        // curl: 1 another protocol, 22 an HTTP error, 47 too many redirects, 63 too large.
-        answered = matches!(output.status.code(), Some(0 | 1 | 22 | 47 | 63));
-        if !output.status.success() || output.stdout.len() > LOGO_MAX_BYTES {
-            return Err("logo not available".into());
-        }
-        logo_picture(&output.stdout)
+        let bytes = get(net, url, LOGO_MAX_BYTES, 15).map_err(|e| {
+            // A Wi-Fi that wants a sign-in first names every server at home.
+            answered = matches!(
+                e,
+                Failure::Refused(_)
+                    | Failure::TooManyHops
+                    | Failure::TooBig
+                    | Failure::BadAddress
+                    | Failure::Unprotected
+            );
+            "logo not available".to_owned()
+        })?;
+        logo_picture(&bytes)
             .map(<[u8]>::to_vec)
             .ok_or_else(|| "unsupported logo format".to_owned())
     })();
@@ -584,7 +572,11 @@ pub struct Stream {
     worker: Option<JoinHandle<()>>,
 }
 impl Stream {
-    pub fn start(url: &str) -> io::Result<Self> {
+    /// `own`: the owner typed the address or put it into a file, so it may be at home.
+    pub fn start(url: &str, own: bool) -> io::Result<Self> {
+        Self::start_from(Net::default(), url, own)
+    }
+    fn start_from(net: Net, url: &str, own: bool) -> io::Result<Self> {
         if !http_url(url) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -612,7 +604,7 @@ impl Stream {
         let url = url.to_owned();
         let worker = std::thread::Builder::new()
             .name("radio-fetch".into())
-            .spawn(move || run(&url, std::fs::File::from(write), &worker_shared))?;
+            .spawn(move || run(net, &url, own, std::fs::File::from(write), &worker_shared))?;
         Ok(Self {
             read: Some(read),
             shared,
@@ -656,27 +648,29 @@ impl Drop for Stream {
 
 const BACKOFF_S: [u64; 6] = [1, 2, 4, 8, 15, 30];
 
-fn run(url: &str, mut pipe: std::fs::File, shared: &Shared) {
+fn run(net: Net, url: &str, own: bool, mut pipe: std::fs::File, shared: &Shared) {
     let set = |state: StreamState| {
         if let Ok(mut s) = shared.state.lock() {
             *s = state;
         }
     };
+    let host = reach::host(url).filter(|_| own);
+    let mut trail = Trail::new(host.as_deref());
     let mut url = url.to_owned();
     let mut failures = 0usize;
     let mut playlist_hops = 0;
     while !shared.stop.load(Ordering::SeqCst) {
-        let outcome = receive(&url, &mut pipe, shared);
+        let outcome = receive(net, &url, &trail, failures, &mut pipe, shared);
         if shared.stop.load(Ordering::SeqCst) {
             return;
         }
         match outcome {
-            Receive::Playlist(next) if playlist_hops < 3 => {
+            Receive::Playlist(next, way) if playlist_hops < 3 => {
                 playlist_hops += 1;
-                url = next;
+                (url, trail) = (next, way.listed());
                 continue;
             }
-            Receive::Playlist(_) => {
+            Receive::Playlist(..) => {
                 return set(StreamState::Failed(
                     "Can't find the station at this address.".into(),
                 ))
@@ -703,41 +697,147 @@ fn run(url: &str, mut pipe: std::fs::File, shared: &Shared) {
 
 enum Receive {
     Ended { played: Duration },
-    Playlist(String),
+    Playlist(String, Trail),
     Unsupported(String),
     PipeClosed,
 }
 
-fn receive(url: &str, pipe: &mut std::fs::File, shared: &Shared) -> Receive {
-    let started = Instant::now();
-    let Ok(mut child) = spawn_curl(url, true) else {
-        return Receive::Unsupported("The network tool is missing.".into());
-    };
-    let Some(stdout) = child.stdout.take() else {
-        return Receive::Ended {
-            played: Duration::ZERO,
-        };
-    };
+const NOTHING: Receive = Receive::Ended {
+    played: Duration::ZERO,
+};
+
+/// Ends the transfer under way.
+fn finish(shared: &Shared) {
     if let Ok(mut slot) = shared.child.lock() {
-        *slot = Some(child);
+        if let Some(mut child) = slot.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
-    let finish = |shared: &Shared| {
-        if let Ok(mut slot) = shared.child.lock() {
-            if let Some(mut child) = slot.take() {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
+}
+
+/// `Net::look_up`, given up when the station is stopped: a name server that is silent would hold
+/// the player for many seconds.
+fn look_up(net: Net, shared: &Shared, host: &str, port: u16) -> Found {
+    let (tell, answer) = std::sync::mpsc::channel();
+    let host = host.to_owned();
+    std::thread::Builder::new()
+        .name("radio-name".into())
+        .spawn(move || tell.send((net.look_up)(&host, port)))
+        .map_err(|_| Failure::NoAnswer)?;
+    loop {
+        if shared.stop.load(Ordering::SeqCst) {
+            return Err(Failure::Cancelled);
         }
+        match answer.recv_timeout(Duration::from_millis(100)) {
+            Err(RecvTimeoutError::Timeout) => {}
+            answer => return answer.unwrap_or(Err(Failure::NotFound)),
+        }
+    }
+}
+
+/// One request to the checked address. The headers come before the body; a redirect's address is on
+/// standard error when curl has ended.
+fn request(net: Net, url: &str, to: SocketAddr) -> Result<Child, Failure> {
+    let config = reach::config(url, to, "")?;
+    let mut child = reach::curl(net)
+        .args(["--header", "Icy-MetaData: 1", "--dump-header", "-"])
+        // A live stream never ends; a stalled one is retried by the fetcher.
+        .args(["--speed-limit", "1", "--speed-time", "15"])
+        .args(["--write-out", "%{stderr}%{redirect_url}"])
+        .spawn()
+        .map_err(|_| Failure::NoCurl)?;
+    if let Some(mut stdin) = child.stdin.take() {
+        // Curl gone already shows in its answer.
+        let _ = stdin.write_all(config.as_bytes());
+    }
+    Ok(child)
+}
+
+/// What a station answered behind its redirects.
+struct Reply {
+    response: Response,
+    body: BufReader<ChildStdout>,
+    url: String,
+    trail: Trail,
+}
+
+fn connect(
+    net: Net,
+    url: &str,
+    trail: &Trail,
+    turn: usize,
+    shared: &Shared,
+) -> Result<Reply, Receive> {
+    let refused = |why: Failure| match why {
+        Failure::Home | Failure::Unprotected | Failure::TooManyHops | Failure::BadAddress => {
+            Receive::Unsupported(why.text(true).into())
+        }
+        Failure::NoCurl => Receive::Unsupported("The network tool is missing.".into()),
+        _ => NOTHING,
     };
-    let mut reader = BufReader::with_capacity(16384, stdout);
-    let response = match read_headers(&mut reader) {
-        Ok(response) => response,
-        Err(_) => {
-            finish(shared);
-            return Receive::Ended {
-                played: Duration::ZERO,
-            };
+    let (mut url, mut trail) = (url.to_owned(), trail.clone());
+    for _ in 0..=reach::MAX_HOPS {
+        let names = |host: &str, port| look_up(net, shared, host, port);
+        let (to, _) = trail
+            .step(net.at_home, &names, &url, turn)
+            .map_err(refused)?;
+        let mut child = request(net, &url, to).map_err(refused)?;
+        let pipes = (child.stdout.take(), child.stderr.take());
+        if let Ok(mut slot) = shared.child.lock() {
+            *slot = Some(child);
         }
+        let (Some(stdout), Some(told)) = pipes else {
+            finish(shared);
+            return Err(NOTHING);
+        };
+        let mut body = BufReader::with_capacity(16384, stdout);
+        // Stopped before the child could be seen there.
+        let response = match read_headers(&mut body) {
+            Ok(response) if !shared.stop.load(Ordering::SeqCst) => response,
+            _ => {
+                finish(shared);
+                return Err(NOTHING);
+            }
+        };
+        if !(300..400).contains(&response.status) {
+            return Ok(Reply {
+                response,
+                body,
+                url,
+                trail,
+            });
+        }
+        // Nobody reads the page of a redirect; curl then ends and says where it leads.
+        drop(body);
+        let mut next = String::new();
+        let _ = told.take(64 * 1024).read_to_string(&mut next);
+        finish(shared);
+        if next.is_empty() {
+            return Err(NOTHING);
+        }
+        url = next;
+    }
+    Err(refused(Failure::TooManyHops))
+}
+
+fn receive(
+    net: Net,
+    asked: &str,
+    trail: &Trail,
+    turn: usize,
+    pipe: &mut std::fs::File,
+    shared: &Shared,
+) -> Receive {
+    let started = Instant::now();
+    let Reply {
+        response,
+        body: mut reader,
+        url,
+        trail,
+    } = match connect(net, asked, trail, turn, shared) {
+        Ok(reply) => reply,
+        Err(ended) => return ended,
     };
     if let Ok(mut reply) = shared.reply.lock() {
         *reply = Some((response.status, response.content_type.clone()));
@@ -747,13 +847,11 @@ fn receive(url: &str, pipe: &mut std::fs::File, shared: &Shared) -> Receive {
         return if response.status == 404 || response.status == 410 {
             Receive::Unsupported("Station address not found.".into())
         } else {
-            Receive::Ended {
-                played: Duration::ZERO,
-            }
+            NOTHING
         };
     }
     let kind = &response.content_type;
-    let sniffed = if ambiguous(kind, url) {
+    let sniffed = if ambiguous(kind, asked) || ambiguous(kind, &url) {
         reader.fill_buf().map(sniff).unwrap_or(Sniffed::Audio)
     } else {
         Sniffed::Audio
@@ -777,7 +875,7 @@ fn receive(url: &str, pipe: &mut std::fs::File, shared: &Shared) -> Receive {
             );
         }
         return match parse_playlist(&text).into_iter().next() {
-            Some(station) => Receive::Playlist(station.url),
+            Some(station) => Receive::Playlist(station.url, trail),
             None => Receive::Unsupported("The station's playlist is empty.".into()),
         };
     }
@@ -1029,11 +1127,13 @@ pub fn stations(value: &serde_json::Value) -> Vec<Station> {
                 .filter(|c| !c.is_control())
                 .take(120)
                 .collect();
-            if name.is_empty() || !seen.insert(url.clone()) {
+            // Without its number it would count as one of the owner's.
+            let uuid = text("stationuuid");
+            if name.is_empty() || uuid.is_empty() || !seen.insert(url.clone()) {
                 return None;
             }
             Some(Station {
-                uuid: text("stationuuid"),
+                uuid,
                 name,
                 url,
                 country: short_country(&text("country"), &text("countrycode")),
@@ -1083,13 +1183,18 @@ fn categories(value: &serde_json::Value, id_key: &str, minimum: u32) -> Vec<Cate
         .collect()
 }
 
+/// `live()` names the station started last in this process; tests that
+/// start one take turns, or a parallel test's station replaces theirs.
+#[cfg(test)]
+static STREAMS: Mutex<()> = Mutex::new(());
+
+#[cfg(test)]
+#[path = "radio_way_tests.rs"]
+mod way_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// `live()` names the station started last in this process; tests that
-    /// start one take turns, or a parallel test's station replaces theirs.
-    static STREAMS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    use std::net::IpAddr;
 
     #[test]
     fn playlists_served_as_plain_text_or_bytes_are_recognised() {
@@ -1165,8 +1270,8 @@ mod tests {
     }
 
     #[test]
-    fn headers_follow_redirects_to_the_final_response() {
-        let text = "HTTP/1.1 302 Found\r\nLocation: http://x/\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nicy-metaint: 16000\r\nicy-name: Test FM\r\nicy-br: 128\r\n\r\nAUDIO";
+    fn headers_follow_informational_responses() {
+        let text = "HTTP/1.1 103 Early Hints\r\nLink: x\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nicy-metaint: 16000\r\nicy-name: Test FM\r\nicy-br: 128\r\n\r\nAUDIO";
         let mut reader = io::Cursor::new(text.as_bytes());
         let response = read_headers(&mut reader).unwrap();
         assert_eq!(
@@ -1359,7 +1464,7 @@ mod tests {
                 // dropped here: the station "goes away" for a moment
             }
         });
-        let stream = Stream::start(&format!("http://127.0.0.1:{port}/live")).unwrap();
+        let stream = Stream::start(&format!("http://127.0.0.1:{port}/live"), true).unwrap();
         let mut file = std::fs::File::from(stream.reader().try_clone_to_owned().unwrap());
         let mut received = vec![0u8; 6000];
         file.read_exact(&mut received).unwrap();
@@ -1395,7 +1500,7 @@ mod tests {
             let block = [0x55u8; 16384];
             while socket.write_all(&block).is_ok() {}
         });
-        let stream = Stream::start(&format!("http://127.0.0.1:{port}/live")).unwrap();
+        let stream = Stream::start(&format!("http://127.0.0.1:{port}/live"), true).unwrap();
         // Nobody reads: let the pipe (64 KiB) and the socket buffers fill.
         std::thread::sleep(Duration::from_millis(1500));
         assert_eq!(stream.state(), StreamState::Playing);
@@ -1415,12 +1520,18 @@ mod tests {
     fn only_a_logo_the_server_refused_waits_days_for_another_try() {
         use std::io::{Read, Write};
         use std::net::TcpListener;
+        /// Every address counts as one of the internet.
+        const OPEN: Net = Net {
+            look_up: |_, _| Ok(vec![IpAddr::from([127, 0, 0, 1])]),
+            at_home: |_| false,
+            curl: None,
+        };
         let root = std::env::temp_dir().join(format!("reborn-logo-retry-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let gone = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/a.png", gone.local_addr().unwrap());
         drop(gone);
-        assert!(fetch_logo(&url, &root, 1).is_err());
+        assert!(fetch_logo_from(OPEN, &url, &root, 1).is_err());
         assert!(!logo_settled(&root, 1), "nobody answered: try again");
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/a.png", listener.local_addr().unwrap());
@@ -1429,7 +1540,7 @@ mod tests {
             let _ = socket.read(&mut [0; 1024]);
             let _ = socket.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
         });
-        assert!(fetch_logo(&url, &root, 2).is_err());
+        assert!(fetch_logo_from(OPEN, &url, &root, 2).is_err());
         server.join().unwrap();
         assert!(logo_settled(&root, 2), "the server has no such logo");
         std::fs::remove_dir_all(&root).unwrap();
@@ -1513,7 +1624,7 @@ mod tests {
             station.summary(),
             station.url
         );
-        let stream = Stream::start(&station.url).unwrap();
+        let stream = Stream::start(&station.url, false).unwrap();
         let mut file = std::fs::File::from(stream.reader().try_clone_to_owned().unwrap());
         let mut audio = vec![0u8; 64 * 1024];
         file.read_exact(&mut audio).unwrap();
