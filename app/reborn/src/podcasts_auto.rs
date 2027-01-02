@@ -1,6 +1,7 @@
 //! Episodes downloaded by themselves, for the shows the owner chose. This starts only while the
 //! screen is on and Wi-Fi is connected anyway. One that has begun may go on in the dark as one
-//! begun by hand may; no other follows it there.
+//! begun by hand may; no other follows it there. Sound on Bluetooth headphones stops it: it is fetched
+//! again later.
 use super::*;
 
 /// How often it is looked whether something can be done, and the rest after a failure.
@@ -92,17 +93,19 @@ impl Runtime {
     fn podcasts_battery_low(&self) -> bool {
         self.model.platform.battery.level != reborn_core::platform::LowBattery::Normal
     }
+    /// Headphones and Wi-Fi share one radio: their sound comes first.
+    fn sound_needs_the_radio(&self) -> bool {
+        self.audible() && matches!(self.model.output, AudioOutput::Bluetooth(_))
+    }
     /// The owner is at the player and Wi-Fi is there: beginning something costs no waking.
     fn podcasts_may_begin(&self) -> bool {
-        // Headphones and Wi-Fi share one radio: their sound comes first.
-        let headphones = self.audible() && matches!(self.model.output, AudioOutput::Bluetooth(_));
         !self.model.screen_off
             && !self.sleep_prepared
             && self.power_sleep_at.is_none()
             && self.wifi_connected()
             && self.model.platform.busy.is_none()
             && !self.podcasts_battery_low()
-            && !headphones
+            && !self.sound_needs_the_radio()
     }
 
     pub(super) fn podcasts_auto_tick(&mut self) {
@@ -114,7 +117,8 @@ impl Runtime {
         });
         if ours {
             // Nor is a network that went waited for.
-            if self.podcasts_battery_low() || !self.wifi_connected() {
+            if self.podcasts_battery_low() || !self.wifi_connected() || self.sound_needs_the_radio()
+            {
                 PODCASTS.with_borrow_mut(|p| p.stop_auto(|_| true));
                 self.podcasts_auto_pause();
             } else if !self.podcasts_may_begin() {
