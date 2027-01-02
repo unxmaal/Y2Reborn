@@ -355,6 +355,29 @@ pub struct Pairing {
     /// What a paired device asks to use; not a new pairing.
     pub service: Option<String>,
 }
+impl Pairing {
+    /// The question for the listener about the device of this name. The dialog has four lines: a
+    /// long name, which the device chose, does not push the advice off it.
+    pub fn asks(&self, name: &str) -> String {
+        let short: String = name.chars().take(40).collect();
+        let name = if short.len() < name.len() {
+            short + "…"
+        } else {
+            short
+        };
+        // A platform from before `without_code` says it only in the text.
+        let without_code = self.without_code || self.display == "Allow audio device?";
+        let wants = match &self.service {
+            Some(service) => format!("asks for {service}"),
+            None if without_code => "wants to connect without a code".into(),
+            None => {
+                let code = &self.display;
+                return format!("{name} shows code {code}. Pair only if the code matches.");
+            }
+        };
+        format!("{name} {wants}. Allow it only if this is your device.")
+    }
+}
 
 #[derive(Clone, Debug)]
 pub enum Command {

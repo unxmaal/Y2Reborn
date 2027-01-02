@@ -2177,6 +2177,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ui.pairing_focus = 0;
         }
     );
+    case!(
+        "21c-bluetooth-pairing-no-code",
+        at(Screen::Bluetooth, ""),
+        |ui, _| {
+            let asked = reborn_platform::bluetooth::Pairing {
+                device: String::new(),
+                display: String::new(),
+                question: Some(1),
+                without_code: true,
+                service: None,
+            };
+            ui.pairing = Some(asked.asks(&"Kopfhörer im Wohnzimmer ".repeat(8)));
+            ui.pairing_focus = 1;
+        }
+    );
     case!("23-bluetooth", at(Screen::Bluetooth, ""), |_, m| {
         m.output = AudioOutput::Bluetooth("AA".into());
         m.navigation.focus = 2;

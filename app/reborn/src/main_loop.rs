@@ -2010,12 +2010,10 @@ impl MainLoop {
                         .find(|d| d.path == p.device)
                         .map(|d| d.name.as_str())
                         .unwrap_or("Bluetooth device");
-                    format!(
-                        "{name} shows code {}. Pair only if the code matches.",
-                        p.display
-                    )
+                    p.asks(name)
                 });
-                if pairing != rt.ui.pairing {
+                let asked = |s: &bluetooth::Status| s.pending.as_ref().and_then(|p| p.question);
+                if pairing != rt.ui.pairing || asked(&s) != asked(&rt.bt_state) {
                     rt.ui.pairing_focus = 1;
                     rt.dirty.mark_render();
                 }
