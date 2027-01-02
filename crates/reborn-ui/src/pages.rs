@@ -466,7 +466,7 @@ fn settings(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
     };
     let place = |label, key, value: String| row(label, key, value).with_kind(RowKind::Chevron);
     let mut page = Page::rows(vec![
-        place("Bluetooth", "bluetooth", ui.bluetooth_summary()),
+        place("Bluetooth", "bluetooth", ui.bluetooth_summary(m)),
         place("Wi-Fi", "wifi", ui.wifi_summary()),
         place("Sound", "audio", eq),
         place("Skins", "theme", skin_name(ui).into()),
@@ -959,7 +959,8 @@ fn wifi(ui: &Ui) -> Page {
         {
             "Wrong password".into()
         } else if connected == Some(n.ssid.as_str())
-            && w.problem.is_some_and(|p| p != WifiProblem::NotSaved)
+            && w.problem
+                .is_some_and(|p| !matches!(p, WifiProblem::NotSaved | WifiProblem::NoGateway))
         {
             "Couldn't Connect".into()
         } else if connected == Some(n.ssid.as_str()) {
@@ -1028,6 +1029,7 @@ pub fn wifi_status_line(ui: &Ui) -> Option<String> {
             }
             WifiProblem::NoAddress => reborn_core::platform::WIFI_ADDRESS_HINT.into(),
             WifiProblem::NoInternetNames => reborn_core::platform::WIFI_DNS_HINT.into(),
+            WifiProblem::NoGateway => reborn_core::platform::WIFI_GATEWAY_HINT.into(),
             WifiProblem::NetworkNotFound => "Network not found. Move closer and try again.".into(),
             WifiProblem::NotSaved => "This network is no longer saved.".into(),
             WifiProblem::Other => format!("Couldn't connect{name}. Try again."),
@@ -1290,6 +1292,7 @@ pub fn battery_summary(m: &AppModel) -> String {
     let state = match b.charging {
         ChargingState::Charging => "Charging",
         ChargingState::Full => "Fully charged",
+        ChargingState::OnBattery if b.cable => "Not charging",
         ChargingState::OnBattery | ChargingState::Unknown => "",
     };
     match (b.percent, state) {
@@ -1301,8 +1304,17 @@ pub fn battery_summary(m: &AppModel) -> String {
 
 fn battery(m: &AppModel) -> Page {
     let b = m.platform.battery;
+    let cable = match b.charging {
+        ChargingState::OnBattery => "The cable is in, but the battery isn't charging.",
+        _ => "The battery is charging.",
+    };
     let page = match b.level {
+        LowBattery::Low if b.cable => Page::hero("Low Battery", cable),
         LowBattery::Low => Page::hero("Low Battery", "Connect a charger soon."),
+        LowBattery::Critical if b.cable => Page::hero(
+            "Battery Critically Low",
+            format!("{cable} The player is shutting down to protect the battery."),
+        ),
         LowBattery::Critical => Page::hero(
             "Battery Critically Low",
             "Connect a charger now. The player is shutting down to protect the battery.",
@@ -1327,6 +1339,7 @@ fn battery(m: &AppModel) -> Page {
         match b.charging {
             ChargingState::Charging => "Charging",
             ChargingState::Full => "Fully charged",
+            ChargingState::OnBattery if b.cable => "Not charging",
             ChargingState::OnBattery => "On battery",
             ChargingState::Unknown => "Checking…",
         },

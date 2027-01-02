@@ -624,6 +624,13 @@ fn service_answers(paths: &Paths) -> bool {
     }
 }
 
+/// It has an address in a network that leads nowhere else: a router without internet names no gateway.
+pub fn without_gateway(s: &Status) -> bool {
+    s.readiness == "Authenticated"
+        && s.readiness_reason.as_deref() == Some("no_default_route")
+        && !s.ip.is_empty()
+}
+
 /// The user-facing problem, if the current Wi-Fi observation has one.
 /// Supplicant and readiness vocabulary never leaves this crate.
 pub fn problem(s: &Status) -> Option<reborn_core::platform::WifiProblem> {
@@ -650,6 +657,9 @@ pub fn problem(s: &Status) -> Option<reborn_core::platform::WifiProblem> {
     // Refused some time ago; the connection works.
     if s.readiness == "Online" {
         return None;
+    }
+    if without_gateway(s) {
+        return Some(WifiProblem::NoGateway);
     }
     let dns = reason.contains("dns");
     if s.readiness == "Authenticated" && dns {
@@ -1890,6 +1900,10 @@ mod tests {
         s.readiness = "Authenticated".into();
         s.readiness_reason = Some("dns_unavailable".into());
         assert_eq!(problem(&s), Some(WifiProblem::NoInternetNames));
+        s.readiness_reason = Some("no_default_route".into());
+        assert_eq!(problem(&s), None, "no address yet");
+        s.ip = "192.0.2.2".into();
+        assert_eq!(problem(&s), Some(WifiProblem::NoGateway));
         s.readiness = "Online".into();
         s.readiness_reason = None;
         assert_eq!(problem(&s), None);
