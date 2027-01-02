@@ -959,7 +959,8 @@ fn wifi(ui: &Ui) -> Page {
         {
             "Wrong password".into()
         } else if connected == Some(n.ssid.as_str())
-            && w.problem.is_some_and(|p| p != WifiProblem::NotSaved)
+            && w.problem
+                .is_some_and(|p| !matches!(p, WifiProblem::NotSaved | WifiProblem::NoGateway))
         {
             "Couldn't Connect".into()
         } else if connected == Some(n.ssid.as_str()) {
@@ -1028,6 +1029,7 @@ pub fn wifi_status_line(ui: &Ui) -> Option<String> {
             }
             WifiProblem::NoAddress => reborn_core::platform::WIFI_ADDRESS_HINT.into(),
             WifiProblem::NoInternetNames => reborn_core::platform::WIFI_DNS_HINT.into(),
+            WifiProblem::NoGateway => reborn_core::platform::WIFI_GATEWAY_HINT.into(),
             WifiProblem::NetworkNotFound => "Network not found. Move closer and try again.".into(),
             WifiProblem::NotSaved => "This network is no longer saved.".into(),
             WifiProblem::Other => format!("Couldn't connect{name}. Try again."),

@@ -338,6 +338,7 @@ pub(crate) fn run() -> Result<(), String> {
     .map_err(|e| e.to_string())?;
     let background = background::Gate::new(&model.settings.music_directory, &model.sources);
     let booting = headless || reborn_platform::contract::boot_screen_is_up();
+    let undated = reborn_platform::scrobble::Lines::new(root.join(scrobbling::UNDATED));
     let mut rt = Runtime {
         queued_platform: None,
         update_idle_since: None,
@@ -418,10 +419,13 @@ pub(crate) fn run() -> Result<(), String> {
         radio_live: None,
         radio_list: vec![],
         scrobbles: reborn_core::scrobble::Tracker::default(),
-        scrobbles_unstamped: vec![],
+        scrobbles_undated: undated.load(),
+        undated_file: undated,
+        undated_failed: false,
         scrobble_queue: reborn_platform::scrobble::Queue::new(root.join("state/scrobbles.jsonl")),
         clock_status: reborn_platform::scrobble::TIME_STATUS.into(),
         clock_trusted: None,
+        clock_dates: false,
         marks_retry: Default::default(),
         session_retry: Default::default(),
         not_saved,
@@ -1235,6 +1239,10 @@ impl MainLoop {
             self.zone_found_on = None;
             self.zone_tried = None;
         }
+        // The next place may have a network of the same name.
+        if rt.ui.wifi.status == WifiStatus::Disconnected {
+            self.zone_found_on = None;
+        }
         if let WifiStatus::Connected(network) = &rt.ui.wifi.status {
             if rt.model.settings.zone_auto()
                 && !self.zone_in_flight
@@ -1258,7 +1266,9 @@ impl MainLoop {
             self.zone_in_flight = false;
             match result {
                 Ok(zone) => {
-                    self.zone_found_on = Some(network);
+                    if rt.ui.wifi.status.network() == Some(network.as_str()) {
+                        self.zone_found_on = Some(network);
+                    }
                     if rt.model.settings.zone_auto() && zone != rt.model.settings.time_zone {
                         self.log.emit(
                             Level::Info,
@@ -1266,7 +1276,7 @@ impl MainLoop {
                             "zone_found",
                             "Time zone set automatically",
                             None,
-                            json!({"zone": zone}),
+                            json!({}),
                         );
                         rt.model.settings.time_zone = zone;
                         rt.checkpoint();
@@ -4006,6 +4016,7 @@ impl Runtime {
         root: PathBuf,
         background: background::Gate,
     ) -> Runtime {
+        let undated = reborn_platform::scrobble::Lines::new(root.join(scrobbling::UNDATED));
         Runtime {
             app_store: Default::default(),
             apps_reply: None,
@@ -4063,12 +4074,15 @@ impl Runtime {
             radio_live: None,
             radio_list: vec![],
             scrobbles: reborn_core::scrobble::Tracker::default(),
-            scrobbles_unstamped: vec![],
+            scrobbles_undated: undated.load(),
+            undated_file: undated,
+            undated_failed: false,
             scrobble_queue: reborn_platform::scrobble::Queue::new(
                 root.join("state/scrobbles.jsonl"),
             ),
             clock_status: root.join("time-status.json"),
             clock_trusted: None,
+            clock_dates: false,
             marks_retry: Default::default(),
             session_retry: Default::default(),
             not_saved: None,

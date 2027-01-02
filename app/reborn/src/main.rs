@@ -386,11 +386,15 @@ struct Runtime {
     /// Scrobbling: the play being followed, plays counted before the clock
     /// was known, the queue for Last.fm and when the clock was last checked.
     scrobbles: reborn_core::scrobble::Tracker,
-    scrobbles_unstamped: Vec<reborn_core::scrobble::Counted>,
+    scrobbles_undated: Vec<reborn_platform::scrobble::Undated>,
+    undated_file: reborn_platform::scrobble::Lines<reborn_platform::scrobble::Undated>,
+    undated_failed: bool,
     scrobble_queue: reborn_platform::scrobble::Queue,
     /// Where the system says what its clock is worth.
     clock_status: PathBuf,
     clock_trusted: Option<(Instant, bool)>,
+    /// As of then: good enough to date what is heard.
+    clock_dates: bool,
     marks_retry: retry::Retry,
     session_retry: retry::Retry,
     /// To be said: this start cannot save, the storage being read-only (or full).
