@@ -872,22 +872,36 @@ impl Runtime {
                     u64::MAX
                 };
                 let need = e.bytes.unwrap_or(0).max(MB);
-                let old = if room(free, &root, used) < need {
-                    self.podcasts_for_room(&root)
-                } else {
+                let fits = free(&root).is_ok_and(|free| room(free, used) >= need);
+                let old = if fits || need > MAX_EPISODE {
                     vec![]
+                } else {
+                    self.podcasts_for_room(&root)
                 };
                 let (folder, name) = (
                     root.join("Podcasts").join(folder),
                     reborn_core::subscriptions::episode_file(&e),
                 );
                 Some(Box::new(move || {
-                    let (mut gone, mut most) = (vec![], room(free, &root, used));
-                    if most < need && !old.is_empty() {
+                    let refused = |why| Told::Saved(Err(why), vec![]);
+                    if need > MAX_EPISODE {
+                        return refused(Failure::TooBig);
+                    }
+                    let Ok(there) = free(&root) else {
+                        return refused(Failure::Storage);
+                    };
+                    let (mut gone, mut most) = (vec![], room(there, used));
+                    if most < need {
+                        // Nothing goes unless the episode fits then.
+                        let all: u64 = old.iter().map(|d| d.bytes).sum();
+                        let then = room(there.saturating_add(all), used.saturating_sub(all));
+                        if then.min(limit) < need {
+                            return refused(Failure::Full);
+                        }
                         gone = podcasts::delete(&old, &here);
                         let less = old.iter().filter(|d| gone.contains(&d.path));
                         let less: u64 = less.map(|d| d.bytes).sum();
-                        most = room(free, &root, used.saturating_sub(less));
+                        most = room(free(&root).unwrap_or(0), used.saturating_sub(less));
                     }
                     most = most.min(limit);
                     if most < need {
@@ -1024,11 +1038,10 @@ impl Runtime {
     }
 }
 
-/// How large an episode may be, with `used` bytes of downloads there.
-fn room(free: fn(&Path) -> Result<u64, String>, root: &Path, used: u64) -> u64 {
-    let free = free(root).unwrap_or(0).saturating_sub(KEEP_FREE);
+/// How large an episode may be, with `free` bytes left and `used` ones of downloads.
+fn room(free: u64, used: u64) -> u64 {
     let most = MAX_DOWNLOADS.saturating_sub(used);
-    MAX_EPISODE.min(free).min(most)
+    MAX_EPISODE.min(free.saturating_sub(KEEP_FREE)).min(most)
 }
 
 fn ask_feed(

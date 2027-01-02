@@ -604,7 +604,7 @@ fn a_feed_at_home_that_the_owner_typed_gives_its_episodes_too() {
 }
 
 #[test]
-fn without_room_heard_downloads_go_first_and_then_nothing_is_fetched() {
+fn without_room_heard_downloads_go_only_if_the_episode_fits_then() {
     let (mut p, served) = player("pod-room");
     add(&mut p, &served, "tea");
     get(&mut p, "tea", "tea 1");
@@ -626,9 +626,34 @@ fn without_room_heard_downloads_go_first_and_then_nothing_is_fetched() {
     settle(&mut p);
     assert_eq!(
         (served.count("tea2.mp3"), files(&p).len()),
-        (0, 0),
-        "gone, still no room"
+        (0, 1),
+        "it would not have helped"
     );
+    PODCASTS.with_borrow_mut(|s| s.places.free = |_| Err("no answer".into()));
+    get(&mut p, "tea", "tea 2");
+    settle(&mut p);
+    assert_eq!((served.count("tea2.mp3"), files(&p).len()), (0, 1));
+}
+
+#[test]
+fn a_heard_download_makes_room_for_the_next_one() {
+    static ASKED: AtomicUsize = AtomicUsize::new(0);
+    let (mut p, served) = player("pod-makes-room");
+    add(&mut p, &served, "fivebig");
+    get(&mut p, "fivebig", "fivebig 1");
+    settle(&mut p);
+    heard(&mut p, true, 0);
+    // 1 MB for it, and 4 MB once the heard one is gone.
+    PODCASTS.with_borrow_mut(|s| {
+        s.places.free = |_| match ASKED.fetch_add(1, SeqCst) {
+            0 | 1 => Ok(501_000_000),
+            _ => Ok(504_000_010),
+        }
+    });
+    get(&mut p, "fivebig", "fivebig 2");
+    settle(&mut p);
+    let left = (served.count("fivebig2.mp3"), files(&p).len());
+    assert_eq!(left, (1, 1), "{}", p.rt.ui.notice);
 }
 
 #[test]
