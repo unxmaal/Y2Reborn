@@ -501,6 +501,8 @@ pub struct SyncDone {
     pub scanning: bool,
     /// The star ratings were wanted and did not go through.
     pub stars_failed: bool,
+    /// More star ratings came than could be read.
+    pub stars_cut: bool,
     /// Added and removed.
     pub photos: (u64, u64),
     pub photos_failed: bool,

@@ -331,6 +331,10 @@ fn an_answer_that_was_cut_is_kept_and_told() {
         }
         assert_eq!(rating(&p, 0).is_some(), taken, "{name}");
         assert!(set.folder.join("data/stars-out").exists(), "{name}: kept");
+        assert!(
+            matches!(&p.rt.ui.sync, SyncView::Done(done) if done.stars_cut),
+            "{name}: told"
+        );
     }
 }
 

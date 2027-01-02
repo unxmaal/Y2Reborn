@@ -36,6 +36,14 @@ impl Came {
     }
 }
 
+/// What the program brought.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Brought {
+    pub came: Vec<Came>,
+    /// There was more than these: too much, or its end is missing.
+    pub cut: bool,
+}
+
 /// The list for the program, and the place for its answer, where nothing is left of an older one.
 pub fn hand_over<'a>(
     data: &Path,
@@ -57,26 +65,36 @@ pub fn hand_over<'a>(
 }
 
 /// What the program brought, without the lines that make no sense; nothing if it is too much.
-fn read(path: &Path) -> Vec<Came> {
-    let plain = fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.len() <= MAX_BYTES);
-    let Some(file) = plain.then(|| File::open(path).ok()).flatten() else {
-        return vec![];
+fn read(path: &Path) -> Brought {
+    let mut answer = Brought::default();
+    let Some(meta) = fs::symlink_metadata(path).ok().filter(|m| m.is_file()) else {
+        return answer;
+    };
+    // Until the last line has ended well.
+    answer.cut = true;
+    let fits = meta.len() <= MAX_BYTES;
+    let Some(file) = fits.then(|| File::open(path).ok()).flatten() else {
+        return answer;
     };
     let mut file = BufReader::new(file.take(MAX_BYTES));
-    let (mut came, mut line) = (vec![], vec![]);
+    let mut line = vec![];
     for _ in 0..MAX_LINES {
         line.clear();
         // Without its end the line was cut short.
         if file.read_until(b'\n', &mut line).is_err() || line.last() != Some(&b'\n') {
-            return came;
+            answer.cut = !line.is_empty();
+            return answer;
         }
-        came.extend(serde_json::from_slice(&line).ok().filter(Came::sound));
+        answer
+            .came
+            .extend(serde_json::from_slice(&line).ok().filter(Came::sound));
     }
-    came
+    answer.cut = file.fill_buf().map_or(true, |more| !more.is_empty());
+    answer
 }
 
 /// `read` beside the player: a large file takes a while.
-pub fn read_soon(path: PathBuf) -> Receiver<Vec<Came>> {
+pub fn read_soon(path: PathBuf) -> Receiver<Brought> {
     let (tell, answer) = channel();
     // Without a thread nobody tells, which counts as nothing brought.
     let _ = std::thread::Builder::new()

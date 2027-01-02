@@ -154,6 +154,9 @@ pub(super) fn page(ui: &Ui, m: &AppModel) -> Page {
             if done.stars_failed {
                 said.push("The star ratings could not be synced.".into());
             }
+            if done.stars_cut {
+                said.push("Not all star ratings could be read.".into());
+            }
             if done.photos_failed {
                 said.push("The photos could not be synced.".into());
             }
