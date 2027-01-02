@@ -845,6 +845,7 @@ pub const SD_ROOT: &str = "/media/sd";
 /// Reborn's write window around a change to a file on it. Off the platform,
 /// and on a damaged card (refused), the write is simply tried. Only for `sd_window`, which counts
 /// the writers: an end asked for here closes the card under all of them.
+#[inline(never)]
 pub fn sd_write_window(open: bool) -> Result<(), String> {
     if !crate::storage::platform_manages_media() {
         return Ok(());

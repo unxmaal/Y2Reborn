@@ -255,20 +255,60 @@ fn every_logged_subsystem_is_allowed() {
     );
 }
 
-/// An end asked for by hand closes the card under every other writer: `SdWrite` counts them.
+/// Who opens a write to the card: each in a thread of its own, as the platform can take seconds and
+/// the others wait for it. Nobody does on the main thread.
+const CARD_WRITERS: [(&str, usize); 5] = [
+    ("app/reborn/src/files.rs", 1),
+    ("app/reborn/src/playlists.rs", 1),
+    ("app/reborn/src/runtime/skin_store.rs", 1),
+    ("crates/reborn-platform/src/sd_window.rs", 1),
+    ("crates/reborn-platform/src/share/mod.rs", 1),
+];
+
+/// An end asked for by hand closes the card under every other writer: `SdWrite` counts them, by
+/// the function they ask with. So it is always handed on by its name: a call, a closure around it
+/// or another name for it would be counted apart.
 #[test]
 fn only_the_counted_guard_opens_and_ends_the_cards_window() {
     let mut files = vec![];
     for dir in ["app/reborn/src", "crates"] {
         sources(&root().join(dir), &mut files);
     }
-    let asks = |path: &&PathBuf| {
-        let (_, code, _) = scan(&std::fs::read_to_string(path).unwrap());
-        let calls = code.matches("sd_write_window(").count();
-        calls > code.matches("fn sd_write_window(").count()
-    };
-    let by_hand: Vec<_> = files.iter().filter(asks).map(|p| relative(p)).collect();
-    assert!(files.len() > 100 && by_hand.is_empty(), "{by_hand:?}");
+    assert!(files.len() > 100);
+    let (mut odd, mut writers, mut handed) = (vec![], vec![], 0);
+    for path in &files {
+        let name = relative(path);
+        let text = fs::read_to_string(path).unwrap();
+        let code = scan(&production(&text)).2;
+        let opens = code.matches("SdWrite::open(").count();
+        if opens > 0 {
+            writers.push((name.clone(), opens));
+        }
+        let at_home = name == "crates/reborn-platform/src/client.rs";
+        if at_home {
+            assert!(
+                text.contains("#[inline(never)]\npub fn sd_write_window("),
+                "a copy in each crate would have an address of its own"
+            );
+        } else if name.starts_with("app/") || name.starts_with("crates/reborn-platform/src/share") {
+            odd.extend(code.contains("MediaWrite").then(|| name.clone()));
+        }
+        for line in code
+            .lines()
+            .filter(|l| !at_home && !l.trim().starts_with("use "))
+        {
+            for (at, word) in line.match_indices("sd_write_window") {
+                handed += 1;
+                if !line[at + word.len()..].starts_with([',', ')']) {
+                    odd.push(format!("{name}: {line}"));
+                }
+            }
+        }
+    }
+    writers.sort();
+    let known = CARD_WRITERS.map(|(name, opens)| (name.to_owned(), opens));
+    assert_eq!(writers, known, "is the new one off the main thread?");
+    assert!(handed >= 6 && odd.is_empty(), "{handed} {odd:?}");
 }
 
 /// Starts of names only this hardware (or Y2Linux's drivers for it) has, lower case.
