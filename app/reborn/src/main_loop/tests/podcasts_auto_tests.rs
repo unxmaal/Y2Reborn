@@ -154,6 +154,7 @@ fn here_already(mb: u64) {
             bytes: mb * 1_000_000,
             at: 1,
             auto: true,
+            ..Default::default()
         });
     });
 }

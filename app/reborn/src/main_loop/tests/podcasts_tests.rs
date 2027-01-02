@@ -36,10 +36,15 @@ impl Served {
     }
 }
 fn feed(port: u16, show: &str) -> String {
+    let size = if show.starts_with("vast") {
+        1_200_000_000u64
+    } else {
+        3_000_000
+    };
     let item = |n: u32| {
         format!(
             "<item><title>{show} {n}</title><guid>{SECRET}-{show}-{n}</guid>
-<pubDate>0{n} Dec 2026 07:00:00 GMT</pubDate><enclosure length=\"3000000\"
+<pubDate>0{n} Dec 2026 07:00:00 GMT</pubDate><enclosure length=\"{size}\"
 url=\"http://feeds.test:{port}/{show}{n}.mp3?k={SECRET}\"/></item>"
         )
     };
@@ -599,7 +604,7 @@ fn a_feed_at_home_that_the_owner_typed_gives_its_episodes_too() {
 }
 
 #[test]
-fn without_room_heard_downloads_go_first_and_then_nothing_is_fetched() {
+fn without_room_heard_downloads_go_only_if_the_episode_fits_then() {
     let (mut p, served) = player("pod-room");
     add(&mut p, &served, "tea");
     get(&mut p, "tea", "tea 1");
@@ -621,9 +626,34 @@ fn without_room_heard_downloads_go_first_and_then_nothing_is_fetched() {
     settle(&mut p);
     assert_eq!(
         (served.count("tea2.mp3"), files(&p).len()),
-        (0, 0),
-        "gone, still no room"
+        (0, 1),
+        "it would not have helped"
     );
+    PODCASTS.with_borrow_mut(|s| s.places.free = |_| Err("no answer".into()));
+    get(&mut p, "tea", "tea 2");
+    settle(&mut p);
+    assert_eq!((served.count("tea2.mp3"), files(&p).len()), (0, 1));
+}
+
+#[test]
+fn a_heard_download_makes_room_for_the_next_one() {
+    static ASKED: AtomicUsize = AtomicUsize::new(0);
+    let (mut p, served) = player("pod-makes-room");
+    add(&mut p, &served, "fivebig");
+    get(&mut p, "fivebig", "fivebig 1");
+    settle(&mut p);
+    heard(&mut p, true, 0);
+    // 1 MB for it, and 4 MB once the heard one is gone.
+    PODCASTS.with_borrow_mut(|s| {
+        s.places.free = |_| match ASKED.fetch_add(1, SeqCst) {
+            0 | 1 => Ok(501_000_000),
+            _ => Ok(504_000_010),
+        }
+    });
+    get(&mut p, "fivebig", "fivebig 2");
+    settle(&mut p);
+    let left = (served.count("fivebig2.mp3"), files(&p).len());
+    assert_eq!(left, (1, 1), "{}", p.rt.ui.notice);
 }
 
 #[test]
@@ -897,4 +927,108 @@ fn an_address_is_only_in_the_subscriptions_file() {
     assert!(!holders.is_empty());
     let own = |path: &PathBuf| path.to_string_lossy().contains("podcasts.json");
     assert!(holders.iter().all(own), "{holders:?}");
+}
+
+/// The card in the slot: every card is mounted at the same place.
+fn insert(p: &mut Player, uuid: &str) {
+    let root = p.root.join("card");
+    let sources = &mut p.rt.model.sources;
+    sources.retain(|s| !matches!(s.kind, MediaSource::SdCard(_)));
+    sources.push(Source {
+        id: format!("sd:{uuid}"),
+        kind: MediaSource::SdCard(uuid.into()),
+        root,
+        online: true,
+        mount: "test".into(),
+        mount_id: None,
+    });
+}
+/// Take the card out, its files kept as `away`, and put in the one kept as `new`.
+fn swap(p: &mut Player, away: &str, new: &str, uuid: &str) {
+    let card = p.root.join("card");
+    fs::rename(&card, p.root.join(away)).unwrap();
+    let new = p.root.join(new);
+    if new.exists() {
+        fs::rename(&new, &card).unwrap();
+    } else {
+        fs::create_dir_all(card.join("Music")).unwrap();
+    }
+    insert(p, uuid);
+}
+/// "tea 1" on card A, downloaded and heard long ago.
+fn on_card_a(name: &str) -> (Player, Served) {
+    let (mut p, served) = player(name);
+    fs::create_dir_all(p.root.join("card")).unwrap();
+    p.rt.model.platform.snapshot.storage.sd = SdCard::Ready(Default::default());
+    add(&mut p, &served, "tea");
+    insert(&mut p, "A");
+    get(&mut p, "tea", "tea 1");
+    settle(&mut p);
+    assert_eq!(saved(&p).downloads().count(), 1);
+    (p, served)
+}
+
+/// y2r-ktju.
+#[test]
+fn another_card_does_not_forget_the_first_ones_episodes() {
+    let (mut p, served) = on_card_a("pod-two-cards");
+    swap(&mut p, "a", "b", "B");
+    open(&mut p);
+    settle(&mut p);
+    swap(&mut p, "b", "a", "A");
+    open(&mut p);
+    settle(&mut p);
+    assert_eq!(saved(&p).downloads().count(), 1);
+    p.rt.ui.notice.clear();
+    get(&mut p, "tea", "tea 1");
+    settle(&mut p);
+    assert_eq!((&*p.rt.ui.notice, served.count("tea1.mp3")), ("", 1));
+}
+
+/// As an older player saved it: nobody knows the card until its file is seen.
+#[test]
+fn a_download_without_a_card_is_kept_until_its_card_is_seen() {
+    let (mut p, _served) = on_card_a("pod-no-card");
+    PODCASTS.with_borrow_mut(|s| {
+        let feeds = &mut s.subs.as_mut().unwrap().feeds;
+        let files = feeds.iter_mut().flat_map(|f| &mut f.episodes);
+        files
+            .filter_map(|e| e.file.as_mut())
+            .for_each(|d| d.card = None);
+    });
+    let path = saved(&p).downloads().next().unwrap().path.clone();
+    swap(&mut p, "a", "b", "B");
+    open(&mut p);
+    settle(&mut p);
+    // Nor does the owner's Delete lose it.
+    ask(&mut p, PodcastRequest::Delete(path.clone()));
+    settle(&mut p);
+    assert_eq!(
+        p.rt.ui.notice,
+        "The SD card with this episode isn't in the player."
+    );
+    assert_eq!(saved(&p).downloads().count(), 1);
+    swap(&mut p, "b", "a", "A");
+    open(&mut p);
+    settle(&mut p);
+    let card = |p: &Player| saved(p).downloads().next().map(|d| d.card.clone());
+    assert_eq!(card(&p), Some(Some("A".into())));
+    // Now its own card can say that it is gone.
+    fs::remove_file(&path).unwrap();
+    open(&mut p);
+    assert_eq!(card(&p), None);
+}
+
+/// y2r-b936.
+#[test]
+fn an_episode_that_can_never_fit_deletes_nothing() {
+    let (mut p, served) = player("pod-vast");
+    add(&mut p, &served, "tea");
+    add(&mut p, &served, "vast");
+    get(&mut p, "tea", "tea 1");
+    settle(&mut p);
+    heard(&mut p, true, 0);
+    get(&mut p, "vast", "vast 1");
+    settle(&mut p);
+    assert_eq!(files(&p).len(), 1, "{}", p.rt.ui.notice);
 }

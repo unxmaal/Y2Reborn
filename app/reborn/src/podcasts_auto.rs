@@ -152,7 +152,7 @@ impl Runtime {
         let root = self.podcast_root().ok()?;
         let free = PODCASTS.with_borrow(|p| p.places.free);
         let used: u64 = self.subs(|s| s.downloads().map(|d| d.bytes).sum());
-        let most = room(free, &root, used).min(left);
+        let most = room(free(&root).unwrap_or(0), used).min(left);
         self.subs(|s| s.auto_episode(most))
     }
     fn podcasts_begin(&mut self, wants: Vec<Want>) {

@@ -462,6 +462,7 @@ pub(crate) fn run() -> Result<(), String> {
         wifi_alone: Default::default(),
         wifi_alone_untold: false,
         near: Default::default(),
+        unpairing: None,
         bt_idle_off: false,
         bt_restoring: None,
         awake_published: None,
@@ -914,6 +915,14 @@ impl Runtime {
         };
         if stuck(&s) && !stuck(&self.wifi_state) {
             self.ui.flash(friendly_error(wifi::NO_RADIO_SERVICE));
+            self.dirty.mark_render();
+        }
+        if let Some(forgot) = s.forgot.filter(|_| s.forgot != self.wifi_state.forgot) {
+            self.ui.flash(if forgot.all {
+                "Wi-Fi networks forgotten"
+            } else {
+                "Some networks are still saved. Try again."
+            });
             self.dirty.mark_render();
         }
         self.wifi_state = s;
@@ -2019,6 +2028,7 @@ impl MainLoop {
                 self.auto_output.open_to_all();
             }
         }
+        rt.pairings_told();
         rt.sync_bt_volume();
         self.auto_output.log_output(&self.log, rt);
         if rt.listening.pending_reconfiguration.is_none() {
@@ -4092,6 +4102,7 @@ impl Runtime {
             wifi_alone: Default::default(),
             wifi_alone_untold: false,
             near: Default::default(),
+            unpairing: None,
             bt_idle_off: false,
             awake_published: None,
             parties: Default::default(),

@@ -76,6 +76,10 @@ pub struct Download {
     pub at: i64,
     /// It came by itself.
     pub auto: bool,
+    /// The card it is on: all are mounted at one place. None inside, and where an older player or a
+    /// card without an identity left it unsaid.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub card: Option<String>,
 }
 
 // An address must not get into a log by way of `{:?}`.
