@@ -2,7 +2,10 @@
 //! those a scan could not read (Y2Reborn #304, `state/unread-files.json`).
 use crate::Runtime;
 use reborn_core::Source;
-use reborn_platform::{client, sd_window::SdWrite};
+use reborn_platform::{
+    client,
+    sd_window::{Ask, SdWrite},
+};
 use std::{
     collections::HashSet,
     io::ErrorKind,
@@ -12,6 +15,21 @@ use std::{
 const UNREAD_FILE: &str = "state/unread-files.json";
 /// A list longer than this helps nobody.
 const UNREAD_MAX: usize = 500;
+
+/// The SD card: where it is, and who opens its write window.
+#[derive(Clone)]
+pub(crate) struct Card {
+    pub root: PathBuf,
+    pub window: Ask,
+}
+impl Default for Card {
+    fn default() -> Self {
+        Self {
+            root: client::SD_ROOT.into(),
+            window: client::sd_write_window,
+        }
+    }
+}
 
 /// Whether `path` is a plain file of a storage that is in the player now: only such a file is
 /// deleted, never a folder or what a link points to.
@@ -53,9 +71,9 @@ fn still_unread(
 
 /// Remove a file; one on the SD card inside a write window, as the card is read-only between writes
 /// (Y2Linux 8.27, Y2Reborn #298).
-fn remove(path: &Path) -> std::io::Result<()> {
-    let card = path.starts_with(client::SD_ROOT);
-    let _window = card.then(|| SdWrite::open(client::sd_write_window));
+fn remove(path: &Path, card: &Card) -> std::io::Result<()> {
+    let guarded = path.starts_with(&card.root);
+    let _window = guarded.then(|| SdWrite::open(card.window));
     std::fs::remove_file(path)
 }
 
@@ -96,7 +114,7 @@ impl Runtime {
                 .flash("This file is playing. Play something else first.");
             return Ok(());
         }
-        if let Err(error) = remove(path) {
+        if let Err(error) = remove(path, &self.card) {
             // The errno alone: the message may name the file.
             let fields =
                 serde_json::json!({"errno":error.raw_os_error(),"kind":error.kind().to_string()});

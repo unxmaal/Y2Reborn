@@ -320,6 +320,7 @@ struct Runtime {
     /// The answer of a running apps request, or the list asked for at the start.
     apps_reply: Option<runtime::AppReply>,
     skin_store: runtime::SkinStore,
+    card: files::Card,
     large_picture: runtime::LargePicture,
     app_store: runtime::AppStore,
     /// The start with the chosen skin is still being watched (`skin_guard`).
