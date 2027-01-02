@@ -1,7 +1,7 @@
 //! The star ratings that go with a sync: those the listener gave, and those of the computer.
 use super::*;
 use reborn_core::Track;
-use reborn_platform::stars::{hand_over, Own};
+use reborn_platform::stars::{hand_over, Brought, Own};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -41,7 +41,7 @@ impl Runtime {
             }
             Some((told.unwrap_or_default(), s.stars_came.take()?.1))
         });
-        let Some((came, answer)) = told else {
+        let Some((Brought { came, cut }, answer)) = told else {
             return;
         };
         let folder = SYNC.with_borrow(|s| s.places.folder.clone());
@@ -57,14 +57,23 @@ impl Runtime {
                 taken += usize::from(model.marks.take(track, star.was, star.rating, star.mac));
             }
         }
-        self.sync_log("sync_stars", json!({"came": came.len(), "taken": taken}));
+        self.sync_log(
+            "sync_stars",
+            json!({"came": came.len(), "taken": taken, "cut": cut}),
+        );
+        if cut {
+            if let SyncView::Done(done) = &mut self.ui.sync {
+                done.stars_cut = true;
+                self.dirty.mark_render();
+            }
+        }
         if taken > 0 {
             self.save_marks_soon();
             self.write_marks();
             self.dirty.mark_render();
         }
-        // Not before the stars are on the disk.
-        if !self.model.marks.unsaved() {
+        // Not before the stars are on the disk, and never what was not read whole.
+        if !cut && !self.model.marks.unsaved() {
             let _ = std::fs::remove_file(answer);
         }
     }

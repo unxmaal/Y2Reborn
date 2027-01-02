@@ -7,6 +7,9 @@ fn folder(name: &str) -> PathBuf {
     path
 }
 fn given(name: &str, bytes: &[u8]) -> Vec<Came> {
+    answered(name, bytes).came
+}
+fn answered(name: &str, bytes: &[u8]) -> Brought {
     let file = folder(name).join("stars-out");
     fs::write(&file, bytes).unwrap();
     read(&file)
@@ -91,12 +94,29 @@ fn too_much_is_refused() {
 }
 
 #[test]
+fn what_was_cut_says_so() {
+    let line = format!("{GOOD}\n");
+    let most = line.repeat(MAX_LINES);
+    let cut = |bytes: &[u8]| {
+        let answer = answered("cut", bytes);
+        (answer.came.len(), answer.cut)
+    };
+    assert_eq!(cut(b""), (0, false));
+    assert_eq!(cut(line.as_bytes()), (1, false));
+    assert_eq!(cut(format!("{line}{GOOD}").as_bytes()), (1, true));
+    assert_eq!(cut(most.as_bytes()), (MAX_LINES, false));
+    assert_eq!(cut((most + &line).as_bytes()), (MAX_LINES, true));
+    assert_eq!(cut(&vec![b'\n'; MAX_BYTES as usize + 1]), (0, true));
+    assert_eq!(read(&folder("cut").join("none")), Brought::default());
+}
+
+#[test]
 fn only_a_plain_file_is_read() {
     let data = folder("plain");
-    assert_eq!(read(&data.join("none")), []);
-    assert_eq!(read(&data), []);
+    assert_eq!(read(&data.join("none")).came, []);
+    assert_eq!(read(&data).came, []);
     fs::write(data.join("real"), format!("{GOOD}\n")).unwrap();
     std::os::unix::fs::symlink(data.join("real"), data.join("link")).unwrap();
-    assert_eq!(read(&data.join("link")), []);
-    assert_eq!(read_soon(data.join("real")).recv().unwrap().len(), 1);
+    assert_eq!(read(&data.join("link")).came, []);
+    assert_eq!(read_soon(data.join("real")).recv().unwrap().came.len(), 1);
 }

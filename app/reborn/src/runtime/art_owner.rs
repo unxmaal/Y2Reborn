@@ -37,6 +37,12 @@ impl Runtime {
         if keeps_art(self.art_owner, next) {
             return;
         }
+        // Nobody sees it, and at the next light it would be another song's.
+        if self.model.screen_off {
+            self.drop_art();
+            self.art_held = None;
+            return;
+        }
         match held_until(self.art, self.art_owner, next, Instant::now()) {
             // Several skips in a row: held from the first, never longer.
             Some(until) => _ = self.art_held.get_or_insert(until),

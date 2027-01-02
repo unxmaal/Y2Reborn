@@ -3,6 +3,7 @@
 use super::store_pictures::SKINS;
 use crate::*;
 use reborn_core::skin_store::{OwnSkin, StoreList, StoreRequest, StoreSkin, StoreWork};
+use reborn_platform::sd_window::SdWrite;
 use reborn_store::{catalog, fetch, install, Catalog, Entry};
 use std::sync::mpsc::{sync_channel, Receiver, TryRecvError};
 use std::sync::{atomic::Ordering, PoisonError};
@@ -51,15 +52,11 @@ impl Place {
     /// Change this folder: alone, and on the SD card inside a write window.
     fn change<T>(&self, work: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
         let _alone = FOLDERS.lock().unwrap_or_else(PoisonError::into_inner);
-        if self.card {
-            client::sd_write_window(true)
-                .map_err(|_| "The SD card can't be changed right now.".to_owned())?;
-        }
-        let result = work(&self.skins);
-        if self.card {
-            let _ = client::sd_write_window(false);
-        }
-        result
+        let window = self.card.then(|| SdWrite::open(client::sd_write_window));
+        let _window = window
+            .transpose()
+            .map_err(|_| "The SD card can't be changed right now.".to_owned())?;
+        work(&self.skins)
     }
 }
 
