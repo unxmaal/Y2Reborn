@@ -534,3 +534,34 @@ fn the_held_light_keeps_screen_and_page_and_the_loop_ends_it() {
     t.p.rt.model.platform.busy = Some(reborn_core::PlatformTask::UpdateApply);
     assert!(!round(&mut t, 300).0, "an update stays visible");
 }
+
+/// What the owner reads after `effect`.
+fn told(n: &mut Near, effect: Effect) -> String {
+    n.p.rt.ui.notice.clear();
+    match n.p.rt.effect(effect) {
+        Ok(()) => n.p.rt.ui.notice.clone(),
+        Err(error) => friendly_error(&error),
+    }
+}
+
+/// y2r-ski8: the list is empty while Wi-Fi is off, and the passwords are all there.
+#[test]
+fn networks_are_not_called_forgotten_with_wifi_off() {
+    let mut n = near("forget-off");
+    n.p.rt.wifi_state.enabled = false;
+    n.p.rt.wifi_state.state = "OFF".into();
+    let said = told(&mut n, Effect::ForgetAllWifi);
+    assert_eq!(n.wifi.try_iter().count(), 0);
+    assert_eq!(said, "Turn on Wi-Fi first.");
+}
+
+/// y2r-xztd.
+#[test]
+fn pairings_are_not_called_removed_while_nobody_knows_them() {
+    let mut n = near("forget-bt");
+    n.p.rt.bt_state.available = false;
+    n.p.rt.bt_state.service = "starting".into();
+    let said = told(&mut n, Effect::ForgetAllBluetooth);
+    assert_eq!(n.bluetooth.try_iter().count(), 0);
+    assert_eq!(said, "Bluetooth is starting. Try again in a moment.");
+}
