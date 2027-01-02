@@ -113,6 +113,16 @@ pub struct Status {
     /// The last scan of [`Command::Hear`]. Its addresses go into no status answer, log or report.
     #[serde(skip)]
     pub heard: Option<Arc<Hearing>>,
+    /// What became of the last [`Command::ForgetAll`].
+    #[serde(skip)]
+    pub forgot: Option<Forgot>,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Forgot {
+    /// Grows with each request.
+    pub run: u64,
+    /// The supplicant has none left and saved that.
+    pub all: bool,
 }
 /// One scan for an app: each access point by itself, with nothing older than the scan.
 #[derive(Debug)]
@@ -169,6 +179,8 @@ pub enum Command {
     },
     Saved(u32),
     Forget(u32),
+    /// Every saved network, also those the list leaves out ([`Status::forgot`]).
+    ForgetAll,
     Disconnect,
     Refresh,
     Stop,
@@ -1012,6 +1024,38 @@ fn save(c: &Control) -> Result<(), String> {
         .map(|_| ())
         .map_err(|e| format!("Couldn't save the Wi-Fi networks: {e}"))
 }
+/// The numbers of all saved networks.
+fn saved_ids(c: &Control) -> Result<Vec<u32>, String> {
+    let list = c.request(&Request::ListNetworks)?;
+    let mut lines = list.lines();
+    if !lines.next().is_some_and(|l| l.starts_with("network id")) {
+        return Err("Invalid Wi-Fi network list".into());
+    }
+    lines
+        .map(|l| l.split('\t').next().unwrap_or("").parse())
+        .collect::<Result<_, _>>()
+        .map_err(|_| "Invalid Wi-Fi network list".into())
+}
+fn forget_all(c: &Control) -> Result<(), String> {
+    // One answer may not hold them all; the same one again means that they stay.
+    let mut before = vec![];
+    for _ in 0..16 {
+        let ids = saved_ids(c)?;
+        if ids == before {
+            break;
+        }
+        for &id in &ids {
+            c.request(&Request::Remove { id })?;
+        }
+        before = ids;
+    }
+    // Also with none left: the last time it may not have been saved.
+    save(c)?;
+    match saved_ids(c)?.len() {
+        0 => Ok(()),
+        left => Err(format!("{left} Wi-Fi networks are still saved")),
+    }
+}
 /// The saved network of this name (its number may change when the supplicant starts again).
 fn saved_network(c: &Control, ssid: &str) -> Option<u32> {
     let name = hex_ssid(ssid);
@@ -1419,6 +1463,7 @@ fn run(log: Observer, rx: Receiver<Command>, et: SyncSender<Status>, paths: Path
     let mut publish = true;
     let mut join: Option<PendingJoin> = None;
     let mut attempts = 0u64;
+    let mut forgettings = 0;
     let mut commanded = Instant::now();
     loop {
         let wait = if scan.is_some() || hearing.is_some() || join.is_some() || publish {
@@ -1552,6 +1597,15 @@ fn run(log: Observer, rx: Receiver<Command>, et: SyncSender<Status>, paths: Path
                 c.request(&Request::Remove { id }).map_err(gone)?;
                 save(&c)
             }),
+            Command::ForgetAll => {
+                let done = Control::at(&paths).and_then(|c| forget_all(&c));
+                forgettings += 1;
+                current.forgot = Some(Forgot {
+                    run: forgettings,
+                    all: done.is_ok(),
+                });
+                done
+            }
         };
         if let Err(e) = result {
             log.add("wifi_errors", 1.);
@@ -1578,6 +1632,7 @@ fn run(log: Observer, rx: Receiver<Command>, et: SyncSender<Status>, paths: Path
             s.scan = current.scan.clone();
             s.join = current.join.clone();
             s.heard = current.heard.take();
+            s.forgot = current.forgot;
             current = s;
             refresh = Instant::now();
             publish = true;
@@ -1995,6 +2050,8 @@ mod tests {
         saved: Arc<Mutex<String>>,
         /// SAVE_CONFIG: 0 works, 1 needs `update_config`, 2 never works.
         save: Arc<AtomicUsize>,
+        /// REMOVE_NETWORK takes the network out of `saved`.
+        removes: Arc<AtomicBool>,
         stop: Arc<AtomicBool>,
         worker: Option<thread::JoinHandle<()>>,
     }
@@ -2038,6 +2095,8 @@ mod tests {
             let listed = saved.clone();
             let save = Arc::new(AtomicUsize::new(0));
             let saving = save.clone();
+            let forgets = Arc::new(AtomicBool::new(false));
+            let removes = forgets.clone();
             let stop = Arc::new(AtomicBool::new(false));
             let ending = stop.clone();
             let worker = thread::spawn(move || {
@@ -2078,6 +2137,16 @@ mod tests {
                                 listed.lock().unwrap()
                             ),
                             "ADD_NETWORK" => "3\n",
+                            c if removes.load(Ordering::Relaxed)
+                                && c.starts_with("REMOVE_NETWORK ") =>
+                            {
+                                let gone = format!("{}\t", &c["REMOVE_NETWORK ".len()..]);
+                                let mut saved = listed.lock().unwrap();
+                                let left = saved.lines().filter(|l| !l.starts_with(&gone));
+                                let left: String = left.map(|l| format!("{l}\n")).collect();
+                                *saved = left;
+                                "OK\n"
+                            }
                             c if c.starts_with("GET_NETWORK ") && c.ends_with(" ssid") => {
                                 let id = c.split(' ').nth(1).unwrap_or("");
                                 &listed
@@ -2126,6 +2195,7 @@ mod tests {
                 requests,
                 saved,
                 save,
+                removes: forgets,
                 stop,
                 worker: Some(worker),
             }
@@ -2181,6 +2251,38 @@ mod tests {
         fake.requests.lock().unwrap().clear();
         PendingJoin::start(&fake.paths, 2, "Home", Some("password1"), None, false).unwrap();
         assert!(!probes(&fake), "a visible network is not probed");
+    }
+    /// y2r-ski8.
+    #[test]
+    fn all_networks_are_forgotten_only_when_none_is_left_and_that_is_saved() {
+        let fake = Supplicant::new(HEADER.into());
+        fake.paths.radio(true, false).unwrap();
+        let log = Observer::new(&fake.root.join("logs")).unwrap();
+        let (tx, rx) = sync_channel(8);
+        let (et, er) = sync_channel(2);
+        let paths = fake.paths.clone();
+        let worker = thread::spawn(move || run(log, rx, et, paths));
+        // More than the page lists.
+        let many: String = (0..200).map(|n| format!("{n}\tNet {n}\tany\t\n")).collect();
+        *fake.saved.lock().unwrap() = many;
+        for (run, removes, save, all) in [
+            (1, false, 0, false),
+            (2, true, 2, false),
+            (3, true, 0, true),
+        ] {
+            fake.removes.store(removes, Ordering::Relaxed);
+            fake.save.store(save, Ordering::Relaxed);
+            tx.send(Command::ForgetAll).unwrap();
+            let told = wait_for(&er, |s| s.forgot.is_some_and(|f| f.run == run));
+            assert_eq!(told.forgot, Some(Forgot { run, all }));
+        }
+        assert_eq!(*fake.saved.lock().unwrap(), "");
+        fs::remove_file(fake.paths.controls.join("test-radio")).unwrap();
+        tx.send(Command::ForgetAll).unwrap();
+        let told = wait_for(&er, |s| s.forgot.is_some_and(|f| f.run == 4));
+        assert!(!told.forgot.unwrap().all, "nobody was there to ask");
+        tx.send(Command::Stop).unwrap();
+        worker.join().unwrap();
     }
     #[test]
     fn a_join_is_saved_only_when_it_connects() {

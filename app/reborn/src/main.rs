@@ -455,6 +455,8 @@ struct Runtime {
     wifi_alone_untold: bool,
     /// A search of the app in front, and the light it holds.
     near: runtime::Near,
+    /// When all Bluetooth pairings were to go, until it is told what became of them.
+    unpairing: Option<Instant>,
     /// Bluetooth was powered down at runtime while unused (power plan 2026-12, 3c).
     bt_idle_off: bool,
     /// When the radio was asked back after idle, until the daemon says it is wanted again.
@@ -822,7 +824,8 @@ const NO_BOOK: &str = "This book is not available";
 const UNPLUG_FIRST: &str = "Unplug from the computer first";
 const NO_FM_FIRMWARE: &str = "FM needs the tuner firmware";
 /// Refusals already in the owner's words.
-const PLAIN: [&str; 7] = [
+const WIFI_ON_FIRST: &str = "Turn on Wi-Fi first.";
+const PLAIN: [&str; 8] = [
     NOT_OFF,
     NOT_RESTARTED,
     NO_WIFI_RADIO,
@@ -830,6 +833,7 @@ const PLAIN: [&str; 7] = [
     NO_BOOK,
     UNPLUG_FIRST,
     NO_FM_FIRMWARE,
+    WIFI_ON_FIRST,
 ];
 
 fn friendly_error(error: &str) -> String {
