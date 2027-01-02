@@ -296,6 +296,44 @@ fn the_answer_goes_once_the_stars_are_on_the_disk() {
     assert!(!answer.exists());
 }
 
+/// The program of `program`, with `more` in place of the written answer.
+fn brings(more: &str) -> String {
+    program("", DONE).replace("while [ -e", &format!("{more}\nwhile [ -e"))
+}
+
+#[test]
+fn an_answer_that_was_cut_is_kept_and_told() {
+    let line = came("Music/a.mp3", 80, "null");
+    let cut = &line[..line.len() - 5];
+    for (name, more, taken) in [
+        (
+            "half",
+            format!(r#"printf '%s\n%s' '{line}' '{cut}' >"$out""#),
+            true,
+        ),
+        (
+            "lines",
+            format!(r#"yes '{line}' | head -n 100001 >"$out""#),
+            true,
+        ),
+        (
+            "bytes",
+            r#"head -c 16777217 /dev/zero >"$out""#.into(),
+            false,
+        ),
+    ] {
+        let more = format!(r#"if [ -n "$out" ]; then {more}; fi"#);
+        let (mut p, set) = wanted(&format!("cut-{name}"), &brings(&more));
+        assert!(!done(&mut p), "{name}: the program saw no trouble");
+        let end = Instant::now() + Duration::from_secs(20);
+        while taken && rating(&p, 0).is_none() && Instant::now() < end {
+            a_moment(&mut p);
+        }
+        assert_eq!(rating(&p, 0).is_some(), taken, "{name}");
+        assert!(set.folder.join("data/stars-out").exists(), "{name}: kept");
+    }
+}
+
 #[test]
 fn stars_given_while_it_runs_stay() {
     let (mut p, set) = wanted("meanwhile", &program(&came("Music/a.mp3", 100, "80"), DONE));
