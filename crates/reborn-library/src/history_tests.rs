@@ -186,3 +186,24 @@ fn a_damaged_file_is_set_aside() {
     assert_eq!(h.plays().unwrap(), 0);
     assert!(path.with_extension("db.damaged").exists());
 }
+
+#[test]
+fn less_like_this_counts_while_the_clock_is_behind() {
+    let mut h = History::open(&file("less-behind")).unwrap();
+    let picked = Play {
+        began: Began::Picked,
+        ..play(NOW)
+    };
+    h.add(&song("One"), &picked, 0, clock(NOW)).unwrap();
+    // The battery went flat: the clock starts an hour behind.
+    h.mark(&song("One"), MarkKind::Less, "", NOW - 3_600)
+        .unwrap();
+    assert_eq!(h.record(NOW).unwrap().less.len(), 1);
+    // Chosen once more, it is wanted again.
+    let again = Play {
+        at: NOW + 60,
+        ..picked
+    };
+    h.add(&song("One"), &again, 0, clock(NOW)).unwrap();
+    assert!(h.record(NOW).unwrap().less.is_empty());
+}

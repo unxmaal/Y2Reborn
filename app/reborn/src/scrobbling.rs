@@ -172,7 +172,7 @@ impl Runtime {
         let trusted = match fresh {
             Some((_, t)) => t,
             None => {
-                let t = disk::clock_trusted(Path::new(disk::TIME_STATUS));
+                let t = disk::clock_trusted(&self.clock_status);
                 self.clock_trusted = Some((Instant::now(), t));
                 t
             }
@@ -688,5 +688,26 @@ mod tests {
         // ...and never more often than every 30 s.
         let soon = t0 + ANNOUNCE_AGAIN_AFTER - Duration::from_millis(1);
         assert!(!announce_due(Some(((1, 1), t0)), (1, 1), true, soon));
+    }
+
+    #[test]
+    fn a_song_resumed_before_the_library_is_read_is_announced_once_it_has_a_name() {
+        let off = reborn_core::RepeatMode::Off;
+        let mut p = crate::main_loop::tests::Player::new("announce-late", &[31], 0, off, false);
+        p.rt.clock_trusted = Some((Instant::now(), true));
+        let later = || Instant::now() + ANNOUNCE_AGAIN_AFTER * 4;
+        p.rt.announce_now_playing();
+        // The library is read: the queue learns the tags.
+        p.rt.model.queue[0].artist = "Nobody".into();
+        let key = (
+            p.rt.current_entry().unwrap().0,
+            p.rt.scrobbles.play_number(),
+        );
+        assert!(announce_due(p.rt.lastfm.announced, key, false, later()));
+        p.rt.announce_now_playing();
+        assert!(
+            !announce_due(p.rt.lastfm.announced, key, false, later()),
+            "once"
+        );
     }
 }

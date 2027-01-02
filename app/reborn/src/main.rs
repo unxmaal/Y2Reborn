@@ -388,6 +388,8 @@ struct Runtime {
     scrobbles: reborn_core::scrobble::Tracker,
     scrobbles_unstamped: Vec<reborn_core::scrobble::Counted>,
     scrobble_queue: reborn_platform::scrobble::Queue,
+    /// Where the system says what its clock is worth.
+    clock_status: PathBuf,
     clock_trusted: Option<(Instant, bool)>,
     marks_retry: retry::Retry,
     session_retry: retry::Retry,

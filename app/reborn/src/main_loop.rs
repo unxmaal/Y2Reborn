@@ -420,6 +420,7 @@ pub(crate) fn run() -> Result<(), String> {
         scrobbles: reborn_core::scrobble::Tracker::default(),
         scrobbles_unstamped: vec![],
         scrobble_queue: reborn_platform::scrobble::Queue::new(root.join("state/scrobbles.jsonl")),
+        clock_status: reborn_platform::scrobble::TIME_STATUS.into(),
         clock_trusted: None,
         marks_retry: Default::default(),
         session_retry: Default::default(),
@@ -628,6 +629,7 @@ pub(crate) fn run() -> Result<(), String> {
         player_publish,
         player_state: Default::default(),
         platform_refresh,
+        zone_lookup: reborn_platform::geo::zone,
         zone_found_on,
         zone_tried,
         zone_in_flight,
@@ -988,6 +990,7 @@ pub(crate) struct MainLoop {
     /// The state at the last publish: a change of it does not wait.
     player_state: (PlaybackState, Option<reborn_core::QueueEntryId>),
     platform_refresh: Instant,
+    zone_lookup: fn() -> Result<String, String>,
     zone_found_on: Option<String>,
     zone_tried: Option<Instant>,
     zone_in_flight: bool,
@@ -1243,10 +1246,11 @@ impl MainLoop {
                 self.zone_in_flight = true;
                 self.zone_tried = Some(Instant::now());
                 let (tx, network) = (self.zone_tx.clone(), network.clone());
+                let lookup = self.zone_lookup;
                 let _ = thread::Builder::new()
                     .name("time-zone".into())
                     .spawn(move || {
-                        let _ = tx.send((network, reborn_platform::geo::zone()));
+                        let _ = tx.send((network, lookup()));
                     });
             }
         }
@@ -2732,8 +2736,10 @@ pub(crate) mod tests {
     mod sync_tests;
     mod tailnet_tests;
     mod two_devices_tests;
+    mod undated_plays_tests;
     mod wifi_alone_tests;
     mod wifi_switch_tests;
+    mod zone_tests;
 
     #[test]
     fn a_library_reader_that_ended_without_answering_is_not_waited_for() {
@@ -2851,6 +2857,16 @@ pub(crate) mod tests {
             let root =
                 std::env::temp_dir().join(format!("reborn-main-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&root);
+            Self::start(root, seconds, crossfade_ms, repeat, speaker)
+        }
+        /// A start of the player with what `root` holds.
+        pub(crate) fn start(
+            root: PathBuf,
+            seconds: &[u32],
+            crossfade_ms: u32,
+            repeat: RepeatMode,
+            speaker: bool,
+        ) -> Self {
             for dir in ["state", "cache", "logs", "diagnostics", "music"] {
                 fs::create_dir_all(root.join(dir)).unwrap();
             }
@@ -2941,6 +2957,7 @@ pub(crate) mod tests {
                 player_publish: now,
                 player_state: Default::default(),
                 platform_refresh: now,
+                zone_lookup: || Err("no network in a test".into()),
                 zone_found_on: None,
                 zone_tried: None,
                 zone_in_flight: false,
@@ -4050,6 +4067,7 @@ impl Runtime {
             scrobble_queue: reborn_platform::scrobble::Queue::new(
                 root.join("state/scrobbles.jsonl"),
             ),
+            clock_status: root.join("time-status.json"),
             clock_trusted: None,
             marks_retry: Default::default(),
             session_retry: Default::default(),

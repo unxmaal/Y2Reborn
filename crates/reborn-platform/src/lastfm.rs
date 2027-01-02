@@ -721,6 +721,42 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    /// A clock set by hand may have been days ahead or behind.
+    #[test]
+    fn plays_with_an_impossible_time_are_not_sent() {
+        let root = dir("impossible");
+        let c = client_with(&fake_curl(
+            &root,
+            r#"{"scrobbles":{"@attr":{"accepted":2,"ignored":0}}}"#,
+        ));
+        let queue = crate::scrobble::Queue::new(root.join("q.jsonl"));
+        let now = 1_800_000_000;
+        for (title, timestamp) in [
+            ("Good1", now - 600),
+            ("Ahead", now + 86_400),
+            ("Good2", now - 300),
+            ("Behind", now - 90 * 86_400),
+        ] {
+            let play = Play {
+                artist: "A".into(),
+                title: title.into(),
+                duration_s: 200,
+                ..Default::default()
+            };
+            queue.push(&Scrobble { play, timestamp }).unwrap();
+        }
+        let session = Session {
+            name: "n".into(),
+            key: "k".into(),
+        };
+        // `fake_curl` keeps the last body: one batch for each.
+        assert_eq!(flush(&c, &session, &queue, now), Ok(4));
+        assert!(queue.is_empty());
+        let body = fs::read_to_string(root.join("body")).unwrap();
+        assert!(body.contains("Good2") && !body.contains("Ahead") && !body.contains("Behind"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn flush_sends_batches_drops_stale_and_stops_on_errors() {
         let root = dir("flush");
