@@ -820,6 +820,8 @@ fn sd_repair_error(error: &str) -> String {
         "The SD card was changed. Try again."
     } else if error.contains("not_repairable") {
         "This card can't be repaired on the player. Check it on a computer."
+    } else if error.contains("may_not_finish") {
+        "The repair needs more memory than the player has. Repair the card on a computer."
     } else if error.contains("timed_out") || error.contains("timeout") {
         "The repair took too long. Check the card on a computer."
     } else if error.contains("in_progress") {
@@ -2321,6 +2323,7 @@ mod tests {
             ("card_not_marked_for_repair", "No repairs needed"),
             ("errors_left", "errors remain"),
             ("repair_timed_out", "too long"),
+            ("repair_may_not_finish", "on a computer"),
             ("something_new", "couldn't be repaired"),
         ] {
             assert!(sd_repair_error(failure).contains(words), "{failure}");
