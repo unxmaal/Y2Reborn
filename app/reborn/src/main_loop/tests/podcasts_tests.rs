@@ -36,10 +36,15 @@ impl Served {
     }
 }
 fn feed(port: u16, show: &str) -> String {
+    let size = if show.starts_with("vast") {
+        1_200_000_000u64
+    } else {
+        3_000_000
+    };
     let item = |n: u32| {
         format!(
             "<item><title>{show} {n}</title><guid>{SECRET}-{show}-{n}</guid>
-<pubDate>0{n} Dec 2026 07:00:00 GMT</pubDate><enclosure length=\"3000000\"
+<pubDate>0{n} Dec 2026 07:00:00 GMT</pubDate><enclosure length=\"{size}\"
 url=\"http://feeds.test:{port}/{show}{n}.mp3?k={SECRET}\"/></item>"
         )
     };
@@ -897,4 +902,74 @@ fn an_address_is_only_in_the_subscriptions_file() {
     assert!(!holders.is_empty());
     let own = |path: &PathBuf| path.to_string_lossy().contains("podcasts.json");
     assert!(holders.iter().all(own), "{holders:?}");
+}
+
+/// The card in the slot: every card is mounted at the same place.
+fn insert(p: &mut Player, uuid: &str) {
+    let root = p.root.join("card");
+    let sources = &mut p.rt.model.sources;
+    sources.retain(|s| !matches!(s.kind, MediaSource::SdCard(_)));
+    sources.push(Source {
+        id: format!("sd:{uuid}"),
+        kind: MediaSource::SdCard(uuid.into()),
+        root,
+        online: true,
+        mount: "test".into(),
+        mount_id: None,
+    });
+}
+/// Take the card out, its files kept as `away`, and put in the one kept as `new`.
+fn swap(p: &mut Player, away: &str, new: &str, uuid: &str) {
+    let card = p.root.join("card");
+    fs::rename(&card, p.root.join(away)).unwrap();
+    let new = p.root.join(new);
+    if new.exists() {
+        fs::rename(&new, &card).unwrap();
+    } else {
+        fs::create_dir_all(card.join("Music")).unwrap();
+    }
+    insert(p, uuid);
+}
+/// "tea 1" on card A, downloaded and heard long ago.
+fn on_card_a(name: &str) -> (Player, Served) {
+    let (mut p, served) = player(name);
+    fs::create_dir_all(p.root.join("card")).unwrap();
+    p.rt.model.platform.snapshot.storage.sd = SdCard::Ready(Default::default());
+    add(&mut p, &served, "tea");
+    insert(&mut p, "A");
+    get(&mut p, "tea", "tea 1");
+    settle(&mut p);
+    assert_eq!(saved(&p).downloads().count(), 1);
+    (p, served)
+}
+
+/// y2r-ktju.
+#[test]
+fn another_card_does_not_forget_the_first_ones_episodes() {
+    let (mut p, served) = on_card_a("pod-two-cards");
+    swap(&mut p, "a", "b", "B");
+    open(&mut p);
+    settle(&mut p);
+    swap(&mut p, "b", "a", "A");
+    open(&mut p);
+    settle(&mut p);
+    assert_eq!(saved(&p).downloads().count(), 1);
+    p.rt.ui.notice.clear();
+    get(&mut p, "tea", "tea 1");
+    settle(&mut p);
+    assert_eq!((&*p.rt.ui.notice, served.count("tea1.mp3")), ("", 1));
+}
+
+/// y2r-b936.
+#[test]
+fn an_episode_that_can_never_fit_deletes_nothing() {
+    let (mut p, served) = player("pod-vast");
+    add(&mut p, &served, "tea");
+    add(&mut p, &served, "vast");
+    get(&mut p, "tea", "tea 1");
+    settle(&mut p);
+    heard(&mut p, true, 0);
+    get(&mut p, "vast", "vast 1");
+    settle(&mut p);
+    assert_eq!(files(&p).len(), 1, "{}", p.rt.ui.notice);
 }
