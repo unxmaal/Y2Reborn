@@ -4724,8 +4724,9 @@ mod quick_scan_tests {
         lib.scan(ScanMode::Quick, Some(7));
         // As image 24909 leaves them.
         let old = METADATA_REVISION | 1 << 16 | TAGS_REVISION << 32;
-        let c = Connection::open(lib.media.with_file_name("library.db")).unwrap();
-        c.execute("UPDATE scan_volumes SET revision=?1", [old])
+        // Through the writer: the scan's own record may still wait there.
+        lib.db
+            .execute_test_sql(format!("UPDATE scan_volumes SET revision={old}"))
             .unwrap();
         let again = lib.scan(ScanMode::Quick, Some(7));
         assert_eq!(again.folders_skipped, 0, "walked whole");
